@@ -3,15 +3,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PrinterSettings } from "./PrinterSettings";
 import type { BranchPrintSettings } from "./api";
+import type { PrintingFlagState } from "./printingFlag";
 
 /** Branch Printers tab: dirty/save, footer validation mirror (≤120),
- *  load-failure honesty, write gating, test prints. */
+ *  load-failure honesty, write gating, test prints. The
+ *  printing.enabled flag gates the write only: settings stay readable
+ *  and test print stays available while it is off/unchecked. */
 
 const state = vi.hoisted(() => ({
   settings: null as BranchPrintSettings | null,
   loadError: false,
   updateCalls: [] as { branchId: string; body: unknown }[],
   testPrints: [] as string[],
+  flagState: "on" as PrintingFlagState,
+  updateError: null as Error | null,
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -25,10 +30,23 @@ vi.mock("./api", async (importOriginal) => {
       }),
       updatePrintSettings: vi.fn(async (branchId: string, body: unknown) => {
         state.updateCalls.push({ branchId, body });
+        if (state.updateError) throw state.updateError;
         state.settings = { branchId, ...(body as object) } as BranchPrintSettings;
         return state.settings;
       }),
     },
+  };
+});
+
+vi.mock("./printingFlag", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./printingFlag")>();
+  return {
+    ...original,
+    usePrintingFlag: () => ({
+      state: state.flagState,
+      enabled: state.flagState === "on",
+      refetch: () => undefined,
+    }),
   };
 });
 
@@ -69,6 +87,8 @@ beforeEach(() => {
   state.loadError = false;
   state.updateCalls = [];
   state.testPrints = [];
+  state.flagState = "on";
+  state.updateError = null;
 });
 
 describe("PrinterSettings", () => {
@@ -203,4 +223,92 @@ describe("PrinterSettings", () => {
     expect(screen.getByLabelText(/Words at the bottom/)).toHaveValue("New footer");
   });
 
+  it("flag off: settings readable, write disabled with reason, test print works", async () => {
+    state.flagState = "off";
+    renderSettings();
+    // Settings READ is not gated: saved values show as saved.
+    const receiptSwitch = await screen.findByRole("switch", {
+      name: /Print customer receipts/,
+    });
+    expect(receiptSwitch).toHaveAttribute("aria-checked", "true");
+    expect(receiptSwitch).toBeDisabled();
+    expect(screen.getByRole("switch", { name: /Print kitchen tickets/ })).toBeDisabled();
+    expect(screen.getByLabelText(/Words at the bottom/)).toBeDisabled();
+    // Save stays visible but disabled — no dead click, no write call.
+    const save = screen.getByRole("button", { name: /Save printer settings/ });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(state.updateCalls).toEqual([]);
+    expect(
+      screen.getByText(/Printing is turned off for this business\. These settings can be read but not changed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Test print works even while printing is off/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Test receipt/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Test kitchen ticket/ }));
+    await waitFor(() => expect(state.testPrints).toEqual(["receipt", "kitchen"]));
+  });
+
+  it("flag loading/error: write disabled, error worded as unchecked", async () => {
+    state.flagState = "loading";
+    const first = renderSettings();
+    expect(
+      await screen.findByRole("switch", { name: /Print customer receipts/ }),
+    ).toBeDisabled();
+    expect(screen.getByText(/Checking whether printing is on/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save printer settings/ })).toBeDisabled();
+    first.unmount();
+
+    state.flagState = "error";
+    renderSettings();
+    expect(
+      await screen.findByRole("switch", { name: /Print customer receipts/ }),
+    ).toBeDisabled();
+    expect(screen.getByText(/Printing could not be checked just now/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Printing is turned off for this business/),
+    ).not.toBeInTheDocument();
+    // Test print still available while unchecked.
+    fireEvent.click(screen.getByRole("button", { name: /Test receipt/ }));
+    await waitFor(() => expect(state.testPrints).toEqual(["receipt"]));
+  });
+
+  it("flag off + no manage permission: both reasons named, test print works", async () => {
+    state.flagState = "off";
+    renderSettings(false);
+    expect(
+      await screen.findByText(/Only the owner or this branch/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Printing is turned off for this business/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Save printer settings/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Test receipt/ }));
+    await waitFor(() => expect(state.testPrints).toEqual(["receipt"]));
+  });
+
+  it("save refused by a kill racing the screen: server's plain words, not permission", async () => {
+    const { ApiProblem } = await import("@/lib/api/problem");
+    state.updateError = new ApiProblem(
+      403,
+      "http.403",
+      "Printing is turned off for this business.",
+    );
+    renderSettings();
+    const kitchenSwitch = await screen.findByRole("switch", {
+      name: /Print kitchen tickets/,
+    });
+    fireEvent.click(kitchenSwitch);
+    fireEvent.click(screen.getByRole("button", { name: /Save printer settings/ }));
+    expect(
+      await screen.findByText("Printing is turned off for this business."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your job does not include changing printer settings/),
+    ).not.toBeInTheDocument();
+  });
 });

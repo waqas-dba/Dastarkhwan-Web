@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
+  useHasTenantScope: () => true,
   usePermissions: () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
@@ -34,6 +35,8 @@ const codRow = () => ({
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
     state.calls.push({ path, options });
+    if (path === "/feature-flags/evaluated")
+      return { tenantId: "t1", environment: "Production", generation: 1, flags: { "printing.enabled": true } };
     if (path === "/orders/o1") {
       return {
         id: "o1", orderNumber: "1001", branchId: "b1", tenantId: "t1", storeId: "s1",

@@ -295,28 +295,146 @@ describe("published shop-look on the public shop", () => {
   });
 });
 
-describe("E-12 one shop footer", () => {
-  it("keeps only Contact and legal links without repeating branch facts", () => {
+describe("one shop footer (identity, links, branch facts)", () => {
+  it("no branch known: identity + links + © only; published shop policies linked", () => {
     render(
       <MemoryRouter>
-        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null, hasPublishedPrivacyPolicy: true, hasPublishedOrderingTerms: true }} />
+        <ShopFooter
+          profile={{
+            ...profile,
+            phone: null,
+            whatsAppNumber: null,
+            hasPublishedPrivacyPolicy: true,
+            hasPublishedOrderingTerms: true,
+          }}
+        />
       </MemoryRouter>,
     );
     expect(screen.queryByText(/Main Bazaar Road/)).toBeNull();
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
+    expect(screen.queryByText(/Your branch/)).toBeNull();
     expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/s/shop/contact");
+    expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/s/shop/branches");
+    // Legal links are this shop's own published policies (checkpoint
+    // wins, owner hybrid ruling) — never the platform legal pages.
     expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
     expect(screen.getByRole("link", { name: "Ordering Terms" }).getAttribute("href")).toBe("/s/shop/ordering-terms");
+    expect(screen.queryByRole("link", { name: /Dastarkhwan (privacy|terms)/i })).toBeNull();
+    expect(screen.getByText(/Powered by/)).toBeTruthy();
   });
 
-  it("unconfigured facts hide; no dead call/WhatsApp/about", () => {
+  it("unpublished shop policies are never linked; each flag gates its own link", () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Contact" })).toBeTruthy();
+    unmount();
     render(
       <MemoryRouter>
-        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null, descriptionShort: null, descriptionFull: null }} />
+        <ShopFooter
+          profile={{ ...profile, hasPublishedPrivacyPolicy: true, hasPublishedOrderingTerms: false }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
+    expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
+  });
+
+  it("saved branch: Your branch line, status, hours trigger, call/WhatsApp with numbers in labels", () => {
+    render(
+      <MemoryRouter>
+        <ShopFooter profile={profile} branch={branch} branchLabelKind="your" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Your branch: Main · Cantt, Mirpur/)).toBeTruthy();
+    expect(screen.getByText(/Open now/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hours" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Call +923001234567" }).getAttribute("href"),
+    ).toBe("tel:+923001234567");
+    expect(
+      screen.getByRole("link", { name: "WhatsApp +923001234567" }).getAttribute("href"),
+    ).toContain("wa.me");
+  });
+
+  it("order/table branch is named only — never Your branch; shop fallback numbers labelled as the shop's", () => {
+    const branchNoNumbers: PublicBranch = { ...branch, phone: null, whatsAppNumber: null };
+    render(
+      <MemoryRouter>
+        <ShopFooter
+          profile={{ ...profile, phone: "+923219876543", whatsAppNumber: "+923219876543" }}
+          branch={branchNoNumbers}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Main · Cantt, Mirpur/)).toBeTruthy();
+    expect(screen.queryByText(/Your branch/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Call the shop +923219876543" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "WhatsApp the shop +923219876543" })).toBeTruthy();
+  });
+
+  it("unconfigured facts hide; showHours off hides the footer hours trigger but keeps status", () => {
+    render(
+      <MemoryRouter>
+        <ShopFooter
+          profile={{
+            ...profile,
+            phone: null,
+            whatsAppNumber: null,
+            descriptionShort: null,
+            descriptionFull: null,
+            theme: cfg({ showHours: false }),
+          }}
+          branch={{ ...branch, phone: null, whatsAppNumber: null }}
+          branchLabelKind="your"
+        />
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
+    expect(screen.getByText(/Open now/)).toBeTruthy();
+    // No published policies on this profile: no legal links at all.
     expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
+  });
+
+  it("footer text colours pass AA on every allowlist deep colour", () => {
+    type Rgb = [number, number, number];
+    const WHITE: Rgb = [255, 255, 255];
+    const hex = (h: string): Rgb => [
+      parseInt(h.slice(1, 3), 16),
+      parseInt(h.slice(3, 5), 16),
+      parseInt(h.slice(5, 7), 16),
+    ];
+    const over = (fg: Rgb, alpha: number, bg: Rgb): Rgb =>
+      fg.map((c, i) => alpha * c + (1 - alpha) * bg[i]!) as Rgb;
+    const luminance = (rgb: Rgb) =>
+      rgb
+        .map((c) => {
+          const v = c / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        })
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const contrast = (a: Rgb, b: Rgb) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi! + 0.05) / (lo! + 0.05);
+    };
+    // Footer variants: white (name/powered-by), white/90 (status +
+    // hours trigger), white/88 (links, storefront.css), white/85 (©).
+    for (const primaryColor of THEME_COLOR_NAMES) {
+      const deep = hex(themeTokens(cfg({ primaryColor })).deep);
+      for (const alpha of [1, 0.9, 0.88, 0.85]) {
+        expect(
+          contrast(over(WHITE, alpha, deep), deep),
+          `${primaryColor} white/${alpha}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

@@ -27,6 +27,7 @@ const fx = vi.hoisted(() => ({
   menuFails: false,
   liveStatus: 0,
   termsPublished: false,
+  privacyPublished: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -36,6 +37,7 @@ vi.mock("@/lib/api/client", () => ({
         slug: "shop", name: "Shop", phone: "+923001234567",
         whatsAppNumber: fx.whatsAppNumber,
         hasPublishedOrderingTerms: fx.termsPublished,
+        hasPublishedPrivacyPolicy: fx.privacyPublished,
         digitalMenuEnabled: true, taxRatePercent: fx.taxRatePercent, serviceChargeRatePercent: fx.serviceChargeRatePercent,
         branches: [{
           name: "Main", code: "main", isMain: true, address: null,
@@ -169,6 +171,7 @@ beforeEach(() => {
   fx.menuFails = false;
   fx.liveStatus = 0;
   fx.termsPublished = false;
+  fx.privacyPublished = false;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -300,6 +303,30 @@ describe("published Ordering Terms acceptance", () => {
     await waitFor(() => expect(fx.placed).toHaveLength(1));
     expect(fx.placed[0]?.acceptOrderingTerms).toBe(true);
     expect(fx.placed[0]?.acceptedTermsContentSha256).toBe("abc123");
+  });
+
+  it("consent links Privacy only when published; unpublished is plain honest text", async () => {
+    fx.termsPublished = true;
+    fx.privacyPublished = false;
+    fx.whatsAppNumber = null;
+    const { unmount } = renderCheckout();
+    await fillContact();
+    expect(await screen.findByText(/Please agree to this shop’s Ordering Terms/)).toBeTruthy();
+    // No link to a not-published page (footer included); the plain
+    // honest state stands in its place.
+    expect(screen.queryByRole("link", { name: "Privacy Policy" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
+    expect(screen.getByText(/This shop has not published a Privacy Policy/)).toBeTruthy();
+    unmount();
+
+    fx.privacyPublished = true;
+    renderCheckout();
+    await fillContact();
+    expect(await screen.findByText(/Please agree to this shop’s Ordering Terms/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href"),
+    ).toBe("/s/shop/privacy");
+    expect(screen.queryByText(/has not published a Privacy Policy/)).toBeNull();
   });
 });
 

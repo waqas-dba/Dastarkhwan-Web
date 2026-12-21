@@ -2255,7 +2255,7 @@ export default function TablePage() {
           </>
         )}
       </Dialog>
-      <ShopJourneyFooter profile={profile} />
+      <ShopJourneyFooter profile={profile} branch={profileBranch} />
     </main>
   );
 }

@@ -33,6 +33,17 @@ vi.mock("@/lib/auth/useSession", () => ({
   }),
 }));
 
+// Printing is on for this business in these journeys (the flag-off
+// wording is covered in printingSectionFlag.test.tsx).
+vi.mock("@/features/printing/printingFlag", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/features/printing/printingFlag")>();
+  return {
+    ...original,
+    usePrintingFlag: () => ({ state: "on", enabled: true, refetch: () => undefined }),
+  };
+});
+
 vi.mock("@/features/auth/api", () => ({
   cancelAccountDeletion: vi.fn(),
   changePassword: vi.fn(),

@@ -2158,7 +2158,19 @@ function CheckoutForm({
                   </details>
                   <label htmlFor="accept-ordering-terms" className="flex min-h-touch items-center gap-3 text-sm text-ink">
                     <input id="accept-ordering-terms" type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-brand" />
-                    <span>I agree to this shop’s <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Ordering Terms</Link>. <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></span>
+                    <span>
+                      I agree to this shop’s <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Ordering Terms</Link>.
+                      {/* Link only a published policy (owner hybrid
+                          ruling): an unpublished Privacy Policy gets
+                          the plain honest state, never a link to a
+                          not-published page. Consent snapshot
+                          semantics are unchanged. */}
+                      {profile.hasPublishedPrivacyPolicy ? (
+                        <> <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></>
+                      ) : (
+                        <span className="text-muted"> This shop has not published a Privacy Policy.</span>
+                      )}
+                    </span>
                   </label>
                 </>
               ) : termsCheckFailed ? (
@@ -2404,7 +2416,17 @@ function CheckoutInner({
           </CartProvider>
         )}
       </div>
-      <ShopJourneyFooter profile={profile} />
+      {/* Footer branch facts only for the real order branch
+          (explicit ?branch= or the saved location) — never a
+          default-resolved guess (redesign footer, hybrid ruling). */}
+      <ShopJourneyFooter
+        profile={profile}
+        branch={
+          (branchCode || loadLocation(slug)?.branchCode === branch?.code)
+            ? branch
+            : undefined
+        }
+      />
     </main>
   );
 

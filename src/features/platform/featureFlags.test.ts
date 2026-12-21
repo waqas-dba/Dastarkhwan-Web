@@ -37,7 +37,7 @@ import {
 } from "./featureFlags";
 
 const flag: FeatureFlagDto = {
-  key: "reports.advanced",
+  key: "test.sample_feature",
   name: "Advanced reports",
   description: null,
   owningModule: "Orders",
@@ -230,6 +230,29 @@ describe("feature flag contract helpers", () => {
     });
   });
 
+  it("emergency-stop body omits environments entirely (P1-4 preserve stored allowlist)", () => {
+    // Effective list shrunk to empty by a registry change: the kill
+    // engage must still be sendable, and must not rewrite the stored
+    // allowlist to the effective subset.
+    const form = {
+      ...flagFormFromDto({ ...flag, environments: ["Production"], effectiveEnvironments: [] }),
+      killSwitch: true,
+      reason: "Printing is broken",
+    };
+    const body = updateFlagBody(form, { omitEnvironments: true });
+    expect(body).not.toHaveProperty("environments");
+    expect(body).toEqual({
+      lifecycle: LIFECYCLE.Preview,
+      defaultEnabled: false,
+      killSwitch: true,
+      reason: "Printing is broken",
+      concurrencyStamp: "stamp-1",
+    });
+    // A routine Nobody save engaging the stop with the seeded list
+    // untouched omits it too, without needing the explicit option.
+    expect(updateFlagBody(form)).not.toHaveProperty("environments");
+  });
+
   it("after-saving summary says plainly who gets it", () => {
     const form = flagFormFromDto(flag);
     expect(afterSavingSummary(form)).toMatch(/only preview businesses/);
@@ -242,6 +265,10 @@ describe("feature flag contract helpers", () => {
     );
     expect(afterSavingSummary({ ...form, killSwitch: true }))
       .toMatch(/nobody gets this feature — the emergency stop is on/);
+    // Empty effective list under the stop: the stop is the reason,
+    // with no dangling environment clause.
+    expect(afterSavingSummary({ ...form, killSwitch: true, environments: [] }))
+      .toBe("After saving: nobody gets this feature — the emergency stop is on.");
     const stoppedEveryone = { ...applyAudience(form, "everyone"), killSwitch: true };
     expect(afterSavingSummary(stoppedEveryone))
       .toMatch(/Releasing the stop later turns it back on for everyone/);
@@ -295,29 +322,29 @@ describe("feature flag API paths (platform auth)", () => {
 
     apiRequestMock.mockResolvedValue({ ...flag, concurrencyStamp: "stamp-2" });
     const form = flagFormFromDto(flag);
-    await updateFeatureFlag("reports.advanced", form);
-    expect(apiRequestMock).toHaveBeenLastCalledWith("/platform/feature-flags/reports.advanced", {
+    await updateFeatureFlag("test.sample_feature", form);
+    expect(apiRequestMock).toHaveBeenLastCalledWith("/platform/feature-flags/test.sample_feature", {
       auth: "platform",
       method: "PUT",
       body: expect.objectContaining({ killSwitch: false, concurrencyStamp: "stamp-1" }),
     });
 
     apiRequestMock.mockResolvedValue([]);
-    await setTenantOverride("reports.advanced", "11111111-1111-1111-1111-111111111111", 0, "pilot");
+    await setTenantOverride("test.sample_feature", "11111111-1111-1111-1111-111111111111", 0, "pilot");
     expect(apiRequestMock).toHaveBeenLastCalledWith(
-      "/platform/feature-flags/reports.advanced/tenants/11111111-1111-1111-1111-111111111111",
+      "/platform/feature-flags/test.sample_feature/tenants/11111111-1111-1111-1111-111111111111",
       { auth: "platform", method: "PUT", body: { state: 0, reason: "pilot" } },
     );
 
-    await removeTenantOverride("reports.advanced", "11111111-1111-1111-1111-111111111111", "done pilot");
+    await removeTenantOverride("test.sample_feature", "11111111-1111-1111-1111-111111111111", "done pilot");
     expect(apiRequestMock).toHaveBeenLastCalledWith(
-      "/platform/feature-flags/reports.advanced/tenants/11111111-1111-1111-1111-111111111111?reason=done%20pilot",
+      "/platform/feature-flags/test.sample_feature/tenants/11111111-1111-1111-1111-111111111111?reason=done%20pilot",
       { auth: "platform", method: "DELETE" },
     );
 
-    await listFeatureFlagAudit("reports.advanced", 2, 50);
+    await listFeatureFlagAudit("test.sample_feature", 2, 50);
     expect(apiRequestMock).toHaveBeenLastCalledWith(
-      "/platform/feature-flags/audit?page=2&pageSize=50&key=reports.advanced",
+      "/platform/feature-flags/audit?page=2&pageSize=50&key=test.sample_feature",
       { auth: "platform" },
     );
 
@@ -331,11 +358,11 @@ describe("feature flag API paths (platform auth)", () => {
     });
     const planned = flagFormFromDto({ ...flag, lifecycle: LIFECYCLE.Proposed, environments: ["Production"] });
     const form = { ...applyAudience(planned, "everyone"), reason: "Ready for everyone" };
-    const saved = await updateFeatureFlag("reports.advanced", form);
+    const saved = await updateFeatureFlag("test.sample_feature", form);
     expect(saved.concurrencyStamp).toBe("stamp-2");
     // Exactly one request: Planned -> Released directly, no walking.
     expect(apiRequestMock).toHaveBeenCalledTimes(1);
-    expect(apiRequestMock).toHaveBeenCalledWith("/platform/feature-flags/reports.advanced", {
+    expect(apiRequestMock).toHaveBeenCalledWith("/platform/feature-flags/test.sample_feature", {
       auth: "platform",
       method: "PUT",
       body: {
@@ -346,6 +373,119 @@ describe("feature flag API paths (platform auth)", () => {
         reason: "Ready for everyone",
         concurrencyStamp: "stamp-1",
       },
+    });
+  });
+
+  it("kill engage/release PUT omits environments, keeps reason and stamp (P1-4)", async () => {
+    apiRequestMock.mockResolvedValue({ ...flag, killSwitch: true, concurrencyStamp: "stamp-2" });
+    const engage = {
+      ...applyAudience(flagFormFromDto(flag), "nobody"),
+      reason: "Stop it now",
+    };
+    await updateFeatureFlag("test.sample_feature", engage, { omitEnvironments: true });
+    const engageCall = apiRequestMock.mock.calls.at(-1) as [string, { body: Record<string, unknown> }];
+    expect(engageCall[0]).toBe("/platform/feature-flags/test.sample_feature");
+    expect(engageCall[1].body).not.toHaveProperty("environments");
+    expect(engageCall[1].body).toMatchObject({
+      killSwitch: true,
+      reason: "Stop it now",
+      concurrencyStamp: "stamp-1",
+    });
+
+    const release = {
+      ...flagFormFromDto({ ...flag, killSwitch: true }),
+      killSwitch: false,
+      reason: "Fixed",
+    };
+    await updateFeatureFlag("test.sample_feature", release, { omitEnvironments: true });
+    const releaseCall = apiRequestMock.mock.calls.at(-1) as [string, { body: Record<string, unknown> }];
+    expect(releaseCall[1].body).not.toHaveProperty("environments");
+    expect(releaseCall[1].body).toMatchObject({
+      killSwitch: false,
+      reason: "Fixed",
+      concurrencyStamp: "stamp-1",
+    });
+  });
+
+  it("routine Nobody save omits untouched environments on the wire; changed Preview/Everyone lists still send", async () => {
+    apiRequestMock.mockResolvedValue({ ...flag, killSwitch: true, concurrencyStamp: "stamp-2" });
+    const lastBody = () =>
+      (apiRequestMock.mock.calls.at(-1) as [string, { body: Record<string, unknown> }])[1].body;
+
+    // Registry shrink: stored list is wider than the effective seed.
+    // Choosing Nobody in the routine settings save (no explicit
+    // omit option) must not round-trip the effective subset and
+    // silently narrow the stored allowlist.
+    const shrunk = flagFormFromDto({
+      ...flag,
+      environments: ["Production", "Staging"],
+      effectiveEnvironments: ["Production"],
+    });
+    const nobody = { ...applyAudience(shrunk, "nobody"), reason: "Stop it" };
+    await updateFeatureFlag("test.sample_feature", nobody);
+    expect(lastBody()).not.toHaveProperty("environments");
+    expect(lastBody()).toEqual({
+      lifecycle: LIFECYCLE.Preview,
+      defaultEnabled: false,
+      killSwitch: true,
+      reason: "Stop it",
+      concurrencyStamp: "stamp-1",
+    });
+
+    // Empty effective list: validation does not block the Nobody
+    // save, and the wire body still omits environments entirely.
+    const emptyNobody = {
+      ...applyAudience(
+        flagFormFromDto({ ...flag, environments: ["Production"], effectiveEnvironments: [] }),
+        "nobody",
+      ),
+      reason: "Stop it",
+    };
+    expect(validateFeatureFlagForm(emptyNobody)).toEqual({});
+    await updateFeatureFlag("test.sample_feature", emptyNobody);
+    expect(lastBody()).not.toHaveProperty("environments");
+    expect(lastBody()).toMatchObject({ killSwitch: true, reason: "Stop it" });
+
+    // Already stopped, seeded list untouched: a routine Nobody save
+    // likewise preserves the stored allowlist instead of narrowing it.
+    const alreadyStopped = flagFormFromDto({
+      ...flag,
+      killSwitch: true,
+      environments: ["Production", "Staging"],
+      effectiveEnvironments: ["Production"],
+    });
+    await updateFeatureFlag("test.sample_feature", alreadyStopped);
+    expect(lastBody()).not.toHaveProperty("environments");
+    expect(lastBody()).toMatchObject({ killSwitch: true });
+
+    // An intentional environment edit in the same Nobody save is
+    // preserved: a list differing from the seed still sends.
+    await updateFeatureFlag("test.sample_feature", {
+      ...nobody,
+      environments: ["Production", "Staging"],
+    });
+    expect(lastBody()).toHaveProperty("environments", ["Production", "Staging"]);
+    expect(lastBody()).toMatchObject({ killSwitch: true });
+
+    // Routine Preview with a changed list still sends it.
+    const preview = { ...flagFormFromDto(flag), environments: ["Production"] };
+    await updateFeatureFlag("test.sample_feature", preview);
+    expect(lastBody()).toHaveProperty("environments", ["Production"]);
+    expect(lastBody()).toMatchObject({ killSwitch: false });
+
+    // Routine Everyone with a changed list still sends it.
+    const everyone = {
+      ...applyAudience(flagFormFromDto(flag), "everyone"),
+      environments: ["Production", "Staging"],
+      reason: "Ready for everyone",
+    };
+    await updateFeatureFlag("test.sample_feature", everyone);
+    expect(lastBody()).toHaveProperty("environments", ["Production", "Staging"]);
+    expect(lastBody()).toMatchObject({
+      lifecycle: LIFECYCLE.Released,
+      defaultEnabled: true,
+      killSwitch: false,
+      reason: "Ready for everyone",
     });
   });
 });

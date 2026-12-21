@@ -356,9 +356,9 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
 
   it("no WhatsApp ordering bypass or floating button on the menu page", async () => {
     // Owner c64e765 removed the WhatsApp floating button from the
-    // storefront; WhatsApp contact lives on the Contact page / gate.
-    // This test previously expected a WhatsApp link here and was
-    // left stale by that commit.
+    // storefront. The shared footer now carries a plain WhatsApp
+    // contact link for the saved branch (empty chat, never an
+    // ordering bypass) — that is the only WhatsApp link allowed.
     localStorage.setItem(
       "dk.location.shop",
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
@@ -366,7 +366,9 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     renderShop();
     await screen.findByText("Zinger Burger");
     expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
-    expect(screen.queryByRole("link", { name: /WhatsApp/i })).toBeNull();
+    const whatsAppLinks = screen.getAllByRole("link", { name: /WhatsApp/i });
+    expect(whatsAppLinks).toHaveLength(1);
+    expect(whatsAppLinks[0]!.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\d+$/);
     expect(screen.getAllByRole("link", { name: /Contact us/i }).length).toBeGreaterThan(0);
   });
 

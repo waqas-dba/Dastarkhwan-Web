@@ -582,7 +582,8 @@ describe("dine-in location verification", () => {
     const geo = geoOk();
     renderTable();
     expect(await screen.findByText(/Dine-in · Table 4/)).toBeTruthy();
-    expect(screen.getByText("Main")).toBeTruthy(); // branch in header
+    // Branch named in the header (and again in the shared footer).
+    expect(screen.getAllByText("Main").length).toBeGreaterThan(0);
     expect(fx.menuPaths).toContain("/qr/table/menu");
     expect(geo).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();

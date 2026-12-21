@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   CallLink,
+  channelWords,
   DirectionsLink,
   directionsUrl,
   selectedBranchFirst,
@@ -166,6 +167,17 @@ describe("Q-10 info completeness", () => {
     expect(selectedBranchFirst([a, b, c], "c").map((x) => x.code)).toEqual(["c", "a", "b"]);
     expect(selectedBranchFirst([a, b], null).map((x) => x.code)).toEqual(["a", "b"]);
     expect(selectedBranchFirst([a, b], "missing").map((x) => x.code)).toEqual(["a", "b"]);
+  });
+
+  it("channel words: only true channels, takeaway is Pickup in customer words", () => {
+    expect(
+      channelWords(branch({ channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true } })),
+    ).toEqual(["Delivery", "Pickup", "Dine-in"]);
+    expect(
+      channelWords(branch({ channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: false } })),
+    ).toEqual(["Pickup"]);
+    expect(channelWords(branch({ channels: null }))).toEqual([]);
+    expect(channelWords(undefined)).toEqual([]);
   });
 
   it("logo falls back to the shop initial when the image dies", async () => {

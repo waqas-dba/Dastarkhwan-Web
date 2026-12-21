@@ -16,12 +16,13 @@ vi.mock("./auth/useSession", () => ({
 }));
 
 function Probe() {
-  const { loaded, isEnabled } = useEvaluatedFeatureFlags();
+  const { loaded, isError, isEnabled } = useEvaluatedFeatureFlags();
   const deals = useFeatureFlag("catalog.deals");
   return (
     <p>
-      loaded:{String(loaded)} advanced:{String(isEnabled("reports.advanced"))} deals:
-      {String(deals)} unknown:{String(isEnabled("nope.nope"))}
+      loaded:{String(loaded)} error:{String(isError)} sample:
+      {String(isEnabled("test.sample_feature"))} deals:{String(deals)} unknown:
+      {String(isEnabled("nope.nope"))}
     </p>
   );
 }
@@ -54,28 +55,31 @@ describe("evaluated feature flags (presentation only, fail closed)", () => {
       tenantId: "11111111-1111-1111-1111-111111111111",
       environment: "Production",
       generation: 4,
-      flags: { "reports.advanced": true, "catalog.deals": false },
+      flags: { "test.sample_feature": true, "catalog.deals": false },
     });
     wrap();
     // Before the answer lands everything is off (fail closed).
-    expect(screen.getByText(/loaded:false advanced:false deals:false unknown:false/)).toBeTruthy();
+    expect(screen.getByText(/loaded:false error:false sample:false deals:false unknown:false/)).toBeTruthy();
     await waitFor(() =>
-      expect(screen.getByText(/loaded:true advanced:true deals:false unknown:false/)).toBeTruthy(),
+      expect(screen.getByText(/loaded:true error:false sample:true deals:false unknown:false/)).toBeTruthy(),
     );
     expect(state.api).toHaveBeenCalledWith("/feature-flags/evaluated");
   });
 
-  it("a failed read keeps every flag off", async () => {
+  it("a failed read keeps every flag off, and says error (not 'turned off')", async () => {
     state.api.mockRejectedValue(new Error("down"));
     wrap();
-    await waitFor(() => expect(state.api).toHaveBeenCalled());
-    expect(screen.getByText(/loaded:false advanced:false deals:false unknown:false/)).toBeTruthy();
+    // isError lets a consumer word this as "could not be checked"
+    // while the verdicts themselves stay fail-closed off.
+    await waitFor(() =>
+      expect(screen.getByText(/loaded:false error:true sample:false deals:false unknown:false/)).toBeTruthy(),
+    );
   });
 
   it("no tenant scope yet: no request fires", () => {
     state.hasScope = false;
     wrap();
     expect(state.api).not.toHaveBeenCalled();
-    expect(screen.getByText(/advanced:false/)).toBeTruthy();
+    expect(screen.getByText(/sample:false/)).toBeTruthy();
   });
 });

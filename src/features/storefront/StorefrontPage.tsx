@@ -944,6 +944,8 @@ function StorefrontInner({
 
       <ShopFooter
         profile={profile}
+        branch={branches.find((b) => b.code === savedLocation?.branchCode)}
+        branchLabelKind="your"
       />
 
       <LocationSheet

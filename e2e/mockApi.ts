@@ -147,7 +147,7 @@ export const shopMenu = {
 
 const API_PREFIXES = [
   "/identity/", "/tenants/", "/access/", "/subscription/", "/store", "/payments/",
-  "/catalog/", "/orders", "/delivery/", "/printing/", "/media/", "/qr/", "/onboarding/", "/domains/",
+  "/catalog/", "/orders", "/delivery/", "/printing/", "/feature-flags/", "/media/", "/qr/", "/onboarding/", "/domains/",
   "/platform/", "/health",
 ];
 
@@ -471,6 +471,13 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
         totalCount: 1,
       });
+    // printing.enabled release flag: on in the general mock world.
+    if (path === "/feature-flags/evaluated") {
+      return json({
+        tenantId: "t1", environment: "Production", generation: 1,
+        flags: { "printing.enabled": true },
+      });
+    }
     // Printing module (D-173): branch policy defaults (printing on)
     // for journeys that do not exercise the settings form.
     const printSettingsMatch = /^\/printing\/branches\/([^/]+)\/settings$/.exec(path);
@@ -528,6 +535,9 @@ export interface B11World {
   employees: Dict[];
   /** Printing module branch policy (defaults: printing on). */
   printSettings: Dict;
+  /** printing.enabled flag verdict for this business (default on;
+   *  set false for the born-dark / emergency-stop journeys). */
+  printingEnabled: boolean;
 }
 
 const B11_ENTITLEMENTS = [
@@ -622,6 +632,7 @@ export function b11World(over: Partial<B11World> = {}): B11World {
       kitchenPrintingEnabled: true, showLogoOnReceipt: true,
       receiptFooterText: null,
     },
+    printingEnabled: true,
     employees: [{
       userId: "u1", displayName: "Owner", email: "owner@example.com", mobile: "03001234567",
       status: "active", isOwner: true,
@@ -737,6 +748,12 @@ function b11Handle(
     });
     w.branches = [branch];
     return done(branch);
+  }
+  if (path === "/feature-flags/evaluated") {
+    return done({
+      tenantId: "t1", environment: "Production", generation: 1,
+      flags: { "printing.enabled": w.printingEnabled },
+    });
   }
   const printSettingsMatch = /^\/printing\/branches\/([^/]+)\/settings$/.exec(path);
   if (printSettingsMatch) {

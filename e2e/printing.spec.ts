@@ -203,3 +203,33 @@ test("policy off + no permission: print actions stay hidden", async ({ page }) =
     page.getByRole("button", { name: "Print kitchen ticket", exact: true }),
   ).toHaveCount(0);
 });
+
+test("printing flag off: actions disabled with reason, settings readable, test print works", async ({ page }) => {
+  const world = finishedOrderWorld();
+  world.printingEnabled = false;
+  await stubPrintWindow(page);
+  await mockApi(page, { permissions: OWNER_PERMS, placedOrders: [], b11: world });
+  await loginTo(page, "/app/orders/o-done");
+
+  // Order untouched; print actions present but disabled, reason named.
+  await expect(page.getByRole("heading", { name: /Order DK-main-301/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Print receipt", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Print kitchen ticket", exact: true })).toBeDisabled();
+  await expect(page.getByText("Printing is turned off for this business.")).toBeVisible();
+  expect((await printFrames(page)).length).toBe(0);
+
+  // Branch settings still load and read; saving is disabled.
+  await page.goto("/app/store/branches/b1/printers");
+  const kitchenSwitch = page.getByRole("switch", { name: /Print kitchen tickets/ });
+  await expect(kitchenSwitch).toBeVisible();
+  await expect(kitchenSwitch).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Save printer settings/ })).toBeDisabled();
+  await expect(
+    page.getByText(/Printing is turned off for this business\. These settings can be read but not changed/),
+  ).toBeVisible();
+
+  // Local test print stays available and labelled.
+  await page.getByRole("button", { name: /Test receipt/ }).click();
+  await expect.poll(async () => (await printFrames(page)).length).toBe(1);
+  expect((await printFrames(page))[0]!).toContain("TEST PRINT");
+});

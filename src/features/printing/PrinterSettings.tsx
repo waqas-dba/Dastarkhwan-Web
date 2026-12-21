@@ -20,6 +20,7 @@ import {
   receiptFooterProblem,
   type BranchPrintSettingsBody,
 } from "./api";
+import { printingFlagMessage, usePrintingFlag } from "./printingFlag";
 import { usePrinterPrefs } from "./printerPrefs";
 import { printTestKitchenTicket, printTestReceipt } from "./testPrint";
 
@@ -47,6 +48,14 @@ function samePrintSettings(
  * dressed up as this branch's saved settings. Write UI is disabled
  * without store.manage|branches.manage (canEdit) and on a Closed
  * branch (the backend answers 409 there).
+ *
+ * The `printing.enabled` release flag gates the settings WRITE only:
+ * the saved settings always load and stay readable, and the local
+ * test print always works (it only checks this device's printer).
+ * While the flag verdict loads, or when it is off / could not be
+ * checked, the form is readable but nothing can be changed or saved,
+ * with the plain reason named. The server enforces the same gate on
+ * the PUT, so a kill racing this screen answers in plain words.
  */
 
 
@@ -73,6 +82,7 @@ export function PrinterSettings({
 }) {
   const queryClient = useQueryClient();
   const { prefs } = usePrinterPrefs();
+  const printingFlag = usePrintingFlag();
   const settings = useQuery({
     queryKey: qk.printSettings(branchId),
     queryFn: () => printingApi.getPrintSettings(branchId),
@@ -154,7 +164,9 @@ export function PrinterSettings({
     );
   }
 
-  const editable = canEdit && !frozen;
+  const flagOff = !printingFlag.enabled;
+  const flagMessage = printingFlagMessage(printingFlag.state);
+  const editable = canEdit && !frozen && !flagOff;
   const footer = draft.receiptFooterText ?? "";
   const footerProblem = receiptFooterProblem(footer);
 
@@ -191,11 +203,18 @@ export function PrinterSettings({
       await queryClient.invalidateQueries({ queryKey: qk.branches });
       setMsg("Printer settings saved for this branch.");
     } catch (e) {
+      // Re-read the flag verdict: a kill racing this save flips the
+      // form to read-only with the reason, instead of inviting retry.
+      printingFlag.refetch();
       if (e instanceof ApiProblem) {
         const field = e.fieldErrors.find((f) => f.field === "receiptFooterText");
         if (field) setFooterError(field.message);
         else if (e.status === 409)
           setErr("This branch is closed, so printer settings can no longer be changed.");
+        else if (e.status === 403 && /printing/i.test(problemMessage(e)))
+          // The server's own plain refusal (printing turned off for
+          // this business) — never dressed up as a permission problem.
+          setErr(problemMessage(e));
         else if (e.status === 403)
           setErr("Your job does not include changing printer settings for this branch.");
         else setErr(problemMessage(e));
@@ -256,6 +275,13 @@ export function PrinterSettings({
           still send a test print below.
         </p>
       ) : null}
+      {flagOff && flagMessage ? (
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          {flagMessage} These settings can be read but not changed
+          {printingFlag.state === "loading" ? " yet" : ""}. Test print below still
+          works — it only checks this device&apos;s printer.
+        </p>
+      ) : null}
 
       <div className="max-w-xl space-y-1">
         <Switch
@@ -300,11 +326,11 @@ export function PrinterSettings({
         <p className="text-sm text-muted" aria-live="polite">
           {footer.trim().length} / {RECEIPT_FOOTER_MAX_LENGTH} letters
         </p>
-        {editable ? (
+        {canEdit && !frozen ? (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Button
               className="min-h-touch lg:min-h-control"
-              disabled={!dirty || busy || footerProblem !== null}
+              disabled={!editable || !dirty || busy || footerProblem !== null}
               onClick={() => void save()}
             >
               {busy ? "Saving…" : "Save printer settings"}
@@ -325,6 +351,9 @@ export function PrinterSettings({
           {dirty ? " and the unsaved choices above" : ""}, at this device&apos;s paper
           sizes (receipt {prefs.receiptWidthMm}mm, kitchen {prefs.kitchenWidthMm}mm).
           Choose the printer in the print window that opens.
+          {flagOff
+            ? " Test print works even while printing is off for this business — it never prints a real order."
+            : ""}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button

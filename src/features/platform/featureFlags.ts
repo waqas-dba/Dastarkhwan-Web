@@ -372,6 +372,15 @@ export function engagesStop(form: Pick<FeatureFlagForm, "before" | "killSwitch">
   return form.killSwitch && !form.before.killSwitch;
 }
 
+/** Same environment set, order- and case-insensitively: the form was
+ *  seeded from the effective allowlist, so an unchanged set means the
+ *  administrator made no environment edit in this save. */
+function sameEnvironments(a: string[], b: string[]): boolean {
+  const norm = (envs: string[]) => [...new Set(envs.map((e) => e.toLowerCase()))].sort();
+  const [x, y] = [norm(a), norm(b)];
+  return x.length === y.length && x.every((env, i) => env === y[i]);
+}
+
 /**
  * A reason is required exactly when the backend requires one: engaging
  * the emergency stop, or any change that turns the feature on for
@@ -419,13 +428,16 @@ export function afterSavingSummary(
   form: Pick<FeatureFlagForm, "lifecycle" | "defaultEnabled" | "killSwitch" | "environments">,
   opts: { entitlementKeyDependency?: string | null; blockOverrideCount?: number } = {},
 ): string {
-  if (form.environments.length === 0)
-    return "After saving: nobody gets this feature — no environment is chosen.";
   let summary: string;
   if (form.killSwitch) {
+    // The stop is the reason nobody gets it, even when the effective
+    // environment list is empty: engaging via Nobody preserves the
+    // stored allowlist, so releasing restores the previous settings.
     summary = "After saving: nobody gets this feature — the emergency stop is on.";
     if (isEveryoneOn({ ...form, killSwitch: false }))
       summary += " Releasing the stop later turns it back on for everyone.";
+  } else if (form.environments.length === 0) {
+    return "After saving: nobody gets this feature — no environment is chosen.";
   } else if (form.lifecycle === LIFECYCLE.Retired) {
     summary = "After saving: nobody gets this feature — it has been removed.";
   } else if (form.lifecycle === LIFECYCLE.Disabled) {
@@ -452,7 +464,7 @@ export function afterSavingSummary(
     summary = "After saving: only businesses you turn on individually get this feature.";
   }
   const envs = form.environments.map((e) => e.toLowerCase());
-  if (!envs.includes("*") && !envs.includes("production"))
+  if (envs.length > 0 && !envs.includes("*") && !envs.includes("production"))
     summary += ` It will not be on in Production — only in ${form.environments.map(environmentLabel).join(", ")}.`;
   return summary;
 }
@@ -465,7 +477,15 @@ export function validateFeatureFlagForm(
   form: FeatureFlagForm,
 ): Partial<Record<keyof FeatureFlagForm, string>> {
   const errors: Partial<Record<keyof FeatureFlagForm, string>> = {};
-  if (form.environments.length === 0)
+  // A Nobody save (engaging the stop, or already stopped) with the
+  // seeded (effective) list untouched omits environments on the
+  // wire, preserving the stored allowlist — an empty effective list
+  // must not block that save. Clearing the list by hand is an
+  // intentional edit and still needs at least one environment chosen.
+  if (
+    form.environments.length === 0 &&
+    !(form.killSwitch && sameEnvironments(form.environments, form.before.environments))
+  )
     errors.environments = "Choose at least one environment (or Every environment).";
   if (form.reason.trim().length > 500)
     errors.reason = "The reason is too long (max 500 characters).";
@@ -512,12 +532,35 @@ const clean = (v: string) => (v.trim() ? v.trim() : null);
  * concurrency stamp the flag was read with. Registry identity fields
  * (key, name, description, module, plan feature, release) are never
  * sent; the application definition owns them.
+ *
+ * `omitEnvironments` is the emergency-stop path (P1-4): the kill
+ * engage/release must not round-trip the effective environment list.
+ * If a registry change shrank the supported environments, sending the
+ * effective subset would silently rewrite the stored allowlist (so
+ * releasing the stop would not restore the previous settings), and an
+ * empty effective list would get the emergency engage refused
+ * outright. Omitted/null environments mean "preserve the stored
+ * allowlist" on the backend, so the field is left out entirely.
+ *
+ * The same applies to a routine settings save via Nobody (engaging
+ * the stop, or already stopped): when the seeded (effective) list is
+ * untouched, the field is omitted automatically, so that save can
+ * neither narrow the stored allowlist nor be refused for an empty
+ * effective list. An intentional environment edit in the same save
+ * (the list differs from the seed), and routine Preview/Everyone
+ * saves, keep sending the administrator's chosen list.
  */
-export function updateFlagBody(form: FeatureFlagForm) {
+export function updateFlagBody(
+  form: FeatureFlagForm,
+  opts: { omitEnvironments?: boolean } = {},
+) {
+  const omitEnvironments =
+    opts.omitEnvironments ||
+    (form.killSwitch && sameEnvironments(form.environments, form.before.environments));
   return {
     lifecycle: form.lifecycle,
     defaultEnabled: form.defaultEnabled,
-    environments: form.environments,
+    ...(omitEnvironments ? {} : { environments: form.environments }),
     killSwitch: form.killSwitch,
     reason: clean(form.reason),
     concurrencyStamp: form.concurrencyStamp,
@@ -583,11 +626,15 @@ export function listTenantOverrides(key: string, page: number, pageSize = 25, te
  * reason and the concurrency stamp the flag was read with go together,
  * and a refusal comes back in the server's plain words.
  */
-export function updateFeatureFlag(key: string, form: FeatureFlagForm) {
+export function updateFeatureFlag(
+  key: string,
+  form: FeatureFlagForm,
+  opts: { omitEnvironments?: boolean } = {},
+) {
   return apiRequest<FeatureFlagDto>(`/platform/feature-flags/${encodeURIComponent(key)}`, {
     auth: "platform",
     method: "PUT",
-    body: updateFlagBody(form),
+    body: updateFlagBody(form, opts),
   });
 }
 

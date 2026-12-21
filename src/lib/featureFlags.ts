@@ -50,6 +50,11 @@ export function useEvaluatedFeatureFlags() {
   return {
     /** True once the server answered; false while loading or failed. */
     loaded: query.isSuccess,
+    /** True when the read failed: verdicts are unknown, still off.
+     *  Lets a consumer say "could not be checked" instead of claiming
+     *  the feature was turned off. */
+    isError: query.isError,
+    error: query.error,
     flags,
     isEnabled: (key: string) => isFlagEnabled(flags, key),
     refetch: () => void query.refetch(),

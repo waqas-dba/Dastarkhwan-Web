@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
+  useHasTenantScope: () => true,
   usePermissions: () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
@@ -43,6 +44,8 @@ const order = () => ({
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { body?: { targetStatus?: number; amount?: number } }) => {
     state.calls.push(path);
+    if (path === "/feature-flags/evaluated")
+      return { tenantId: "t1", environment: "Production", generation: 1, flags: { "printing.enabled": true } };
     if (path === "/orders/o1") return order();
     // Printer MVP: header print actions read branch policy (a read).
     if (path === "/printing/branches/b1/settings")
@@ -108,7 +111,10 @@ describe("guided Finish checklist (UX-018)", () => {
     fireEvent.click(finish); // double-tap does nothing extra
     expect(await screen.findByText(/Order 1001 is finished/)).toBeInTheDocument();
     const writes = state.calls.filter(
-      (c) => c !== "/orders/o1" && c !== "/printing/branches/b1/settings",
+      (c) =>
+        c !== "/orders/o1" &&
+        c !== "/printing/branches/b1/settings" &&
+        c !== "/feature-flags/evaluated",
     );
     expect(writes).toEqual([
       "/orders/o1/fulfillment",

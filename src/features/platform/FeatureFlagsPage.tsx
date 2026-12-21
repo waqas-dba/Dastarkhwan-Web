@@ -609,7 +609,11 @@ function FlagFormDialog({
  *  Engaging needs a reason, and so does releasing it back to any
  *  on-audience (Preview, everyone, or businesses turned on
  *  individually) — the backend transition rule, via reasonRequired.
- *  Both directions confirm first because every business is affected. */
+ *  Both directions confirm first because every business is affected.
+ *  The save omits environments (P1-4): the emergency path never
+ *  round-trips the effective list, so it cannot be refused for an
+ *  empty effective list and releasing restores the stored allowlist
+ *  exactly. The concurrency stamp still rides along. */
 function KillSwitchDialog({
   flag,
   onClose,
@@ -629,7 +633,8 @@ function KillSwitchDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const mut = useMutation({
-    mutationFn: () => updateFeatureFlag(flag.key, { ...form, reason }),
+    mutationFn: () =>
+      updateFeatureFlag(flag.key, { ...form, reason }, { omitEnvironments: true }),
     onSuccess: () =>
       onDone(
         engaging

@@ -7,6 +7,10 @@ import {
   type PaperWidthMm,
 } from "@/features/printing/printerPrefs";
 import {
+  printingFlagMessage,
+  usePrintingFlag,
+} from "@/features/printing/printingFlag";
+import {
   printTestKitchenTicket,
   printTestReceipt,
 } from "@/features/printing/testPrint";
@@ -18,6 +22,13 @@ import {
  * Shown only to people who print (orders.view or kitchen.view —
  * SettingsPage applies that gate). Branch on/off, logo and footer
  * live in the branch Printers tab, not here.
+ *
+ * The `printing.enabled` release flag gates real print documents and
+ * branch printer-settings changes, never this screen: paper width is
+ * a choice on this device and test print is local, so both stay
+ * available (and labelled) while printing is off for the business —
+ * the plain note says so, instead of this screen promising printing
+ * that orders will refuse.
  *
  * Honest limits, in plain words: the browser always opens its print
  * window (no silent printing from a normal page), the printer is
@@ -59,6 +70,11 @@ function WidthChoice({
 
 export function PrintingSection() {
   const { prefs, setPrefs } = usePrinterPrefs();
+  const printingFlag = usePrintingFlag();
+  const flagMessage =
+    printingFlag.state === "off" || printingFlag.state === "error"
+      ? printingFlagMessage(printingFlag.state)
+      : null;
   const [note, setNote] = useState<string | null>(null);
 
   const testPrint = async (kind: "receipt" | "kitchen") => {
@@ -85,6 +101,12 @@ export function PrintingSection() {
         must also match in the printer&apos;s own settings. Every phone or computer used
         for printing needs its own choice here.
       </p>
+      {flagMessage ? (
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          {flagMessage} Paper size and test print on this device still work — test
+          print only checks this device&apos;s printer and never prints a real order.
+        </p>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <WidthChoice
           label="Customer receipt paper"

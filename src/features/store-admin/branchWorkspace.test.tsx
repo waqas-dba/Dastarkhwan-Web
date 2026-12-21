@@ -36,6 +36,7 @@ const fx = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
+  useHasTenantScope: () => true,
   usePermissions: () => ({
     can: (p: string) => fx.perms.includes(p),
     canTenant: (p: string) => fx.tenantPerms.includes(p),
@@ -87,6 +88,8 @@ const branchDto = {
 
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string) => {
+    if (path === "/feature-flags/evaluated")
+      return { tenantId: "t1", environment: "Production", generation: 1, flags: { "printing.enabled": true } };
     if (path === "/store")
       return {
         id: "s1", name: "Shop", slug: "shop", phone: "+923001234567",

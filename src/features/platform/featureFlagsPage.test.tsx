@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "@/lib/api/problem";
 import FeatureFlagsPage from "./FeatureFlagsPage";
-import type { FeatureFlagDto } from "./featureFlags";
+import { updateFlagBody, type FeatureFlagDto, type FeatureFlagForm } from "./featureFlags";
 
 const state = vi.hoisted(() => ({
   perms: new Set<string>(["platform.feature_flags.manage", "tenants.platform"]),
@@ -60,7 +60,7 @@ vi.mock("./pickers", () => ({
 }));
 
 const flag: FeatureFlagDto = {
-  key: "reports.advanced",
+  key: "test.sample_feature",
   name: "Advanced reports",
   description: null,
   owningModule: "Orders",
@@ -108,13 +108,13 @@ beforeEach(() => {
   state.audit.mockResolvedValue([
     {
       id: "a1",
-      featureKey: "reports.advanced",
+      featureKey: "test.sample_feature",
       operation: "feature_flag.created",
       tenantId: null,
       actorId: "33333333-3333-3333-3333-333333333333",
       reason: "pilot release",
       beforeJson: null,
-      afterJson: "{\"key\":\"reports.advanced\"}",
+      afterJson: "{\"key\":\"test.sample_feature\"}",
       occurredAtUtc: "2026-12-20T00:00:00Z",
     },
   ]);
@@ -129,7 +129,7 @@ describe("feature flags page (VER-02)", () => {
     expect(screen.getAllByText(/1 turned on · 0 turned off/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Plan feature needed: Advanced reports/).length).toBeGreaterThan(0);
     // System identifier and application area stay out of the list.
-    expect(screen.queryByText("reports.advanced")).toBeNull();
+    expect(screen.queryByText("test.sample_feature")).toBeNull();
     expect(screen.queryByText("Orders")).toBeNull();
   });
 
@@ -173,10 +173,18 @@ describe("feature flags page (VER-02)", () => {
     expect((engage as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(engage);
     await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
-    const [key, form] = state.update.mock.calls[0] as [string, { killSwitch: boolean; reason: string }];
-    expect(key).toBe("reports.advanced");
+    const [key, form, opts] = state.update.mock.calls[0] as [
+      string,
+      { killSwitch: boolean; reason: string; concurrencyStamp: string },
+      { omitEnvironments?: boolean },
+    ];
+    expect(key).toBe("test.sample_feature");
     expect(form.killSwitch).toBe(true);
     expect(form.reason).toBe("Totals are wrong");
+    expect(form.concurrencyStamp).toBe("stamp-1");
+    // P1-4: the emergency path never round-trips environments, so the
+    // stored allowlist is preserved exactly for the later release.
+    expect(opts).toEqual({ omitEnvironments: true });
     expect(await screen.findByText(/Emergency stop engaged for Advanced reports/)).toBeTruthy();
   });
 
@@ -197,7 +205,7 @@ describe("feature flags page (VER-02)", () => {
     fireEvent.click(save);
     await waitFor(() =>
       expect(state.setOverride).toHaveBeenCalledWith(
-        "reports.advanced",
+        "test.sample_feature",
         "22222222-2222-2222-2222-222222222222",
         0,
         "Pilot shop",
@@ -233,7 +241,7 @@ describe("feature flags page (VER-02)", () => {
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(state.removeOverride).toHaveBeenCalledWith(
-        "reports.advanced",
+        "test.sample_feature",
         "11111111-1111-1111-1111-111111111111",
         "Exclusion over",
       ),
@@ -251,7 +259,7 @@ describe("feature flags page (VER-02)", () => {
     const summary = screen.getByText("Technical details");
     const details = summary.closest("details");
     expect(details?.open).toBe(false);
-    expect(details?.textContent).toContain("reports.advanced");
+    expect(details?.textContent).toContain("test.sample_feature");
     expect(screen.getAllByText("Advanced reports").length).toBeGreaterThan(1);
   });
 
@@ -274,7 +282,7 @@ describe("feature flags page (VER-02)", () => {
     // Key/module only behind the closed technical-details disclosure.
     const tech = screen.getByText("Technical details").closest("details");
     expect(tech?.open).toBe(false);
-    expect(tech?.textContent).toContain("reports.advanced");
+    expect(tech?.textContent).toContain("test.sample_feature");
     expect(tech?.textContent).toContain("Orders");
     // Environments sit behind More settings, closed at first.
     const more = screen.getByText("More settings").closest("details");
@@ -300,7 +308,7 @@ describe("feature flags page (VER-02)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
     const [key, form] = state.update.mock.calls[0] as [string, Record<string, unknown>];
-    expect(key).toBe("reports.advanced");
+    expect(key).toBe("test.sample_feature");
     expect(form).toMatchObject({
       audience: "everyone",
       lifecycle: 3, // Released
@@ -334,6 +342,42 @@ describe("feature flags page (VER-02)", () => {
     await waitFor(() => expect(state.list.mock.calls.length).toBeGreaterThan(listCalls));
   });
 
+  it("routine Nobody save with an empty effective list is not blocked and omits environments on the wire", async () => {
+    // Registry shrink: the stored allowlist is wider than what can
+    // evaluate now, and the effective seed is empty. Engaging the
+    // stop via Nobody in the settings dialog must still save, and
+    // the wire body must omit environments so the stored allowlist
+    // is preserved exactly for the later release.
+    state.list.mockResolvedValue([
+      {
+        ...flag,
+        environments: ["Production", "Staging"],
+        effectiveEnvironments: [],
+        supportedEnvironments: ["Production"],
+      },
+    ]);
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Nobody/ }));
+    expect(screen.getByText(/After saving: nobody gets this feature — the emergency stop is on/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Totals are wrong" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [key, form] = state.update.mock.calls[0] as [string, FeatureFlagForm];
+    expect(key).toBe("test.sample_feature");
+    expect(form).toMatchObject({ audience: "nobody", killSwitch: true, environments: [] });
+    expect(updateFlagBody(form)).not.toHaveProperty("environments");
+    expect(updateFlagBody(form)).toMatchObject({
+      killSwitch: true,
+      reason: "Totals are wrong",
+      concurrencyStamp: "stamp-1",
+    });
+    expect(await screen.findByText(/Settings saved for Advanced reports/)).toBeTruthy();
+  });
+
   it("releasing a stop back to everyone requires a reason", async () => {
     state.list.mockResolvedValue([
       { ...flag, lifecycle: 3, defaultEnabled: true, killSwitch: true },
@@ -349,10 +393,16 @@ describe("feature flags page (VER-02)", () => {
     expect((release as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(release);
     await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
-    const [, form] = state.update.mock.calls[0] as [string, { killSwitch: boolean; reason: string; concurrencyStamp: string }];
+    const [, form, opts] = state.update.mock.calls[0] as [
+      string,
+      { killSwitch: boolean; reason: string; concurrencyStamp: string },
+      { omitEnvironments?: boolean },
+    ];
     expect(form.killSwitch).toBe(false);
     expect(form.reason).toBe("Totals fixed");
     expect(form.concurrencyStamp).toBe("stamp-1");
+    // P1-4: release also omits environments (stored list preserved).
+    expect(opts).toEqual({ omitEnvironments: true });
     expect(await screen.findByText(/Emergency stop released for Advanced reports/)).toBeTruthy();
   });
 
@@ -401,8 +451,17 @@ describe("feature flags page (VER-02)", () => {
     expect(screen.queryByLabelText(/Reason \(required/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
-    const [, form] = state.update.mock.calls[0] as [string, Record<string, unknown>];
+    const [, form, opts] = state.update.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+      { omitEnvironments?: boolean } | undefined,
+    ];
     expect(form).toMatchObject({ lifecycle: 3, defaultEnabled: false, killSwitch: false, reason: "" });
+    // Routine Preview save keeps the existing contract: the chosen
+    // environments ride along (only a Nobody save engaging the stop
+    // with the seeded list untouched omits them on the wire).
+    expect(form.environments).toEqual(["Production"]);
+    expect(opts?.omitEnvironments).not.toBe(true);
   });
 
   it("releasing a stop back to Preview requires a reason", async () => {

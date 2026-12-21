@@ -16,6 +16,7 @@ import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
 import { PRINT_POLICY_DEGRADED_NOTE, printingApi, useBranchPrintPolicy } from "@/features/printing/api";
+import { printingFlagMessage, usePrintingFlag } from "@/features/printing/printingFlag";
 import { usePrinterPrefs } from "@/features/printing/printerPrefs";
 import { printReceiptDocument } from "@/features/printing/receiptHtml";
 import { PrintWindowUnavailableError } from "@/features/printing/printDocument";
@@ -44,6 +45,10 @@ export default function ReceiptPage() {
   const branchId = receipt.data?.branchId ?? "";
   const canPrint = !!branchId && canInBranch(PERM.ordersView, branchId);
   const printPolicy = useBranchPrintPolicy(branchId, canPrint);
+  // printing.enabled release flag, ANDed with permission + branch
+  // policy: the bill itself always shows; only the print document
+  // action is gated (server re-checks on the document read).
+  const printingFlag = usePrintingFlag();
   const { prefs } = usePrinterPrefs();
   const [printBusy, setPrintBusy] = useState(false);
   const [printErr, setPrintErr] = useState<string | null>(null);
@@ -53,15 +58,23 @@ export default function ReceiptPage() {
   const r = receipt.data;
   const discountKind = enumName(r.discountType, DISCOUNT_TYPE);
   const showPrintBill =
-    canPrint && !printPolicy.isLoading && printPolicy.settings.receiptPrintingEnabled;
+    canPrint &&
+    !printPolicy.isLoading &&
+    printingFlag.state !== "loading" &&
+    printPolicy.settings.receiptPrintingEnabled;
+  const flagOff = !printingFlag.enabled;
+  const flagMessage = printingFlagMessage(printingFlag.state);
   const doPrint = async () => {
-    if (printBusy) return;
+    if (printBusy || flagOff) return;
     setPrintBusy(true);
     setPrintErr(null);
     try {
       const doc = await printingApi.getReceiptDocument(id);
       await printReceiptDocument(doc, prefs.receiptWidthMm);
     } catch (e) {
+      // A kill landing after load refuses here in plain words;
+      // re-read the verdict so the button state catches up.
+      if (!(e instanceof PrintWindowUnavailableError)) printingFlag.refetch();
       setPrintErr(
         e instanceof PrintWindowUnavailableError
           ? "The print window could not be opened. Nothing was printed — please try again."
@@ -77,13 +90,15 @@ export default function ReceiptPage() {
         <Link to={`/app/orders/${id}`} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
           <ArrowLeft className="h-5 w-5" aria-hidden /> Back to order
         </Link>
-        {/* Hidden while the branch print policy loads — same
-            convention as order detail (review F-4a): no disabled
-            placeholder for an action that may not exist. */}
+        {/* Hidden while the branch print policy or the printing flag
+            verdict loads — same convention as order detail (review
+            F-4a): no disabled placeholder for an action that may not
+            exist. Flag off / unchecked: disabled with the reason
+            below, never a dead click. */}
         {showPrintBill ? (
           <Button
             className="min-h-touch lg:min-h-control"
-            disabled={printBusy}
+            disabled={printBusy || flagOff}
             onClick={() => void doPrint()}
           >
             <Printer className="h-5 w-5" aria-hidden />
@@ -91,7 +106,12 @@ export default function ReceiptPage() {
           </Button>
         ) : null}
       </div>
-      {printPolicy.degraded && canPrint ? (
+      {showPrintBill && flagOff && flagMessage ? (
+        <p className="no-print mb-3 text-sm text-muted" role="note">
+          {flagMessage}
+        </p>
+      ) : null}
+      {printPolicy.degraded && canPrint && !flagOff ? (
         <p className="no-print mb-3 text-sm text-muted" role="note">
           {PRINT_POLICY_DEGRADED_NOTE}
         </p>

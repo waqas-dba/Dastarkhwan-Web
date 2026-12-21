@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Clock } from "lucide-react";
+import { Clock, MessageCircle, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -10,7 +10,8 @@ import {
   type StorefrontConfig,
   type StorefrontSectionKey,
 } from "@/features/storefront-theme/theme";
-import { formatIntervalTime, OpenDot, ShopLogo, statusLineOf, todayHoursLabel, upcomingSpecialLabel } from "./shopInfo";
+import { branchLabel, formatIntervalTime, OpenDot, ShopLogo, statusLineOf, telHref, todayHoursLabel, upcomingSpecialLabel } from "./shopInfo";
+import { whatsAppContactLink } from "@/lib/whatsapp";
 import { weeklyHoursOf } from "./orderType";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
@@ -85,36 +86,150 @@ export function journeyHeaderStyle(
   };
 }
 
-/** Compact shared footer. Store facts stay in the selected-location control
- * and hero; Contact remains reachable without repeating details on the menu. */
-export function ShopFooter({ profile }: { profile: StoreProfile | null | undefined }) {
+/**
+ * Compact shared footer (all five shop surfaces). Identity + shop
+ * information links always; branch facts only where the page already
+ * knows the branch — menu/info pass the customer's saved branch
+ * (labelled "Your branch"), checkout/order-status pass the order's
+ * branch and table passes the table's branch (named only, never
+ * "Your branch", never a guessed main branch). No branch = identity,
+ * links and © only. No new query: the profile is already loaded on
+ * every consumer.
+ *
+ * Legal links are this SHOP's own published policies only (owner
+ * hybrid ruling 2026-12-21, checkpoint wins): "Privacy" and
+ * "Ordering Terms" appear only when the shop has published that
+ * policy (profile flags), linking the shop policy pages — an
+ * unpublished policy is never linked, and the platform's legal
+ * pages are not re-added here. "Powered by Dastarkhwan" stays
+ * unconditional plain text.
+ */
+export function ShopFooter({
+  profile,
+  branch,
+  branchLabelKind = "name",
+}: {
+  profile: StoreProfile | null | undefined;
+  branch?: PublicBranch | null;
+  branchLabelKind?: "your" | "name";
+}) {
   if (!profile) return null;
-  const linkClass = "inline-flex min-h-touch items-center rounded-control px-2 text-sm font-bold underline-offset-4 hover:underline";
+  const config = shopLookOf(profile);
+  const linkClass =
+    "inline-flex min-h-touch items-center rounded-control px-0.5 text-[13px] font-bold underline-offset-4 hover:underline sm:text-sm lg:min-h-10";
+  const status = branch ? statusLineOf(branch) : null;
+  // Branch-own numbers preferred, shop fallback labelled as the
+  // shop's in the aria-label (mirroring the branch rows; visible text
+  // stays "Call"/"WhatsApp" for packing and starts the accessible
+  // name). An undialable/unusable branch number falls back too.
+  const branchPhone = branch && telHref(branch.phone) ? branch.phone : null;
+  const callPhone = branch ? (branchPhone ?? profile.phone ?? null) : null;
+  const callHref = telHref(callPhone);
+  const branchWhatsApp =
+    branch && whatsAppContactLink(branch.whatsAppNumber) ? branch.whatsAppNumber : null;
+  const whatsAppNumber = branch ? (branchWhatsApp ?? profile.whatsAppNumber ?? null) : null;
+  const whatsAppHref = whatsAppContactLink(whatsAppNumber);
+  // Compact packing (QA P2-2): identity + branch facts flow as one
+  // text block that wraps in ~2 lines on a phone; the information
+  // links and branch actions then pack into shared wrapping rows
+  // (nav/actions wrappers are display:contents so their items pack
+  // together instead of stacking as blocks), then the © line —
+  // instead of seven stacked rows. Every interactive target stays
+  // >=44px up to 1023px (40px floor at lg). The footer hours trigger
+  // is labelled "Hours" (clock icon + word) to fit the packed row;
+  // hero/branch rows keep "Opening hours".
   return (
     <footer className="sf-shop-footer mt-6">
-      <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-        <div className="flex min-w-0 items-center gap-2">
-          <ShopLogo logoUrl={profile.logoUrl} name={profile.name} className="h-8 w-8 shrink-0 rounded-card object-cover ring-1 ring-white/20" fallbackClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-card bg-white/15 text-sm font-extrabold" />
-          <p className="truncate text-sm font-extrabold">{profile.name}</p>
-        </div>
-        <nav className="flex flex-wrap items-center gap-x-1" aria-label="Shop information">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-0.5 px-2 py-1.5 sm:px-7 sm:py-2">
+        <p className="min-w-0 flex-1 basis-full py-0.5 text-sm leading-snug sm:basis-56">
+          <ShopLogo logoUrl={profile.logoUrl} name={profile.name} className="me-2 inline-block h-6 w-6 rounded-card object-cover align-middle ring-1 ring-white/20" fallbackClassName="me-2 inline-flex h-6 w-6 items-center justify-center rounded-card bg-white/15 align-middle text-xs font-extrabold" />
+          <span className="font-extrabold">{profile.name}</span>
+          {branch ? (
+            <>
+              {" · "}
+              <span className="font-bold">
+                {branchLabelKind === "your" ? `Your branch: ${branchLabel(branch)}` : branchLabel(branch)}
+              </span>
+              {status ? (
+                <span className="text-white/90">
+                  {" · "}
+                  {branch.availability ? (
+                    <span className="me-1.5 inline-block align-middle">
+                      <OpenDot open={branch.availability.isOpen} />
+                    </span>
+                  ) : null}
+                  {status}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </p>
+        <nav className="contents" aria-label="Shop information">
           <Link to={`/s/${profile.slug}/contact`} className={linkClass}>Contact</Link>
-          {profile.hasPublishedPrivacyPolicy ? <Link to={`/s/${profile.slug}/privacy`} className={linkClass}>Privacy</Link> : null}
-          {profile.hasPublishedOrderingTerms ? <Link to={`/s/${profile.slug}/ordering-terms`} className={linkClass}>Ordering Terms</Link> : null}
+          <Link to={`/s/${profile.slug}/branches`} className={linkClass}>Branches</Link>
+          {profile.hasPublishedPrivacyPolicy ? (
+            <Link to={`/s/${profile.slug}/privacy`} className={linkClass}>Privacy</Link>
+          ) : null}
+          {profile.hasPublishedOrderingTerms ? (
+            <Link to={`/s/${profile.slug}/ordering-terms`} className={linkClass}>Ordering Terms</Link>
+          ) : null}
         </nav>
-        <p className="text-xs text-white/85">© {new Date().getFullYear()} {profile.name} · Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
+        {branch ? (
+          <div className="contents">
+            {config.showHours ? (
+              <ViewHoursButton
+                branch={branch}
+                icon
+                label="Hours"
+                className="inline-flex min-h-touch items-center gap-1 rounded-control px-0.5 text-[13px] font-bold text-white/90 underline-offset-4 hover:text-white hover:underline sm:text-sm lg:min-h-10"
+              />
+            ) : null}
+            {callHref && callPhone ? (
+              <a
+                href={callHref}
+                aria-label={branchPhone ? `Call ${callPhone}` : `Call the shop ${callPhone}`}
+                className={linkClass}
+              >
+                <Phone className="me-1 h-4 w-4" aria-hidden />
+                Call
+              </a>
+            ) : null}
+            {whatsAppHref && whatsAppNumber ? (
+              <a
+                href={whatsAppHref}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={
+                  branchWhatsApp
+                    ? `WhatsApp ${whatsAppNumber}`
+                    : `WhatsApp the shop ${whatsAppNumber}`
+                }
+                className={linkClass}
+              >
+                <MessageCircle className="me-1 h-4 w-4" aria-hidden />
+                WhatsApp
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+        <p className="w-full py-0.5 text-xs leading-tight text-white/85">© {new Date().getFullYear()} {profile.name} · Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
       </div>
     </footer>
   );
 }
 
-/** Journey pages (checkout / status / table) use the same one footer. */
+/** Journey pages (checkout / status / table) use the same one footer,
+ *  passing their own branch (order branch / table branch, name only). */
 export function ShopJourneyFooter({
   profile,
+  branch,
+  branchLabelKind,
 }: {
   profile: StoreProfile | null | undefined;
+  branch?: PublicBranch | null;
+  branchLabelKind?: "your" | "name";
 }) {
-  return <ShopFooter profile={profile} />;
+  return <ShopFooter profile={profile} branch={branch} branchLabelKind={branchLabelKind} />;
 }
 
 function SectionCard({
@@ -213,10 +328,18 @@ export function ViewHoursButton({
   branch,
   className,
   label = "Opening hours",
+  icon = false,
+  ariaLabel,
 }: {
   branch: PublicBranch;
   className?: string;
   label?: string;
+  /** Accessible name when several triggers share a page (branch
+   *  rows); must start with the visible label. */
+  ariaLabel?: string;
+  /** Clock icon before the word (footer / info rows; hero keeps its
+   *  locked word-only trigger). */
+  icon?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -228,6 +351,7 @@ export function ViewHoursButton({
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
+        aria-label={ariaLabel}
         className={className}
         onClick={() => {
           const root = triggerRef.current?.closest(".sf-root");
@@ -235,6 +359,7 @@ export function ViewHoursButton({
           setOpen(true);
         }}
       >
+        {icon ? <Clock className="h-4 w-4 shrink-0" aria-hidden /> : null}
         {label}
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Opening Hours" size="sm" compact mobileSheet portalTarget={portalTarget}>
