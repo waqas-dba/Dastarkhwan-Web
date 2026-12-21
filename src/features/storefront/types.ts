@@ -401,6 +401,28 @@ export interface TableContext {
   timezone?: string | null;
   /** Composed dine-in verdict (legs collapsed server-side). */
   dineInAvailable?: boolean | null;
+  /** Table/QR terms consent: the shop's published Ordering Terms
+   *  state at validate time. Absent on older backends = nothing
+   *  published (no consent block, order sends false/null). The
+   *  version/hash identify exactly what the guest must agree to;
+   *  a hash change on a later validate poll resets consent. */
+  hasPublishedOrderingTerms?: boolean;
+  orderingTermsVersion?: number | null;
+  orderingTermsContentSha256?: string | null;
+  /** Published Privacy Policy exists (link only then — checkout
+   *  parity); absent/false = plain not-published words. */
+  hasPublishedPrivacyPolicy?: boolean;
+}
+
+/** One published customer policy read by QR token alone
+ *  (POST /qr/table/policy) — the store may not be public, so the
+ *  slug policy route cannot be used from the table page. */
+export interface TablePolicy {
+  kind: "terms" | "privacy";
+  version: number;
+  content: string;
+  contentSha256: string;
+  publishedAtUtc: string;
 }
 
 export interface TableBillOrder {

@@ -28,6 +28,7 @@ import {
   getProfile,
   getTableBill,
   getTableMenu,
+  getTablePolicy,
   placeTableOrder,
   validateTable,
   type TableLocationStatus,
@@ -550,6 +551,15 @@ export default function TablePage() {
   const [guestPhoneError, setGuestPhoneError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
   const [search, setSearch] = useState("");
+  // Ordering Terms consent (checkout parity): only when the shop
+  // has published terms (validate says so). The tick is bound to
+  // the exact content hash the guest read — a hash change on a
+  // validate poll, or a terms refusal at send, unticks it and the
+  // guest agrees again to the new version. Unpublished = no block
+  // and the order sends false/null, exactly like checkout.
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [consentNote, setConsentNote] = useState<string | null>(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   useEffect(() => {
     if (!token || tokenClearedRef.current) return;
     try {
@@ -690,6 +700,65 @@ export default function TablePage() {
     return () => { document.title = previous; };
   }, [shopNameForTitle]);
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
+
+  // Published Ordering Terms content, read by QR token alone (the
+  // store may not be public — never the slug policy route). The
+  // validate hash is part of the key: when a poll sees new terms,
+  // the new content is fetched and consent below resets, so the
+  // guest can never agree to words they have not been shown.
+  const termsPublished = ctx?.hasPublishedOrderingTerms === true;
+  const privacyPublished = ctx?.hasPublishedPrivacyPolicy === true;
+  const termsSha = ctx?.orderingTermsContentSha256 ?? null;
+  const termsQuery = useQuery({
+    queryKey: ["public", "table-policy", token, "terms", termsSha],
+    queryFn: () => getTablePolicy(token, "terms"),
+    enabled: !!ctx && termsPublished,
+    retry: 0,
+  });
+  // Privacy Policy content is fetched only when the guest opens
+  // it; a failure there never blocks the order (checkout parity —
+  // only the terms agreement gates sending).
+  const privacyQuery = useQuery({
+    queryKey: ["public", "table-policy", token, "privacy"],
+    queryFn: () => getTablePolicy(token, "privacy"),
+    enabled: !!ctx && privacyPublished && privacyOpen,
+    retry: 0,
+  });
+  // Consent resets whenever the published terms hash changes
+  // (validate poll) — including first sight, so a tick can never
+  // carry over to different words. A mid-visit change also drops
+  // the idempotency key: the next send is a new attempt content.
+  const seenTermsShaRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!ctx) return;
+    const previous = seenTermsShaRef.current;
+    seenTermsShaRef.current = termsSha;
+    if (previous === termsSha) return;
+    setTermsAccepted(false);
+    if (previous !== undefined && previous !== null && termsSha !== null) {
+      idem.current = null;
+      setConsentNote(
+        "The shop updated its Ordering Terms. Please read the new version and agree before sending your order. Your food list is saved.",
+      );
+    }
+  }, [ctx, termsSha]);
+  // The terms on screen must be the terms validate named: content
+  // whose hash differs from the validate hash is stale (the shop
+  // republished between the two reads) and never sendable.
+  const termsStale =
+    termsPublished &&
+    !!termsQuery.data &&
+    termsSha !== null &&
+    termsQuery.data.contentSha256 !== termsSha;
+  const consentBlockedReason = !termsPublished
+    ? null
+    : termsQuery.isError || termsStale
+      ? "We could not load this shop’s Ordering Terms. Please try again before sending your order."
+      : !termsQuery.data
+        ? "Loading this shop’s Ordering Terms…"
+        : !termsAccepted
+          ? "Please agree to this shop’s Ordering Terms before sending your order."
+          : null;
 
   // Dine-in menu for this table's branch, addressed by the QR token
   // alone (POST /qr/table/menu) — branch assignment, branch
@@ -1011,6 +1080,14 @@ export default function TablePage() {
         // so that payload carries no location fields at all).
         location: pendingLocation.current.location,
         locationStatus: pendingLocation.current.locationStatus,
+        // Consent snapshot, always explicit: the hash of the exact
+        // terms shown in the drawer when published (send is blocked
+        // until loaded + ticked, so this is never a blind agree),
+        // false/null when the shop has published no terms.
+        acceptOrderingTerms: termsPublished ? termsAccepted : false,
+        acceptedTermsContentSha256: termsPublished
+          ? (termsQuery.data?.contentSha256 ?? termsSha)
+          : null,
       });
     },
     onSuccess: async (res) => {
@@ -1096,7 +1173,29 @@ export default function TablePage() {
       waWindowRef.current = { attempted: false, win: null };
       // S-5: only the collapsed not-found means "table not open / bill
       // asked"; validation, price and selection errors say what they are.
-      if (err instanceof ApiProblem && err.code === "orders.price_changed") {
+      if (
+        err instanceof ApiProblem &&
+        (err.code === "orders.terms_changed" ||
+          err.code === "orders.terms_acceptance_required")
+      ) {
+        // Terms moved (409) or the agreement was missing (400):
+        // nothing was sent, the cart is exactly as left. Untick,
+        // drop the idempotency key (new attempt content, like a
+        // price change), and refetch validate + terms so the guest
+        // reads and agrees to the current version before resending.
+        idem.current = null;
+        setTermsAccepted(false);
+        const words =
+          err.code === "orders.terms_changed"
+            ? "The shop updated its Ordering Terms. Please read the new version and agree before sending your order. Your food list is saved."
+            : "Please agree to this shop’s Ordering Terms before sending your order. Your food list is saved.";
+        setConsentNote(words);
+        setSendError(words);
+        void (async () => {
+          await tableQuery.refetch();
+          await termsQuery.refetch();
+        })();
+      } else if (err instanceof ApiProblem && err.code === "orders.price_changed") {
         // Prices moved since the menu was read: refetch menu + rates,
         // reprice the guest's lines from the fresh menu, and let them
         // check the new total before sending again — never resubmit the
@@ -1234,7 +1333,9 @@ export default function TablePage() {
       ? unavailable.some((l) => finishedCodes.has(l.orderCode))
         ? `Finished — please remove ${unavailable.map((l) => l.name).join(", ")} from your order.`
         : `Please remove ${unavailable.map((l) => l.name).join(", ")} — not on the menu now.`
-      : null;
+      : // Consent gate last: published terms must be loaded, current
+        // and ticked — never a blind send (checkout parity).
+        consentBlockedReason;
 
   // E-14: Change actually edits, over the drawer (scroll/category
   // preserved, focus returns to Change). Saving replaces that one
@@ -2177,6 +2278,115 @@ export default function TablePage() {
               : sendBlockedReason
         }
         onCheckout={startSend}
+        footer={
+          termsPublished ? (
+            // Ordering Terms consent beside the send action
+            // (checkout parity): readable terms with version, the
+            // agree tick, and the Privacy Policy only when the shop
+            // published one — otherwise the plain honest state.
+            // Content comes by QR token, never the slug route.
+            <div className="rounded-card border border-line bg-surface px-3 py-2">
+              {termsQuery.data && !termsStale ? (
+                <>
+                  <details className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
+                    <summary className="flex min-h-touch cursor-pointer items-center py-2 text-sm font-bold text-ink">
+                      Read this shop’s Ordering Terms (version {termsQuery.data.version})
+                    </summary>
+                    <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">
+                      {termsQuery.data.content}
+                    </div>
+                  </details>
+                  {consentNote ? (
+                    <p role="alert" className="mb-2 rounded-card bg-warning/10 px-3 py-2 text-sm font-semibold text-ink">
+                      {consentNote}
+                    </p>
+                  ) : null}
+                  <label
+                    htmlFor="accept-table-ordering-terms"
+                    className="flex min-h-touch cursor-pointer items-center gap-3 text-sm text-ink"
+                  >
+                    <input
+                      id="accept-table-ordering-terms"
+                      type="checkbox"
+                      checked={termsAccepted}
+                      onChange={(event) => {
+                        setTermsAccepted(event.target.checked);
+                        if (event.target.checked) setConsentNote(null);
+                      }}
+                      className="h-6 w-6 shrink-0 accent-[var(--sf-primary,#145A46)]"
+                    />
+                    <span>I agree to this shop’s Ordering Terms.</span>
+                  </label>
+                  {privacyPublished ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-expanded={privacyOpen}
+                        onClick={() => setPrivacyOpen((open) => !open)}
+                        className="inline-flex min-h-touch items-center text-sm font-bold text-brand-deep underline"
+                      >
+                        Privacy Policy
+                      </button>
+                      {privacyOpen ? (
+                        <div className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
+                          {privacyQuery.data ? (
+                            <>
+                              <p className="py-1 text-sm font-bold text-ink">
+                                Privacy Policy (version {privacyQuery.data.version})
+                              </p>
+                              <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">
+                                {privacyQuery.data.content}
+                              </div>
+                            </>
+                          ) : privacyQuery.isError ? (
+                            <p role="alert" className="text-sm text-ink">
+                              We could not load the shop’s Privacy Policy.
+                              <button
+                                type="button"
+                                onClick={() => void privacyQuery.refetch()}
+                                className="ms-2 inline-flex min-h-touch items-center font-bold text-brand-deep underline"
+                              >
+                                Try again
+                              </button>
+                            </p>
+                          ) : (
+                            <p role="status" className="py-2 text-sm text-ink">
+                              Loading the shop’s Privacy Policy…
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="flex min-h-touch items-center text-sm text-muted">
+                      This shop has not published a Privacy Policy.
+                    </p>
+                  )}
+                </>
+              ) : termsQuery.isError || termsStale ? (
+                <p role="alert" className="text-sm text-ink">
+                  We could not load the shop’s Ordering Terms.
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void (async () => {
+                        await tableQuery.refetch();
+                        await termsQuery.refetch();
+                      })()
+                    }
+                    className="ms-2 inline-flex min-h-touch items-center font-bold text-brand-deep underline"
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : (
+                <p role="status" className="flex min-h-touch items-center text-sm text-ink">
+                  Loading this shop’s Ordering Terms…
+                </p>
+              )}
+            </div>
+          ) : null
+        }
       />
 
       {/* Dine-in location verification: explain first, ask only from

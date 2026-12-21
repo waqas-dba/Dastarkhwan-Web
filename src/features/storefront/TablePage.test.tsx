@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TablePage from "./TablePage";
@@ -22,6 +22,13 @@ const fx = vi.hoisted(() => ({
   validateCalls: 0,
   validateBodies: [] as Record<string, unknown>[] ,
   billPayloads: [] as unknown[],
+  termsPublished: false,
+  privacyPublished: false,
+  termsVersion: 2,
+  termsSha: "terms-sha-2",
+  termsContent: "Please check your order when it arrives.",
+  policyErrors: [] as number[],
+  policyBodies: [] as Record<string, unknown>[],
   isOpen: true as boolean | null,
   nextOpeningUtc: null as string | null,
   dineInAvailable: true as boolean | null,
@@ -58,6 +65,10 @@ vi.mock("@/lib/api/client", () => ({
         nextOpeningUtc: fx.nextOpeningUtc,
         timezone: "Asia/Karachi",
         dineInAvailable: fx.dineInAvailable,
+        hasPublishedOrderingTerms: fx.termsPublished,
+        orderingTermsVersion: fx.termsPublished ? fx.termsVersion : null,
+        orderingTermsContentSha256: fx.termsPublished ? fx.termsSha : null,
+        hasPublishedPrivacyPolicy: fx.privacyPublished,
       };
     }
     if (path === "/s/shop") {
@@ -92,12 +103,46 @@ vi.mock("@/lib/api/client", () => ({
         ],
       };
     }
+    if (path === "/qr/table/policy") {
+      const body = (opts?.body ?? {}) as Record<string, unknown>;
+      fx.policyBodies.push(body);
+      const status = fx.policyErrors.shift();
+      if (status) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(status, "http.500", "nope");
+      }
+      if (body.kind === "privacy") {
+        if (!fx.privacyPublished) {
+          const { ApiProblem } = await import("@/lib/api/problem");
+          throw new ApiProblem(404, "store.qr_invalid", "nope");
+        }
+        return {
+          kind: "privacy", version: 1,
+          content: "We use your phone number only to handle your order.",
+          contentSha256: "privacy-sha-1",
+          publishedAtUtc: "2026-12-20T08:00:00Z",
+        };
+      }
+      if (!fx.termsPublished) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(404, "store.qr_invalid", "nope");
+      }
+      return {
+        kind: "terms", version: fx.termsVersion, content: fx.termsContent,
+        contentSha256: fx.termsSha,
+        publishedAtUtc: "2026-12-20T08:00:00Z",
+      };
+    }
     if (path === "/qr/table/orders") {
       fx.orderAttempts += 1;
       const code = fx.orderErrorCodes.shift();
       if (code) {
         const { ApiProblem } = await import("@/lib/api/problem");
-        throw new ApiProblem(422, code, "nope");
+        throw new ApiProblem(
+          code === "orders.terms_changed" ? 409
+            : code === "orders.terms_acceptance_required" ? 400 : 422,
+          code, "nope",
+        );
       }
       fx.orderPosts.push(opts?.body as Record<string, unknown>);
       return { orderNumber: "DK-T-1", status: 0, accessToken: "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9" };
@@ -187,6 +232,13 @@ beforeEach(() => {
   fx.validateCalls = 0;
   fx.validateBodies = [];
   fx.billPayloads = [];
+  fx.termsPublished = false;
+  fx.privacyPublished = false;
+  fx.termsVersion = 2;
+  fx.termsSha = "terms-sha-2";
+  fx.termsContent = "Please check your order when it arrives.";
+  fx.policyErrors = [];
+  fx.policyBodies = [];
   fx.isOpen = true;
   fx.nextOpeningUtc = null;
   fx.dineInAvailable = true;
@@ -1415,6 +1467,190 @@ describe("Q-06 token re-storage (review)", () => {
       expect(fx.validateCalls).toBeGreaterThan(callsBefore);
       expectAllCopiesGone();
       expect(screen.getByRole("link", { name: /Call 03001234567/i })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("table Ordering Terms consent (checkout parity)", () => {
+  const agreeBox = () =>
+    document.querySelector("#accept-table-ordering-terms") as HTMLInputElement;
+  const sendButton = () =>
+    within(screen.getByRole("dialog")).getByRole("button", { name: /^Send order/ });
+
+  it("published terms + privacy: readable terms gate Send, tick sends the hash, privacy opens inline by token", async () => {
+    fx.termsPublished = true;
+    fx.privacyPublished = true;
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    expect(
+      await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/),
+    ).toBeTruthy();
+    expect(drawer.getByText(/Please check your order when it arrives/)).toBeTruthy();
+    // Terms content came by QR token, never the slug policy route.
+    expect(fx.policyBodies).toContainEqual({ token: "secret-token", kind: "terms" });
+    expect(agreeBox().checked).toBe(false);
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      drawer.getByText("Please agree to this shop’s Ordering Terms before sending your order."),
+    ).toBeTruthy();
+    // Published Privacy Policy opens its fetched content inline.
+    fireEvent.click(drawer.getByRole("button", { name: "Privacy Policy" }));
+    expect(
+      await drawer.findByText(/We use your phone number only to handle your order/),
+    ).toBeTruthy();
+    expect(fx.policyBodies).toContainEqual({ token: "secret-token", kind: "privacy" });
+    expect(agreeBox().checked).toBe(false); // opening privacy never ticks consent
+
+    fireEvent.click(agreeBox());
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts).toHaveLength(1);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-2",
+    });
+  });
+
+  it("published terms, unpublished privacy: plain not-published words, no privacy action", async () => {
+    fx.termsPublished = true;
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    expect(
+      await drawer.findByText("This shop has not published a Privacy Policy."),
+    ).toBeTruthy();
+    expect(drawer.queryByRole("button", { name: "Privacy Policy" })).toBeNull();
+    fireEvent.click(agreeBox());
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-2",
+    });
+  });
+
+  it("unpublished terms: no consent block, Send live, payload false/null", async () => {
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    expect(agreeBox()).toBeNull();
+    expect(screen.queryByText(/Ordering Terms/)).toBeNull();
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
+    });
+    expect(fx.policyBodies).toHaveLength(0);
+  });
+
+  it("terms load failure: Send stays disabled with plain reason, Try again recovers", async () => {
+    fx.termsPublished = true;
+    fx.policyErrors = [500];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    expect(await drawer.findByText(/We could not load the shop’s Ordering Terms/)).toBeTruthy();
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      drawer.getByText(
+        "We could not load this shop’s Ordering Terms. Please try again before sending your order.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(drawer.getByRole("button", { name: "Try again" }));
+    expect(
+      await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/),
+    ).toBeTruthy();
+    expect(agreeBox().checked).toBe(false);
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(agreeBox());
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("terms_changed 409: unticks, refetches new terms, cart kept, re-agree sends new hash", async () => {
+    fx.termsPublished = true;
+    fx.orderErrorCodes = ["orders.terms_changed"];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/);
+    fireEvent.click(agreeBox());
+    // The shop republishes before the send lands.
+    fx.termsVersion = 3;
+    fx.termsSha = "terms-sha-3";
+    fx.termsContent = "New terms: please pay at the counter.";
+    fireEvent.click(sendButton());
+    expect(
+      await drawer.findByText(/The shop updated its Ordering Terms\. Please read the new version/),
+    ).toBeTruthy();
+    expect(
+      await drawer.findByText(/Read this shop’s Ordering Terms \(version 3\)/),
+    ).toBeTruthy();
+    expect(drawer.getByText(/New terms: please pay at the counter/)).toBeTruthy();
+    expect(agreeBox().checked).toBe(false);
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+    // Cart kept exactly as left.
+    expect(drawer.getByText("Burger")).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(0);
+    fireEvent.click(agreeBox());
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts).toHaveLength(1);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-3",
+    });
+  });
+
+  it("terms_acceptance_required 400: unticks with plain re-consent words, cart kept", async () => {
+    fx.termsPublished = true;
+    fx.orderErrorCodes = ["orders.terms_acceptance_required"];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/);
+    fireEvent.click(agreeBox());
+    fireEvent.click(sendButton());
+    expect(
+      await drawer.findByText(/Please agree to this shop’s Ordering Terms before sending your order\. Your food list is saved\./),
+    ).toBeTruthy();
+    await waitFor(() => expect(agreeBox().checked).toBe(false));
+    expect(drawer.getByText("Burger")).toBeTruthy();
+    fireEvent.click(agreeBox());
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-2",
+    });
+  });
+
+  it("validate poll sees a new terms hash: consent resets before any send", async () => {
+    fx.termsPublished = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      await addBurgerAndOpenDrawer();
+      const drawer = within(screen.getByRole("dialog"));
+      await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/);
+      fireEvent.click(agreeBox());
+      expect(agreeBox().checked).toBe(true);
+      fx.termsVersion = 3;
+      fx.termsSha = "terms-sha-3";
+      fx.termsContent = "New terms: please pay at the counter.";
+      // Open-session validate polls every 30s.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      await waitFor(() => expect(agreeBox().checked).toBe(false));
+      expect(
+        await drawer.findByText(/Read this shop’s Ordering Terms \(version 3\)/),
+      ).toBeTruthy();
+      expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
     } finally {
       vi.useRealTimers();
     }

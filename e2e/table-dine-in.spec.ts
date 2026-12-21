@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import * as fs from "fs";
-import { mockApi, shopMenu, signIn } from "./mockApi";
+import { mockApi, mockOrderingTerms, shopMenu, signIn, type MockState } from "./mockApi";
 
 /**
  * Dine-in table QR + location verification journeys (mock API —
@@ -199,4 +199,115 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   await expect(page.getByLabel("Verification area")).toHaveValue("radius");
   await expectNoOverflow(page);
   await shot(page, "config");
+});
+
+/**
+ * Table/QR Ordering Terms consent (mock model in mockApi.ts:
+ * validate flags + token policy + consent-enforcing table orders).
+ * Published terms gate Send until the guest agrees and send the
+ * agreed hash; unpublished sends false/null with no block; a
+ * republish between tick and send answers 409 and the guest
+ * re-agrees to the new version with the cart kept.
+ */
+async function toTableDrawer(page: Page, state: MockState) {
+  await mockApi(page, state);
+  await page.goto("/t/test-token");
+  await expect(page.getByText("Dine-in · Table 4").first()).toBeVisible();
+  await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
+  await page.getByRole("button", { name: /Cart 1 item/ }).click();
+  return page.getByRole("dialog");
+}
+
+test("table consent: published terms gate Send, tick sends the agreed hash", async ({ page }) => {
+  const state: MockState = {
+    permissions: [],
+    placedOrders: [],
+    customerPolicies: { privacyPublished: true, termsPublished: true },
+  };
+  const drawer = await toTableDrawer(page, state);
+  await expect(
+    drawer.getByText(/Read this shop’s Ordering Terms \(version 2\)/),
+  ).toBeVisible();
+  const agree = drawer.locator("#accept-table-ordering-terms");
+  await expect(agree).not.toBeChecked();
+  const send = drawer.getByRole("button", { name: "Send order", exact: true });
+  await expect(send).toBeDisabled();
+  await expect(
+    drawer.getByText("Please agree to this shop’s Ordering Terms before sending your order."),
+  ).toBeVisible();
+  // Published Privacy Policy opens inline; opening it never ticks consent.
+  await drawer.getByRole("button", { name: "Privacy Policy" }).click();
+  await expect(
+    drawer.getByText(/We use your phone number only to handle your order/),
+  ).toBeVisible();
+  await expect(agree).not.toBeChecked();
+  await expectNoOverflow(page);
+  await shot(page, "table-terms-consent");
+
+  await agree.check();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/Sent! Your order number is DK-T-1/)).toBeVisible();
+  expect(state.tableOrders).toHaveLength(1);
+  expect(state.tableOrders?.[0]?.acceptOrderingTerms).toBe(true);
+  expect(state.tableOrders?.[0]?.acceptedTermsContentSha256).toBe(
+    mockOrderingTerms.contentSha256,
+  );
+});
+
+test("table consent: unpublished terms, no block, sends false/null", async ({ page }) => {
+  const state: MockState = { permissions: [], placedOrders: [] };
+  const drawer = await toTableDrawer(page, state);
+  await expect(drawer.locator("#accept-table-ordering-terms")).toHaveCount(0);
+  await expect(drawer.getByText(/Ordering Terms/)).toHaveCount(0);
+  const send = drawer.getByRole("button", { name: "Send order", exact: true });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/Sent! Your order number is DK-T-1/)).toBeVisible();
+  expect(state.tableOrders).toHaveLength(1);
+  expect(state.tableOrders?.[0]?.acceptOrderingTerms).toBe(false);
+  expect(state.tableOrders?.[0]?.acceptedTermsContentSha256).toBeNull();
+});
+
+test("table consent: republish before send answers 409, guest re-agrees, cart kept", async ({ page }) => {
+  const state: MockState = {
+    permissions: [],
+    placedOrders: [],
+    customerPolicies: { termsPublished: true },
+  };
+  const drawer = await toTableDrawer(page, state);
+  await expect(
+    drawer.getByText("This shop has not published a Privacy Policy."),
+  ).toBeVisible();
+  const agree = drawer.locator("#accept-table-ordering-terms");
+  await agree.check();
+  // The shop republishes its terms between the tick and the send.
+  state.customerPolicies!.termsVersion = 3;
+  state.customerPolicies!.termsSha = "terms-sha-3";
+  state.customerPolicies!.termsContent = "New terms: please pay at the counter.";
+  const send = drawer.getByRole("button", { name: "Send order", exact: true });
+  await send.click();
+
+  await expect(
+    drawer.getByText(/The shop updated its Ordering Terms\. Please read the new version/),
+  ).toBeVisible();
+  await expect(
+    drawer.getByText(/Read this shop’s Ordering Terms \(version 3\)/),
+  ).toBeVisible();
+  await expect(agree).not.toBeChecked();
+  await expect(send).toBeDisabled();
+  await expect(drawer.getByText("Zinger Burger")).toBeVisible(); // cart kept
+  expect(state.tableOrders ?? []).toHaveLength(0);
+  expect(state.tableOrderAttempts?.[0]?.acceptedTermsContentSha256).toBe(
+    mockOrderingTerms.contentSha256,
+  );
+  await shot(page, "table-terms-reconsent");
+
+  await agree.check();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/Sent! Your order number is DK-T-1/)).toBeVisible();
+  expect(state.tableOrders).toHaveLength(1);
+  expect(state.tableOrders?.[0]?.acceptOrderingTerms).toBe(true);
+  expect(state.tableOrders?.[0]?.acceptedTermsContentSha256).toBe("terms-sha-3");
 });

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   CircleSlash,
@@ -771,6 +771,7 @@ export function CartDrawer({
   identityLabel,
   identityDetail,
   note,
+  footer,
 }: {
   open: boolean;
   onClose: () => void;
@@ -792,6 +793,9 @@ export function CartDrawer({
   identityDetail?: string | null;
   /** Plain in-drawer note (E-14: why a line cannot be changed). */
   note?: string | null;
+  /** Extra block directly above the send action (table flow:
+   *  Ordering Terms consent). Absent = drawer unchanged. */
+  footer?: ReactNode;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
@@ -839,6 +843,7 @@ export function CartDrawer({
             {totalNote ??
               "Tax, service charge and the delivery fee (for delivery) are added at checkout, where you see the full total before you place the order. The shop checks the prices and confirms your final total."}
           </p>
+          {footer}
           {checkoutBlockedReason ? (
             <p role="alert" className="text-sm font-medium text-danger">
               {checkoutBlockedReason}

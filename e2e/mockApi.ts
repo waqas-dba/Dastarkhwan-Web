@@ -66,7 +66,19 @@ export interface MockState {
    *  public profile and the documents serve at /s/shop/policies/*.
    *  Absent = nothing published (profile flags false, documents 404),
    *  the historical mock behaviour. */
-  customerPolicies?: { privacyPublished?: boolean; termsPublished?: boolean };
+  customerPolicies?: {
+    privacyPublished?: boolean;
+    termsPublished?: boolean;
+    /** Live terms identity overrides — a spec mutates these mid-journey
+     *  to model the shop republishing (stale-hash 409 re-consent). */
+    termsVersion?: number;
+    termsSha?: string;
+    termsContent?: string;
+  };
+  /** Accepted table orders + every table-order attempt (consent
+   *  enforcement journeys assert both). */
+  tableOrders?: Record<string, unknown>[];
+  tableOrderAttempts?: Record<string, unknown>[];
 }
 
 /** Published customer-policy documents, exact public contract shape
@@ -434,6 +446,97 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       return state.customerPolicies?.termsPublished
         ? json(mockOrderingTerms)
         : problem(404, "store.policy_not_found", "Not published.");
+    }
+    // Table/QR ordering model: validate carries the published-policy
+    // flags + terms identity, policy content serves by token alone,
+    // and table orders enforce consent exactly like the backend —
+    // published terms need accept + current hash (400
+    // terms_acceptance_required / 409 terms_changed), unpublished
+    // sends false/null and places.
+    if (path === "/qr/table/validate") {
+      const terms = !!state.customerPolicies?.termsPublished;
+      return json({
+        storeSlug: "shop",
+        storeName: "Shop",
+        branchName: "Main",
+        branchCode: "main",
+        tableName: "Table 4",
+        sectionName: "Family hall",
+        sessionStatus: "Open",
+        hasOpenSession: true,
+        taxRatePercent: 0,
+        serviceChargeRatePercent: 0,
+        verification: { policy: "qr_only", areaMode: "disabled", maxAccuracyMeters: 100 },
+        activationMode: "scan_and_order",
+        isOpen: true,
+        dineInAvailable: true,
+        hasPublishedOrderingTerms: terms,
+        orderingTermsVersion: terms
+          ? (state.customerPolicies?.termsVersion ?? mockOrderingTerms.version)
+          : null,
+        orderingTermsContentSha256: terms
+          ? (state.customerPolicies?.termsSha ?? mockOrderingTerms.contentSha256)
+          : null,
+        hasPublishedPrivacyPolicy: !!state.customerPolicies?.privacyPublished,
+      });
+    }
+    if (path === "/qr/table/menu") return json(shopMenu);
+    if (path === "/qr/table/policy") {
+      const kind = requestBody().kind;
+      if (kind === "privacy") {
+        return state.customerPolicies?.privacyPublished
+          ? json({
+              kind: "privacy",
+              version: mockPrivacyPolicy.version,
+              content: mockPrivacyPolicy.content,
+              contentSha256: mockPrivacyPolicy.contentSha256,
+              publishedAtUtc: mockPrivacyPolicy.publishedAtUtc,
+            })
+          : problem(404, "store.qr_invalid", "This table code could not be verified.");
+      }
+      return state.customerPolicies?.termsPublished
+        ? json({
+            kind: "terms",
+            version: state.customerPolicies.termsVersion ?? mockOrderingTerms.version,
+            content: state.customerPolicies.termsContent ?? mockOrderingTerms.content,
+            contentSha256:
+              state.customerPolicies.termsSha ?? mockOrderingTerms.contentSha256,
+            publishedAtUtc: mockOrderingTerms.publishedAtUtc,
+          })
+        : problem(404, "store.qr_invalid", "This table code could not be verified.");
+    }
+    if (path === "/qr/table/orders") {
+      const body = requestBody();
+      (state.tableOrderAttempts ??= []).push(body);
+      if (state.customerPolicies?.termsPublished) {
+        // Backend order: hash first (409), then acceptance (400).
+        const currentSha =
+          state.customerPolicies.termsSha ?? mockOrderingTerms.contentSha256;
+        if (body.acceptedTermsContentSha256 !== currentSha)
+          return problem(409, "orders.terms_changed", "The Ordering Terms changed.");
+        if (body.acceptOrderingTerms !== true)
+          return problem(
+            400,
+            "orders.terms_acceptance_required",
+            "Please agree to the Ordering Terms.",
+          );
+      }
+      (state.tableOrders ??= []).push(body);
+      return json({
+        orderNumber: "DK-T-1",
+        status: 0,
+        accessToken: "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9",
+      });
+    }
+    if (path === "/qr/table/bill") {
+      const placed = (state.tableOrders?.length ?? 0) > 0;
+      return json({
+        status: "Open",
+        orders: placed ? [{ orderNumber: "DK-T-1", status: 0, total: 450 }] : [],
+        subtotal: placed ? 450 : 0,
+        total: placed ? 450 : 0,
+        outstandingAmount: placed ? 450 : 0,
+      });
     }
     if (path.startsWith("/s/shop/") && path.includes("/menu")) return json(shopMenu);
     if (path.startsWith("/s/shop/") && path.includes("/whatsapp-link")) {

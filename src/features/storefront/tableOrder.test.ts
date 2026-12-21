@@ -8,7 +8,7 @@ vi.mock("@/lib/api/client", () => ({
   }),
 }));
 
-import { getMenu, getTableMenu, placeTableOrder } from "./api";
+import { getMenu, getTableMenu, getTablePolicy, placeTableOrder } from "./api";
 
 describe("guest table order payload", () => {
   it("sends token, lines, customerName, customerPhone and idempotencyKey", async () => {
@@ -32,6 +32,8 @@ describe("guest table order payload", () => {
         customerPhone: "0300 1234567",
         idempotencyKey: "idem-abc",
         expectedTotal: 1150,
+        acceptOrderingTerms: false,
+        acceptedTermsContentSha256: null,
       },
     );
     expect(calls.requests).toHaveLength(1);
@@ -54,6 +56,8 @@ describe("guest table order payload", () => {
       customerPhone: "0300 1234567",
       idempotencyKey: "idem-abc",
       expectedTotal: 1150,
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
     });
   });
 
@@ -62,12 +66,16 @@ describe("guest table order payload", () => {
     await placeTableOrder("tok-123", [], {
       idempotencyKey: "idem-anon",
       expectedTotal: 500,
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
     });
     expect(calls.requests[0]!.body).toEqual({
       token: "tok-123",
       lines: [],
       idempotencyKey: "idem-anon",
       expectedTotal: 500,
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
     });
   });
 
@@ -78,6 +86,8 @@ describe("guest table order payload", () => {
       customerPhone: "0300 1234567",
       idempotencyKey: "idem-abc",
       expectedTotal: 500,
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
       location: { latitude: 33.7, longitude: 73.0, accuracyMeters: 24 },
       locationStatus: "granted",
     });
@@ -92,10 +102,36 @@ describe("guest table order payload", () => {
       customerPhone: "0300 1234567",
       idempotencyKey: "idem-def",
       expectedTotal: 500,
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
       locationStatus: "denied",
     });
     expect(calls.requests[0]!.body).toMatchObject({ locationStatus: "denied" });
     expect(calls.requests[0]!.body).not.toHaveProperty("location");
+  });
+
+  it("sends the agreed terms snapshot when terms are published", async () => {
+    calls.requests.length = 0;
+    await placeTableOrder("tok-123", [], {
+      idempotencyKey: "idem-terms",
+      expectedTotal: 500,
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-2",
+    });
+    expect(calls.requests[0]!.body).toMatchObject({
+      acceptOrderingTerms: true,
+      acceptedTermsContentSha256: "terms-sha-2",
+    });
+  });
+
+  it("fetches a published policy by QR token and kind, never by slug", async () => {
+    calls.requests.length = 0;
+    await getTablePolicy("tok-123", "terms");
+    await getTablePolicy("tok-123", "privacy");
+    expect(calls.requests).toEqual([
+      { path: "/qr/table/policy", body: { token: "tok-123", kind: "terms" } },
+      { path: "/qr/table/policy", body: { token: "tok-123", kind: "privacy" } },
+    ]);
   });
 
   it("fetches the table menu by QR token", async () => {

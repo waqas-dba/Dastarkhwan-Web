@@ -28,6 +28,7 @@ import type {
   StoreProfile,
   TableBill,
   TableContext,
+  TablePolicy,
 } from "./types";
 
 const enc = encodeURIComponent;
@@ -147,6 +148,20 @@ export function getTableMenu(token: string): Promise<PublicMenu> {
   return apiRequest<PublicMenu>(`/qr/table/menu`, { auth: "none", body: { token } });
 }
 
+/** POST /qr/table/policy { token, kind } — the shop's published
+ *  Ordering Terms / Privacy Policy, addressed by the QR token alone
+ *  (the store may not be public, so the slug policy route cannot
+ *  serve the table guest). Unpublished answers a plain 404. */
+export function getTablePolicy(
+  token: string,
+  kind: TablePolicy["kind"],
+): Promise<TablePolicy> {
+  return apiRequest<TablePolicy>(`/qr/table/policy`, {
+    auth: "none",
+    body: { token, kind },
+  });
+}
+
 /** One location fix the guest chose to share at send time. The
  *  backend judges it against the branch verification area and the
  *  accuracy limit — the frontend never decides inside/outside. */
@@ -178,6 +193,13 @@ export interface TableGuestDetails {
    *  omitted entirely under QR-only, so that payload is unchanged. */
   location?: TableOrderLocation;
   locationStatus?: TableLocationStatus;
+  /** Ordering Terms consent, always explicit (checkout parity):
+   *  true + the content hash the guest read and agreed to when the
+   *  shop has published terms; false + null when it has not. A
+   *  stale hash answers orders.terms_changed (409), a missing
+   *  agreement orders.terms_acceptance_required (400). */
+  acceptOrderingTerms: boolean;
+  acceptedTermsContentSha256: string | null;
 }
 
 /** POST /qr/table/orders — sends an order for this table. In
@@ -201,6 +223,10 @@ export function placeTableOrder(
       ...(guest.notes?.trim() ? { notes: guest.notes.trim() } : {}),
       ...(guest.location ? { location: guest.location } : {}),
       ...(guest.locationStatus ? { locationStatus: guest.locationStatus } : {}),
+      // Consent is never omitted: false/null is the honest
+      // unpublished state, true + hash the agreed snapshot.
+      acceptOrderingTerms: guest.acceptOrderingTerms,
+      acceptedTermsContentSha256: guest.acceptedTermsContentSha256,
     },
   });
 }
