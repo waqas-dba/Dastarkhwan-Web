@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemePreview } from "./ThemePreview";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "./theme";
 
@@ -8,88 +8,102 @@ const cfg = (patch: Partial<StorefrontConfig>): StorefrontConfig => ({
   ...patch,
 });
 
-/** PS-05: the preview must mirror the real storefront at phone width. */
+const store = {
+  name: "Khan Foods",
+  logoUrl: "https://example.com/logo.png",
+  coverUrl: "https://example.com/cover.jpg",
+  descriptionShort: "Biryani and BBQ",
+  descriptionFull: "Family recipes since 1998.",
+  email: "hello@khan.example",
+  facebookUrl: "https://www.facebook.com/khanfoods",
+  announcementText: "Closed on Friday",
+  announcementEnabled: true,
+};
+const menuItems = [
+  { name: "Zinger Burger", price: 450, imageUrl: null },
+  { name: "Chicken Biryani", price: 380, imageUrl: null },
+];
+
+/** Preview truth: real shop facts only, phone + desktop. */
 describe("ThemePreview truth", () => {
-  it("modern menu is list rows with end-side photo tiles, not a 2-column photo-top grid", () => {
+  it("shows real logo, cover, words, menu, announcement and footer — nothing invented", () => {
     const { container } = render(
-      <ThemePreview config={cfg({ template: "modern" })} storeName="Shop" />,
+      <ThemePreview config={cfg({})} storeName="Khan Foods" store={store} menuItems={menuItems} />,
     );
-    const menu = container.querySelector('[data-preview-menu="modern"]') as HTMLElement;
-    expect(menu.querySelector(".grid-cols-2")).toBeNull();
-    const items = container.querySelectorAll("[data-preview-item]");
-    expect(items).toHaveLength(2);
-    for (const item of items) {
-      const tile = item.querySelector("[data-preview-photo-tile]") as HTMLElement;
-      // Tile is the END-side child, after the copy — like the real card.
-      expect(item.lastElementChild).toBe(tile);
-      expect(item.className).toContain("rounded-card");
-    }
+    expect(screen.getByText("Biryani and BBQ")).toBeTruthy();
+    expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
+    expect(screen.getByText("Zinger Burger")).toBeTruthy();
+    expect(screen.getByText("Rs. 450")).toBeTruthy();
+    expect(screen.getByText(/Closed on Friday/)).toBeTruthy();
+    expect(screen.getByText("Facebook")).toBeTruthy();
+    expect(screen.getByText("Email")).toBeTruthy();
+    expect(container.querySelector('img[src="https://example.com/logo.png"]')).toBeTruthy();
+    expect(container.querySelector('img[src="https://example.com/cover.jpg"]')).toBeTruthy();
+    // No invented surfaces.
+    expect(screen.queryByText(/Open now/)).toBeNull();
+    expect(screen.queryByText(/Fresh food, made to order/)).toBeNull();
+    expect(screen.queryByText(/View order/)).toBeNull();
+    expect(screen.queryByText(/Sample/)).toBeNull();
   });
 
-  it("classic menu is a single column of squared cards under a centred title", () => {
+  it("desktop toggle widens the preview and shows nav words + two-column menu", () => {
     const { container } = render(
-      <ThemePreview config={cfg({ template: "classic" })} storeName="Shop" />,
+      <ThemePreview config={cfg({})} storeName="Khan Foods" store={store} menuItems={menuItems} />,
     );
-    const menu = container.querySelector('[data-preview-menu="classic"]') as HTMLElement;
-    expect(menu.querySelector("p")?.className).toContain("text-center");
+    fireEvent.click(screen.getByRole("button", { name: /Computer/ }));
+    const root = container.querySelector("[data-preview-root]") as HTMLElement;
+    expect(root.getAttribute("data-preview-device")).toBe("desktop");
+    expect(screen.getByText("Contact us")).toBeTruthy();
+    expect(container.querySelector(".grid-cols-2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Phone/ }));
+    expect(root.getAttribute("data-preview-device")).toBe("phone");
+  });
+
+  it("classic squared cards; cover off shows no strip", () => {
+    const { container } = render(
+      <ThemePreview config={cfg({ template: "classic" })} storeName="Khan Foods" store={store} menuItems={menuItems} />,
+    );
+    expect(container.querySelector("[data-preview-cover-strip]")).toBeTruthy();
     for (const item of container.querySelectorAll("[data-preview-item]")) {
       expect(item.className).toContain("rounded-[4px]");
-      expect(item.querySelector("[data-preview-photo-tile]")).toBeTruthy();
     }
-    expect(container.querySelector("[data-preview-cover-strip]")).toBeTruthy();
-  });
-
-  it("classic with cover off shows no strip, like the real page", () => {
-    const { container } = render(
-      <ThemePreview config={cfg({ template: "classic", showCover: false })} storeName="Shop" />,
+    const off = render(
+      <ThemePreview config={cfg({ template: "classic" })} storeName="Khan Foods" store={{ ...store, showCover: false }} menuItems={menuItems} />,
     );
-    expect(container.querySelector("[data-preview-cover-strip]")).toBeNull();
+    expect(off.container.querySelector("[data-preview-cover-strip]")).toBeNull();
+    expect(screen.getByText(/cover picture is saved but hidden/i)).toBeTruthy();
   });
 
-  it("accent is reserved for the cart-count badge", () => {
-    const { container } = render(
+  it("an expired announcement does not show in the preview", () => {
+    render(
       <ThemePreview
-        config={cfg({ primaryColor: "maroon", accentColor: "teal" })}
-        storeName="Shop"
+        config={cfg({})}
+        storeName="Khan Foods"
+        store={{ ...store, announcementEndsAtUtc: "2020-01-01T00:00:00Z" }}
+        menuItems={menuItems}
       />,
     );
-    const badge = container.querySelector("[data-preview-accent-badge]") as HTMLElement;
-    expect(badge.style.backgroundColor).toBe("rgb(15, 118, 110)"); // teal accent
+    expect(screen.queryByText(/Closed on Friday/)).toBeNull();
   });
 
-  it("preview header mirrors the real navbar colours (strip, tile, cart badge, Add)", () => {
-    const { container } = render(
+  it("warns when toggles have no content instead of faking it", () => {
+    render(
       <ThemePreview
-        config={cfg({ primaryColor: "maroon", accentColor: "teal" })}
+        config={cfg({ showAbout: true })}
         storeName="Shop"
+        store={{ name: "Shop" }}
+        menuItems={[]}
       />,
     );
-    const strip = container.querySelector("[data-preview-header-strip]") as HTMLElement;
-    expect(strip.style.background).toContain("#7F1D2D"); // maroon primary
-    expect(strip.style.background).toContain("#0F766E"); // teal accent
-    for (const sel of ["[data-preview-logo-tile]", "[data-preview-cart-badge]", "[data-preview-add]"]) {
-      const el = container.querySelector(sel) as HTMLElement;
-      expect(el.style.backgroundColor).toBe("rgb(127, 29, 45)");
-      expect(el.style.color).toBe("rgb(255, 255, 255)"); // contrast-safe on-colour
-    }
+    expect(screen.getByText(/About is on, but you have not written/i)).toBeTruthy();
+    expect(screen.getByText(/no cover picture is saved yet/i)).toBeTruthy();
+    expect(screen.getByText(/No menu foods to show yet/i)).toBeTruthy();
+    expect(screen.queryByText(/About us/)).toBeNull();
   });
 
-  it("preview is pinned light and honours the hours toggle", () => {
-    const { container } = render(
-      <ThemePreview config={cfg({ showHours: false })} storeName="Shop" />,
-    );
-    const root = container.querySelector("[data-preview-root]") as HTMLElement;
-    expect(root.className).toContain("bg-white");
-    expect(root.style.colorScheme).toBe("light");
-    expect(container.querySelector('[data-preview-section="hours"]')).toBeNull();
-    expect(container.querySelector('[data-preview-section="branches"]')).toBeNull();
-    expect(container.querySelector('[data-preview-section="contact"]')).toBeNull();
-    expect(screen.getByText(/Open now/)).toBeTruthy();
+  it("hours toggle controls only the Opening hours action", () => {
+    render(<ThemePreview config={cfg({ showHours: false })} storeName="Shop" store={store} menuItems={menuItems} />);
     expect(screen.queryByText("Opening hours")).toBeNull();
-  });
-
-  it("shows the hours action in the hero when enabled", () => {
-    render(<ThemePreview config={cfg({ showHours: true })} storeName="Shop" />);
-    expect(screen.getAllByText("Opening hours").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Open now/)).toBeNull();
   });
 });

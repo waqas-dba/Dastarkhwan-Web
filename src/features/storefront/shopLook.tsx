@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Clock, MessageCircle, Phone } from "lucide-react";
+import { Clock, Mail, Megaphone, MessageCircle, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -21,8 +21,8 @@ import { mediaSrcSet, mediaVariantUrl, resolveMediaUrl } from "@/lib/mediaUrl";
  * The published shop-look config, honoured on the public pages.
  *
  * The backend serves the whole published config on the public profile
- * (StorePublicProfileDto.Theme: template, primary/accent colour,
- * showCover/showHours/showAbout/showBranches, sectionOrder) — the draft
+ * (StorePublicProfileDto.Theme: v, template, primary/accent colour,
+ * showHours/showAbout, Menu/About order) — the draft
  * never leaves the tenant plane. Every public page (shop, checkout,
  * order status, table) roots itself with shopLookRootProps so template
  * and colours apply consistently; the shop page additionally renders
@@ -32,6 +32,60 @@ import { mediaSrcSet, mediaVariantUrl, resolveMediaUrl } from "@/lib/mediaUrl";
 
 export function shopLookOf(profile: StoreProfile | null | undefined): StorefrontConfig {
   return sanitizeConfig(profile?.theme);
+}
+
+/** Configured social links only, plain words (never icon-only). */
+export function socialLinksOf(
+  profile: Pick<StoreProfile, "facebookUrl" | "instagramUrl" | "tiktokUrl" | "youtubeUrl"> | null | undefined,
+): { label: string; href: string }[] {
+  if (!profile) return [];
+  const rows: [string, string | null | undefined][] = [
+    ["Facebook", profile.facebookUrl],
+    ["Instagram", profile.instagramUrl],
+    ["TikTok", profile.tiktokUrl],
+    ["YouTube", profile.youtubeUrl],
+  ];
+  return rows
+    .filter(([, href]) => !!href?.trim())
+    .map(([label, href]) => ({ label, href: href!.trim() }));
+}
+
+/** The owner's message for customers. The server projects it only
+ *  while enabled + unexpired; the enabled/ends legs are re-checked
+ *  here defensively when present. It is a message, never a status —
+ *  the open/closed pill stays exactly as availability says. */
+export function announcementOf(
+  profile: StoreProfile | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  const text = profile?.announcementText?.trim();
+  if (!text) return null;
+  if (profile?.announcementEnabled === false) return null;
+  if (profile?.announcementEndsAtUtc) {
+    const ends = Date.parse(profile.announcementEndsAtUtc);
+    // At the stop instant it is already off (mirrors the backend).
+    if (Number.isFinite(ends) && now.getTime() >= ends) return null;
+  }
+  // 80 code units, never splitting a surrogate pair (emoji) in half.
+  const cut = text.slice(0, 80);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+export function ShopAnnouncement({ profile }: { profile: StoreProfile | null | undefined }) {
+  const text = announcementOf(profile);
+  if (!text) return null;
+  return (
+    <p
+      role="note"
+      data-shop-announcement
+      className="mx-auto mt-3 flex w-full max-w-6xl items-center gap-2 px-4 text-sm font-bold text-brand-deep sm:px-6"
+    >
+      <span className="flex w-full items-center gap-2 rounded-card bg-brand-soft px-3 py-2.5">
+        <Megaphone className="h-5 w-5 shrink-0" aria-hidden />
+        {text}
+      </span>
+    </p>
+  );
 }
 
 /** Root props every public page spreads on its <main className="sf-root">. */
@@ -57,7 +111,7 @@ export function ShopCoverStrip({
   profile: StoreProfile | null | undefined;
   config: StorefrontConfig;
 }) {
-  if (!config.showCover || !profile?.coverUrl || config.template !== "classic") return null;
+  if (profile?.showCover === false || !profile?.coverUrl || config.template !== "classic") return null;
   return (
     <div aria-hidden className="h-24 w-full overflow-hidden sm:h-32">
       <img src={resolveMediaUrl(profile.coverUrl) ?? undefined} srcSet={mediaSrcSet(profile.coverUrl)} sizes="100vw" width={1200} height={400} alt="" decoding="async" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
@@ -78,7 +132,7 @@ export function journeyHeaderStyle(
   profile: StoreProfile | null | undefined,
   config: StorefrontConfig,
 ): CSSProperties | undefined {
-  if (config.template !== "modern" || !config.showCover || !profile?.coverUrl) return undefined;
+  if (config.template !== "modern" || profile?.showCover === false || !profile?.coverUrl) return undefined;
   return {
     backgroundImage: `linear-gradient(rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.3)), linear-gradient(130deg, color-mix(in srgb, var(--sf-deep) 93%, transparent), color-mix(in srgb, var(--sf-primary) 86%, transparent)), url("${mediaVariantUrl(profile.coverUrl, 1200)}")`,
     backgroundSize: "cover",
@@ -212,6 +266,17 @@ export function ShopFooter({
             ) : null}
           </div>
         ) : null}
+        {profile.email?.trim() ? (
+          <a href={`mailto:${profile.email.trim()}`} className={linkClass}>
+            <Mail className="me-1 h-4 w-4" aria-hidden />
+            Email
+          </a>
+        ) : null}
+        {socialLinksOf(profile).map((link) => (
+          <a key={link.label} href={link.href} target="_blank" rel="noreferrer" className={linkClass}>
+            {link.label}
+          </a>
+        ))}
         <p className="w-full py-0.5 text-xs leading-tight text-white/85">© {new Date().getFullYear()} {profile.name} · Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
       </div>
     </footer>
@@ -386,7 +451,7 @@ export function ShopSections({
   };
   return (
     <>
-      {orderedSections(config).filter((key) => key === "menu" || key === "about").map((key) => (
+      {orderedSections(config).map((key) => (
         <div key={key} data-shop-section-order={key}>
           {renderers[key] ?? null}
         </div>

@@ -377,7 +377,7 @@ export function ShopHero({
   // to the themed panel, never a broken-image hero (owner report
   // 2026-12-15: cover added in store management, not showing).
   const [coverFailed, setCoverFailed] = useState(false);
-  const coverUrl = config.showCover && !coverFailed ? profile.coverUrl : null;
+  const coverUrl = profile.showCover !== false && !coverFailed ? profile.coverUrl : null;
   const description = profile.descriptionShort?.trim() || null;
   // showHours governs the Opening Hours hero action
   // only — the open/closed status itself is never hideable.

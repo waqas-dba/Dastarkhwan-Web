@@ -9,10 +9,18 @@ export interface StoreDto {
   descriptionFull?: string | null;
   logoUrl?: string | null;
   coverUrl?: string | null;
+  showCover?: boolean | null;
   phone?: string | null;
   whatsAppNumber?: string | null;
   email?: string | null;
   websiteUrl?: string | null;
+  facebookUrl?: string | null;
+  instagramUrl?: string | null;
+  tiktokUrl?: string | null;
+  youtubeUrl?: string | null;
+  announcementText?: string | null;
+  announcementEnabled?: boolean | null;
+  announcementEndsAtUtc?: string | null;
   defaultCurrency?: string;
   defaultLocale?: string;
   isPublic: boolean;
@@ -177,7 +185,8 @@ export const storeApi = {
     apiRequest<StoreDto>(base, { method: "POST", body }),
   updateProfile: (body: Record<string, unknown>) =>
     apiRequest<StoreDto>(`${base}/profile`, { method: "PUT", body }),
-  updateBranding: (body: { logoUrl: string | null; coverUrl: string | null }) =>
+  /** Branding replace; showCover null/omitted keeps the current choice. */
+  updateBranding: (body: { logoUrl: string | null; coverUrl: string | null; showCover?: boolean | null }) =>
     apiRequest<StoreDto>(`${base}/branding`, { method: "PUT", body }),
   /** Shop place on the map: PUT /store/location { latitude, longitude }. */
   updateStoreLocation: (latitude: number, longitude: number) =>

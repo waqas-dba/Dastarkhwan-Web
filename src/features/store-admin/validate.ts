@@ -290,3 +290,63 @@ export function normalizeSlug(raw: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
+
+/** Social links: optional, https only, and the host must belong to that
+ *  service (mirrors the backend domain allowlist) so a pasted wrong or
+ *  look-alike link is refused in plain words before saving. */
+export const SOCIAL_FIELDS = [
+  { key: "facebookUrl", label: "Your Facebook page link", domains: ["facebook.com"] },
+  { key: "instagramUrl", label: "Your Instagram link", domains: ["instagram.com"] },
+  { key: "tiktokUrl", label: "Your TikTok link", domains: ["tiktok.com"] },
+  { key: "youtubeUrl", label: "Your YouTube link", domains: ["youtube.com", "youtu.be"] },
+] as const;
+
+export type SocialFieldKey = (typeof SOCIAL_FIELDS)[number]["key"];
+
+export function socialUrlError(key: SocialFieldKey, raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  const field = SOCIAL_FIELDS.find((f) => f.key === key)!;
+  const service = field.label.replace(/^Your /, "").replace(/ (page )?link$/, "");
+  if (v.length > 500 || !/^https:\/\//i.test(v))
+    return `The ${service} link must be a full secure link starting with https:// — paste it from ${service}. Leave it empty to hide it.`;
+  // Mirror the backend exactly: bare domain or any subdomain of it,
+  // a real page path (never the bare homepage), no credentials and
+  // no custom port — otherwise the save 400s after this said fine.
+  let url: URL | null = null;
+  try { url = new URL(v); } catch { /* refused below */ }
+  const host = url?.hostname.toLowerCase() ?? "";
+  const hostOk = (field.domains as readonly string[]).some(
+    (d) => host === d || host.endsWith(`.${d}`),
+  );
+  const ok =
+    !!url && hostOk && url.pathname !== "/" && url.pathname !== "" &&
+    !url.username && !url.password && !url.port;
+  return ok
+    ? null
+    : `That link is not ${/^[aeiou]/i.test(service) ? "an" : "a"} ${service} link. Paste your ${service} link, or leave it empty to hide it.`;
+}
+
+/** Message for customers: at most 80 letters (mirrors backend). */
+export function announcementError(raw: string, enabled: boolean): string | null {
+  const v = raw.trim();
+  if (v.length > 80) return "The message is too long — at most 80 letters.";
+  if (enabled && !v) return "Write the message first, or turn off “Show this message”.";
+  return null;
+}
+
+/** "Stop showing on" date (yyyy-mm-dd, owner's day) → end of that local
+ *  day as a UTC instant for announcementEndsAtUtc; empty = no auto-off. */
+export function announcementEndsAtUtc(date: string): string | null {
+  if (!date) return null;
+  const end = new Date(`${date}T23:59:59`);
+  return Number.isFinite(end.getTime()) ? end.toISOString() : null;
+}
+
+/** Stored UTC instant → the local yyyy-mm-dd the date box shows. */
+export function announcementEndDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}

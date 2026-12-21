@@ -44,7 +44,7 @@ const TablesQrPage = lazy(() => import("./TablesQrPage"));
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
 const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
 
-const STOREFRONT_GROUP: StoreTabKey[] = ["online", "look", "domain"];
+const STOREFRONT_GROUP: StoreTabKey[] = ["online", "look", "domain", "policies"];
 const TABLES_GROUP: StoreTabKey[] = ["tables-qr", "boundary"];
 
 /**
@@ -192,7 +192,7 @@ export default function StoreWorkspacePage() {
         : (activeTab?.label ?? "Shop overview");
   const headerSubtitle =
     active && STOREFRONT_GROUP.includes(active)
-      ? "Your public shop link, look & colours, and custom domain."
+      ? "Your public shop link, look & colours, own web address, and privacy & terms."
       : active === "delivery"
         ? "Turn delivery on or off, set the flat fee, and manage delivery areas for each branch."
         : active === "tax"

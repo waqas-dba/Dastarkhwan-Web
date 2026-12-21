@@ -59,6 +59,7 @@ export function ImageUpload({
   onUploadingChange,
   previewClassName,
   collapsible,
+  hidePasteLink,
 }: {
   id: string;
   purpose: UploadPurpose;
@@ -72,6 +73,11 @@ export function ImageUpload({
   previewClassName?: string;
   /** Menu forms: empty photo hides behind one "Add photo" button. */
   collapsible?: boolean;
+  /** Shop logo/cover: the backend only accepts the shop's own
+   *  uploads there (a pasted link is refused), so offering the paste
+   *  box would be a dead end — hide it. A legacy external picture
+   *  already saved still previews and can be removed/replaced. */
+  hidePasteLink?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -212,12 +218,14 @@ export function ImageUpload({
             <Trash2 className="h-5 w-5" aria-hidden /> Remove
           </Button>
         ) : null}
-        <Button type="button" size="compact" variant="ghost" onClick={() => setShowLink((s) => !s)} aria-expanded={showLink}>
-          <Link2 className="h-5 w-5" aria-hidden /> or paste a link instead
-        </Button>
+        {hidePasteLink ? null : (
+          <Button type="button" size="compact" variant="ghost" onClick={() => setShowLink((s) => !s)} aria-expanded={showLink}>
+            <Link2 className="h-5 w-5" aria-hidden /> or paste a link instead
+          </Button>
+        )}
       </div>
 
-      {showLink ? (
+      {showLink && !hidePasteLink ? (
         <div className="mt-3">
           <label htmlFor={`${id}-url`} className="mb-1 block text-sm font-medium text-ink">
             Paste the web address of the {isProof ? "file" : "picture"}

@@ -7,10 +7,10 @@ import {
   sanitizeConfig,
   themeCssVars,
   themeTokens,
-  THEME_COLOR_LABELS,
   THEME_COLOR_NAMES,
   type StorefrontConfig,
 } from "./theme";
+import { LOOK_PACKS, THEME_COLOR_LABELS, applyLookPack } from "./lookPacks";
 
 const cfg = (patch: Partial<StorefrontConfig>): StorefrontConfig => ({
   ...DEFAULT_STOREFRONT_CONFIG,
@@ -28,10 +28,10 @@ describe("named colour → design token mapping", () => {
   });
 
   it("every named colour maps to a distinct primary", () => {
-    const primaries = (["green", "teal", "maroon", "charcoal", "saffron-dark"] as const).map(
+    const primaries = THEME_COLOR_NAMES.map(
       (name) => themeTokens(cfg({ primaryColor: name })).primary,
     );
-    expect(new Set(primaries).size).toBe(5);
+    expect(new Set(primaries).size).toBe(9);
     expect(themeTokens(cfg({ primaryColor: "maroon" })).primary).toBe("#7F1D2D");
     expect(themeTokens(cfg({ primaryColor: "charcoal" })).primary).toBe("#374151");
     expect(themeTokens(cfg({ primaryColor: "teal" })).primary).toBe("#0F766E");
@@ -45,51 +45,34 @@ describe("named colour → design token mapping", () => {
     expect(t.accentForeground).toBe("#FFFFFF");
   });
 
-  it("swatches show a visible colour for every name", () => {
-    expect(colorSwatch("saffron-dark")).toBe("#D99A2B");
+  it("swatch equals the colour applied in that role (saffron differs by role)", () => {
+    expect(colorSwatch("saffron-dark", "primary")).toBe("#8A5A00");
+    expect(colorSwatch("saffron-dark", "accent")).toBe("#D99A2B");
     expect(colorSwatch("green")).toBe("#145A46");
+    for (const name of THEME_COLOR_NAMES) {
+      const t = themeTokens(cfg({ primaryColor: name, accentColor: name }));
+      expect(colorSwatch(name, "primary")).toBe(t.primary);
+      expect(colorSwatch(name, "accent")).toBe(t.accent);
+    }
   });
 });
 
-describe("sectionOrder rendering order", () => {
-  it("renders sections in the owner's order", () => {
-    const order = orderedSections(
-      cfg({ sectionOrder: ["contact", "menu", "hours", "about", "branches"] }),
-    );
-    expect(order).toEqual(["contact", "menu", "hours", "about", "branches"]);
+describe("sectionOrder rendering order (Menu/About only)", () => {
+  it("renders Menu and About in the owner's order", () => {
+    expect(orderedSections(cfg({ sectionOrder: ["about", "menu"] }))).toEqual(["about", "menu"]);
+    expect(orderedSections(cfg({ sectionOrder: ["menu", "about"] }))).toEqual(["menu", "about"]);
   });
 
-  it("hidden sections are removed, the rest keep their order", () => {
-    const order = orderedSections(
-      cfg({
-        sectionOrder: ["about", "menu", "hours", "branches", "contact"],
-        showAbout: false,
-        showBranches: false,
-      }),
-    );
-    expect(order).toEqual(["menu", "hours", "contact"]);
-  });
-
-  it("menu and contact always render (no switch in the contract)", () => {
-    const order = orderedSections(
-      cfg({ showAbout: false, showHours: false, showBranches: false }),
-    );
-    expect(order).toContain("menu");
-    expect(order).toContain("contact");
-  });
-
-  it("sections missing from a subset order are appended, never lost", () => {
-    const order = orderedSections(cfg({ sectionOrder: ["hours", "menu"] }));
-    expect(order.slice(0, 2)).toEqual(["hours", "menu"]);
-    expect(new Set(order).size).toBe(5);
+  it("About hidden is removed; menu always renders", () => {
+    expect(orderedSections(cfg({ showAbout: false }))).toEqual(["menu"]);
+    expect(orderedSections(cfg({ showAbout: false, showHours: false }))).toContain("menu");
   });
 
   it("moveSection swaps neighbours and stops at the edges", () => {
     const start = cfg({}).sectionOrder;
-    expect(moveSection(start, "about", "up")).toEqual(["about", "menu", "hours", "branches", "contact"]);
+    expect(moveSection(start, "about", "up")).toEqual(["about", "menu"]);
     expect(moveSection(start, "menu", "up")).toBe(start);
-    expect(moveSection(start, "contact", "down")).toBe(start);
-    expect(moveSection(start, "hours", "down")).toEqual(["menu", "about", "branches", "hours", "contact"]);
+    expect(moveSection(start, "about", "down")).toBe(start);
   });
 });
 
@@ -104,22 +87,23 @@ describe("sanitizeConfig (defensive parse of server values)", () => {
       template: "fancy",
       primaryColor: "purple",
       accentColor: "teal",
-      showCover: "yes",
+      showCover: false,
       showHours: false,
-      sectionOrder: ["hours", "menu", "menu", "bogus"],
+      sectionOrder: ["about", "menu", "menu", "bogus"],
+      futureField: { anything: true },
     });
     expect(out.template).toBe("modern");
     expect(out.primaryColor).toBe("green");
     expect(out.accentColor).toBe("teal");
-    expect(out.showCover).toBe(true);
+    expect(out).not.toHaveProperty("showCover");
     expect(out.showHours).toBe(false);
-    expect(out.sectionOrder.slice(0, 2)).toEqual(["hours", "menu"]);
-    expect(new Set(out.sectionOrder).size).toBe(5);
+    expect(out.sectionOrder).toEqual(["about", "menu"]);
+    expect(out.v).toBe(1);
   });
 });
 
 describe("allowlist matches the backend (F-02)", () => {
-  const BACKEND_COLORS = ["green", "teal", "maroon", "charcoal", "saffron-dark"];
+  const BACKEND_COLORS = ["green", "teal", "maroon", "charcoal", "saffron-dark", "navy", "plum", "rust", "olive"];
   it("offers exactly the backend colours", () => {
     expect([...THEME_COLOR_NAMES].sort()).toEqual([...BACKEND_COLORS].sort());
     expect(Object.keys(THEME_COLOR_LABELS).sort()).toEqual([...BACKEND_COLORS].sort());
@@ -148,10 +132,20 @@ describe("allowlist matches the backend (F-02)", () => {
     const legacy = sanitizeConfig({ primaryColor: "saffron", accentColor: "saffron" });
     expect(legacy.primaryColor).toBe("green");
     expect(legacy.accentColor).toBe("saffron-dark");
-    const cased = sanitizeConfig({ template: "Modern", primaryColor: " TEAL ", sectionOrder: ["CONTACT", "Menu"] });
+    const cased = sanitizeConfig({ template: "Modern", primaryColor: " TEAL ", sectionOrder: ["ABOUT", "Menu"] });
     expect(cased.template).toBe("modern");
     expect(cased.primaryColor).toBe("teal");
-    expect(cased.sectionOrder.slice(0, 2)).toEqual(["contact", "menu"]);
+    expect(cased.sectionOrder).toEqual(["about", "menu"]);
+    // Legacy published config: inert members tolerated, look preserved.
+    const old = sanitizeConfig({
+      template: "classic", primaryColor: "maroon", accentColor: "teal",
+      showCover: false, showHours: true, showAbout: true, showBranches: false,
+      sectionOrder: ["contact", "hours", "about", "branches", "menu"],
+    });
+    expect(old).toEqual({
+      v: 1, template: "classic", primaryColor: "maroon", accentColor: "teal",
+      showHours: true, showAbout: true, sectionOrder: ["about", "menu"],
+    });
   });
 });
 
@@ -183,5 +177,19 @@ describe("colour contrast (WCAG AA)", () => {
     const hex = `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
     expect(ratio(hex, "#FFFFFF")).toBeGreaterThanOrEqual(3);
     expect(ratio("#E4E7EC", "#FFFFFF")).toBeLessThan(3); // the old value really failed
+  });
+});
+
+describe("look packs", () => {
+  it("4-6 pictured presets over existing fields", () => {
+    expect(LOOK_PACKS.length).toBeGreaterThanOrEqual(4);
+    expect(LOOK_PACKS.length).toBeLessThanOrEqual(6);
+    for (const look of LOOK_PACKS) {
+      const applied = applyLookPack(cfg({}), look);
+      expect(applied).not.toHaveProperty("showCover");
+      expect(applied.v).toBe(1);
+      expect(THEME_COLOR_NAMES).toContain(applied.primaryColor);
+      expect(THEME_COLOR_NAMES).toContain(applied.accentColor);
+    }
   });
 });

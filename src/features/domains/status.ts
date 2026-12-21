@@ -32,7 +32,7 @@ const VIEWS: Record<DomainStatusKey, DomainStatusView> = {
   live: {
     key: "live",
     label: "Live — main address",
-    hint: "This is your main address and it opens your shop. Your free /s/ address keeps working too.",
+    hint: "This is your main address. Your free /s/ address keeps working too.",
   },
   problem: {
     key: "problem",
@@ -75,6 +75,9 @@ export interface DomainServingView {
   serving: boolean;
   /** Exact plain-words reason when not serving; null when serving. */
   reason: string | null;
+  /** True when serving cannot be confirmed (plan unreadable and the
+   *  server did not state isServing) — never claim live either way. */
+  unknown?: boolean;
 }
 
 /**
@@ -84,9 +87,34 @@ export interface DomainServingView {
  * way; the server still gates and its refusal is mapped plainly).
  */
 export function domainServingView(
-  domain: { status?: unknown; isPrimary?: boolean | null } | null | undefined,
+  domain: {
+    status?: unknown;
+    isPrimary?: boolean | null;
+    isServing?: boolean | null;
+    notServingReason?: string | null;
+  } | null | undefined,
   entitled: boolean | null = null,
 ): DomainServingView {
+  // Server-stated serving truth wins over every client inference.
+  if (typeof domain?.isServing === "boolean") {
+    if (domain.isServing) return { serving: true, reason: null };
+    const code = domain.notServingReason?.trim();
+    if (code === "plan_unreadable") {
+      return {
+        serving: false,
+        unknown: true,
+        reason:
+          "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free /s/ address keeps working either way.",
+      };
+    }
+    return {
+      serving: false,
+      reason:
+        code && !/^[a-z_]+$/.test(code)
+          ? code
+          : "This address is not opening your shop yet. Your free /s/ address keeps working.",
+    };
+  }
   const view = domainStatusView(domain?.status);
   if (view.key === "waiting" || view.key === "problem") {
     return { serving: false, reason: view.hint };
@@ -103,6 +131,14 @@ export function domainServingView(
       serving: false,
       reason:
         "This address is proved as yours, but it is not your main address yet. Choose it as your main address and it will open your shop.",
+    };
+  }
+  if (entitled === null) {
+    return {
+      serving: false,
+      unknown: true,
+      reason:
+        "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free /s/ address keeps working either way.",
     };
   }
   return { serving: true, reason: null };

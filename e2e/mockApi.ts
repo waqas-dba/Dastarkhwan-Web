@@ -83,6 +83,13 @@ export interface MockState {
    *  settings card journeys. Absent = provider not configured, the
    *  honest default world. */
   pushStatus?: Record<string, unknown>;
+  /** Store customization (Phase 0+1): theme config state + public
+   *  profile overrides (social/announcement/email/logo/cover/theme). */
+  customization?: {
+    config: { draft: unknown; published: unknown; updatedAtUtc?: string | null };
+    profile?: Record<string, unknown>;
+    calls?: { method: string; path: string; body: Record<string, unknown> }[];
+  };
 }
 
 /** Published customer-policy documents, exact public contract shape
@@ -396,6 +403,25 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     ) {
       return json({ items: [], totalCount: 0 });
     }
+    if (state.customization && path.startsWith("/store/storefront-config")) {
+      const c = state.customization;
+      (c.calls ??= []).push({ method: req.method(), path, body: requestBody() });
+      if (path === "/store/storefront-config" && req.method() === "GET") return json(c.config);
+      if (path === "/store/storefront-config/draft" && req.method() === "PUT") {
+        c.config = { ...c.config, draft: requestBody().config };
+        return json({});
+      }
+      if (path === "/store/storefront-config/publish" && req.method() === "POST") {
+        c.config = { ...c.config, published: c.config.draft };
+        return json({});
+      }
+    }
+    if (path === "/store/customer-policies" && req.method() === "GET") {
+      const doc = (kind: string) => ({
+        kind, draftContent: null, draftUpdatedAtUtc: null, published: null, hasDraftChanges: false,
+      });
+      return json({ privacyPolicy: doc("PrivacyPolicy"), orderingTerms: doc("OrderingTerms") });
+    }
     if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem)) return;
     if (path === "/tenants/me") {
       return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true }]);
@@ -436,6 +462,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (path === "/s/shop") {
       return json({
         ...shopProfile,
+        ...(state.customization?.profile ?? {}),
         hasPublishedPrivacyPolicy: !!state.customerPolicies?.privacyPublished,
         hasPublishedOrderingTerms: !!state.customerPolicies?.termsPublished,
       });

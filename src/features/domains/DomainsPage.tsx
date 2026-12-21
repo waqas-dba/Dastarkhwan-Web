@@ -354,11 +354,14 @@ function DomainCard({
         const serving = domainServingView(d, entitled);
         return serving.serving ? (
           <p className="mt-1 text-sm font-semibold text-ink">
-            Customers can open your shop at <bdi>https://{d.host}</bdi>
+            Customers can open your shop at <bdi>https://{d.host}</bdi>{" "}
+            <a className="font-semibold text-brand underline" href={`https://${d.host}`} target="_blank" rel="noreferrer">
+              Open it
+            </a>
           </p>
         ) : view.key !== "waiting" ? (
           <p className="mt-1 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-            Not opening your shop yet: {serving.reason}
+            {serving.unknown ? serving.reason : `Not opening your shop yet: ${serving.reason}`}
           </p>
         ) : null;
       })()}

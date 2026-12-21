@@ -8,7 +8,7 @@ import {
   type StorefrontConfig,
 } from "@/features/storefront-theme/theme";
 import { ShopHero, ShopNavbar } from "./ShopHeader";
-import { journeyHeaderStyle, ShopFooter, ShopSections, shopLookRootProps } from "./shopLook";
+import { announcementOf, journeyHeaderStyle, ShopFooter, ShopSections, shopLookRootProps } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 
 const branch: PublicBranch = {
@@ -64,7 +64,7 @@ function renderSections(config: StorefrontConfig) {
 describe("published shop-look on the public shop", () => {
   it("only renders the menu and optional About section in the saved order", () => {
     const { container } = renderSections(
-      cfg({ sectionOrder: ["contact", "about", "menu", "hours", "branches"] }),
+      cfg({ sectionOrder: ["about", "menu"] }),
     );
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
@@ -78,7 +78,7 @@ describe("published shop-look on the public shop", () => {
 
   it("toggles About while keeping the menu", () => {
     const { container } = renderSections(
-      cfg({ showAbout: false, showHours: false, showBranches: false }),
+      cfg({ showAbout: false, showHours: false }),
     );
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
@@ -119,15 +119,15 @@ describe("published shop-look on the public shop", () => {
 
   it("showCover off hides the cover in both templates; classic is a centred masthead", () => {
     const modern = render(
-      <ShopHero profile={profile} branch={branch} config={cfg({ showCover: false })} />,
+      <ShopHero profile={{ ...profile, showCover: false }} branch={branch} config={cfg({})} />,
     );
     expect(modern.container.querySelector("img")).toBeNull();
     modern.unmount();
     const classic = render(
       <ShopHero
-        profile={{ ...profile, descriptionShort: "Karahi and naan" }}
+        profile={{ ...profile, showCover: false, descriptionShort: "Karahi and naan" }}
         branch={branch}
-        config={cfg({ template: "classic", showCover: false })}
+        config={cfg({ template: "classic" })}
       />,
     );
     expect(classic.container.querySelector('[data-shop-hero="classic"]')).toBeTruthy();
@@ -239,7 +239,7 @@ describe("published shop-look on the public shop", () => {
       <ShopHero
         profile={{ ...profile, coverUrl: null, logoUrl: null }}
         branch={branch}
-        config={cfg({ template: "classic", showCover: true })}
+        config={cfg({ template: "classic" })}
       />,
     );
     const hero = container.querySelector('[data-shop-hero="classic"]');
@@ -436,5 +436,24 @@ describe("one shop footer (identity, links, branch facts)", () => {
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+});
+
+describe("announcementOf expiry boundary", () => {
+  const ends = "2026-12-25T00:00:00Z";
+  const withAnnouncement = {
+    ...profile,
+    announcementText: "Closed on Friday",
+    announcementEnabled: true,
+    announcementEndsAtUtc: ends,
+  };
+  it("is off AT the stop instant, on just before", () => {
+    expect(announcementOf(withAnnouncement, new Date("2026-12-24T23:59:59Z"))).toBe("Closed on Friday");
+    expect(announcementOf(withAnnouncement, new Date(ends))).toBeNull();
+  });
+  it("never splits a surrogate pair when trimming to 80", () => {
+    const text = `${"x".repeat(79)}\u{1F600}tail`;
+    const out = announcementOf({ ...withAnnouncement, announcementText: text, announcementEndsAtUtc: null });
+    expect(out).toBe("x".repeat(79));
   });
 });

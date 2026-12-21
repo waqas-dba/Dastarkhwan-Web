@@ -53,6 +53,14 @@ describe("ImageUpload never deletes an uploaded file (M1)", () => {
     expect(screen.getByText(/Photo space: 12 MB of 500 MB used\./)).toBeInTheDocument();
   });
 
+  it("hidePasteLink offers no paste box (shop logo/cover are upload-only)", () => {
+    render(
+      <ImageUpload id="logo2" purpose="store-logo" value={null} onChange={() => {}} hidePasteLink />,
+    );
+    expect(screen.queryByRole("button", { name: /paste a link/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Choose a picture/ })).toBeInTheDocument();
+  });
+
   it("replacing with a pasted link does not delete the upload", async () => {
     const { container } = render(<Harness />);
     await uploadLogo(container);

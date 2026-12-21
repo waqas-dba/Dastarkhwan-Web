@@ -446,7 +446,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
   it("published classic look + toggles + section order reach the customer", async () => {
     fixture.theme = {
       template: "classic", primaryColor: "maroon", accentColor: "charcoal",
-      showCover: false, showAbout: true, showHours: false, showBranches: false,
+      showAbout: true, showHours: false,
       sectionOrder: ["about", "menu", "hours", "branches", "contact"],
     };
     fixture.coverUrl = "https://example.com/cover.jpg";

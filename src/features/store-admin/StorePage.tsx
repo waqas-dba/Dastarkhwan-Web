@@ -26,10 +26,15 @@ import { storeApi } from "./api";
 import { CoverVisibility } from "./CoverVisibility";
 import type { StoreTabPageProps } from "./storeTabs";
 import {
+  SOCIAL_FIELDS,
+  announcementEndDate,
+  announcementEndsAtUtc,
+  announcementError,
   brandingUrlToSave,
   brandingUrlWillBeRefused,
   emailError,
   phoneError,
+  socialUrlError,
   websiteError,
   whatsAppError,
 } from "./validate";
@@ -71,6 +76,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const [profileBaseline, setProfileBaseline] = useState<string>("");
   const [pictureBaseline, setPictureBaseline] = useState<string>("");
   const [isPublic, setIsPublic] = useState(false);
+  const [announcementEnabled, setAnnouncementEnabled] = useState(false);
   const [businessType, setBusinessType] = useState<string>("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -78,8 +84,8 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const initializedFor = useRef<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
-  const profileSnapshot = (f: Form, pub: boolean, type: string) =>
-    JSON.stringify({ name: f.name, descriptionShort: f.descriptionShort, descriptionFull: f.descriptionFull, phone: f.phone, whatsAppNumber: f.whatsAppNumber, email: f.email, websiteUrl: f.websiteUrl, pub, type });
+  const profileSnapshot = (f: Form, pub: boolean, type: string, annOn = announcementEnabled) =>
+    JSON.stringify({ name: f.name, descriptionShort: f.descriptionShort, descriptionFull: f.descriptionFull, phone: f.phone, whatsAppNumber: f.whatsAppNumber, email: f.email, websiteUrl: f.websiteUrl, facebookUrl: f.facebookUrl, instagramUrl: f.instagramUrl, tiktokUrl: f.tiktokUrl, youtubeUrl: f.youtubeUrl, announcementText: f.announcementText, announcementDate: f.announcementDate, annOn, pub, type });
   const pictureSnapshot = (f: Form) => JSON.stringify({ logoUrl: f.logoUrl ?? "", coverUrl: f.coverUrl ?? "" });
   const profileDirty = profileBaseline !== "" && profileSnapshot(form, isPublic, businessType) !== profileBaseline;
   const pictureDirty = pictureBaseline !== "" && pictureSnapshot(form) !== pictureBaseline;
@@ -103,14 +109,21 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
       whatsAppNumber: s.whatsAppNumber ?? "",
       email: s.email ?? "",
       websiteUrl: s.websiteUrl ?? "",
+      facebookUrl: s.facebookUrl ?? "",
+      instagramUrl: s.instagramUrl ?? "",
+      tiktokUrl: s.tiktokUrl ?? "",
+      youtubeUrl: s.youtubeUrl ?? "",
+      announcementText: s.announcementText ?? "",
+      announcementDate: announcementEndDate(s.announcementEndsAtUtc),
       logoUrl: s.logoUrl ?? "",
       coverUrl: s.coverUrl ?? "",
     };
     const type = s.businessType == null ? "" : enumName(s.businessType, BUSINESS_TYPES);
     setForm(next);
+    setAnnouncementEnabled(!!s.announcementEnabled);
     setIsPublic(!!s.isPublic);
     setBusinessType(type);
-    setProfileBaseline(profileSnapshot(next, !!s.isPublic, type));
+    setProfileBaseline(profileSnapshot(next, !!s.isPublic, type, !!s.announcementEnabled));
     setPictureBaseline(pictureSnapshot(next));
     initializedFor.current = s.id;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,7 +161,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const savePictures = (logoUrl: string, coverUrl: string) => {
     if (!canManage) return;
     if (brandingUrlWillBeRefused(logoUrl) || brandingUrlWillBeRefused(coverUrl)) {
-      setErr("Picture links must start with https:// — or upload the picture here and it will save as it is.");
+      setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
       return;
     }
     void guard(async () => {
@@ -160,7 +173,11 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           coverUrl: brandingUrlToSave(coverUrl),
         });
         setPictureBaseline(pictureSnapshot({ logoUrl, coverUrl }));
-        setMsg("Pictures saved — customers can see them on your shop page now.");
+        setMsg(
+          s.isPublic && (s.status === 1 || s.status === "Active")
+            ? "Pictures saved. Your logo shows on your shop page now; the cover shows if its switch below is on."
+            : "Pictures saved. Customers will see them when your shop is open and set to “Customers can see my shop online”.",
+        );
         await queryClient.invalidateQueries({ queryKey: qk.store });
       } catch (e) {
         setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
@@ -184,6 +201,12 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     if (email) errors.email = email;
     const web = websiteError(form.websiteUrl ?? "");
     if (web) errors.websiteUrl = web;
+    for (const field of SOCIAL_FIELDS) {
+      const problem = socialUrlError(field.key, form[field.key] ?? "");
+      if (problem) errors[field.key] = problem;
+    }
+    const ann = announcementError(form.announcementText ?? "", announcementEnabled);
+    if (ann) errors.announcementText = ann;
     setFieldErr(errors);
     const first = Object.keys(errors)[0];
     if (first) document.getElementById(first)?.focus();
@@ -273,13 +296,66 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           >
             <Input id="whatsAppNumber" type="tel" inputMode="tel" value={form.whatsAppNumber ?? ""} onChange={set("whatsAppNumber")} disabled={!canManage} />
           </Field>
-          <Field label="Email" htmlFor="email" optional error={fieldErr.email}>
+          <Field label="Email customers can use" htmlFor="email" optional helper="Shown on your Contact page and at the bottom of your shop page." error={fieldErr.email}>
             <Input id="email" type="email" inputMode="email" value={form.email ?? ""} onChange={set("email")} disabled={!canManage} />
           </Field>
           <Field label="Website" htmlFor="websiteUrl" optional helper="A full secure link starting with https://" error={fieldErr.websiteUrl}>
             <Input id="websiteUrl" type="url" value={form.websiteUrl ?? ""} onChange={set("websiteUrl")} disabled={!canManage} />
           </Field>
         </div>
+        </div>
+        <div className="border-t border-line pt-3">
+        <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
+          Your social links
+        </h3>
+        <p className="mb-3 text-sm text-muted">
+          Paste the link. Leave empty to hide. Customers see these at the bottom of your shop
+          page and on Contact.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {SOCIAL_FIELDS.map((field) => (
+            <Field key={field.key} label={field.label} htmlFor={field.key} optional error={fieldErr[field.key]}>
+              <Input id={field.key} type="url" inputMode="url" value={form[field.key] ?? ""} onChange={set(field.key)} disabled={!canManage} />
+            </Field>
+          ))}
+        </div>
+        </div>
+        <div className="border-t border-line pt-3">
+        <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
+          Message for customers
+        </h3>
+        <p className="mb-3 text-sm text-muted">
+          One short line on your shop page, like “Closed on Friday” or “Eid hours: open after
+          Maghrib”. It never changes whether you show as open or closed.
+        </p>
+        <Field
+          label="Message"
+          htmlFor="announcementText"
+          optional
+          helper={`${(form.announcementText ?? "").trim().length} of 80 letters`}
+          error={fieldErr.announcementText}
+        >
+          <Input id="announcementText" maxLength={80} value={form.announcementText ?? ""} onChange={set("announcementText")} disabled={!canManage} />
+        </Field>
+        <Switch checked={announcementEnabled} onChange={setAnnouncementEnabled} disabled={!canManage} label="Show this message" />
+        {announcementEnabled &&
+        announcementEndsAtUtc(form.announcementDate ?? "") !== null &&
+        Date.parse(announcementEndsAtUtc(form.announcementDate ?? "")!) <= Date.now() ? (
+          <p className="text-sm font-medium text-warning" role="status">
+            This message has stopped showing — its stop date has passed, so customers do not
+            see it now. Choose a future stop date below to show it again, clear the date to
+            keep showing it, or turn “Show this message” off.
+          </p>
+        ) : null}
+        <Field
+          label="Stop showing on"
+          htmlFor="announcementDate"
+          optional
+          helper="Leave empty to keep showing it until you turn it off."
+          error={fieldErr.announcementDate}
+        >
+          <Input id="announcementDate" type="date" value={form.announcementDate ?? ""} onChange={set("announcementDate")} disabled={!canManage} />
+        </Field>
         </div>
         <div className="border-t border-line pt-3">
         <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
@@ -313,6 +389,13 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                     whatsAppNumber: form.whatsAppNumber || null,
                     email: form.email || null,
                     websiteUrl: form.websiteUrl || null,
+                    facebookUrl: form.facebookUrl?.trim() || null,
+                    instagramUrl: form.instagramUrl?.trim() || null,
+                    tiktokUrl: form.tiktokUrl?.trim() || null,
+                    youtubeUrl: form.youtubeUrl?.trim() || null,
+                    announcementText: form.announcementText?.trim() || null,
+                    announcementEnabled,
+                    announcementEndsAtUtc: announcementEndsAtUtc(form.announcementDate ?? ""),
                     // Full-replace PUT: round-trip currency/locale exactly.
                     defaultCurrency: s.defaultCurrency ?? "PKR",
                     defaultLocale: s.defaultLocale ?? "en-PK",
@@ -385,9 +468,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
 
       <SectionCard title="Pictures" action={<span className="text-xs font-semibold text-success">Auto-saved</span>}>
         <p className="mb-4 text-sm text-muted">
-          Pictures save by themselves — choose, remove or paste a link and it is saved straight
-          away; there is no Save button for pictures. If you paste a link, it must be a secure
-          link starting with https://.
+          Pictures save by themselves — choose or remove a picture and it is saved straight
+          away; there is no Save button for pictures. Choose the picture from your phone or
+          computer.
         </p>
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">
@@ -404,6 +487,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                 savePictures(next, form.coverUrl ?? "");
               }}
               disabled={!canManage}
+              hidePasteLink
               previewClassName="h-20 w-20 rounded-card object-cover"
             />
           </div>
@@ -423,6 +507,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                 savePictures(form.logoUrl ?? "", next);
               }}
               disabled={!canManage}
+              hidePasteLink
               previewClassName="aspect-[3/1] w-full rounded-card object-cover"
             />
           </div>
@@ -438,7 +523,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             disabled={busy}
             onClick={() => {
               if (brandingUrlWillBeRefused(form.logoUrl) || brandingUrlWillBeRefused(form.coverUrl)) {
-                setErr("Picture links must start with https:// — or upload the picture here and it will save as it is.");
+                setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
                 return;
               }
               void run(

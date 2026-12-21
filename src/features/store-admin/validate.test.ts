@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  announcementEndDate,
+  announcementEndsAtUtc,
+  announcementError,
   branchCodeError,
   brandingUrlToSave,
   brandingUrlWillBeRefused,
@@ -8,6 +11,7 @@ import {
   phoneError,
   slugError,
   slugifyBranchCode,
+  socialUrlError,
   websiteError,
   whatsAppError,
 } from "./validate";
@@ -118,5 +122,35 @@ describe("reserved slugs/codes (backend ReservedSlugs)", () => {
     expect(slugError("my-restaurant")).toBeNull();
     expect(branchCodeError("login")).not.toBeNull();
     expect(branchCodeError("dha-2")).toBeNull();
+  });
+});
+
+describe("social links + customer message", () => {
+  it("accepts only https links on that service's own hosts", () => {
+    expect(socialUrlError("facebookUrl", "")).toBeNull();
+    expect(socialUrlError("facebookUrl", "https://www.facebook.com/khanfoods")).toBeNull();
+    expect(socialUrlError("facebookUrl", "https://facebook.com.evil.example/khan")).toMatch(/not a Facebook/);
+    expect(socialUrlError("instagramUrl", "https://www.facebook.com/khan")).toMatch(/not a Instagram|not an Instagram/);
+    expect(socialUrlError("tiktokUrl", "http://www.tiktok.com/@khan")).toMatch(/https/);
+    expect(socialUrlError("youtubeUrl", "https://youtu.be/abc")).toBeNull();
+    // Backend parity: bare homepage, custom port and credentials are
+    // refused here too, not after a server 400.
+    expect(socialUrlError("facebookUrl", "https://www.facebook.com/")).toMatch(/not a Facebook/);
+    expect(socialUrlError("facebookUrl", "https://www.facebook.com:8443/khan")).toMatch(/not a Facebook/);
+    expect(socialUrlError("facebookUrl", "https://user:pass@www.facebook.com/khan")).toMatch(/not a Facebook/);
+    expect(socialUrlError("tiktokUrl", "https://vm.tiktok.com/abc")).toBeNull();
+  });
+  it("message is at most 80 letters and needs words when shown", () => {
+    expect(announcementError("Closed on Friday", true)).toBeNull();
+    expect(announcementError("x".repeat(81), true)).toMatch(/80/);
+    expect(announcementError("", true)).toMatch(/Write the message/);
+    expect(announcementError("", false)).toBeNull();
+  });
+  it("stop-showing date round-trips through UTC", () => {
+    const iso = announcementEndsAtUtc("2026-12-25");
+    expect(iso).toBeTruthy();
+    expect(announcementEndDate(iso)).toBe("2026-12-25");
+    expect(announcementEndsAtUtc("")).toBeNull();
+    expect(announcementEndDate(null)).toBe("");
   });
 });

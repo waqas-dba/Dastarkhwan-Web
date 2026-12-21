@@ -45,7 +45,7 @@ import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
 import { areaOf, telHref } from "./shopInfo";
-import { ShopFooter, ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
+import { ShopAnnouncement, ShopFooter, ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 
 /* ── Loading skeletons ──────────────────────────────────────────────── */
@@ -465,6 +465,7 @@ function StorefrontInner({
         onChangeLocation={() => setSheetOpen(true)}
       />
       <ShopHero profile={profile} branch={branch} config={theme} />
+      <ShopAnnouncement profile={profile} />
       <p role="status" aria-live="polite" className="sr-only">{openStateNotice}</p>
       <p role="status" aria-live="polite" className="sr-only">{cartAnnouncement}</p>
 
@@ -1087,7 +1088,9 @@ export default function StorefrontPage() {
         profile.descriptionShort?.trim() ||
         profile.descriptionFull?.trim() ||
         `See the menu and order from ${profile.name}.`,
-      imageUrl: profile.coverUrl || profile.logoUrl,
+      // A hidden cover must not leak into the share card either.
+      imageUrl: (profile.showCover === false ? null : profile.coverUrl) || profile.logoUrl,
+      faviconUrl: profile.logoUrl,
     });
   }, [profile]);
 

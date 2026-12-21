@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
   Globe,
+  Mail,
   MapPin,
   MessageCircle,
   Search,
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { getPublicCustomerPolicy, type CustomerPolicyKind } from "./customerPolicies";
 import { getProfile, whatsAppLink, firstPaintRetry } from "./api";
+import { applyShopFavicon } from "@/lib/shareMeta";
 import {
   areaOf,
   branchLabel,
@@ -31,7 +33,7 @@ import {
   statusLineOf,
   telHref,
 } from "./shopInfo";
-import { ShopFooter, shopLookOf, shopLookRootProps, ViewHoursButton } from "./shopLook";
+import { ShopAnnouncement, ShopFooter, shopLookOf, shopLookRootProps, socialLinksOf, ViewHoursButton } from "./shopLook";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
@@ -102,12 +104,14 @@ function ShopInfoShell({
   const [locationOpen, setLocationOpen] = useState(false);
   // Q-12h (L9-12): per-shop page title, restored on leave.
   const shopName = profile?.name;
+  const shopLogo = profile?.logoUrl;
   useEffect(() => {
     if (!shopName) return;
     const previous = document.title;
     document.title = `${title} — ${shopName}`;
-    return () => { document.title = previous; };
-  }, [shopName, title]);
+    const restoreFavicon = applyShopFavicon(shopLogo);
+    return () => { document.title = previous; restoreFavicon(); };
+  }, [shopName, shopLogo, title]);
   const [saved, setSaved] = useState(() => loadLocation(slug));
 
   // ONE identical header on every shop page (owner ruling 2026-12-15):
@@ -165,6 +169,7 @@ function ShopInfoShell({
   const page = (
     <main id="main-content" tabIndex={-1} className="sf-root w-full outline-none" {...shopLookRootProps(profile)}>
       {header}
+      <ShopAnnouncement profile={profile} />
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <h1 className="pb-2 pt-4 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">{title}</h1>
         {children(
@@ -413,6 +418,12 @@ function BranchRow({
           ) : fallbackWhatsApp ? (
             <WhatsAppButton number={fallbackWhatsApp} label="WhatsApp the shop" />
           ) : null}
+          {branch.email?.trim() ? (
+            <a href={`mailto:${branch.email.trim()}`} className={ACTION_CLASS}>
+              <Mail className="h-5 w-5" aria-hidden />
+              {branch.email.trim()}
+            </a>
+          ) : null}
           <DirectionsLink branch={branch} />
           {onShowOnMap && hasCoords(branch) ? (
             <button
@@ -439,10 +450,13 @@ export function ShopContactPage() {
     <ShopInfoShell active="contact" title="Contact us">
       {(profile, branches, savedCode, showHours) => {
         const description = profile.descriptionShort?.trim() || null;
+        const socials = socialLinksOf(profile);
         const hasShopContact = !!(
           telHref(profile.phone) ||
           whatsAppLink(profile.whatsAppNumber) ||
-          profile.websiteUrl
+          profile.websiteUrl ||
+          profile.email?.trim() ||
+          socials.length > 0
         );
         const hasShopStrip = hasShopContact || !!description;
         const hasBranchContact = branches.some(
@@ -489,6 +503,23 @@ export function ShopContactPage() {
                         {profile.websiteUrl.replace(/^https?:\/\//, "")}
                       </a>
                     ) : null}
+                    {profile.email?.trim() ? (
+                      <a href={`mailto:${profile.email.trim()}`} className={ACTION_CLASS}>
+                        <Mail className="h-5 w-5" aria-hidden />
+                        {profile.email.trim()}
+                      </a>
+                    ) : null}
+                    {socials.map((link) => (
+                      <a
+                        key={link.label}
+                        href={link.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={ACTION_CLASS}
+                      >
+                        {link.label}
+                      </a>
+                    ))}
                   </div>
                 ) : null}
               </section>

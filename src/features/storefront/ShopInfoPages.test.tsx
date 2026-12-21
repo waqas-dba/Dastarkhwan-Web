@@ -413,11 +413,9 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
       template: "modern",
       primaryColor: "green",
       accentColor: "saffron-dark",
-      showCover: true,
       showHours: false,
       showAbout: true,
-      showBranches: true,
-      sectionOrder: ["menu", "about", "hours", "branches", "contact"],
+          sectionOrder: ["menu", "about", "hours", "branches", "contact"],
     };
     renderPage("/s/shop/contact", <ShopContactPage />);
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();

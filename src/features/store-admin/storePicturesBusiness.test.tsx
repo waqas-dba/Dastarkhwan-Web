@@ -39,14 +39,14 @@ vi.mock("@/lib/api/client", () => ({
         status: "Active",
         logoUrl: null,
         coverUrl: "https://example.com/cover.jpg",
+        showCover: true,
         defaultCurrency: "PKR",
         defaultLocale: "en-PK",
         taxRatePercent: 0,
         serviceChargeRatePercent: 0,
       };
+    if (path === "/store/branding") return {};
     if (path === "/store/storefront-config") return fx.config;
-    if (path === "/store/storefront-config/draft") return {};
-    if (path === "/store/storefront-config/publish") return {};
     if (path === "/tenants/t1")
       return { id: "t1", name: "My Business Ltd", status: fx.tenantStatus, statusReason: "Paperwork check" };
     if (path.includes("/audit")) return { items: [], totalCount: 0 };
@@ -68,10 +68,8 @@ const LIVE = {
   template: "classic",
   primaryColor: "green",
   accentColor: "saffron-dark",
-  showCover: true,
   showHours: true,
   showAbout: true,
-  showBranches: true,
   sectionOrder: ["menu", "about", "hours", "branches", "contact"],
 };
 
@@ -97,29 +95,21 @@ describe("one picture save model (UX-027)", () => {
     expect(screen.queryByLabelText(/Business name/)).toBeNull();
   });
 
-  it("cover toggle saves + publishes the look resource only", async () => {
+  it("cover toggle saves immediately through branding, ungated, pictures unchanged", async () => {
     wrap(<CoverVisibility canManage />);
     const sw = await screen.findByRole("switch", { name: /Show cover picture/ });
     fireEvent.click(sw);
     await waitFor(() =>
-      expect(fx.calls.some((c) => c.path === "/store/storefront-config/publish")).toBe(true),
+      expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(true),
     );
-    const draftCall = fx.calls.find((c) => c.path === "/store/storefront-config/draft");
-    expect((draftCall?.body as { config: { showCover: boolean } }).config.showCover).toBe(false);
+    const call = fx.calls.find((c) => c.path === "/store/branding");
+    expect(call?.body).toEqual({
+      logoUrl: null,
+      coverUrl: "https://example.com/cover.jpg",
+      showCover: false,
+    });
+    expect(fx.calls.some((c) => c.path.includes("storefront-config"))).toBe(false);
     expect(await screen.findByText(/Cover picture is hidden/)).toBeTruthy();
-  });
-
-  it("cover toggle refuses to silently publish unpublished look changes", async () => {
-    fx.config = {
-      draft: { ...LIVE, primaryColor: "maroon" },
-      published: { ...LIVE },
-    };
-    wrap(<CoverVisibility canManage />);
-    const sw = await screen.findByRole("switch", { name: /Show cover picture/ });
-    fireEvent.click(sw);
-    expect(await screen.findByText(/Publish or undo them there first/)).toBeTruthy();
-    expect(fx.calls.some((c) => c.path === "/store/storefront-config/publish")).toBe(false);
-    expect(fx.calls.some((c) => c.path === "/store/storefront-config/draft")).toBe(false);
   });
 });
 

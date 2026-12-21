@@ -1,26 +1,30 @@
 /**
- * Storefront theme config — the FIXED backend contract for Phase 8.
- * The allowlist is closed: template, two named colours, four show* switches
- * and a section order. The server stays authoritative (it enforces the
- * allowlist and the storefront.customization entitlement); this module only
- * maps names → design tokens and keeps rendering defensive.
+ * Storefront theme config — closed backend allowlist: template, two named
+ * colours, two show* switches and Menu/About order, versioned `v: 1`.
+ * Unknown/extra members (including legacy showBranches and inert section
+ * keys) are ignored on read, so a future field never resets a shop's look.
+ * The server stays authoritative (allowlist + storefront.customization
+ * entitlement on writes); this module maps names → tokens defensively.
  *
  * This file is PURE (no zod, no React) because the public storefront bundle
  * imports it — it must stay tiny.
  */
 
 export type StorefrontTemplate = "classic" | "modern";
-export type ThemeColorName = "green" | "teal" | "maroon" | "charcoal" | "saffron-dark";
-export type StorefrontSectionKey = "menu" | "about" | "hours" | "branches" | "contact";
+export type ThemeColorName =
+  | "green" | "teal" | "maroon" | "charcoal" | "saffron-dark"
+  | "navy" | "plum" | "rust" | "olive";
+export type StorefrontSectionKey = "menu" | "about";
 
 export interface StorefrontConfig {
+  /** Config schema version. Readers tolerate any/absent version and
+   *  unknown members; writers always send 1. */
+  v: 1;
   template: StorefrontTemplate;
   primaryColor: ThemeColorName;
   accentColor: ThemeColorName;
-  showCover: boolean;
   showHours: boolean;
   showAbout: boolean;
-  showBranches: boolean;
   sectionOrder: StorefrontSectionKey[];
 }
 
@@ -32,45 +36,27 @@ export const THEME_COLOR_NAMES: ThemeColorName[] = [
   "maroon",
   "charcoal",
   "saffron-dark",
+  "navy",
+  "plum",
+  "rust",
+  "olive",
 ];
 
-/** Plain-word names for owners — never show the raw token name. */
-export const THEME_COLOR_LABELS: Record<ThemeColorName, string> = {
-  green: "Green",
-  teal: "Blue-green",
-  maroon: "Dark red",
-  charcoal: "Dark grey",
-  "saffron-dark": "Dark yellow",
-};
 
-export const ALL_SECTIONS: StorefrontSectionKey[] = [
-  "menu",
-  "about",
-  "hours",
-  "branches",
-  "contact",
-];
+export const ALL_SECTIONS: StorefrontSectionKey[] = ["menu", "about"];
 
-export const SECTION_LABELS: Record<StorefrontSectionKey, string> = {
-  menu: "Menu — your food",
-  about: "About — your shop's story",
-  hours: "Opening hours",
-  branches: "Branches — pick a branch",
-  contact: "Contact — call and WhatsApp",
-};
 
 /** Default config reproduces the brand storefront: Dastarkhwan green
  *  (#145A46 family) + saffron accent, everything shown. Values stay inside
  *  the backend's published theme allow-list. */
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
+  v: 1,
   // Modern is what unthemed shops have always rendered; Classic is opt-in.
   template: "modern",
   primaryColor: "green",
   accentColor: "saffron-dark",
-  showCover: true,
   showHours: true,
   showAbout: true,
-  showBranches: true,
   sectionOrder: [...ALL_SECTIONS],
 };
 
@@ -92,25 +78,27 @@ const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; so
   maroon: { primary: "#7F1D2D", deep: "#5F1622", soft: "#F9E8EA" },
   charcoal: { primary: "#374151", deep: "#1F2937", soft: "#ECEEF1" },
   "saffron-dark": { primary: "#8A5A00", deep: "#6E4700", soft: "#FBF2DC" },
+  // Phase-1 curated additions, white-on-primary AA measured:
+  // navy 11.50:1, plum 11.20:1, rust 7.68:1, olive 6.67:1.
+  navy: { primary: "#1E3A5F", deep: "#162C47", soft: "#E7EDF4" },
+  plum: { primary: "#5B2A4A", deep: "#44203A", soft: "#F3E8EF" },
+  rust: { primary: "#8C3A1B", deep: "#6E2D14", soft: "#F9ECE5" },
+  olive: { primary: "#4F6328", deep: "#425423", soft: "#EEF2E2" },
 };
 
-/** Accent = the highlight colour (filled badges/buttons only, always with
- *  accentForeground on it). Saffron keeps dark text (6.05:1; white on
- *  saffron fails, and saffron as text/focus on white is 2.44:1 — never
- *  use accent as a text or focus colour); deep colours take white. */
-const ACCENT_TOKENS: Record<ThemeColorName, { accent: string; accentForeground: string }> = {
-  green: { accent: "#145A46", accentForeground: "#FFFFFF" },
-  teal: { accent: "#0F766E", accentForeground: "#FFFFFF" },
-  maroon: { accent: "#7F1D2D", accentForeground: "#FFFFFF" },
-  charcoal: { accent: "#374151", accentForeground: "#FFFFFF" },
-  "saffron-dark": { accent: "#D99A2B", accentForeground: "#1F2933" },
-};
+/** Accent = highlight colour: the primary token, except saffron which
+ *  is bright with dark text (6.05:1; white on saffron fails, saffron as
+ *  text/focus on white is 2.44:1 — never accent as text/focus). */
+const accentOf = (name: ThemeColorName) =>
+  name === "saffron-dark"
+    ? { accent: "#D99A2B", accentForeground: "#1F2933" }
+    : { accent: PRIMARY_TOKENS[name].primary, accentForeground: "#FFFFFF" };
 
 /** Named colour → design-token values. This is THE mapping the whole
  *  storefront renders from (editor swatches, preview and public page). */
 export function themeTokens(config: StorefrontConfig): ThemeTokens {
   const p = PRIMARY_TOKENS[config.primaryColor];
-  const a = ACCENT_TOKENS[config.accentColor];
+  const a = accentOf(config.accentColor);
   return {
     primary: p.primary,
     primaryForeground: "#FFFFFF",
@@ -121,9 +109,12 @@ export function themeTokens(config: StorefrontConfig): ThemeTokens {
   };
 }
 
-/** Swatch colour shown in the editor for a colour name (its primary value). */
-export function colorSwatch(name: ThemeColorName): string {
-  return name === "saffron-dark" ? "#D99A2B" : PRIMARY_TOKENS[name].primary;
+/** Swatch shown in the editor = the colour actually applied in that
+ *  role. Dark yellow differs by role on purpose: as main colour it is
+ *  the dark AA token, as highlight the bright saffron with dark text —
+ *  each picker must show its own truth, never the other role's. */
+export function colorSwatch(name: ThemeColorName, role: "primary" | "accent" = "primary"): string {
+  return role === "accent" ? accentOf(name).accent : PRIMARY_TOKENS[name].primary;
 }
 
 /** The CSS custom properties the public storefront scopes to `.sf-root`.
@@ -188,29 +179,20 @@ export function sanitizeConfig(raw: unknown): StorefrontConfig {
     if (!order.includes(k)) order.push(k);
   }
   return {
+    v: 1,
     template: norm(r.template) === "classic" ? "classic" : "modern",
     primaryColor: parseColor(r.primaryColor, DEFAULT_STOREFRONT_CONFIG.primaryColor),
     accentColor: parseColor(r.accentColor, DEFAULT_STOREFRONT_CONFIG.accentColor),
-    showCover: typeof r.showCover === "boolean" ? r.showCover : true,
     showHours: typeof r.showHours === "boolean" ? r.showHours : true,
     showAbout: typeof r.showAbout === "boolean" ? r.showAbout : true,
-    showBranches: typeof r.showBranches === "boolean" ? r.showBranches : true,
     sectionOrder: order,
   };
 }
 
 function sectionVisible(config: StorefrontConfig, key: StorefrontSectionKey): boolean {
-  switch (key) {
-    case "about":
-      return config.showAbout;
-    case "hours":
-      return config.showHours;
-    case "branches":
-      return config.showBranches;
-    default:
-      // Menu is always first-class; contact has no switch in the contract.
-      return true;
-  }
+  // Menu always shows; About follows its switch. Hours/branches/contact
+  // are not orderable sections (header/footer/info pages own them).
+  return key === "about" ? config.showAbout : true;
 }
 
 /** The sections to render, in the owner's chosen order, hidden ones removed.

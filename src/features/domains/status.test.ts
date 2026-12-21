@@ -10,7 +10,7 @@ describe("domainStatusView", () => {
     expect(domainStatusView("Active").key).toBe("live");
     // Verified alone does NOT serve — only Active + primary does.
     expect(domainStatusView("LIVE").label).toBe("Live — main address");
-    expect(domainStatusView("Active").hint).toContain("opens your shop");
+    expect(domainStatusView("Active").hint).toContain("main address");
   });
 
   it("maps the numeric wire enum 0|1|2 (Pending|Verified|Active)", () => {
@@ -45,7 +45,14 @@ describe("normalizeHost", () => {
 
 describe("domainServingView", () => {
   it("only Active + primary serves", () => {
-    expect(domainServingView({ status: 2, isPrimary: true })).toEqual({ serving: true, reason: null });
+    expect(domainServingView({ status: 2, isPrimary: true }, true)).toEqual({ serving: true, reason: null });
+    // Plan unreadable: never claim live.
+    const unknown = domainServingView({ status: 2, isPrimary: true }, null);
+    expect(unknown.serving).toBe(false);
+    expect(unknown.unknown).toBe(true);
+    // Server-stated truth wins either way.
+    expect(domainServingView({ status: 2, isPrimary: true, isServing: true }, null).serving).toBe(true);
+    expect(domainServingView({ status: 2, isPrimary: true, isServing: false, notServingReason: "Plan paused." }, true).reason).toBe("Plan paused.");
     const verified = domainServingView({ status: 1, isPrimary: false });
     expect(verified.serving).toBe(false);
     expect(verified.reason).toContain("not your main address yet");

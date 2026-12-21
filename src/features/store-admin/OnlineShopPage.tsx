@@ -21,7 +21,10 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
-import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
+import { shopPath, shopUrl } from "./shopAddress";
+import { domainsApi } from "@/features/domains/api";
+import { domainServingView } from "@/features/domains/status";
+import { usePlanEntitlements } from "./planEntitlements";
 import { normalizeSlug, slugError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
 
@@ -39,6 +42,8 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
   const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
+  const domains = useQuery({ queryKey: ["store", "domains"], queryFn: domainsApi.listDomains, retry: false });
+  const plan = usePlanEntitlements();
   const [slug, setSlug] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -65,6 +70,11 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
     return <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />;
   const s = store.data;
   const live = enumName(s.status, STORE_STATUS) === "Active" && s.isPublic;
+  const entitled = plan.known ? plan.has("store.custom_domain") : null;
+  const liveDomain = (domains.data ?? []).find(
+    (d) => domainServingView(d, entitled).serving,
+  );
+  const shareAddress = liveDomain ? `https://${liveDomain.host}` : shopUrl(window.location.origin, s.slug);
 
   const changeSlug = (next: string) =>
     guard(async () => {
@@ -104,11 +114,19 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
 
       <SectionCard title="Your shop's web address">
         <p className="mb-3 text-sm text-muted">
-          Your shop has one web address. This is the address you print on tables and share with customers:
+          {liveDomain
+            ? "Your own web address is live — this is the address to print and share with customers:"
+            : "Your shop has one web address. This is the address you print on tables and share with customers:"}
         </p>
         <p className="mb-3 break-all rounded-control bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
-          <bdi>{shopUrl(window.location.origin, s.slug)}</bdi>
+          <bdi>{shareAddress}</bdi>
         </p>
+        {liveDomain ? (
+          <p className="mb-3 text-sm text-muted">
+            Your free address <bdi className="font-semibold text-ink">{shopUrl(window.location.origin, s.slug)}</bdi>{" "}
+            keeps working too.
+          </p>
+        ) : null}
         <p className="mb-3 text-sm text-muted">
           {s.isPublic
             ? "Customers can see your shop online (when it is open)."
@@ -131,7 +149,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             disabled={!live}
             onClick={() =>
               void navigator.clipboard
-                .writeText(shopUrl(window.location.origin, s.slug))
+                .writeText(shareAddress)
                 .then(() => {
                   setCopied(true);
                   setCopyFailed(false);
@@ -150,13 +168,13 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
               </>
             )}
           </Button>
-          <a href={live ? whatsAppShareUrl(window.location.origin, s.slug, s.name) : undefined} target="_blank" rel="noreferrer" aria-disabled={!live}>
+          <a href={live ? `https://wa.me/?text=${encodeURIComponent(`See our menu and order from ${s.name}: ${shareAddress}`)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!live}>
             <Button variant="outline" disabled={!live}>
               <MessageCircle className="h-4 w-4" aria-hidden /> Share on WhatsApp
             </Button>
           </a>
           {live ? (
-            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer">
+            <a href={liveDomain ? shareAddress : shopPath(s.slug)} target="_blank" rel="noreferrer">
               <Button variant="outline">
                 <ExternalLink className="h-4 w-4" aria-hidden /> Open my shop page
               </Button>

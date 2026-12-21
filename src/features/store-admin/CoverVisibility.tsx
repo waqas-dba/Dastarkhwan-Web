@@ -3,114 +3,64 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Switch } from "@/components/ui/misc";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import {
-  getStorefrontConfig,
-  isNotEntitled,
-  publishStorefront,
-  saveStorefrontDraft,
-} from "@/features/storefront-theme/api";
-import { DEFAULT_STOREFRONT_CONFIG } from "@/features/storefront-theme/theme";
-
-export const STOREFRONT_CONFIG_KEY = ["store", "storefront-config"] as const;
+import { qk } from "@/lib/api/queryKeys";
+import { storeApi } from "./api";
 
 /**
- * Cover-picture visibility, with the picture (UX-027): the on/off switch
- * lives beside the cover image in Details & pictures, not split away in
- * Look & colours. Visibility is part of the storefront-look resource
- * (draft → publish), so toggling saves and publishes that resource —
- * but never silently: if Look & colours has unpublished changes, this
- * refuses and says so instead of publishing them as a side effect.
+ * Cover-picture visibility, with the picture. Branding-owned and
+ * immediate (like the pictures themselves): toggling saves straight
+ * away through the branding replace, is not part of the draft/publish
+ * look, and is not plan-gated. Pictures are sent back unchanged —
+ * only showCover moves.
  */
 export function CoverVisibility({ canManage }: { canManage: boolean }) {
   const queryClient = useQueryClient();
-  const config = useQuery({
-    queryKey: STOREFRONT_CONFIG_KEY,
-    queryFn: getStorefrontConfig,
-    retry: false,
-  });
+  const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [optimistic, setOptimistic] = useState<boolean | null>(null);
 
-  if (config.isLoading)
+  if (store.isLoading)
     return (
       <p className="mt-3 text-sm text-muted" role="status">
         Checking whether the cover picture shows…
       </p>
     );
-  if (config.isError) {
+  if (store.isError || !store.data)
     return (
       <p className="mt-3 text-sm text-muted" role="note">
-        {isNotEntitled(config.error)
-          ? "Showing or hiding the cover picture is part of changing your shop look, which is not in your plan. The cover picture above still saves and shows with the standard look."
-          : "We could not check whether the cover picture shows on your shop page. Your cover picture above still saves by itself."}
+        We could not check whether the cover picture shows on your shop page. Your cover
+        picture above still saves by itself.
       </p>
     );
-  }
 
-  const published = config.data?.published ?? null;
-  const draft = config.data?.draft ?? null;
-  const live = published ?? DEFAULT_STOREFRONT_CONFIG;
-  const hasUnpublished =
-    draft !== null && JSON.stringify(draft) !== JSON.stringify(published);
+  const s = store.data;
+  const showCover = optimistic ?? s.showCover !== false;
 
-  const toggle = (showCover: boolean) => {
-    if (hasUnpublished) {
-      setMsg(null);
-      setErr(
-        "You have unpublished changes in Look & colours. Publish or undo them there first — then this switch can change the cover without publishing those changes by surprise.",
-      );
-      return;
-    }
+  const toggle = (next: boolean) => {
     void (async () => {
       setBusy(true);
       setErr(null);
       setMsg(null);
-      // Synchronous cache merge BEFORE the network round-trip: the Look
-      // tab merges showCover from the cached config into its (possibly
-      // dirty) draft immediately, so a Save/Publish there during the
-      // save+publish+refetch window cannot carry the stale value and
-      // silently revert this switch. Rolled back if the save fails.
-      const previous = config.data;
-      const next = { ...live, showCover };
-      queryClient.setQueryData(STOREFRONT_CONFIG_KEY, {
-        draft: next,
-        published: previous?.published ?? null,
-        updatedAtUtc: previous?.updatedAtUtc ?? null,
-      });
+      setOptimistic(next);
       try {
-        await saveStorefrontDraft(next);
-      } catch (e) {
-        queryClient.setQueryData(STOREFRONT_CONFIG_KEY, previous);
-        setErr(
-          isNotEntitled(e)
-            ? "Changing the shop look is not in your plan, so the cover switch cannot change yet."
-            : `The cover switch was not saved: ${problemMessage(e)}`,
-        );
-        setBusy(false);
-        return;
-      }
-      try {
-        await publishStorefront();
-        // Published truth into the cache synchronously too — the refetch
-        // in finally only confirms it, it is not what carries the merge.
-        queryClient.setQueryData(STOREFRONT_CONFIG_KEY, {
-          draft: next,
-          published: next,
-          updatedAtUtc: previous?.updatedAtUtc ?? null,
+        await storeApi.updateBranding({
+          logoUrl: s.logoUrl ?? null,
+          coverUrl: s.coverUrl ?? null,
+          showCover: next,
         });
         setMsg(
-          showCover
+          next
             ? "Cover picture will show at the top of your shop page."
             : "Cover picture is hidden on your shop page. The picture itself is still saved here.",
         );
+        await queryClient.invalidateQueries({ queryKey: qk.store });
       } catch (e) {
-        setErr(
-          `Your cover choice was saved as a draft but is not live yet: ${problemMessage(e)} Open Look & colours and press Publish to make it live.`,
-        );
+        setOptimistic(null);
+        setErr(`The cover switch was not saved: ${problemMessage(e)}`);
       } finally {
         setBusy(false);
-        await queryClient.invalidateQueries({ queryKey: STOREFRONT_CONFIG_KEY });
       }
     })();
   };
@@ -118,27 +68,23 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
   return (
     <div className="mt-3">
       <Switch
-        checked={live.showCover}
+        checked={showCover}
         onChange={toggle}
         disabled={!canManage || busy}
         label="Show cover picture at the top of my shop page"
       />
       <p className="mt-1 text-sm text-muted">
-        {live.showCover
-          ? "Customers see the cover picture above at the top of your shop page."
+        {showCover
+          ? s.coverUrl
+            ? "Customers see the cover picture above at the top of your shop page."
+            : "No cover picture is saved yet — add one above and it will show."
           : "Customers do not see a cover picture, even though one is saved above."}{" "}
-        Colours and layout are in{" "}
+        This switch saves straight away. Colours and layout are in{" "}
         <Link className="font-semibold text-brand" to="/app/store?tab=look">
           Look &amp; colours
         </Link>
         .
       </p>
-      {hasUnpublished && !busy ? (
-        <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          You have unpublished changes in Look &amp; colours, so this switch is paused until you
-          publish or undo them there.
-        </p>
-      ) : null}
       {msg ? (
         <div className="mt-2">
           <SuccessNote>{msg}</SuccessNote>

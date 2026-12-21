@@ -32,11 +32,11 @@ const labels = (permissions: string[]) => visibleNav(canFor(permissions)).map((i
 describe("permission-true task navigation", () => {
   it("shows the owner a compact set of groups and self-explanatory destinations", () => {
     const owner = visibleNav(() => true);
-    expect(owner).toHaveLength(24);
+    expect(owner).toHaveLength(27);
     expect(owner.map((item) => item.label)).toEqual([
       "Today", "Orders", "New order", "Kitchen", "Delivery board", "Tables now", "Alerts",
       "Menu builder", "Foods", "Add-ons", "Deals", "Branch prices", "Preview menu", "Import & export",
-      "Reports", "Customers", "Shop overview", "Branches", "Delivery settings", "Tables & QR",
+      "Reports", "Customers", "Shop overview", "Shop profile", "Look & colours", "Own web address", "Branches", "Delivery settings", "Tables & QR",
       "Team", "Business account", "Plan & bills", "Settings",
     ]);
     expect([...new Set(owner.map((item) => item.group))]).toEqual([
@@ -138,7 +138,10 @@ describe("navigation state and active location", () => {
     });
     const owner = visibleNav(() => true);
     const byLabel = (label: string) => owner.find((item) => item.label === label)!;
-    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=details")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop profile"), "/app/store", "?tab=details")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Look & colours"), "/app/store", "?tab=look")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Own web address"), "/app/store", "?tab=domain")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=details")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=tables-qr")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=tables-qr")).toBe(true);
     expect(activeNavGroup(owner, owner, "/app/orders/abc")).toBe("Daily work");

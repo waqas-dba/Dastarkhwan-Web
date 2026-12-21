@@ -91,6 +91,7 @@ export interface PublicBranch {
   longitude?: number | null;
   phone?: string | null;
   whatsAppNumber?: string | null;
+  email?: string | null;
   availability?: PublicAvailability | null;
   /** Always populated by the current BE; optional only so older backends
    *  degrade to today-only hours instead of breaking. */
@@ -133,9 +134,24 @@ export interface StoreProfile {
   descriptionFull?: string | null;
   logoUrl?: string | null;
   coverUrl?: string | null;
+  /** Cover visibility (branding, immediate/ungated); absent = show. */
+  showCover?: boolean | null;
   phone?: string | null;
   whatsAppNumber?: string | null;
+  /** Shop email, shown on Contact/footer only when configured. */
+  email?: string | null;
   websiteUrl?: string | null;
+  /** Social links (domain-validated server-side), footer/contact only,
+   *  shown only when configured. */
+  facebookUrl?: string | null;
+  instagramUrl?: string | null;
+  tiktokUrl?: string | null;
+  youtubeUrl?: string | null;
+  /** Message for customers: server projects it only while enabled and
+   *  unexpired. enabled/ends are tolerated defensively if present. */
+  announcementText?: string | null;
+  announcementEnabled?: boolean | null;
+  announcementEndsAtUtc?: string | null;
   hasPublishedPrivacyPolicy?: boolean;
   hasPublishedOrderingTerms?: boolean;
   digitalMenuEnabled: boolean;

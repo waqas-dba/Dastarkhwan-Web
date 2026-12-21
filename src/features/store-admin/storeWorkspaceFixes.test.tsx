@@ -16,8 +16,7 @@ void OnlineShopPage;
  * Review FAIL fix cycle 1 regressions:
  * MF1 Delivery-settings dirty state reaches the workspace (marker + tab-switch
  *     warning, no false leave-blocker) with the real sub-form.
- * MF2 Cover switch is not silently reverted by unsaved Look edits:
- *     showCover merges into the dirty Look draft.
+ * MF2 Cover switch (branding, immediate) never touches the Look draft.
  */
 // jsdom AbortSignal vs undici Request (data router in tests).
 const OriginalRequest = globalThis.Request;
@@ -31,10 +30,8 @@ const LIVE = {
   template: "classic",
   primaryColor: "green",
   accentColor: "saffron-dark",
-  showCover: true,
   showHours: true,
   showAbout: true,
-  showBranches: true,
   sectionOrder: ["menu", "about", "hours", "branches", "contact"],
 };
 
@@ -68,6 +65,9 @@ vi.mock("@/lib/api/client", () => ({
         taxRatePercent: 0,
         serviceChargeRatePercent: 0,
         discountApprovalThresholdPercent: null,
+        logoUrl: null,
+        coverUrl: "https://example.com/cover.jpg",
+        showCover: true,
       };
     if (path.startsWith("/store/branches?"))
       return {
@@ -90,6 +90,7 @@ vi.mock("@/lib/api/client", () => ({
         totalCount: 1,
         branchCount: 1,
       };
+    if (path === "/store/branding") return {};
     if (path === "/store/storefront-config") return fx.config;
     if (path === "/store/storefront-config/draft") {
       fx.config = { ...fx.config, draft: opts?.body?.config };
@@ -150,7 +151,7 @@ describe("MF1 Delivery dirty reaches the workspace", () => {
 });
 
 describe("MF2 cover switch vs unsaved Look edits", () => {
-  it("showCover merges into the dirty Look draft; Publish does not revert it", { timeout: 20000 }, async () => {
+  it("cover toggle goes through branding only; Look publish carries no showCover", { timeout: 20000 }, async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -160,50 +161,23 @@ describe("MF2 cover switch vs unsaved Look edits", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    // Dirty Look edit first: main colour green -> maroon (unsaved).
     const maroon = await screen.findAllByRole("radio", { name: /Dark red/ }, { timeout: 8000 });
     fireEvent.click(maroon[0]!);
-
-    // Toggle cover off from Details: publishes live config + showCover
-    // false, without the unsaved maroon.
     const cover = await screen.findByRole("switch", { name: /Show cover picture/ }, { timeout: 8000 });
     fireEvent.click(cover);
-    // Synchronous cache merge: the cached config already carries
-    // showCover=false before the save/publish/refetch round-trip, so
-    // the Look draft merges it immediately (no stale-revert window).
-    const cached = qc.getQueryData(["store", "storefront-config"]) as
-      | { draft?: { showCover?: boolean } }
-      | undefined;
-    expect(cached?.draft?.showCover).toBe(false);
     await waitFor(() =>
-      expect(fx.calls.some((c) => c.path === "/store/storefront-config/publish")).toBe(true),
+      expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(true),
     );
-    // Wait for the merged state to settle before publishing from Look:
-    // cover success shown (setQueryData precedes it) and the config
-    // refetch finished (Publish re-enabled).
-    expect(
-      await screen.findByText(/Cover picture is hidden/, undefined, { timeout: 8000 }),
-    ).toBeTruthy();
-    await waitFor(
-      () =>
-        expect(
-          (screen.getByRole("button", { name: /Publish — make it live/ }) as HTMLButtonElement)
-            .disabled,
-        ).toBe(false),
-      { timeout: 8000 },
-    );
-    const coverDraft = fx.calls.find((c) => c.path === "/store/storefront-config/draft");
-    expect(coverDraft?.body?.config?.showCover).toBe(false);
-    expect(coverDraft?.body?.config?.primaryColor).toBe("green");
-
-    // Publish the Look edits: maroon goes live AND cover stays hidden.
+    expect(await screen.findByText(/Cover picture is hidden/, undefined, { timeout: 8000 })).toBeTruthy();
+    // No look draft was saved/published by the cover switch.
+    expect(fx.calls.some((c) => c.path === "/store/storefront-config/draft")).toBe(false);
     fireEvent.click(await screen.findByRole("button", { name: /Publish — make it live/ }, { timeout: 8000 }));
     await waitFor(() => {
       const drafts = fx.calls.filter((c) => c.path === "/store/storefront-config/draft");
-      expect(drafts.length).toBeGreaterThanOrEqual(2);
+      expect(drafts.length).toBeGreaterThanOrEqual(1);
       const last = drafts[drafts.length - 1];
       expect(last?.body?.config?.primaryColor).toBe("maroon");
-      expect(last?.body?.config?.showCover).toBe(false);
+      expect(last?.body?.config).not.toHaveProperty("showCover");
     });
   });
 });
