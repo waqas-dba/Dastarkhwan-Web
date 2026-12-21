@@ -1005,6 +1005,8 @@ const B11_ENTITLEMENTS = [
   { featureKey: "ordering.delivery", booleanValue: true },
   { featureKey: "ordering.dine_in", booleanValue: true },
   { featureKey: "ordering.whatsapp", booleanValue: true },
+  { featureKey: "store.custom_domain", booleanValue: true },
+  { featureKey: "storefront.customization", booleanValue: true },
 ];
 
 const b11Branch = (over: Dict = {}): Dict => ({

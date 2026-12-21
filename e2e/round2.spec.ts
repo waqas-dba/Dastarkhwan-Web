@@ -80,7 +80,7 @@ test("custom domains: only main address is live, verified shows exact reason, pe
   await page.goto("/login?returnTo=%2Fapp%2Fstore%2Fdomains");
   await signIn(page);
   await expect(page).toHaveURL(/\/app\/store\/domains/);
-  await expect(page.getByText(/Customers can open your shop at/)).toBeVisible();
+  await expect(page.getByText(/cannot confirm it is opening your shop/)).toBeVisible();
   await expect(page.getByText(/Not opening your shop yet:/)).toBeVisible();
   await expect(page.getByText(/not your main address yet/)).toBeVisible();
   await expect(page.getByText(/Finish by/)).toBeVisible();
