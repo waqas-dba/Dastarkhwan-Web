@@ -1,5 +1,7 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
+import { usePushForeground } from "@/lib/push/usePushForeground";
+import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
 import { PERM } from "@/lib/permissions";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -554,6 +556,24 @@ function TenantShellInner() {
   // Incremental order polling (~5s, cursor) + toast/beep for new orders.
   // Branch/permission scoping is server-side; targeted cache updates only.
   const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
+  // Foreground phone alerts join the same toast stack, deduped against
+  // the poll by the shared claim registry (one toast per alert). Runs
+  // for any signed-in person whose phone turned alerts on — including
+  // kitchen-only staff with no order poll. No permission prompt here.
+  usePushForeground("tenant", !!access, orderAlerts.addToast, {
+    userId: user?.id,
+    tenantId: getSessionTenantId(),
+  });
+  // New-session shared-device guard: retry a pending revoke (offline
+  // logout) and revoke a prior person/business binding, before any
+  // opt-in. Runs on sign-in and on a remembered-session reload alike;
+  // a no-op when this phone's binding is already this person's.
+  const pushUserId = user?.id;
+  const pushTenantId = getSessionTenantId();
+  useEffect(() => {
+    if (!pushUserId) return;
+    void revokePushBindingForOtherUser("tenant", pushUserId, pushTenantId);
+  }, [pushUserId, pushTenantId]);
   const visible = visibleNav(can, canTenant);
   const searchable = searchableNav(can, canTenant);
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
@@ -1065,7 +1085,9 @@ function TenantShellInner() {
                 dismiss={orderAlerts.dismiss}
                 soundMode={orderAlerts.soundMode}
                 setSound={orderAlerts.setSound}
-                onOpen={(orderId) => navigate(`/app/orders/${orderId}`)}
+                onOpen={(orderId, path) =>
+                  navigate(path ?? `/app/orders/${orderId}`)
+                }
               />
             </>
           )}

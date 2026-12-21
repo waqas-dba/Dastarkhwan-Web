@@ -25,6 +25,13 @@
     <meta name="twitter:description" content="Simple online ordering and restaurant management for restaurants and cafés in Pakistan." />
     <meta name="twitter:image" content="/og-default.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Phone alerts: iOS only allows web push for Home Screen apps,
+         so the manifest (standalone display) is what makes "Add to
+         Home Screen" a real installed app. Minimal on purpose. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Dastarkhwan" />
     <title>Dastarkhwan</title>
     <script src="/theme-init.js"></script>
   </head>

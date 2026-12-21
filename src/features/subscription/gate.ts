@@ -20,9 +20,12 @@
  *     keep working — view/edit/turn off/delete/republish stay open)
  *   - the detailed sales reports (reports.advanced; the basic
  *     summary and orders CSV export are never gated)
- * Those twelve are every key the backend reads (KnownEntitlementKeys);
+ *   - phone alerts (notifications.push_alerts, owner 2026-12-21;
+ *     gates ALL business push at send time — device setup and alerts
+ *     inside Dastarkhwan stay open)
+ * Those thirteen are every key the backend reads (KnownEntitlementKeys);
  * this header, the bundled picker fallback and the plain-name labels
- * list all twelve — the server registry remains the authority.
+ * list all thirteen — the server registry remains the authority.
  * Viewing existing data, shop profile/contacts, hours, tables and team
  * stay open — they are not subscription operations.
  *

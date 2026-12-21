@@ -150,6 +150,18 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     type: "Boolean",
     group: "Catalog",
   },
+  {
+    // Owner 2026-12-21: the thirteenth key. Gates ALL business phone
+    // alerts at send time (orders, plan/bills and safety); phones can
+    // still be set up without it, and alerts inside Dastarkhwan are
+    // never gated. No plan value = no phone alerts (fail closed).
+    key: "notifications.push_alerts",
+    name: "Phone alerts",
+    purpose:
+      "Lets the shop's people get alerts on their phones when Dastarkhwan is closed — new orders, plan and bill warnings, and safety alerts. Without this, no phone alert is sent for the shop; alerts inside Dastarkhwan still work.",
+    type: "Boolean",
+    group: "Notifications",
+  },
 ];
 
 /** Plain-words kind shown wherever a key/feature is selectable. */

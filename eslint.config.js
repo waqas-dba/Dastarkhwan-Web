@@ -8,6 +8,21 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Phone-alerts service worker: service-worker globals + the
+    // compat SDK's global `firebase` (importScripts). Lint it rather
+    // than ignore it — it is shipped code.
+    files: ["public/firebase-messaging-sw.js"],
+    languageOptions: {
+      globals: {
+        self: "readonly",
+        clients: "readonly",
+        importScripts: "readonly",
+        firebase: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
+  {
     plugins: { "react-hooks": reactHooks, "jsx-a11y": jsxA11y },
     rules: {
       ...reactHooks.configs.recommended.rules,

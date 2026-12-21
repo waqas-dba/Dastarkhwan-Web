@@ -479,7 +479,11 @@ export function updatePlatformProfile(displayName: string) {
  *  once on transient failure, local sign-out always. Returns whether
  *  the server confirmed — false must be surfaced and leaves the
  *  pending-logout marker so a reload retries instead of resurrecting. */
-export function platformLogout(): Promise<boolean> {
+export async function platformLogout(): Promise<boolean> {
+  // Shared-device safety: this phone stops getting platform alerts
+  // regardless of who signs in next.
+  const { deregisterPushForSignOut } = await import("@/lib/push/pushClient");
+  await deregisterPushForSignOut("platform");
   return logoutSession("platform");
 }
 

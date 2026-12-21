@@ -43,6 +43,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   // Owner 2026-12-20: the two added keys, plain names.
   "reports.advanced": "Advanced reports",
   "catalog.deals": "Deals",
+  // Owner 2026-12-21: phone alerts (all business push).
+  "notifications.push_alerts": "Phone alerts",
 };
 
 /** "ordering.dine_in" → "Ordering dine in" for keys we have no label for. */

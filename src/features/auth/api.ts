@@ -1,7 +1,14 @@
 import { apiRequest, logoutSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { setSelectedBranchId } from "@/lib/branch/branchState";
-import { getTenantSession, mergeSessionUser, setPlatformMustChangePassword, setTenantSession, type SessionUser } from "@/lib/auth/session";
+import { getSessionTenantId, getTenantSession, mergeSessionUser, setPlatformMustChangePassword, setTenantSession, type SessionUser } from "@/lib/auth/session";
+// Phone-alerts hooks load lazily: the push client must not ride the
+// customer first-load entry chunk (bundle budget) for a settings-only
+// capability. Each hook dynamic-imports it at call time.
+async function deregisterPushForSignOut(): Promise<void> {
+  const { deregisterPushForSignOut: run } = await import("@/lib/push/pushClient");
+  await run("tenant");
+}
 
 export interface LoginResponse {
   accessToken: string;
@@ -35,6 +42,14 @@ function adoptSession(res: LoginResponse, rememberMe?: boolean, credentialSignIn
       user,
     },
     { rememberMe, credentialSignIn },
+  );
+  // Shared device: retry a pending revoke (offline logout) and, if
+  // this phone's alerts were last set up by a different person or
+  // business, revoke that binding now — before any opt-in. The new
+  // person opts in fresh; nothing carries over, and a failed revoke
+  // keeps its pending hint for the next session.
+  void import("@/lib/push/pushClient").then((m) =>
+    m.revokePushBindingForOtherUser("tenant", user.id, getSessionTenantId()),
   );
   return res;
 }
@@ -122,6 +137,9 @@ export async function activateEmployee(token: string, newPassword: string): Prom
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  // The server revokes every session on success, so this phone's alert
+  // binding is deregistered first, while the session can authorise it.
+  await deregisterPushForSignOut();
   await apiRequest("/identity/auth/change-password", { body: { currentPassword, newPassword } });
   // N-01: the one-time password is changed — clear the platform
   // must-change flag on success (only on success) so the platform
@@ -137,12 +155,24 @@ export async function changePassword(currentPassword: string, newPassword: strin
  *  be live, and the pending-logout marker makes the next load retry
  *  the logout instead of silently resurrecting the session. */
 export async function logout(): Promise<boolean> {
+  // Shared-device safety: this phone stops getting the outgoing
+  // person's alerts regardless of who signs in next.
+  await deregisterPushForSignOut();
   return logoutSession("tenant");
 }
 
 /** POST /identity/auth/switch-tenant — the server re-issues tokens for the
  *  chosen tenant; the caller must clear the query cache afterwards. */
 export async function switchTenant(tenantId: string): Promise<LoginResponse> {
+  // A phone gets alerts for one business at a time: deregister the old
+  // business's binding before switching to a DIFFERENT business,
+  // regardless of whether alerts are turned on there afterwards. The
+  // bootstrap scope switch (unscoped sign-in token -> first business)
+  // is not a business change and must not kill this phone's alerts.
+  const currentTenantId = getSessionTenantId();
+  if (currentTenantId && currentTenantId !== tenantId) {
+    await deregisterPushForSignOut();
+  }
   const res = await apiRequest<LoginResponse>("/identity/auth/switch-tenant", {
     body: { tenantId },
   });
@@ -166,6 +196,7 @@ export interface AccountDeletionRequest {
  *  is required again (step-up): a stolen signed-in session alone cannot
  *  file deletion. */
 export async function requestAccountDeletion(password: string): Promise<AccountDeletionRequest> {
+  await deregisterPushForSignOut();
   return apiRequest<AccountDeletionRequest>("/identity/auth/account-deletion-request", {
     body: { password },
   });

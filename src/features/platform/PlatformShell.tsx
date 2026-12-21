@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpen,
@@ -37,6 +37,16 @@ import {
   visiblePlatformNav,
 } from "./platformAccess";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
+import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
+import { usePushForeground } from "@/lib/push/usePushForeground";
+import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
+// Lazy for the same bundle reason as Settings: push code stays out of
+// the customer first-load entry chunk.
+const PhoneAlertsSection = lazy(() =>
+  import("@/features/settings/PhoneAlertsSection").then((m) => ({
+    default: m.PhoneAlertsSection,
+  })),
+);
 
 const ICONS: Record<string, LucideIcon> = {
   "/platform": Gauge,
@@ -141,6 +151,20 @@ export default function PlatformShell() {
   // Reactive guard (G-02): token expiry mid-work returns to platform
   // sign-in with the destination preserved, instead of a shell of errors.
   const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
+  // Foreground phone alerts for the platform plane: same toast stack
+  // as the tenant shell (no order poll here — addToast only), started
+  // only for this member's own binding, and restarted in-visit when
+  // alerts are turned on in My profile. The sign-in guard retries a
+  // pending revoke / revokes a prior person's binding before opt-in.
+  const platformAlerts = useOrderAlerts(false);
+  usePushForeground("platform", !!platformToken && !!me.data?.id, platformAlerts.addToast, {
+    userId: me.data?.id,
+  });
+  const platformUserId = me.data?.id;
+  useEffect(() => {
+    if (!platformToken || !platformUserId) return;
+    void revokePushBindingForOtherUser("platform", platformUserId);
+  }, [platformToken, platformUserId]);
   const mustChangePassword = useSyncExternalStore(
     subscribeSession,
     getPlatformMustChangePassword,
@@ -399,6 +423,7 @@ export default function PlatformShell() {
               <Button variant="outline" onClick={() => void me.refetch()}>Try again</Button>
             </div>
           ) : (
+            <>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -436,6 +461,14 @@ export default function PlatformShell() {
                 {saveProfile.isPending ? "Saving…" : "Save profile"}
               </Button>
             </form>
+            {/* Phone alerts live in My profile — the existing platform
+                account-settings home; no new navigation. Platform
+                alerts have no plan entitlement; the flag/config gates
+                are stated by the card itself. */}
+            <div className="mt-4">
+              <Suspense fallback={null}><PhoneAlertsSection plane="platform" userId={me.data.id} /></Suspense>
+            </div>
+            </>
           )}
         </Dialog>
 
@@ -478,6 +511,13 @@ export default function PlatformShell() {
           )}
         </main>
       </div>
+      <OrderAlertToasts
+        toasts={platformAlerts.toasts}
+        dismiss={platformAlerts.dismiss}
+        soundMode={platformAlerts.soundMode}
+        setSound={platformAlerts.setSound}
+        onOpen={(_orderId, path) => navigate(path ?? "/platform")}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
@@ -20,6 +20,11 @@ import {
 } from "@/features/auth/schemas";
 import { AppearanceSection } from "./AppearanceSection";
 import { OrderSoundSection } from "./OrderSoundSection";
+// Lazy: the phone-alerts card (and its push client) must not ride the
+// customer first-load entry chunk — Settings is a staff-only surface.
+const PhoneAlertsSection = lazy(() =>
+  import("./PhoneAlertsSection").then((m) => ({ default: m.PhoneAlertsSection })),
+);
 import { PrintingSection } from "./PrintingSection";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
@@ -169,7 +174,7 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Your personal account, password, screen appearance, order alert sound, and printing on this device."
+        subtitle="Your personal account, password, screen appearance, order alert sound, phone alerts, and printing on this device."
         scope="My account"
       />
       {unsavedDialog}
@@ -258,6 +263,22 @@ export default function SettingsPage() {
       </SectionCard>
 
       {receivesOrderAlerts ? <OrderSoundSection /> : null}
+
+      {/* Phone alerts sit beside New order sound. Shown to every signed-in
+          person (kitchen-only and billing/safety roles included): the
+          server's eligible categories decide which toggles exist, and
+          the card states plan/flag limits honestly instead of hiding. */}
+      <Suspense fallback={null}>
+      <PhoneAlertsSection
+        plane="tenant"
+        userId={account?.id ?? user?.id ?? ""}
+        tenantId={getSessionTenantId()}
+        businessName={
+          (tenants.data ?? []).find((t) => t.tenantId === getSessionTenantId())?.tenantName ??
+          null
+        }
+      />
+      </Suspense>
 
       {canPrint ? <PrintingSection /> : null}
 

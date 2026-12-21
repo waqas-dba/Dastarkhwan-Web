@@ -38,6 +38,34 @@ export interface OrderToast {
   orderId: string;
   title: string;
   body: string;
+  /** Allowlisted in-app path for non-order push toasts (billing,
+   *  safety, platform). Order toasts leave it unset and open the order. */
+  path?: string;
+}
+
+/**
+ * One dedupe registry shared by the 5s poll and foreground phone
+ * alerts (FCM): whichever sees an alert first claims its key and shows
+ * the single toast; the other stays silent. Poll keys are
+ * `${orderId}:${status}`; the push foreground handler derives the same
+ * key from the payload so a new order never toasts twice.
+ */
+const claimedAlertKeys = new Set<string>();
+
+export function claimAlertKey(key: string): boolean {
+  if (claimedAlertKeys.has(key)) return false;
+  claimedAlertKeys.add(key);
+  // Keep the dedupe memory bounded on a long shift.
+  if (claimedAlertKeys.size > 500) {
+    const oldest = claimedAlertKeys.values().next().value;
+    if (oldest) claimedAlertKeys.delete(oldest);
+  }
+  return true;
+}
+
+/** Test seam: forget claimed keys between journeys. */
+export function resetClaimedAlertKeys() {
+  claimedAlertKeys.clear();
 }
 
 /** "off" = never chosen on this device; "muted" = chosen off. Both are
@@ -135,13 +163,27 @@ export function useOrderAlerts(enabled: boolean) {
   const [toasts, setToasts] = useState<OrderToast[]>([]);
   const { soundMode, setSound } = useOrderSound();
   const cursorRef = useRef<string | null>(null);
-  const seenRef = useRef<Set<string>>(new Set());
   const soundRef = useRef(soundMode);
   soundRef.current = soundMode;
 
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  /** Foreground phone alerts join this same stack (one toast surface,
+   *  deduped by the shared claim registry before they get here). Works
+   *  even when order polling is off for this person — a kitchen-only
+   *  phone still sees its alert toast. */
+  const addToast = useCallback(
+    (toast: OrderToast) => {
+      setToasts((prev) =>
+        prev.some((t) => t.id === toast.id) ? prev : [toast, ...prev].slice(0, 5),
+      );
+      if (soundRef.current === "on") playOrderSound();
+      window.setTimeout(() => dismiss(toast.id), 30_000);
+    },
+    [dismiss],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -165,13 +207,9 @@ export function useOrderAlerts(enabled: boolean) {
           for (const item of feed.items as OrderSummary[]) {
             const status = enumName(item.status, ORDER_STATUS);
             const key = `${item.id}:${status}`;
-            if (seenRef.current.has(key)) continue;
-            seenRef.current.add(key);
-            // Keep the dedupe memory bounded on a long shift.
-            if (seenRef.current.size > 500) {
-              const oldest = seenRef.current.values().next().value;
-              if (oldest) seenRef.current.delete(oldest);
-            }
+            // Shared with foreground phone alerts: first sighting
+            // (poll or push) shows the one toast, the other is silent.
+            if (!claimAlertKey(key)) continue;
             const tableLabel = dineInTableLabel(item);
             if (status === "PendingConfirmation") {
               fresh.push({
@@ -254,7 +292,7 @@ export function useOrderAlerts(enabled: boolean) {
     };
   }, [enabled, queryClient, dismiss]);
 
-  return { toasts, dismiss, soundMode, setSound };
+  return { toasts, dismiss, addToast, soundMode, setSound };
 }
 
 export function OrderAlertToasts({
@@ -268,7 +306,7 @@ export function OrderAlertToasts({
   dismiss: (id: string) => void;
   soundMode: SoundMode;
   setSound: (mode: SoundMode) => void;
-  onOpen: (orderId: string) => void;
+  onOpen: (orderId: string, path?: string) => void;
 }) {
   return (
     <div className="pointer-events-none fixed bottom-20 end-3 z-[90] flex w-[min(92vw,360px)] flex-col gap-2 md:bottom-4">
@@ -284,7 +322,7 @@ export function OrderAlertToasts({
               type="button"
               onClick={() => {
                 dismiss(toast.id);
-                onOpen(toast.orderId);
+                onOpen(toast.orderId, toast.path);
               }}
               className="min-h-touch min-w-0 flex-1 text-start"
             >

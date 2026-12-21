@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OrderAlertToasts, useOrderAlerts } from "./orderAlerts";
+import { OrderAlertToasts, resetClaimedAlertKeys, useOrderAlerts } from "./orderAlerts";
 import { OrderSoundSection } from "@/features/settings/OrderSoundSection";
 
 /** Mock WebAudio (jsdom has none): count oscillators as "beeped". */
@@ -95,6 +95,9 @@ describe("order alerts polling", () => {
   beforeEach(() => {
     feed.calls = [];
     feed.queue = [];
+    // The poll/push dedupe registry is session-persistent in the app;
+    // each journey starts with a clean claim set.
+    resetClaimedAlertKeys();
     localStorage.clear();
     audio.oscillators = 0;
     vi.stubGlobal("AudioContext", MockAudioContext);

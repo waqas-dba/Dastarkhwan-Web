@@ -79,6 +79,10 @@ export interface MockState {
    *  enforcement journeys assert both). */
   tableOrders?: Record<string, unknown>[];
   tableOrderAttempts?: Record<string, unknown>[];
+  /** Phone alerts (Notifications/FCM): status payload override for the
+   *  settings card journeys. Absent = provider not configured, the
+   *  honest default world. */
+  pushStatus?: Record<string, unknown>;
 }
 
 /** Published customer-policy documents, exact public contract shape
@@ -182,7 +186,7 @@ export const shopMenu = {
 const API_PREFIXES = [
   "/identity/", "/tenants/", "/access/", "/subscription/", "/store", "/payments/",
   "/catalog/", "/orders", "/delivery/", "/printing/", "/feature-flags/", "/media/", "/qr/", "/onboarding/", "/domains/",
-  "/platform/", "/health",
+  "/notifications/", "/platform/", "/health",
 ];
 
 export async function mockApi(page: Page, state: MockState): Promise<void> {
@@ -631,6 +635,28 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         showLogoOnReceipt: body.showLogoOnReceipt !== false,
         receiptFooterText: (body.receiptFooterText as string | null) ?? null,
       });
+    }
+    // Phone alerts (Notifications/FCM): status is state-driven for the
+    // card journeys; device/test/preference calls answer the frozen
+    // contract shapes. Default world: provider not configured.
+    if (path === "/notifications/push/status" || path === "/platform/notifications/push/status") {
+      return json(
+        state.pushStatus ?? {
+          configured: false, flagEnabled: false, entitled: false,
+          thisDeviceRegistered: false, deviceCount: 0,
+          preferences: [], eligibleCategories: [], firebase: null,
+        },
+      );
+    }
+    if (path.endsWith("/notifications/devices/test")) {
+      return json({ status: "accepted" });
+    }
+    if (path.endsWith("/notifications/devices") || path.endsWith("/notifications/devices/deregister")) {
+      return json({ deviceId: "dev-1", status: "active" });
+    }
+    if (path.endsWith("/notifications/preferences")) {
+      const body = requestBody();
+      return json([{ category: body.category, enabled: body.enabled, mandatory: false }]);
     }
     // Anything else the shell probes: honest empty/404, never a hang.
     return problem(404, "not_found", "Not found in mock API.");

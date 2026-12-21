@@ -86,6 +86,12 @@ export default defineConfig(({ mode, command }) => ({
           "vendor-react": ["react", "react-dom", "react-router-dom"],
           "vendor-query": ["@tanstack/react-query"],
           "vendor-forms": ["react-hook-form", "zod", "@hookform/resolvers/zod"],
+          // Phone alerts: Firebase loads lazily (dynamic import in
+          // pushClient) only when a person turns alerts on or a
+          // registered phone opens the workspace — never on customer
+          // first load. Named outside index/vendor so the bundle
+          // budget counts it as the lazy chunk it is.
+          "push-firebase": ["firebase/app", "firebase/messaging"],
         },
       },
     },
@@ -121,6 +127,7 @@ export default defineConfig(({ mode, command }) => ({
           "/payments",
           "/media",
           "/qr",
+          "/notifications",
           "/health",
         ].map((prefix) => [prefix, { target: "https://localhost:5000", secure: false }]),
       ),
