@@ -3,11 +3,14 @@ import { parsePlatformHosts } from "./env";
 import { geocodingUrl, hasCustomGeocodingUrl, mapTileConfig } from "./mapConfig";
 import {
   effectivePlatformHosts,
-  loadRuntimeConfig,
-  parseRuntimeConfig,
   resetRuntimeConfigForTests,
   runtimeConfigSnapshot,
 } from "./runtimeConfig";
+import {
+  loadRuntimeConfig,
+  parseRuntimeConfig,
+  resetRuntimeConfigLoaderForTests,
+} from "./runtimeConfigLoad";
 
 function jsonFetch(payload: unknown, init?: { ok?: boolean; contentType?: string }) {
   return vi.fn(async () => ({
@@ -20,6 +23,7 @@ function jsonFetch(payload: unknown, init?: { ok?: boolean; contentType?: string
 
 afterEach(() => {
   resetRuntimeConfigForTests();
+    resetRuntimeConfigLoaderForTests();
   vi.unstubAllEnvs();
 });
 
@@ -64,11 +68,13 @@ describe("parseRuntimeConfig", () => {
     });
   });
 
-  it("accepts flat aliases and comma-separated hosts defensively", () => {
+  it("accepts comma-separated hosts defensively", () => {
     const parsed = parseRuntimeConfig({
       platformHosts: "a.example.pk,b.example.pk",
-      mapTileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
-      geocodingUrl: "https://geocode.example.com/search",
+      map: {
+        tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
+        geocodingUrl: "https://geocode.example.com/search",
+      },
     });
     expect(parsed.platformHosts).toEqual(["a.example.pk", "b.example.pk"]);
     expect(parsed.mapTileUrl).toContain("tiles.example.com");

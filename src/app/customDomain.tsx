@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { env } from "@/lib/env";
-import { effectivePlatformHosts, loadRuntimeConfig } from "@/lib/runtimeConfig";
+import { effectivePlatformHosts } from "@/lib/runtimeConfig";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { NotFoundPage } from "./shells";
@@ -82,7 +82,7 @@ export function CustomDomainRoot({ children }: { children: ReactNode }) {
     if (buildKind === "platform") return;
     let live = true;
     void (async () => {
-      const runtime = await loadRuntimeConfig();
+      const runtime = await (await import("@/lib/runtimeConfigLoad")).loadRuntimeConfig();
       if (!live) return;
       const kind = hostKind(hostname, effectivePlatformHosts(runtime));
       if (kind === "platform") {

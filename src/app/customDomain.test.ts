@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hostKind, rootDecision } from "./customDomain";
-import { effectivePlatformHosts, parseRuntimeConfig } from "@/lib/runtimeConfig";
+import { effectivePlatformHosts } from "@/lib/runtimeConfig";
+import { parseRuntimeConfig } from "@/lib/runtimeConfigLoad";
 
 describe("custom-domain boot", () => {
   it("platform and dev hosts never resolve", () => {
