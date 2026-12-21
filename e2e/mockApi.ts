@@ -507,11 +507,25 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         return json({});
       }
     }
-    if (path === "/store/customer-policies" && req.method() === "GET") {
-      const doc = (kind: string) => ({
-        kind, draftContent: null, draftUpdatedAtUtc: null, published: null, hasDraftChanges: false,
+    // Empty management read for journeys that only pass through the
+    // policies tab. Must not shadow the stateful management handler
+    // below, and must carry the full wire shape (numeric kind, draft
+    // stamp, history) or the editor crashes rendering it.
+    if (
+      path === "/store/customer-policies" &&
+      req.method() === "GET" &&
+      !state.customerPolicies?.management
+    ) {
+      const doc = (kind: 0 | 1) => ({
+        kind,
+        draftContent: null,
+        draftUpdatedAtUtc: null,
+        draftConcurrencyStamp: "00000000-0000-0000-0000-000000000000",
+        published: null,
+        hasDraftChanges: false,
+        history: [],
       });
-      return json({ privacyPolicy: doc("PrivacyPolicy"), orderingTerms: doc("OrderingTerms") });
+      return json({ privacyPolicy: doc(0), orderingTerms: doc(1) });
     }
     if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem)) return;
     if (path === "/tenants/me") {

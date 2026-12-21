@@ -151,7 +151,7 @@ test("not in plan: published look stays live and is still viewable, controls loc
   await page.screenshot({ path: `${SHOTS}/not-in-plan-${testInfo.project.name}.png`, fullPage: true });
 });
 
-test("Privacy & terms reachable from Online storefront sub-tabs; tablet width", async ({ page }, testInfo) => {
+test("Legal & Policies reachable from Online storefront sub-tabs; tablet width", async ({ page }, testInfo) => {
   const s = state(true);
   await mockApi(page, s);
   await page.setViewportSize({ width: 768, height: 1024 });
@@ -159,7 +159,7 @@ test("Privacy & terms reachable from Online storefront sub-tabs; tablet width", 
   // Live custom domain is the share address (mock domain + entitled plan).
   await expect(page.getByText(/Your own web address is live/)).toBeVisible();
   await expect(page.getByText("https://www.myrestaurant.pk").first()).toBeVisible();
-  await page.getByRole("tab", { name: /Privacy & terms/ }).click();
+  await page.getByRole("tab", { name: /Legal & Policies/ }).click();
   await expect(page.getByText(/Privacy Policy/).first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/policies-tablet-${testInfo.project.name}.png`, fullPage: true });
 });

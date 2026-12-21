@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { probeTenantSession } from "@/lib/api/client";
 import { resetServerDownCircuit } from "@/lib/api/circuit";
 import { useTenantSession } from "@/lib/auth/useSession";
+import { wasSessionExplicitlyEnded } from "@/lib/auth/session";
 import { SkeletonPage, SlowLoadingNote } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
@@ -216,6 +217,23 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
     isSignedIn ? "rejected" : "pending",
   );
   const [probeAttempt, setProbeAttempt] = useState(0);
+  // A deliberate session end in this tab (Google disconnect, password
+  // change, account deletion) navigates to /login itself with its own
+  // plain-words note. The guard's expired redirect must not win that
+  // race and clobber the note, so it waits one tick: the actor's
+  // navigation unmounts the guard, and only an end with no actor
+  // navigation (another tab's sign-out, definitive expiry) falls
+  // through to the redirect below.
+  const explicitlyEnded = !isSignedIn && wasSessionExplicitlyEnded("tenant");
+  const [endedRedirectReady, setEndedRedirectReady] = useState(false);
+  useEffect(() => {
+    if (!explicitlyEnded) {
+      setEndedRedirectReady(false);
+      return;
+    }
+    const timer = setTimeout(() => setEndedRedirectReady(true), 0);
+    return () => clearTimeout(timer);
+  }, [explicitlyEnded]);
   useEffect(() => {
     if (isSignedIn) return;
     let cancelled = false;
@@ -239,7 +257,7 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
     return <Navigate to="/change-password" replace />;
   }
   if (isSignedIn) hadSession.current = true;
-  if (!isSignedIn && probeOutcome === "pending") {
+  if (!isSignedIn && (probeOutcome === "pending" || (explicitlyEnded && !endedRedirectReady))) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center" role="status" aria-label="Loading">
         <p className="text-base font-semibold text-brand">Dastarkhwan</p>

@@ -137,10 +137,13 @@ export function GoogleSection({
       if (res.sessionsRevoked) {
         // The server revoked every session, this device included:
         // clear locally and sign in again with email + password.
+        // Navigate first: ending the session first lets the tenant
+        // guard's "session ended" redirect win the race and clobber
+        // the disconnected note.
+        navigate("/login?google=disconnected", { replace: true });
         endTenantSession();
         clearClientSessionData();
         queryClient.clear();
-        navigate("/login?google=disconnected", { replace: true });
         return;
       }
       setDialog(null);

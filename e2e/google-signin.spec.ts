@@ -96,9 +96,12 @@ test("settings connect: password proof, Google round trip, connected note", asyn
   await mockApi(page, s);
   await page.route("**/identity/auth/google/start*", async (route) => {
     if (s.google) s.google.connected = true;
+    // Real callback truth: a successful link revokes every session
+    // (this device included) and lands on the sign-in page.
+    s.cookieSession = false;
     await route.fulfill({
       status: 302,
-      headers: { location: "/app/settings?google=linked" },
+      headers: { location: "/login?google=linked" },
       body: "",
     });
   });
@@ -112,8 +115,12 @@ test("settings connect: password proof, Google round trip, connected note", asyn
   await expect(
     page.getByText(/Google is connected. You can now sign in with Google/),
   ).toBeVisible();
-  await expect(page.getByText(/Google connected/)).toBeVisible();
   expect(s.google?.linkBodies).toEqual([{ password: "correct-horse-10" }]);
+  // Sign in again: Settings now shows the connected account.
+  await signIn(page);
+  await page.goto("/app/settings");
+  await expect(page.getByText(/Google connected/)).toBeVisible();
+  await expect(page.getByText(/owner@gmail.com/)).toBeVisible();
 });
 
 test("settings disconnect with password re-entry", async ({ page }) => {
@@ -128,6 +135,11 @@ test("settings disconnect with password re-entry", async ({ page }) => {
     .getByRole("dialog", { name: /Disconnect Google/ })
     .getByRole("button", { name: "Disconnect Google" })
     .click();
+  // Unlink revokes every session: lands on sign-in with the note,
+  // not the generic "session ended" warning.
   await expect(page.getByText(/Google is disconnected/)).toBeVisible();
+  await expect(page.getByText(/Your session ended/)).toHaveCount(0);
+  await signIn(page);
+  await page.goto("/app/settings");
   await expect(page.getByText(/Google not connected/)).toBeVisible();
 });
