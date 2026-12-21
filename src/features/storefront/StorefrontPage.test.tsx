@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   paths: [] as string[],
   theme: null as unknown,
   coverUrl: null as string | null,
+  showCover: null as boolean | null,
   twoBranches: false,
   twoSections: false,
   storeWhatsApp: "+923001234567" as string | null,
@@ -37,6 +38,7 @@ vi.mock("@/lib/api/client", () => ({
         descriptionFull: "Family recipes since 1998.",
         logoUrl: null,
         coverUrl: fixture.coverUrl,
+        showCover: fixture.showCover,
         phone: "+923001234567",
         whatsAppNumber: fixture.storeWhatsApp,
         digitalMenuEnabled: true,
@@ -193,6 +195,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     fixture.paths = [];
     fixture.theme = null;
     fixture.coverUrl = null;
+    fixture.showCover = null;
     fixture.twoBranches = false;
     fixture.twoSections = false;
     fixture.isOpen = true;
@@ -450,6 +453,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       sectionOrder: ["about", "menu", "hours", "branches", "contact"],
     };
     fixture.coverUrl = "https://example.com/cover.jpg";
+    fixture.showCover = false;
     localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
     const { container } = renderShop();
     await screen.findByText("Zinger Burger");

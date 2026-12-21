@@ -35,6 +35,7 @@ vi.mock("@/lib/auth/useSession", () => ({
     canAll: () => true,
   }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
+  useTenantSession: () => ({ isSignedIn: true, user: { id: "u1" }, accessToken: "t" }),
 }));
 
 function stub(label: string) {
