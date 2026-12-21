@@ -114,6 +114,12 @@ export default defineConfig(({ mode, command }) => ({
       //    request with a 307 redirect to https://localhost:5000 (HTTPS
       //    redirection middleware). The browser would follow it cross-origin
       //    to a self-signed dev cert and fail the same way.
+      // Prefix parity (config/secrets lane E): every root-level API
+      // prefix the SPA calls must be proxied here AND allowlisted in
+      // the backend Caddyfile, or it works in dev and 404s as SPA
+      // HTML in production (or vice versa). /notifications, /printing,
+      // /feature-flags and /version were missing from one side or the
+      // other; /domains and /runtime-config complete the set.
       ...Object.fromEntries(
         [
           "/identity",
@@ -128,17 +134,35 @@ export default defineConfig(({ mode, command }) => ({
           "/media",
           "/qr",
           "/notifications",
+          "/printing",
+          "/feature-flags",
+          "/version",
+          "/domains",
+          "/runtime-config",
           "/health",
+          // Caddy proxies /og-default.png to the API's embedded copy;
+          // public/og-default.png is gitignored/generated, so without
+          // this the dev og:image 404s (review P3-4).
+          "/og-default.png",
         ].map((prefix) => [prefix, { target: "https://localhost:5000", secure: false }]),
       ),
-      // Three API prefixes share their path with an SPA page route, so a
+      // Four API prefixes share their path with an SPA page route, so a
       // plain proxy would swallow the page itself: /s/{slug} (storefront
       // page vs public API — and a bare "/s" prefix would also swallow
       // Vite's own /src/* modules), /platform/* (portal pages vs platform
       // API) and /onboarding (wizard page vs onboarding API). For these,
       // proxy API calls but let browser navigations (Accept: text/html)
       // fall through to the SPA. The /s entry is additionally regex-scoped
-      // to /s/<segment> so /src/* is never matched.
+      // to /s/<segment> so /src/* is never matched. /t/{token} is the
+      // table-QR SPA page; Caddy proxies /t/* to the API share-preview
+      // middleware, so dev mirrors that for non-navigation requests
+      // (crawlers/preview fetches) while browsers get the SPA page.
+      "^/t/[^/]": {
+        target: "https://localhost:5000",
+        secure: false,
+        bypass: (req) =>
+          req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
+      },
       "^/s/[^/]": {
         target: "https://localhost:5000",
         secure: false,

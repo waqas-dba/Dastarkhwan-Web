@@ -1,0 +1,30 @@
+# FE has no Docker build today (dist/ is bind-mounted into Caddy);
+# this file exists so the day one is added, local config and key
+# material cannot enter the build context. Parity with .gitignore
+# secret patterns (config/secrets lane E) — keep the two in step.
+node_modules
+dist
+.git
+.github
+.env
+.env.*
+!.env.example
+*.local
+*service-account*.json
+firebase-adminsdk*.json
+google-credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+secrets.*.json
+appsettings.json
+appsettings.*.json
+!appsettings.example.json
+.releases
+coverage
+playwright-report
+test-results
+stats.html
+secrets

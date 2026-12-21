@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { env } from "@/lib/env";
+import { effectivePlatformHosts, loadRuntimeConfig } from "@/lib/runtimeConfig";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { NotFoundPage } from "./shells";
@@ -16,11 +17,12 @@ import { NotFoundPage } from "./shells";
  * platform hosts, and that 404 is a plain not-found here — it must
  * never reveal which case it was.
  *
- * Tolerant when VITE_PLATFORM_HOSTS is unset (dev): resolution still
- * runs so a custom domain opens its shop, but a 404 falls back to the
- * platform home because an unconfigured platform host cannot be told
- * apart from an unknown host. Production sets VITE_PLATFORM_HOSTS and
- * gets the strict plain not-found.
+ * Tolerant when no platform hosts are configured (dev): resolution
+ * still runs so a custom domain opens its shop, but a 404 falls back
+ * to the platform home because an unconfigured platform host cannot
+ * be told apart from an unknown host. Production configures platform
+ * hosts (backend runtime config, merged over the VITE_PLATFORM_HOSTS
+ * build-time fallback) and gets the strict plain not-found.
  */
 
 const DEV_PLATFORM_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -62,21 +64,38 @@ export async function resolveCurrentDomainSlug(): Promise<string | null> {
 /** Wraps the "/" route only. Every other route (including /s/{slug}
  *  on a custom domain, and /login or /app for the owner) is untouched. */
 export function CustomDomainRoot({ children }: { children: ReactNode }) {
-  const kind = hostKind(window.location.hostname, env.platformHosts);
+  const hostname = window.location.hostname;
+  // Build-time/dev hosts decide immediately (no boot delay on the
+  // platform home). Any other host waits for the backend runtime
+  // config first: its platformHosts are merged over the build-time
+  // list, so a clean-host production build with no VITE_PLATFORM_HOSTS
+  // still gets strict unknown-host handling once the backend answers.
+  // If the endpoint has not landed or fails, loadRuntimeConfig
+  // resolves empty (bounded wait) and the old build-time behaviour
+  // applies unchanged — never a hang, never invented hosts.
+  const buildKind = hostKind(hostname, env.platformHosts);
   const [decision, setDecision] = useState<RootDecision | null>(
-    kind === "platform" ? { kind: "platform-home" } : null,
+    buildKind === "platform" ? { kind: "platform-home" } : null,
   );
 
   useEffect(() => {
-    if (kind === "platform") return;
+    if (buildKind === "platform") return;
     let live = true;
-    void resolveCurrentDomainSlug().then((slug) => {
+    void (async () => {
+      const runtime = await loadRuntimeConfig();
+      if (!live) return;
+      const kind = hostKind(hostname, effectivePlatformHosts(runtime));
+      if (kind === "platform") {
+        setDecision({ kind: "platform-home" });
+        return;
+      }
+      const slug = await resolveCurrentDomainSlug();
       if (live) setDecision(rootDecision(kind, slug));
-    });
+    })();
     return () => {
       live = false;
     };
-  }, [kind]);
+  }, [buildKind, hostname]);
 
   if (decision === null) {
     return (

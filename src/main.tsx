@@ -13,9 +13,15 @@ import { AppProviders } from "./app/providers";
 import { router } from "./app/router";
 import { ErrorBoundary } from "./app/ErrorBoundary";
 import { installGlobalErrorHandlers } from "./lib/errorReporting";
+import { loadRuntimeConfig } from "./lib/runtimeConfig";
 
 // OPS-03: capture async errors React cannot see, from first paint.
 installGlobalErrorHandlers();
+
+// Public runtime config (platform hosts, map providers) from the
+// backend, started at boot but never blocking first paint: consumers
+// fall back to build-time values until/unless it lands.
+void loadRuntimeConfig();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("Root element missing");
