@@ -260,13 +260,32 @@ function CheckoutForm({
     queryKey: ["public", "customer-policy", slug, "OrderingTerms"],
     queryFn: ({ signal }) => getPublicCustomerPolicy(slug, "OrderingTerms", signal),
     retry: firstPaintRetry,
-    staleTime: 60_000,
+    // Consent freshness: refetch when the customer returns to the tab
+    // (and again on the place attempt, in onSubmit) so a republish or
+    // unpublish mid-checkout is seen here, not only refused by the
+    // server. The hash is the consent identity.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
   const termsRequired = !!termsQuery.data;
   const termsMissing = termsQuery.error instanceof ApiProblem && termsQuery.error.status === 404;
   const termsCheckFailed = termsQuery.isError && !termsMissing;
   const [termsAccepted, setTermsAccepted] = useState(false);
-  useEffect(() => { setTermsAccepted(false); }, [termsQuery.data?.versionId]);
+  const [termsChecking, setTermsChecking] = useState(false);
+  useEffect(() => { setTermsAccepted(false); }, [termsQuery.data?.contentSha256]);
+  // Privacy Policy parity: readable at checkout whenever the shop
+  // published one, even when no Ordering Terms are published. There
+  // is no privacy checkbox — only the terms agreement gates placing.
+  // A privacy load failure never blocks the order; the link stands.
+  const privacyPublished = profile.hasPublishedPrivacyPolicy === true;
+  const privacyQuery = useQuery({
+    queryKey: ["public", "customer-policy", slug, "PrivacyPolicy"],
+    queryFn: ({ signal }) => getPublicCustomerPolicy(slug, "PrivacyPolicy", signal),
+    enabled: privacyPublished,
+    retry: firstPaintRetry,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
   // Q-13i: a same-tab draft (refresh mid-checkout) wins over the
   // remembered guest details — it is what the customer last typed.
   const [draft] = useState(() => loadCheckoutDraft(slug, branch?.code));
@@ -685,7 +704,9 @@ function CheckoutForm({
 
   // A disabled primary button always says why, directly above it —
   // never a silent grey button (design §5.1).
-  const disabledReason = closed
+  const disabledReason = termsChecking
+    ? "Checking this shop’s Ordering Terms…"
+    : closed
     ? `${closedReason(branch)}. You cannot place an order yet — please come back when we open, or call the shop.`
     : fulfilmentOptions.length === 0
       ? (deliveryReason ??
@@ -1043,12 +1064,49 @@ function CheckoutForm({
     });
   };
 
-  const onSubmit = (values: FormValues) => {
+  const onSubmit = async (values: FormValues) => {
     if (cart.lines.length === 0 || mutation.isPending || submittingRef.current) return;
     // Enter-key submit must honour the same blocks as the button
     // (closed shop, unchecked menu, finished lines, location…).
     if (disabledReason) return;
     submittingRef.current = true;
+    // Consent freshness on the place attempt: re-read the published
+    // terms before sending anything. A republish, a first publish, or
+    // an unpublish since the customer ticked (or saw no terms) stops
+    // this attempt with plain words and a fresh read — consent is
+    // never silently carried to different words or silently dropped.
+    // The server hash check stays the backstop.
+    const seenTermsSha = termsQuery.data?.contentSha256 ?? null;
+    setTermsChecking(true);
+    const fresh = await termsQuery.refetch();
+    setTermsChecking(false);
+    const freshMissing =
+      fresh.error instanceof ApiProblem && fresh.error.status === 404;
+    const freshSha = freshMissing ? null : (fresh.data?.contentSha256 ?? null);
+    if (!freshMissing && fresh.isError) {
+      submittingRef.current = false;
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
+      setServerError(
+        "We could not check this shop’s Ordering Terms just now, so your order has not been placed. Please try again in a moment.",
+      );
+      return;
+    }
+    if (freshSha !== seenTermsSha) {
+      submittingRef.current = false;
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
+      setTermsAccepted(false);
+      setServerError(
+        freshSha === null
+          ? "The shop has taken its Ordering Terms offline, so there is nothing to agree to now. Your order has not been placed yet — press Place order again when you are ready."
+          : seenTermsSha === null
+            ? "The shop has published Ordering Terms. Please read them and agree before placing your order. Your order has not been placed yet."
+            : "The shop updated its Ordering Terms while you were checking out. Please read the new version and agree before placing your order. Your order has not been placed yet.",
+      );
+      return;
+    }
+    const freshTermsRequired = freshSha !== null;
     // Same coerced number the UI used — never the raw radio string.
     const submitType = Number(values.orderType);
     const submitIsDelivery = submitType === ORDER_TYPE_DELIVERY;
@@ -1068,7 +1126,7 @@ function CheckoutForm({
       notes: values.notes?.trim() ?? "",
       total: estimatedTotal,
       paymentIntent,
-      acceptedTermsVersion: termsRequired ? termsQuery.data?.versionId ?? null : null,
+      acceptedTermsSha256: freshSha,
     });
     if (!idemRef.current || idemRef.current.fingerprint !== fingerprint) {
       idemRef.current = { key: newIdempotencyKey(), fingerprint };
@@ -1088,8 +1146,8 @@ function CheckoutForm({
       // D-146B: the customer's chosen method, from the branch's accepted
       // set only; null when no choice was offered (never refused).
       paymentIntent,
-      acceptOrderingTerms: termsRequired ? termsAccepted : false,
-      acceptedTermsContentSha256: termsRequired ? termsQuery.data?.contentSha256 ?? null : null,
+      acceptOrderingTerms: freshTermsRequired ? termsAccepted : false,
+      acceptedTermsContentSha256: freshSha,
     };
     setServerError(null);
     mutation.mutate(body);
@@ -2147,14 +2205,14 @@ function CheckoutForm({
         }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
-          {termsQuery.isLoading || termsCheckFailed || termsRequired ? (
+          {termsQuery.isLoading || termsCheckFailed || termsRequired || privacyPublished ? (
             <div className="rounded-card border border-line bg-surface px-3 py-2">
               {termsQuery.data ? (
                 <>
                   <details className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
-                    <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-ink">Read this shop’s Ordering Terms (version {termsQuery.data.version})</summary>
+                    <summary className="flex min-h-touch cursor-pointer items-center py-2 text-sm font-bold text-ink">Read this shop’s Ordering Terms (version {termsQuery.data.version})</summary>
                     <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">{termsQuery.data.content}</div>
-                    <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center text-sm font-bold text-brand underline">Open full page</Link>
+                    <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
                   </details>
                   <label htmlFor="accept-ordering-terms" className="flex min-h-touch items-center gap-3 text-sm text-ink">
                     <input id="accept-ordering-terms" type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-brand" />
@@ -2165,7 +2223,7 @@ function CheckoutForm({
                           the plain honest state, never a link to a
                           not-published page. Consent snapshot
                           semantics are unchanged. */}
-                      {profile.hasPublishedPrivacyPolicy ? (
+                      {privacyPublished ? (
                         <> <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></>
                       ) : (
                         <span className="text-muted"> This shop has not published a Privacy Policy.</span>
@@ -2178,9 +2236,29 @@ function CheckoutForm({
                   We could not load the shop’s Ordering Terms.
                   <button type="button" onClick={() => void termsQuery.refetch()} className="ms-2 min-h-touch font-bold text-brand underline">Try again</button>
                 </p>
-              ) : (
+              ) : termsQuery.isLoading ? (
                 <p role="status" className="text-sm text-ink">Loading this shop’s Ordering Terms…</p>
-              )}
+              ) : null}
+              {privacyPublished ? (
+                <details className="mt-2 rounded-control border border-line bg-warm px-3 py-2">
+                  <summary className="flex min-h-touch cursor-pointer items-center py-2 text-sm font-bold text-ink">
+                    Read this shop’s Privacy Policy{privacyQuery.data ? ` (version ${privacyQuery.data.version})` : ""}
+                  </summary>
+                  {privacyQuery.data ? (
+                    <>
+                      <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">{privacyQuery.data.content}</div>
+                      <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
+                    </>
+                  ) : privacyQuery.isError ? (
+                    <p className="border-t border-line py-2 text-sm text-ink">
+                      We could not load the Privacy Policy here.{" "}
+                      <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center font-bold text-brand underline">Open the Privacy Policy page</Link>
+                    </p>
+                  ) : (
+                    <p role="status" className="border-t border-line py-2 text-sm text-ink">Loading the Privacy Policy…</p>
+                  )}
+                </details>
+              ) : null}
             </div>
           ) : null}
           {serverError ? (

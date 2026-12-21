@@ -25,6 +25,7 @@ import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
+import { AcceptedTermsEvidence } from "./AcceptedTermsEvidence";
 import SuspiciousPanel from "./SuspiciousPanel";
 import { codState, codStatusName } from "./cod";
 import { PaymentForm } from "./PaymentForm";
@@ -758,6 +759,8 @@ export default function OrderDetailPage() {
               />
             </SectionCard>
           ) : null}
+
+          <AcceptedTermsEvidence accepted={o.acceptedOrderingTerms} />
 
           <SectionCard ariaLabel="History" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">What happened</h2>

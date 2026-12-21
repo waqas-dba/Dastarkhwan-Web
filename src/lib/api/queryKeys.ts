@@ -28,6 +28,12 @@ export const qk = {
   deliverySettings: (branchId: string) => ["delivery", "settings", branchId] as const,
   deliveryZones: (branchId: string) => ["delivery", "zones", branchId] as const,
   storeBoundary: ["store", "boundary"] as const,
+  // Policy drafts are tenant-private legal text: the key carries the
+  // tenant id as well as relying on the whole-cache clear on identity
+  // change (providers.tsx), so a draft can never render under another
+  // business even if a clear is ever missed.
+  customerPolicies: (tenantId: string | null) =>
+    ["store", "customer-policies", tenantId] as const,
   dineInVerification: (branchId: string) =>
     ["store", "branches", branchId, "dine-in-verification"] as const,
   printSettings: (branchId: string) =>

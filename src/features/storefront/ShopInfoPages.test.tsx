@@ -89,7 +89,7 @@ vi.mock("@/lib/api/client", () => ({
       const published = path.endsWith("privacy") ? fixture.privacyPublished : fixture.termsPublished;
       if (published) {
         return {
-          versionId: "policy-v3",
+          kind: path.endsWith("privacy") ? 0 : 1,
           version: 3,
           content: path.endsWith("privacy") ? "We keep your phone number for your order." : "Pay cash when your food arrives.",
           contentSha256: "def456",

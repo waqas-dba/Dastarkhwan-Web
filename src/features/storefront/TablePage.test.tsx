@@ -1548,6 +1548,27 @@ describe("table Ordering Terms consent (checkout parity)", () => {
     expect(fx.policyBodies).toHaveLength(0);
   });
 
+  it("privacy-only shop: privacy opens inline, no consent checkbox, Send live", async () => {
+    fx.termsPublished = false;
+    fx.privacyPublished = true;
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    const drawer = within(screen.getByRole("dialog"));
+    expect(agreeBox()).toBeNull();
+    fireEvent.click(await drawer.findByRole("button", { name: "Privacy Policy" }));
+    expect(
+      await drawer.findByText(/We use your phone number only to handle your order/),
+    ).toBeTruthy();
+    expect(fx.policyBodies).toContainEqual({ token: "secret-token", kind: "privacy" });
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(sendButton());
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      acceptOrderingTerms: false,
+      acceptedTermsContentSha256: null,
+    });
+  });
+
   it("terms load failure: Send stays disabled with plain reason, Try again recovers", async () => {
     fx.termsPublished = true;
     fx.policyErrors = [500];
@@ -1627,6 +1648,86 @@ describe("table Ordering Terms consent (checkout parity)", () => {
       acceptOrderingTerms: true,
       acceptedTermsContentSha256: "terms-sha-2",
     });
+  });
+
+  it("terms taken offline after the tick: announced, first Send held, fresh Send sends false/null", async () => {
+    fx.termsPublished = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      await addBurgerAndOpenDrawer();
+      const drawer = within(screen.getByRole("dialog"));
+      await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/);
+      fireEvent.click(agreeBox());
+      expect(agreeBox().checked).toBe(true);
+      expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+      // The shop unpublishes mid-visit; the validate poll sees it.
+      fx.termsPublished = false;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      // Announced in plain words even though the consent block is
+      // gone — never a silent drop of the ticked consent.
+      expect(
+        await drawer.findByText(/The shop has taken its Ordering Terms offline/),
+      ).toBeTruthy();
+      expect(agreeBox()).toBeNull();
+      expect(fx.orderPosts).toHaveLength(0);
+      // First Send tap only acknowledges the announcement.
+      fireEvent.click(sendButton());
+      expect(
+        await drawer.findByText(/press Send order again when you are ready/),
+      ).toBeTruthy();
+      expect(fx.orderPosts).toHaveLength(0);
+      expect(drawer.getByText("Burger")).toBeTruthy();
+      // The fresh explicit Send goes through with false/null.
+      fireEvent.click(sendButton());
+      await screen.findByText(/Sent! Your order number is DK-T-1/i);
+      expect(fx.orderPosts).toHaveLength(1);
+      expect(fx.orderPosts[0]).toMatchObject({
+        acceptOrderingTerms: false,
+        acceptedTermsContentSha256: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("terms first published mid-visit: announced, agree box appears unticked and gates Send", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      await addBurgerAndOpenDrawer();
+      const drawer = within(screen.getByRole("dialog"));
+      expect(agreeBox()).toBeNull();
+      expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+      // The shop publishes terms for the first time mid-visit.
+      fx.termsPublished = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      expect(
+        await drawer.findByText(/The shop has published Ordering Terms\. Please read them and agree/),
+      ).toBeTruthy();
+      expect(
+        await drawer.findByText(/Read this shop’s Ordering Terms \(version 2\)/),
+      ).toBeTruthy();
+      expect(agreeBox().checked).toBe(false);
+      expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+      expect(fx.orderPosts).toHaveLength(0);
+      // Ticking the new terms is the fresh agreement; Send then
+      // carries the published hash.
+      fireEvent.click(agreeBox());
+      expect((sendButton() as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(sendButton());
+      await screen.findByText(/Sent! Your order number is DK-T-1/i);
+      expect(fx.orderPosts[0]).toMatchObject({
+        acceptOrderingTerms: true,
+        acceptedTermsContentSha256: "terms-sha-2",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("validate poll sees a new terms hash: consent resets before any send", async () => {

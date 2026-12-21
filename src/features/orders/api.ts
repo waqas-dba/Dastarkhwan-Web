@@ -57,6 +57,18 @@ export interface OrderItem {
   isDeal?: boolean;
   dealComponents?: { componentName: string; quantity: number }[] | null;
 }
+/** Ordering Terms acceptance snapshot frozen on the order at
+ *  placement (staff detail only). Null/absent when no terms were
+ *  accepted for this order — staff/walk-in order, nothing published
+ *  at order time, or a pre-feature order; the UI shows no section
+ *  rather than inventing one. `acceptedAtUtc` is placement time. */
+export interface AcceptedOrderingTerms {
+  version: number;
+  contentSha256: string;
+  acceptedAtUtc: string;
+  content: string;
+}
+
 export interface OrderDetail extends OrderSummary {
   tenantId: string;
   storeId: string;
@@ -125,6 +137,7 @@ export interface OrderDetail extends OrderSummary {
   suspiciousMatchedOrderId?: string | null;
   suspiciousReviews?: SuspiciousReview[] | null;
   branchName?: string | null;
+  acceptedOrderingTerms?: AcceptedOrderingTerms | null;
   acceptedByName?: string | null;
   riderName?: string | null;
   waiterName?: string | null;

@@ -28,6 +28,9 @@ const fx = vi.hoisted(() => ({
   liveStatus: 0,
   termsPublished: false,
   privacyPublished: false,
+  termsVersion: 2,
+  termsSha: "abc123",
+  termsContent: "These are the shop terms.",
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -53,7 +56,12 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path === "/s/shop/policies/terms") {
-      if (fx.termsPublished) return { versionId: "terms-v2", version: 2, content: "These are the shop terms.", contentSha256: "abc123", publishedAtUtc: "2026-12-20T00:00:00Z" };
+      if (fx.termsPublished) return { kind: 1, version: fx.termsVersion, content: fx.termsContent, contentSha256: fx.termsSha, publishedAtUtc: "2026-12-20T00:00:00Z" };
+      const { ApiProblem } = await import("@/lib/api/problem");
+      throw new ApiProblem(404, "store.policy_not_found", "not published");
+    }
+    if (path === "/s/shop/policies/privacy") {
+      if (fx.privacyPublished) return { kind: 0, version: 1, content: "We use your phone number only to handle your order.", contentSha256: "privacy-sha-1", publishedAtUtc: "2026-12-20T00:00:00Z" };
       const { ApiProblem } = await import("@/lib/api/problem");
       throw new ApiProblem(404, "store.policy_not_found", "not published");
     }
@@ -172,6 +180,9 @@ beforeEach(() => {
   fx.liveStatus = 0;
   fx.termsPublished = false;
   fx.privacyPublished = false;
+  fx.termsVersion = 2;
+  fx.termsSha = "abc123";
+  fx.termsContent = "These are the shop terms.";
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -327,6 +338,68 @@ describe("published Ordering Terms acceptance", () => {
       screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href"),
     ).toBe("/s/shop/privacy");
     expect(screen.queryByText(/has not published a Privacy Policy/)).toBeNull();
+  });
+  it("privacy-only shop: privacy is readable at checkout, no checkbox, order places", async () => {
+    fx.termsPublished = false;
+    fx.privacyPublished = true;
+    fx.whatsAppNumber = null;
+    renderCheckout();
+    await fillContact();
+    // Expandable privacy + full-page link, and no consent checkbox.
+    expect(await screen.findByText(/Read this shop’s Privacy Policy \(version 1\)/)).toBeTruthy();
+    expect(screen.getByText("We use your phone number only to handle your order.")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /I agree/ })).toBeNull();
+    await placeReady();
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(fx.placed).toHaveLength(1));
+    expect(fx.placed[0]?.acceptOrderingTerms).toBe(false);
+    expect(fx.placed[0]?.acceptedTermsContentSha256).toBeNull();
+  });
+
+  it("terms republished mid-checkout: place attempt re-reads, unticks and stops", async () => {
+    fx.termsPublished = true;
+    fx.whatsAppNumber = null;
+    renderCheckout();
+    await fillContact();
+    const box = await screen.findByRole("checkbox", { name: /I agree to this shop’s Ordering Terms/ });
+    fireEvent.click(box);
+    await placeReady();
+    // Shop republishes before the customer presses Place order.
+    fx.termsVersion = 3;
+    fx.termsSha = "def456";
+    fx.termsContent = "New shop terms, version three.";
+    fireEvent.click(placeButton());
+    expect(
+      await screen.findByText(/updated its Ordering Terms while you were checking out/),
+    ).toBeTruthy();
+    expect(fx.placed).toHaveLength(0);
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("checkbox", { name: /I agree/ }) as HTMLInputElement).checked,
+      ).toBe(false),
+    );
+    expect(await screen.findByText(/Read this shop’s Ordering Terms \(version 3\)/)).toBeTruthy();
+    // Agreeing to the new version places with the new hash.
+    fireEvent.click(screen.getByRole("checkbox", { name: /I agree/ }));
+    await placeReady();
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(fx.placed).toHaveLength(1));
+    expect(fx.placed[0]?.acceptedTermsContentSha256).toBe("def456");
+  });
+
+  it("terms first published mid-checkout: place attempt stops for agreement", async () => {
+    fx.termsPublished = false;
+    fx.whatsAppNumber = null;
+    renderCheckout();
+    await fillContact();
+    await placeReady();
+    fx.termsPublished = true;
+    fireEvent.click(placeButton());
+    expect(
+      await screen.findByText(/has published Ordering Terms\. Please read them and agree/),
+    ).toBeTruthy();
+    expect(fx.placed).toHaveLength(0);
+    expect(await screen.findByRole("checkbox", { name: /I agree/ })).toBeTruthy();
   });
 });
 

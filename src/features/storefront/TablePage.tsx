@@ -555,10 +555,16 @@ export default function TablePage() {
   // has published terms (validate says so). The tick is bound to
   // the exact content hash the guest read — a hash change on a
   // validate poll, or a terms refusal at send, unticks it and the
-  // guest agrees again to the new version. Unpublished = no block
-  // and the order sends false/null, exactly like checkout.
+  // guest agrees again to the new version. Terms taken offline or
+  // first published mid-visit are announced in plain words, never
+  // silently dropped or silently appeared; a ticked-then-withdrawn
+  // consent also holds the next Send tap (checkout stops the place
+  // attempt the same way), so sending again is a fresh, informed
+  // tap. Unpublished = no consent block and the order sends
+  // false/null, exactly like checkout.
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [consentNote, setConsentNote] = useState<string | null>(null);
+  const [consentHold, setConsentHold] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   useEffect(() => {
     if (!token || tokenClearedRef.current) return;
@@ -734,14 +740,38 @@ export default function TablePage() {
     const previous = seenTermsShaRef.current;
     seenTermsShaRef.current = termsSha;
     if (previous === termsSha) return;
+    const wasAccepted = termsAccepted;
     setTermsAccepted(false);
-    if (previous !== undefined && previous !== null && termsSha !== null) {
-      idem.current = null;
+    if (previous === undefined) return; // first sight this visit
+    // Any mid-visit change is new attempt content.
+    idem.current = null;
+    if (previous !== null && termsSha !== null) {
+      setConsentHold(false);
       setConsentNote(
         "The shop updated its Ordering Terms. Please read the new version and agree before sending your order. Your food list is saved.",
       );
+    } else if (previous !== null && termsSha === null) {
+      // Taken offline mid-visit (checkout copy, table words). A
+      // ticked consent is never silently dropped: announce it and
+      // hold the next Send tap, so the guest sends again knowing
+      // there is nothing to agree to now.
+      setConsentHold(wasAccepted);
+      setConsentNote(
+        "The shop has taken its Ordering Terms offline, so there is nothing to agree to now. Your order has not been sent yet. Your food list is saved.",
+      );
+    } else if (previous === null && termsSha !== null) {
+      // First published mid-visit: the agree box appearing must be
+      // explained, not just block Send unexplained. Ticking it and
+      // sending is the fresh explicit send.
+      setConsentHold(false);
+      setConsentNote(
+        "The shop has published Ordering Terms. Please read them and agree before sending your order. Your food list is saved.",
+      );
     }
-  }, [ctx, termsSha]);
+    // termsAccepted is read for the ticked-then-withdrawn case; a
+    // tick change alone re-runs this with previous === termsSha
+    // and returns above, so it can never announce by itself.
+  }, [ctx, termsSha, termsAccepted]);
   // The terms on screen must be the terms validate named: content
   // whose hash differs from the validate hash is stale (the shop
   // republished between the two reads) and never sendable.
@@ -759,6 +789,55 @@ export default function TablePage() {
         : !termsAccepted
           ? "Please agree to this shop’s Ordering Terms before sending your order."
           : null;
+
+  // Privacy Policy access (checkout parity): shown whenever the shop
+  // published one — including when no Ordering Terms are published.
+  // No privacy checkbox; only the terms agreement gates sending.
+  const privacyPolicyBlock = privacyPublished ? (
+    <>
+      <button
+        type="button"
+        aria-expanded={privacyOpen}
+        onClick={() => setPrivacyOpen((open) => !open)}
+        className="inline-flex min-h-touch items-center text-sm font-bold text-brand-deep underline"
+      >
+        Privacy Policy
+      </button>
+      {privacyOpen ? (
+        <div className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
+          {privacyQuery.data ? (
+            <>
+              <p className="py-1 text-sm font-bold text-ink">
+                Privacy Policy (version {privacyQuery.data.version})
+              </p>
+              <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">
+                {privacyQuery.data.content}
+              </div>
+            </>
+          ) : privacyQuery.isError ? (
+            <p role="alert" className="text-sm text-ink">
+              We could not load the shop’s Privacy Policy.
+              <button
+                type="button"
+                onClick={() => void privacyQuery.refetch()}
+                className="ms-2 inline-flex min-h-touch items-center font-bold text-brand-deep underline"
+              >
+                Try again
+              </button>
+            </p>
+          ) : (
+            <p role="status" className="py-2 text-sm text-ink">
+              Loading the shop’s Privacy Policy…
+            </p>
+          )}
+        </div>
+      ) : null}
+    </>
+  ) : (
+    <p className="flex min-h-touch items-center text-sm text-muted">
+      This shop has not published a Privacy Policy.
+    </p>
+  );
 
   // Dine-in menu for this table's branch, addressed by the QR token
   // alone (POST /qr/table/menu) — branch assignment, branch
@@ -1121,6 +1200,8 @@ export default function TablePage() {
       setOrderNotes("");
       setDrawerOpen(false);
       setSendError(null);
+      setConsentNote(null);
+      setConsentHold(false);
       setSentOrder({
         number: res.orderNumber,
         phone: guestPhone.trim(),
@@ -1192,8 +1273,24 @@ export default function TablePage() {
         setConsentNote(words);
         setSendError(words);
         void (async () => {
-          await tableQuery.refetch();
+          const fresh = await tableQuery.refetch();
           await termsQuery.refetch();
+          // The refusal may mean the terms were taken offline, or
+          // first published, between the last poll and this send —
+          // say which, in the same plain words as the poll path and
+          // checkout. This stopped attempt is the fresh-send gate:
+          // the next Send tap is the guest's informed one.
+          if (fresh.data && fresh.data.hasPublishedOrderingTerms !== true) {
+            const offline =
+              "The shop has taken its Ordering Terms offline, so there is nothing to agree to now. Your order has not been sent yet — press Send order again when you are ready. Your food list is saved.";
+            setConsentNote(offline);
+            setSendError(offline);
+          } else if (fresh.data && !termsPublished) {
+            const published =
+              "The shop has published Ordering Terms. Please read them and agree before sending your order. Your food list is saved.";
+            setConsentNote(published);
+            setSendError(published);
+          }
         })();
       } else if (err instanceof ApiProblem && err.code === "orders.price_changed") {
         // Prices moved since the menu was read: refetch menu + rates,
@@ -1520,6 +1617,18 @@ export default function TablePage() {
     if (lines.length === 0 || billAsked || orderMutation.isPending || sendingRef.current) return;
     if (sendBlockedReason) {
       setSendError(sendBlockedReason);
+      return;
+    }
+    if (consentHold) {
+      // Ticked consent was withdrawn mid-visit: this tap only
+      // acknowledges the announcement (checkout stops the place
+      // attempt the same way). Nothing is sent; the next tap is
+      // the fresh explicit send.
+      setConsentHold(false);
+      const words =
+        "The shop has taken its Ordering Terms offline, so there is nothing to agree to now. Your order has not been sent yet — press Send order again when you are ready. Your food list is saved.";
+      setConsentNote(words);
+      setSendError(words);
       return;
     }
     if (guestDetailsProblem()) {
@@ -2279,13 +2388,22 @@ export default function TablePage() {
         }
         onCheckout={startSend}
         footer={
-          termsPublished ? (
+          termsPublished || privacyPublished || consentNote ? (
             // Ordering Terms consent beside the send action
             // (checkout parity): readable terms with version, the
             // agree tick, and the Privacy Policy only when the shop
             // published one — otherwise the plain honest state.
-            // Content comes by QR token, never the slug route.
+            // Content comes by QR token, never the slug route. A
+            // consent announcement (terms taken offline / first
+            // published mid-visit) renders even when neither policy
+            // is published now, so it can never vanish with the
+            // consent block it explains.
             <div className="rounded-card border border-line bg-surface px-3 py-2">
+              {consentNote ? (
+                <p role="alert" className="mb-2 rounded-card bg-warning/10 px-3 py-2 text-sm font-semibold text-ink">
+                  {consentNote}
+                </p>
+              ) : null}
               {termsQuery.data && !termsStale ? (
                 <>
                   <details className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
@@ -2296,11 +2414,6 @@ export default function TablePage() {
                       {termsQuery.data.content}
                     </div>
                   </details>
-                  {consentNote ? (
-                    <p role="alert" className="mb-2 rounded-card bg-warning/10 px-3 py-2 text-sm font-semibold text-ink">
-                      {consentNote}
-                    </p>
-                  ) : null}
                   <label
                     htmlFor="accept-table-ordering-terms"
                     className="flex min-h-touch cursor-pointer items-center gap-3 text-sm text-ink"
@@ -2311,57 +2424,16 @@ export default function TablePage() {
                       checked={termsAccepted}
                       onChange={(event) => {
                         setTermsAccepted(event.target.checked);
-                        if (event.target.checked) setConsentNote(null);
+                        if (event.target.checked) {
+                          setConsentNote(null);
+                          setConsentHold(false);
+                        }
                       }}
                       className="h-6 w-6 shrink-0 accent-[var(--sf-primary,#145A46)]"
                     />
                     <span>I agree to this shop’s Ordering Terms.</span>
                   </label>
-                  {privacyPublished ? (
-                    <>
-                      <button
-                        type="button"
-                        aria-expanded={privacyOpen}
-                        onClick={() => setPrivacyOpen((open) => !open)}
-                        className="inline-flex min-h-touch items-center text-sm font-bold text-brand-deep underline"
-                      >
-                        Privacy Policy
-                      </button>
-                      {privacyOpen ? (
-                        <div className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
-                          {privacyQuery.data ? (
-                            <>
-                              <p className="py-1 text-sm font-bold text-ink">
-                                Privacy Policy (version {privacyQuery.data.version})
-                              </p>
-                              <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">
-                                {privacyQuery.data.content}
-                              </div>
-                            </>
-                          ) : privacyQuery.isError ? (
-                            <p role="alert" className="text-sm text-ink">
-                              We could not load the shop’s Privacy Policy.
-                              <button
-                                type="button"
-                                onClick={() => void privacyQuery.refetch()}
-                                className="ms-2 inline-flex min-h-touch items-center font-bold text-brand-deep underline"
-                              >
-                                Try again
-                              </button>
-                            </p>
-                          ) : (
-                            <p role="status" className="py-2 text-sm text-ink">
-                              Loading the shop’s Privacy Policy…
-                            </p>
-                          )}
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <p className="flex min-h-touch items-center text-sm text-muted">
-                      This shop has not published a Privacy Policy.
-                    </p>
-                  )}
+                  {privacyPolicyBlock}
                 </>
               ) : termsQuery.isError || termsStale ? (
                 <p role="alert" className="text-sm text-ink">
@@ -2379,10 +2451,12 @@ export default function TablePage() {
                     Try again
                   </button>
                 </p>
-              ) : (
+              ) : termsPublished ? (
                 <p role="status" className="flex min-h-touch items-center text-sm text-ink">
                   Loading this shop’s Ordering Terms…
                 </p>
+              ) : (
+                privacyPolicyBlock
               )}
             </div>
           ) : null

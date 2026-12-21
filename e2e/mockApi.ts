@@ -74,6 +74,15 @@ export interface MockState {
     termsVersion?: number;
     termsSha?: string;
     termsContent?: string;
+    /** Stateful management world for the editor journeys: draft /
+     *  publish / unpublish / restore / history against the contract
+     *  shapes. Seeded with Privacy published v2 (+v1 history, newer
+     *  draft) and Terms unpublished. */
+    management?: boolean;
+    /** Next draft save answers 409 store.policy_conflict once. */
+    conflictOnce?: boolean;
+    /** Management calls the editor made, "METHOD path" lines. */
+    calls?: string[];
   };
   /** Accepted table orders + every table-order attempt (consent
    *  enforcement journeys assert both). */
@@ -92,17 +101,19 @@ export interface MockState {
   };
 }
 
-/** Published customer-policy documents, exact public contract shape
- *  (PublishedCustomerPolicy): versionId/version/content/sha/published. */
+/** Published customer-policy documents, exact public contract shape:
+ *  numeric kind (0 Privacy, 1 Terms — the API has no string enum
+ *  converter) + version/content/sha/published, no internal version
+ *  id on the wire. */
 export const mockPrivacyPolicy = {
-  versionId: "privacy-v1",
+  kind: 0,
   version: 1,
   content: "We use your phone number only to handle your order.",
   contentSha256: "privacy-sha-1",
   publishedAtUtc: "2026-12-20T08:00:00Z",
 };
 export const mockOrderingTerms = {
-  versionId: "terms-v2",
+  kind: 1,
   version: 2,
   content: "Please check your order when it arrives. Cash on delivery.",
   contentSha256: "terms-sha-2",
@@ -458,6 +469,145 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (path === "/onboarding/status") {
       return json({ stage: "create_business", emailConfirmed: true, preferredTenantId: null, tenants: [] });
     }
+    if (path.startsWith("/store/customer-policies") && state.customerPolicies?.management) {
+      const cp = state.customerPolicies;
+      type MgmtVersion = { version: number; content: string; contentSha256: string; publishedAtUtc: string };
+      // Real wire shape: kind is numeric (0 Privacy, 1 Terms) and
+      // the draft stamp is always a string — the all-zero Guid
+      // when no draft row exists yet, a Guid-shaped stamp after.
+      type MgmtDoc = {
+        kind: 0 | 1; draftContent: string | null; draftUpdatedAtUtc: string | null;
+        draftConcurrencyStamp: string; published: MgmtVersion | null;
+        versions: MgmtVersion[]; stampSeq: number;
+      };
+      const ZERO_STAMP = "00000000-0000-0000-0000-000000000000";
+      const nextStamp = (doc: MgmtDoc) =>
+        `00000000-0000-4000-8000-${String(++doc.stampSeq).padStart(12, "0")}`;
+      const store = cp as typeof cp & { mgmt?: Record<string, MgmtDoc> };
+      store.mgmt ??= {
+        PrivacyPolicy: {
+          kind: 0,
+          draftContent: "Draft privacy words not yet live.",
+          draftUpdatedAtUtc: "2026-12-21T08:00:00Z",
+          draftConcurrencyStamp: "11111111-1111-4111-8111-111111111111",
+          published: { version: 2, content: "Published privacy words version two.", contentSha256: "privacy-sha-2".padEnd(64, "b"), publishedAtUtc: "2026-12-20T08:00:00Z" },
+          versions: [
+            { version: 1, content: "Published privacy words version one.", contentSha256: "privacy-sha-1".padEnd(64, "a"), publishedAtUtc: "2026-12-19T08:00:00Z" },
+            { version: 2, content: "Published privacy words version two.", contentSha256: "privacy-sha-2".padEnd(64, "b"), publishedAtUtc: "2026-12-20T08:00:00Z" },
+          ],
+          stampSeq: 1,
+        },
+        OrderingTerms: {
+          kind: 1, draftContent: null, draftUpdatedAtUtc: null,
+          draftConcurrencyStamp: ZERO_STAMP, published: null, versions: [], stampSeq: 0,
+        },
+      };
+      const docs = store.mgmt;
+      const view = (doc: MgmtDoc) => ({
+        kind: doc.kind,
+        draftContent: doc.draftContent,
+        draftUpdatedAtUtc: doc.draftUpdatedAtUtc,
+        draftConcurrencyStamp: doc.draftConcurrencyStamp,
+        hasDraftChanges:
+          doc.draftContent !== null &&
+          doc.draftContent.trim() !== (doc.published?.content.trim() ?? ""),
+        published: doc.published,
+        history: doc.versions.map((v) => ({
+          version: v.version,
+          contentSha256: v.contentSha256,
+          publishedAtUtc: v.publishedAtUtc,
+          isCurrent: doc.published?.version === v.version,
+        })),
+      });
+      const syncPublic = (doc: MgmtDoc) => {
+        if (doc.kind === 0) cp.privacyPublished = !!doc.published;
+        else {
+          cp.termsPublished = !!doc.published;
+          if (doc.published) {
+            cp.termsVersion = doc.published.version;
+            cp.termsSha = doc.published.contentSha256;
+            cp.termsContent = doc.published.content;
+          }
+        }
+      };
+      (cp.calls ??= []).push(`${req.method()} ${path}`);
+      if (path === "/store/customer-policies")
+        return json({ privacyPolicy: view(docs.PrivacyPolicy!), orderingTerms: view(docs.OrderingTerms!) });
+      const match = /^\/store\/customer-policies\/(PrivacyPolicy|OrderingTerms)\/(draft|publish|unpublish|restore|versions\/(\d+))$/.exec(path);
+      if (!match) return problem(404, "not_found", "Not found in mock API.");
+      const doc = docs[match[1]!]!;
+      const action = match[2]!;
+      const body = requestBody();
+      if (action === "draft") {
+        if (cp.conflictOnce) {
+          cp.conflictOnce = false;
+          return problem(409, "store.policy_conflict", "The draft changed.");
+        }
+        if (body.expectedConcurrencyStamp !== doc.draftConcurrencyStamp)
+          return problem(409, "store.policy_conflict", "The draft changed.");
+        // Server normalization: CRLF/CR to LF, then trim.
+        doc.draftContent = String(body.content ?? "")
+          .replace(/\r\n/g, "\n")
+          .replace(/\r/g, "\n")
+          .trim();
+        doc.draftUpdatedAtUtc = new Date().toISOString();
+        doc.draftConcurrencyStamp = nextStamp(doc);
+        return json(view(doc));
+      }
+      if (action === "publish") {
+        if (body.expectedConcurrencyStamp !== doc.draftConcurrencyStamp)
+          return problem(409, "store.policy_conflict", "The draft changed.");
+        const content = (doc.draftContent ?? "").trim();
+        if (/\[[^\]]*\]|\{\{|\}\}/.test(content))
+          return problem(400, "store.policy_placeholder", "Placeholder prompts remain.");
+        if (doc.published && doc.published.content.trim() === content)
+          return json({
+            ...doc.published,
+            kind: doc.kind,
+            unchanged: true,
+            draftConcurrencyStamp: doc.draftConcurrencyStamp,
+          });
+        const version = (doc.versions.at(-1)?.version ?? 0) + 1;
+        const published: MgmtVersion = {
+          version,
+          content,
+          contentSha256: `${doc.kind}-sha-${version}`.padEnd(64, "c"),
+          publishedAtUtc: new Date().toISOString(),
+        };
+        doc.versions.push(published);
+        doc.published = published;
+        doc.draftConcurrencyStamp = nextStamp(doc);
+        syncPublic(doc);
+        return json({
+          ...published,
+          kind: doc.kind,
+          unchanged: false,
+          draftConcurrencyStamp: doc.draftConcurrencyStamp,
+        });
+      }
+      if (action === "unpublish") {
+        if (!doc.published)
+          return problem(409, "store.policy_not_published", "Not published.");
+        doc.published = null;
+        syncPublic(doc);
+        return json(view(doc));
+      }
+      if (action === "restore") {
+        const target = doc.versions.find((v) => v.version === Number(body.version));
+        if (!target) return problem(404, "store.policy_version_not_found", "No such version.");
+        doc.published = target;
+        syncPublic(doc);
+        return json(view(doc));
+      }
+      const target = doc.versions.find((v) => v.version === Number(match[3]));
+      return target
+        ? json({
+            ...target,
+            kind: doc.kind,
+            isCurrent: doc.published?.version === target.version,
+          })
+        : problem(404, "store.policy_version_not_found", "No such version.");
+    }
     if (path === "/store") return problem(404, "store.not_found", "This tenant has no store yet.");
     if (path === "/s/shop") {
       return json({
@@ -468,15 +618,34 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       });
     }
     if (path === "/s/shop/branches") return json(shopProfile.branches);
-    if (path === "/s/shop/policies/privacy") {
-      return state.customerPolicies?.privacyPublished
-        ? json(mockPrivacyPolicy)
-        : problem(404, "store.policy_not_found", "Not published.");
-    }
-    if (path === "/s/shop/policies/terms") {
-      return state.customerPolicies?.termsPublished
-        ? json(mockOrderingTerms)
-        : problem(404, "store.policy_not_found", "Not published.");
+    if (path === "/s/shop/policies/privacy" || path === "/s/shop/policies/terms") {
+      const kind = path.endsWith("/privacy") ? "PrivacyPolicy" : "OrderingTerms";
+      const mgmt = (
+        state.customerPolicies as
+          | { mgmt?: Record<string, { kind: 0 | 1; published: object | null }> }
+          | undefined
+      )?.mgmt?.[kind];
+      if (mgmt)
+        return mgmt.published
+          ? json({ kind: mgmt.kind, ...mgmt.published })
+          : problem(404, "store.policy_not_found", "Not published.");
+      const published =
+        kind === "PrivacyPolicy"
+          ? state.customerPolicies?.privacyPublished
+          : state.customerPolicies?.termsPublished;
+      if (!published)
+        return problem(404, "store.policy_not_found", "Not published.");
+      return json(
+        kind === "PrivacyPolicy"
+          ? mockPrivacyPolicy
+          : {
+              ...mockOrderingTerms,
+              version: state.customerPolicies?.termsVersion ?? mockOrderingTerms.version,
+              content: state.customerPolicies?.termsContent ?? mockOrderingTerms.content,
+              contentSha256:
+                state.customerPolicies?.termsSha ?? mockOrderingTerms.contentSha256,
+            },
+      );
     }
     // Table/QR ordering model: validate carries the published-policy
     // flags + terms identity, policy content serves by token alone,
