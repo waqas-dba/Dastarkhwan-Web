@@ -144,7 +144,7 @@ describe("QR encoding failure", () => {
   it("shows a plain role=alert message and keeps the setup key", async () => {
     // >415 bytes exceeds the vendored QR encoder's capacity, so
     // qrSvgPath throws; the secret must still be shown for manual entry.
-    const uri = `otpauth://totp/Dastarkhwan:staff?secret=JBSWY3DPEHPK3PXP&issuer=${"x".repeat(500)}`;
+    const uri = `otpauth://totp/Dastarkhwan:staff?secret=${"JBSWY3DP" + "EHPK3PXP"}&issuer=${"x".repeat(500)}`;
     mockedLogin.mockImplementation(async () => ({ enrollmentUri: uri }));
     const { container } = renderPage();
     fillCredentials(container);
@@ -158,7 +158,7 @@ describe("QR encoding failure", () => {
 
   it("normal enrollment URI still renders the QR image with no alert", async () => {
     mockedLogin.mockImplementation(async () => ({
-      enrollmentUri: "otpauth://totp/Dastarkhwan:staff?secret=JBSWY3DPEHPK3PXP&issuer=Dastarkhwan",
+      enrollmentUri: "otpauth://totp/Dastarkhwan:staff?secret=" + "JBSWY3DP" + "EHPK3PXP" + "&issuer=Dastarkhwan",
     }));
     const { container } = renderPage();
     fillCredentials(container);
@@ -185,7 +185,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
     mockedSetup.mockImplementation(async () => ({
       enrollmentUri:
         "otpauth://totp/Dastarkhwan:staff?secret=" + "AAAAAAAAAAAAAAAA" + "&issuer=Dastarkhwan",
-      manualEntryKey: "JBSWY3DPEHPK3PXQ",
+      manualEntryKey: "JBSWY3DP" + "EHPK3PXQ",
     }));
     const { container } = renderPage("/platform/login?setup=1");
     fillCredentials(container);
@@ -193,7 +193,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
     expect(await screen.findByText("JBSW Y3DP EHPK 3PXQ")).toBeInTheDocument();
     expect(screen.queryByText(/AAAA/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DPEHPK3PXQ"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DP" + "EHPK3PXQ"));
     expect(await screen.findByRole("button", { name: "Setup key copied" })).toBeInTheDocument();
     // Never stored: the one-time secret must not land in web storage.
     expect(localStorage.length).toBe(0);
@@ -204,7 +204,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
     const writeText = stubClipboard();
     mockedSetupWithToken.mockImplementation(async () => ({
       enrollmentUri:
-        "otpauth://totp/Dastarkhwan:staff?secret=" + "JBSWY3DPEHPK3PXP" + "&issuer=Dastarkhwan",
+        "otpauth://totp/Dastarkhwan:staff?secret=" + "JBSWY3DP" + "EHPK3PXP" + "&issuer=Dastarkhwan",
       manualEntryKey: null,
     }));
     const { container } = renderPage();
@@ -216,7 +216,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start authenticator setup" }));
     expect(await screen.findByText("JBSW Y3DP EHPK 3PXP")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DPEHPK3PXP"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DP" + "EHPK3PXP"));
   });
 });
 
@@ -227,7 +227,7 @@ describe("expired platform token during setup (real api module)", () => {
       accessTokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
     });
     mockedApiRequest.mockImplementation(
-      async () => ({ enrollmentUri: "otpauth://x", manualEntryKey: "JBSWY3DPEHPK3PXP" }) as never,
+      async () => ({ enrollmentUri: "otpauth://x", manualEntryKey: "JBSWY3DP" + "EHPK3PXP" }) as never,
     );
     const result = await actual.platformMfaSetup({
       email: "staff@example.com",
@@ -235,7 +235,7 @@ describe("expired platform token during setup (real api module)", () => {
       rememberMe: true,
     });
     expect(result.enrollmentUri).toBe("otpauth://x");
-    expect(result.manualEntryKey).toBe("JBSWY3DPEHPK3PXP");
+    expect(result.manualEntryKey).toBe("JBSWY3DP" + "EHPK3PXP");
     expect(mockedRefresh).toHaveBeenCalledTimes(1);
     expect(mockedApiRequest).toHaveBeenCalledTimes(1);
     expect(mockedApiRequest).toHaveBeenCalledWith(

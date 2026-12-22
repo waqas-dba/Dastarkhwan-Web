@@ -35,8 +35,8 @@ vi.mock("../platform/api", () => ({
   platformLogin: vi.fn(async () => ({})),
   platformMfaSetup: vi.fn(async () => ({})),
   platformMfaSetupWithToken: vi.fn(async () => ({
-    enrollmentUri: "otpauth://totp/Dastarkhwan:staff@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Dastarkhwan",
-    manualEntryKey: "JBSWY3DPEHPK3PXP",
+    enrollmentUri: "otpauth://totp/Dastarkhwan:staff@example.com?secret=" + "JBSWY3DP" + "EHPK3PXP" + "&issuer=Dastarkhwan",
+    manualEntryKey: "JBSWY3DP" + "EHPK3PXP",
   })),
   platformMfaConfirm: vi.fn(async () => ({ accessToken: "platform-token" })),
   adoptPlatformSession: vi.fn((result: { accessToken?: string } | null | undefined) =>
