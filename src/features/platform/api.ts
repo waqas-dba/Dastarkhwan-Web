@@ -6,9 +6,13 @@
  * Enums arrive as numbers (no global string-enum converter); TenantDto.Status
  * is the exception and arrives as a string.
  */
-import { apiRequest, logoutSession } from "@/lib/api/client";
+import { apiRequest, logoutSession, refreshPlatformSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
-import { setPlatformMustChangePassword, setPlatformToken } from "@/lib/auth/session";
+import {
+  getPlatformSession,
+  setPlatformMustChangePassword,
+  setPlatformToken,
+} from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
 import {
   createFeatureBody,
@@ -321,7 +325,33 @@ export function platformLogin(body: { email: string; password: string; code?: st
   return apiRequest<PlatformLoginResult>("/platform/auth/login", { auth: "platform", body });
 }
 
-export function platformMfaSetup(body: { email: string; password: string; captchaToken?: string; rememberMe: boolean }) {
+export async function platformMfaSetup(body: { email: string; password: string; captchaToken?: string; rememberMe: boolean }) {
+  // Setup requires an already signed-in platform session for the same
+  // user, but /platform/auth/mfa/* is a credential path: the client's
+  // 401 → refresh → retry deliberately never runs there (replaying a
+  // credential attempt would re-spend captcha/password proof). So an
+  // access token that expired (10 min) while this page sat open would
+  // strand setup behind a generic refusal despite a live refresh
+  // cookie. Refresh FIRST — once, before the single setup attempt —
+  // when the in-memory token is expired or its expiry is unknown.
+  // A transient refresh failure does not block the attempt (the old
+  // token may yet be accepted), but a definitive refusal clears the
+  // session — then setup cannot succeed, so do not spend the
+  // single-use captcha/password proof on a doomed attempt. No token
+  // at all: nothing to refresh here (the
+  // login page's mount probe already tried the cookie).
+  const session = getPlatformSession();
+  if (session?.accessToken) {
+    const expiresAt = session.accessTokenExpiresAt
+      ? new Date(session.accessTokenExpiresAt).getTime()
+      : Number.NaN;
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() + 30_000) {
+      const refreshed = await refreshPlatformSession().catch(() => false);
+      if (!refreshed && !getPlatformSession()?.accessToken) {
+        throw new ApiProblem(401, "auth.session_expired", "Your platform session has ended. Sign in again, then start authenticator setup.");
+      }
+    }
+  }
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup", { auth: "platform", body });
 }
 

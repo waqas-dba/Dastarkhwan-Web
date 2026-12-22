@@ -237,6 +237,13 @@ export default function PlatformLoginPage() {
     }
   }
 
+  // 409 from either setup path means "already enrolled" and is safe to
+  // name plainly: the backend returns it only after the password AND
+  // (signed-in platform session | enrollment token) are proven, so it
+  // reveals nothing to someone who has not already authenticated.
+  const alreadyEnrolledError =
+    "Your authenticator is already set up for this account, so setup cannot start again. Sign in with the 6-digit code from your authenticator app. If you lost that phone or app, ask another platform owner to reset your authenticator, then set it up again.";
+
   async function onStartSetup(e: FormEvent) {
     e.preventDefault();
     if (!validate()) return;
@@ -253,6 +260,10 @@ export default function PlatformLoginPage() {
       }
     } catch (err) {
       if (handleMustChange(err)) return;
+      if (err instanceof ApiProblem && err.isConflict) {
+        setError(alreadyEnrolledError);
+        return;
+      }
       setError(
         err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited && !err.code.startsWith("network.")
           ? "Setup could not start. A password alone is not enough to set up an authenticator — sign in first where this server allows it, or use an enrollment token from another admin."
@@ -288,6 +299,10 @@ export default function PlatformLoginPage() {
       }
     } catch (err) {
       if (handleMustChange(err)) return;
+      if (err instanceof ApiProblem && err.isConflict) {
+        setError(alreadyEnrolledError);
+        return;
+      }
       setError(
         err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited
           ? "That did not work. Check your email, password and the enrollment token — the token may have expired. Ask the admin for a new one if needed."
@@ -576,8 +591,8 @@ function setupKey(enrollmentUri: string): string {
 }
 
 /** Scannable QR of the otpauth URI, rendered with the vendored table-QR
- *  encoder (no extra dependency). Falls back to nothing if encoding fails —
- *  the setup key below the QR still works by hand. */
+ *  encoder (no extra dependency). If encoding fails, say so plainly —
+ *  never a silent blank — and the setup key below still works by hand. */
 function QrImage({ value }: { value: string }) {
   try {
     const qr = qrSvgPath(value);
@@ -593,6 +608,14 @@ function QrImage({ value }: { value: string }) {
       </svg>
     );
   } catch {
-    return null;
+    return (
+      <p
+        role="alert"
+        className="rounded-control bg-danger/10 px-3 py-2 text-center text-sm font-medium text-danger"
+      >
+        The QR code could not be shown. Use the setup key below instead — in your
+        authenticator app, choose "Enter a setup key" and type that key.
+      </p>
+    );
   }
 }

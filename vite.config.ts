@@ -104,7 +104,12 @@ export default defineConfig(({ mode, command }) => ({
       // Target the backend's HTTPS dev port (5000) THROUGH this proxy, with
       // secure:false so Node accepts the ASP.NET dev certificate. The browser
       // only ever talks to http://localhost:5173, so there is no CORS, no
-      // mixed content and the refresh cookie stays same-origin.
+      // mixed content and the refresh cookie stays same-origin. Keep it
+      // localhost: opened via a LAN IP (--host, e.g. 192.168.1.x:5173) the
+      // origin is not trustworthy, the browser drops the Secure refresh
+      // cookie over plain http, and remember-me / silent refresh silently
+      // die. (Direct-to-API instead of this proxy needs HTTPS plus the
+      // backend's Identity:CookieSession:CrossSite=true — see .env.example.)
       //
       // Why not the alternatives (both were live bugs):
       //  - plain http://localhost:5000 — 5000 is the HTTPS port; plain HTTP to
