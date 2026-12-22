@@ -238,7 +238,7 @@ describe("delivery board", () => {
       "tel:03001234567",
     );
     expect(screen.getByRole("link", { name: /Open location in maps/ }).getAttribute("href")).toContain(
-      "query=31.51,74.31",
+      "openstreetmap.org/directions?to=31.51%2C74.31",
     );
     expect(screen.getByRole("link", { name: /View order/ }).getAttribute("href")).toBe("/app/orders/o1");
     expect(screen.getByRole("button", { name: /^Send out$/ })).toBeInTheDocument();
