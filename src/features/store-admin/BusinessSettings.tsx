@@ -123,8 +123,9 @@ function Downloads() {
     <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Downloads">
       <h2 className="mb-2 text-base font-semibold">Downloads</h2>
       <p className="mb-4 text-sm text-muted">
-        Your menu as a spreadsheet file (CSV) — open it in Excel or Google Sheets. To download orders, use the
-        button on the Reports page.
+        Your menu as a spreadsheet file (CSV) — open it in Excel or Google Sheets. Deals and discounts are not in
+        this file — bringing it back in makes plain foods at full price. To download orders, use the button on the
+        Reports page.
       </p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <Button

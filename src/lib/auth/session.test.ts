@@ -7,6 +7,7 @@ import {
   wasSessionExplicitlyEnded,
   hasPlatformSessionHint,
   hasSessionHint,
+  isPublicPath,
   msUntilProactiveRefresh,
   pathNeedsPlatformSession,
   pathNeedsSession,
@@ -153,6 +154,61 @@ describe("boot probe gating + returnTo boundaries (AUTH-FE-01/03/09)", () => {
     expect(pathNeedsSession("/")).toBe(false);
     expect(pathNeedsSession("/s/shop")).toBe(false);
     expect(pathNeedsSession("/login")).toBe(false);
+  });
+
+  it("D-01/D-03: public paths are storefront, table QR and marketing only", () => {
+    for (const path of ["/", "/features", "/pricing", "/faq", "/contact", "/privacy", "/terms", "/s/shop", "/s/shop/checkout", "/t", "/t/abc123"])
+      expect(isPublicPath(path), path).toBe(true);
+    for (const path of ["/login", "/register", "/app", "/app/orders", "/onboarding", "/change-password", "/platform", "/google/return", "/shop", "/table"])
+      expect(isPublicPath(path), path).toBe(false);
+  });
+
+  it("D-03: definitive refresh 401 on a public path keeps cart/table scratch, no broadcast", async () => {
+    window.history.pushState(null, "", "/s/shop");
+    try {
+      setTenantSession(
+        { accessToken: "stale", user: { id: "u1", email: "a@b.c" } },
+        { rememberMe: true },
+      );
+      sessionStorage.setItem("dk.cart.shop", "{\"items\":[]}");
+      sessionStorage.setItem("dk.table.token", "table-token");
+      localStorage.removeItem("dk_session_ended");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })),
+      );
+      await expect(refreshTenantSession()).resolves.toBe(false);
+      // Token + hint cleared, customer scratch and other tabs untouched.
+      expect(getTenantSession()).toBeNull();
+      expect(hasSessionHint()).toBe(false);
+      expect(sessionStorage.getItem("dk.cart.shop")).not.toBeNull();
+      expect(sessionStorage.getItem("dk.table.token")).toBe("table-token");
+      expect(localStorage.getItem("dk_session_ended")).toBeNull();
+    } finally {
+      window.history.pushState(null, "", "/");
+    }
+  });
+
+  it("definitive refresh 401 on a session path still clears scratch + broadcasts", async () => {
+    window.history.pushState(null, "", "/app/orders");
+    try {
+      setTenantSession(
+        { accessToken: "stale", user: { id: "u1", email: "a@b.c" } },
+        { rememberMe: true },
+      );
+      sessionStorage.setItem("dk.cart.shop", "{\"items\":[]}");
+      localStorage.removeItem("dk_session_ended");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })),
+      );
+      await expect(refreshTenantSession()).resolves.toBe(false);
+      expect(getTenantSession()).toBeNull();
+      expect(sessionStorage.getItem("dk.cart.shop")).toBeNull();
+      expect(localStorage.getItem("dk_session_ended")).toBeTruthy();
+    } finally {
+      window.history.pushState(null, "", "/");
+    }
   });
 
   it("platform probe is gated to /platform* paths", () => {

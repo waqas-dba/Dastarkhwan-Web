@@ -15,6 +15,7 @@ import {
   getTenantSession,
   hasPendingLogout,
   hasSessionHint,
+  isPublicPath,
   msUntilExpiry,
   msUntilProactiveRefresh,
   pathNeedsPlatformSession,
@@ -126,10 +127,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // auth pages render their form and navigate away reactively
     // when the session lands. No token is ever read
     // from storage. Gating (AUTH-FE-01/03):
-    // - Tenant: probe when a hint says a cookie may exist, or on a
-    //   path that needs a session (hint may be missing while the
-    //   persistent cookie is still valid). Anonymous public pages —
-    //   no hint, public path — never fire an auth request.
+    // - Tenant: probe on a path that needs a session (hint may be
+    //   missing while the persistent cookie is still valid), or when
+    //   a hint says a cookie may exist on a NON-public path (auth
+    //   pages). Public customer/marketing pages never fire an auth
+    //   request, hint or not (D-03): the probe runs on first arrival
+    //   at a session/auth path instead.
     // - Platform: probe ONLY on /platform* paths, hint or not, so a
     //   remembered platform login survives reload/restart while
     //   public pages never probe the platform cookie.
@@ -145,7 +148,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // anonymous probe — it only exists after a real sign-out.
     if (
       !getTenantSession() &&
-      (hasSessionHint() || hasPendingLogout("tenant") || pathNeedsSession(pathname))
+      (hasPendingLogout("tenant") ||
+        pathNeedsSession(pathname) ||
+        (hasSessionHint() && !isPublicPath(pathname)))
     ) {
       probes.push(probeTenantSession());
     }
@@ -281,14 +286,22 @@ function ServerDownBanner() {
         onClick={() => {
           resetServerDownCircuit();
           setDown(false);
-          // NET-04: re-probe only the session this page could hold —
-          // a platform refresh must never fire from a public/tenant
-          // page (and vice versa), except a pending-logout retry,
-          // which is owed on any path.
+          // NET-04 + D-01: re-probe only the session this page could
+          // hold, gated exactly like the boot probe — a platform
+          // refresh must never fire from a public/tenant page (and
+          // vice versa), and an anonymous customer on a public page
+          // must never fire a tenant refresh either. A pending-
+          // logout retry is the one exception, owed on any path.
           const pathname = window.location.pathname;
           if (pathNeedsPlatformSession(pathname) || hasPendingLogout("platform"))
             void probePlatformSession({ backoff: false });
-          if (!pathNeedsPlatformSession(pathname) || hasPendingLogout("tenant"))
+          if (
+            hasPendingLogout("tenant") ||
+            pathNeedsSession(pathname) ||
+            (hasSessionHint() &&
+              !isPublicPath(pathname) &&
+              !pathNeedsPlatformSession(pathname))
+          )
             void probeTenantSession({ backoff: false });
           // The page behind the banner is retried too, not just
           // the session: local "Try again" buttons are suppressed

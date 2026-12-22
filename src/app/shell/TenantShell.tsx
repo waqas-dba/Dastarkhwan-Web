@@ -599,6 +599,7 @@ function TenantShellInner() {
     }
   };
   const [menuOpen, setMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreQuery, setMoreQuery] = useState("");
@@ -793,7 +794,17 @@ function TenantShellInner() {
   const unreadCount = unread.data ?? 0;
 
   const signOut = async () => {
-    const confirmed = await logout();
+    if (signingOut) return;
+    setSigningOut(true);
+    let confirmed = false;
+    try {
+      confirmed = await logout();
+    } catch {
+      // D-02: sign-out must never be blocked by a pre-step failure.
+      // Treat it as unconfirmed: local clear + login with the honest
+      // note, and the pending-logout marker retries the server leg.
+      confirmed = false;
+    }
     // G-01: no cached orders/customers/billing may survive sign-out on a
     // shared device (the providers subscription is the safety net).
     clearAllCachedData(queryClient);
@@ -895,6 +906,8 @@ function TenantShellInner() {
         <button
           type="button"
           onClick={() => void signOut()}
+          disabled={signingOut}
+          aria-busy={signingOut}
           aria-label="Sign out"
           title="Sign out"
           className={cn(
@@ -903,7 +916,7 @@ function TenantShellInner() {
           )}
         >
           <LogOut className="h-5 w-5 shrink-0" aria-hidden />
-          <span className={collapsed ? "hidden" : "hidden lg:inline"}>Sign out</span>
+          <span className={collapsed ? "hidden" : "hidden lg:inline"}>{signingOut ? "Signing out…" : "Sign out"}</span>
         </button>
       </aside>
 
@@ -937,8 +950,8 @@ function TenantShellInner() {
             ) : (
               <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} />
             )}
-            <button type="button" onClick={() => void signOut()} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10">
-              <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
+            <button type="button" onClick={() => void signOut()} disabled={signingOut} aria-busy={signingOut} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10 disabled:opacity-60">
+              <LogOut className="h-5 w-5 shrink-0" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </nav>
         </div>
@@ -1042,9 +1055,11 @@ function TenantShellInner() {
                   <button
                     type="button"
                     onClick={() => void signOut()}
-                    className="inline-flex min-h-touch items-center rounded-control px-4 text-sm font-semibold text-ink hover:bg-brand-soft lg:min-h-button"
+                    disabled={signingOut}
+                    aria-busy={signingOut}
+                    className="inline-flex min-h-touch items-center rounded-control px-4 text-sm font-semibold text-ink hover:bg-brand-soft disabled:opacity-60 lg:min-h-button"
                   >
-                    Sign out
+                    {signingOut ? "Signing out…" : "Sign out"}
                   </button>
                 </>
               }
@@ -1160,9 +1175,11 @@ function TenantShellInner() {
                   <button
                     type="button"
                     onClick={() => void signOut()}
-                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-sm hover:bg-brand-soft/60"
+                    disabled={signingOut}
+                    aria-busy={signingOut}
+                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-sm hover:bg-brand-soft/60 disabled:opacity-60"
                   >
-                    <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
+                    <LogOut className="h-5 w-5 shrink-0" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
                   </button>
                 </>
               )}

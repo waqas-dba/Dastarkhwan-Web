@@ -5,6 +5,7 @@ import {
   beginLogout,
   endPlatformSession,
   endTenantSession,
+  endTenantSessionOnPublicPath,
   finishLogout,
   getPlatformToken,
   getSessionGeneration,
@@ -12,6 +13,7 @@ import {
   hasPendingLogout,
   invalidateSessionGeneration,
   isLoggingOut,
+  isPublicPath,
   mergeSessionUser,
   onSessionStartedObserved,
   setPendingLogout,
@@ -197,6 +199,22 @@ function endSession(kind: SessionKind): void {
   else endPlatformSession();
 }
 
+/** Definitive refresh refusal (D-03): on a public customer/marketing
+ *  page this clears token + hint only — never the customer's
+ *  cart/table scratch, and no session-end broadcast to other tabs.
+ *  Explicit logout (logoutSession) always ends fully via endSession. */
+function expireSession(kind: SessionKind): void {
+  if (
+    kind === "tenant" &&
+    typeof window !== "undefined" &&
+    isPublicPath(window.location.pathname)
+  ) {
+    endTenantSessionOnPublicPath();
+  } else {
+    endSession(kind);
+  }
+}
+
 function hasCurrentSession(kind: SessionKind): boolean {
   return kind === "tenant" ? !!getTenantSession()?.accessToken : !!getPlatformToken();
 }
@@ -240,14 +258,14 @@ async function refreshAttempt(
       // changed via the tenant flow. End locally and flag it so the
       // platform shell/login route there — never a stranded shell.
       if (kind === "platform") setPlatformMustChangePassword(true);
-      if (getSessionGeneration(kind) === generation) endSession(kind);
+      if (getSessionGeneration(kind) === generation) expireSession(kind);
       return "rejected";
     }
     // Only a definitive auth refusal (401/403: cookie absent, expired,
     // revoked, CSRF check failed) ends the session. A 429 or a server
     // error says nothing about the cookie — keep session and hint.
     if (res.status === 401 || res.status === 403) {
-      if (getSessionGeneration(kind) === generation) endSession(kind);
+      if (getSessionGeneration(kind) === generation) expireSession(kind);
       return "rejected";
     }
     return "transient";
@@ -260,7 +278,7 @@ async function refreshAttempt(
   }
   if (data.mustChangePassword) {
     if (kind === "platform") setPlatformMustChangePassword(true);
-    if (getSessionGeneration(kind) === generation) endSession(kind);
+    if (getSessionGeneration(kind) === generation) expireSession(kind);
     return "rejected";
   }
   if (!data.accessToken) return "transient";

@@ -422,6 +422,27 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
+  it("trial is opt-in: untouched box sends startTrial false (D-146F)", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("radio", { name: /Starter/ }));
+    const box = await screen.findByLabelText(/Start my free 14-day trial now/);
+    expect(box).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
+    await waitFor(() =>
+      expect(
+        state.calls.some(
+          (c) =>
+            c.path === "/subscription/plans" &&
+            c.method === "POST" &&
+            c.body?.startTrial === false,
+        ),
+      ).toBe(true),
+    );
+  });
+
   it("pending (unpaid) plan: no plan-change offer the backend would refuse", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;

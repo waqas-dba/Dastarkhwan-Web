@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
  * CTO-07 core journeys against the real API+DB (no route stubbing —
  * any page.route here defeats the purpose). Coverage is deliberately
  * the contract spine mock tests cannot prove: health/readiness,
- * registration persistence, duplicate refusal, wrong-password refusal,
+ * registration persistence, duplicate anti-enumeration, wrong-password refusal,
  * and the signed-out guard. Deeper journeys (onboarding -> publish ->
  * order) need a seeded entitled tenant + verified email; that seed is
  * the documented next step in README.md, not faked here.
@@ -21,25 +21,41 @@ test("real stack is live and ready (DB reachable)", async ({ request }) => {
   expect(ready.status(), "ready must be 200: a 503 here means the DB leg is down").toBe(200);
 });
 
-test("register persists, duplicate is refused plainly", async ({ page }) => {
+test("register persists, duplicate gets the same generic accepted answer", async ({ page }) => {
+  const registerResponse = () =>
+    page.waitForResponse(
+      (res) =>
+        res.url().includes("/identity/auth/register") &&
+        res.request().method() === "POST",
+    );
   await page.goto("/register");
   await page.getByLabel(/Your full name/).fill("E2E Owner");
   await page.getByLabel(/Email address/).fill(email);
   await page.getByLabel(/Mobile number/).fill(mobile);
   await page.getByLabel(/^Password/).fill(password);
+  const first = registerResponse();
   await page.getByRole("button", { name: "Create my account" }).click();
+  // Generic 202 contract (RegistrationAcceptedResponse): the answer
+  // never confirms whether the identity was new.
+  expect((await first).status()).toBe(202);
   await expect(page.getByRole("heading", { name: "Please check your email" })).toBeVisible();
 
-  // Same identity again: the real backend must refuse, in plain words,
-  // and must not create a second account.
+  // Same identity again: anti-enumeration (D-054) — the backend
+  // deliberately returns the identical generic 202 and the identical
+  // "check your email" page, with no alert revealing the account
+  // exists, and creates no second account (the no-second-account leg
+  // is pinned backend-side in PhoneIdentityTests; a page cannot see
+  // it). Expecting a plain refusal here was the stale expectation.
   await page.goto("/register");
   await page.getByLabel(/Your full name/).fill("E2E Owner");
   await page.getByLabel(/Email address/).fill(email);
   await page.getByLabel(/Mobile number/).fill(mobile);
   await page.getByLabel(/^Password/).fill(password);
+  const duplicate = registerResponse();
   await page.getByRole("button", { name: "Create my account" }).click();
-  await expect(page.getByRole("heading", { name: "Please check your email" })).toHaveCount(0);
-  await expect(page.locator('[role="alert"]').first()).toBeVisible();
+  expect((await duplicate).status()).toBe(202);
+  await expect(page.getByRole("heading", { name: "Please check your email" })).toBeVisible();
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
 });
 
 test("wrong password is refused; signed-out deep link guards to login", async ({ page }) => {

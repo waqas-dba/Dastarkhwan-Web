@@ -477,13 +477,22 @@ export function setPlatformToken(
 // generation so in-flight refreshes cannot adopt, drop token + hint +
 // tenant scratch state, and tell the other tabs.
 // ---------------------------------------------------------------------------
-function endSessionLocally(kind: SessionKind, broadcast: boolean): void {
+function endSessionLocally(
+  kind: SessionKind,
+  broadcast: boolean,
+  clearScratch = true,
+): void {
   invalidateSessionGeneration(kind);
   explicitlyEnded[kind] = true;
   if (kind === "tenant") {
     tenantSession = null;
     clearHint("tenant");
-    clearClientSessionData("tenant");
+    // D-03: a definitive expiry noticed on a public customer page
+    // clears only the token + hint. The cart/table/branch scratch in
+    // this tab belongs to the customer journey in progress, not to
+    // the expired owner session, and other tabs are not signed out
+    // by a public page (no broadcast either — see caller).
+    if (clearScratch) clearClientSessionData("tenant");
   } else {
     platformSession = null;
     clearHint("platform");
@@ -506,6 +515,13 @@ function endSessionLocally(kind: SessionKind, broadcast: boolean): void {
 
 export function endTenantSession(): void {
   endSessionLocally("tenant", true);
+}
+
+/** Definitive tenant expiry on a public path (D-03): drop token +
+ *  hint only — customer cart/table scratch stays, and no session-end
+ *  is broadcast to other tabs. Explicit sign-out never uses this. */
+export function endTenantSessionOnPublicPath(): void {
+  endSessionLocally("tenant", false, false);
 }
 
 export function endPlatformSession(): void {
@@ -536,6 +552,36 @@ export function pathNeedsSession(pathname: string): boolean {
  *  never probe the platform cookie. */
 export function pathNeedsPlatformSession(pathname: string): boolean {
   return pathname === "/platform" || pathname.startsWith("/platform/");
+}
+
+const PUBLIC_MARKETING_PATHS = new Set([
+  "/",
+  "/home",
+  "/features",
+  "/how-it-works",
+  "/pricing",
+  "/faq",
+  "/contact",
+  "/privacy",
+  "/terms",
+  "/design-system",
+]);
+
+/** Anonymous customer/marketing surfaces (D-01/D-03): the storefront
+ *  (/s/*), table QR (/t, /t/*) and marketing pages. A signed-in hint
+ *  alone never probes tenant auth here — the visitor is a customer,
+ *  and an expired owner cookie must not fire a refresh (or clear
+ *  the customer's cart) from these pages. The one exception is a
+ *  pending-logout retry, which callers gate in separately. Auth,
+ *  session and platform paths are not public. */
+export function isPublicPath(pathname: string): boolean {
+  return (
+    PUBLIC_MARKETING_PATHS.has(pathname) ||
+    pathname === "/s" ||
+    pathname.startsWith("/s/") ||
+    pathname === "/t" ||
+    pathname.startsWith("/t/")
+  );
 }
 
 /** Exact-prefix-boundary check: "/app" matches "/app", "/app/orders",

@@ -44,6 +44,12 @@ import {
 import { useTenantSession } from "@/lib/auth/useSession";
 import { getTenantSession, safeTenantReturnTo } from "@/lib/auth/session";
 import { probeTenantSession } from "@/lib/api/client";
+import { resetServerDownCircuit } from "@/lib/api/circuit";
+
+/** Shared auth link touch target (D-06): >=44px until lg (1024px),
+ *  compact 38px only on desktop — sm: would shrink it at 640-1023px. */
+const AUTH_LINK_CLASS =
+  "inline-flex min-h-touch lg:min-h-[38px] items-center px-1 font-semibold text-brand";
 
 /** Compact contextual alert with honest tone (never green SuccessNote for
  *  warnings or errors). One shared pattern across Business / Store screens. */
@@ -148,7 +154,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
-        className="absolute end-0 top-0 flex min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10 items-center justify-center text-muted"
+        className="absolute end-0 top-0 flex min-h-touch lg:min-h-[38px] min-w-touch lg:min-w-10 items-center justify-center text-muted"
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
       </button>
@@ -173,7 +179,7 @@ export const RememberMeField = forwardRef<
   return (
     <label
       htmlFor={id}
-      className="mb-2 flex min-h-touch sm:min-h-[38px] cursor-pointer items-start gap-3 rounded-control px-1 py-2"
+      className="mb-2 flex min-h-touch lg:min-h-[38px] cursor-pointer items-start gap-3 rounded-control px-1 py-2"
     >
       <input
         ref={ref}
@@ -363,18 +369,18 @@ export function RegisterPage() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"By creating an account you agree to the"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/terms">
+        <Link className={AUTH_LINK_CLASS} to="/terms">
           {"Terms"}
         </Link>{" "}
         {"and"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/privacy">
+        <Link className={AUTH_LINK_CLASS} to="/privacy">
           {"Privacy Policy"}
         </Link>{" "}
         {"."}
       </p>
       <p className="mt-4 text-center text-sm text-muted">
         {"Already have an account?"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/login">
+        <Link className={AUTH_LINK_CLASS} to="/login">
           {"Sign in"}
         </Link>
       </p>
@@ -543,7 +549,7 @@ export function LoginPage() {
         {/* Forgot-password sits with the password field, where people look
             for it when they cannot remember it (Auth Forms Review F7). */}
         <p className="mb-2 text-end text-sm">
-          <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/forgot-password">
+          <Link className={AUTH_LINK_CLASS} to="/forgot-password">
             {"Forgot your password?"}
           </Link>
         </p>
@@ -556,7 +562,7 @@ export function LoginPage() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/register">
+        <Link className={AUTH_LINK_CLASS} to="/register">
           {"Get started — choose your plan"}
         </Link>
       </p>
@@ -799,11 +805,11 @@ export function GoogleCompletePage() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"By creating an account you agree to the"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/terms">
+        <Link className={AUTH_LINK_CLASS} to="/terms">
           {"Terms"}
         </Link>{" "}
         {"and"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/privacy">
+        <Link className={AUTH_LINK_CLASS} to="/privacy">
           {"Privacy Policy"}
         </Link>
         {"."}
@@ -979,7 +985,7 @@ export function ForgotPasswordPage() {
         <h1 className="mb-2 text-xl font-semibold">Check your email</h1>
         <p className="text-muted">If an account exists for that email, we sent a link to set a new password. It works for 24 hours — check your spam folder too.</p>
         <p className="mt-4 text-sm">
-          <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to={forPlatform ? "/platform/login" : "/login"}>
+          <Link className={AUTH_LINK_CLASS} to={forPlatform ? "/platform/login" : "/login"}>
             {forPlatform ? "Back to staff sign in" : "Back to sign in"}
           </Link>
         </p>
@@ -1005,7 +1011,7 @@ export function ForgotPasswordPage() {
         </Button>
       </form>
       <p className="mt-4 text-center text-sm">
-        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to={forPlatform ? "/platform/login" : "/login"}>
+        <Link className={AUTH_LINK_CLASS} to={forPlatform ? "/platform/login" : "/login"}>
           {forPlatform ? "Back to staff sign in" : "Back to sign in"}
         </Link>
       </p>
@@ -1104,11 +1110,52 @@ export function ChangePasswordPage() {
   const [submitCount, setSubmitCount] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // D-04: after a reload the access token is memory-only, so
+  // isSignedIn is false on first render while the boot cookie probe
+  // is still in flight. Wait for that probe (single-flight with the
+  // boot probe) before deciding: only a definitive rejection goes
+  // to /login; a transient failure shows plain server-down + retry
+  // instead of stranding a must-change user on a credential form.
+  const [probeOutcome, setProbeOutcome] = useState<
+    "pending" | "rejected" | "transient"
+  >("pending");
+  const [probeAttempt, setProbeAttempt] = useState(0);
+  // Only a page that STARTED signed out (reload) probes. A session
+  // ending mid-page (submit's own sign-out, another tab) must not
+  // start a probe — it could retry the pending logout concurrently
+  // with the actor's logout; the actor navigates itself, and an
+  // external end falls through to the tick-delayed redirect below
+  // (same pattern as RequireTenant).
+  const [startedSignedIn] = useState(isSignedIn);
+  const [endedRedirectReady, setEndedRedirectReady] = useState(false);
+  useEffect(() => {
+    if (!startedSignedIn || isSignedIn) {
+      setEndedRedirectReady(false);
+      return;
+    }
+    const timer = setTimeout(() => setEndedRedirectReady(true), 0);
+    return () => clearTimeout(timer);
+  }, [startedSignedIn, isSignedIn]);
 
   useEffect(() => {
-    if (!isSignedIn) navigate("/login", { replace: true });
-    else if (user && !user.mustChangePassword) navigate("/app", { replace: true });
-  }, [isSignedIn, user, navigate]);
+    if (isSignedIn || startedSignedIn) return;
+    let cancelled = false;
+    setProbeOutcome("pending");
+    void probeTenantSession().then((outcome) => {
+      if (cancelled || outcome === "ok") return;
+      setProbeOutcome(outcome);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignedIn, startedSignedIn, probeAttempt]);
+
+  useEffect(() => {
+    if (!isSignedIn && (probeOutcome === "rejected" || endedRedirectReady))
+      navigate("/login", { replace: true });
+    else if (isSignedIn && user && !user.mustChangePassword)
+      navigate("/app", { replace: true });
+  }, [isSignedIn, probeOutcome, endedRedirectReady, user, navigate]);
 
   const submit = async () => {
     setSubmitCount((c) => c + 1);
@@ -1141,6 +1188,36 @@ export function ChangePasswordPage() {
       setBusy(false);
     }
   };
+
+  if (!isSignedIn && probeOutcome === "transient") {
+    return (
+      <div>
+        <h1 className="mb-1 text-xl font-semibold">Choose your own password</h1>
+        <p className="mb-4 text-muted" role="alert">
+          We cannot reach the server right now, so we cannot check your
+          sign-in. Please try again in a moment.
+        </p>
+        <Button
+          type="button"
+          size="lg"
+          className="min-h-touchlg w-full"
+          onClick={() => {
+            resetServerDownCircuit();
+            setProbeAttempt((n) => n + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (!isSignedIn || (user && !user.mustChangePassword)) {
+    return (
+      <p className="text-muted" role="status">
+        Checking your sign-in…
+      </p>
+    );
+  }
 
   return (
     <div>

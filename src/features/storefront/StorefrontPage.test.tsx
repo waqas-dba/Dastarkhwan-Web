@@ -697,15 +697,36 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
   });
 
   it("FA-RW-12: dine-in-only branch browses the menu, Add says order at your table", async () => {
+    // beforeEach seeds a saved pickup selection, which is now stale
+    // for a dine-in-only branch: the gate must clear that seed, offer
+    // Dine-in, and the confirmed dine-in selection must survive (a
+    // late-flushing clear effect once wiped it — VER-FE-002).
     fixture.sizedItem = false;
     fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    // The sheet itself defaults to Dine-in for a dine-in-only branch
+    // (delivery/pickup are not offered, so Continue could never be
+    // enabled on them) — pin that, not just the outcome.
+    expect(screen.getByRole("button", { name: "Dine-in" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
+      method: "dinein",
+      branchCode: "main",
+    });
     // findBy, not getBy: the dine-in banner resolves on its own
     // query and can land after the menu text under suite load.
-    expect(await screen.findByText(/Dine-in only at Main/)).toBeTruthy();
+    // Assert the full rendered banner sentence, not a fragment.
+    expect(
+      await screen.findByText(
+        (_content, element) =>
+          element?.tagName === "P" &&
+          /^Dine-in only at Main\. See the menu here, then scan the QR code on your table to order — or call us\.$/.test(
+            (element.textContent ?? "").replace(/\s+/g, " ").trim(),
+          ),
+      ),
+    ).toBeTruthy();
     expect(screen.getByText(/scan the QR code on your table/)).toBeTruthy();
     const add = screen.getByRole("button", { name: "Order at your table — Zinger Burger" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);

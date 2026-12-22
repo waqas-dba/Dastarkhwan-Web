@@ -269,7 +269,9 @@ export function ExportMenuButton({
             // Defer revoke: revoking in the same tick can cancel the
             // download in some browsers.
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            onDone?.("Menu copy saved.");
+            onDone?.(
+              "Menu copy saved. Deals and discounts are not in this file — bringing it back in makes plain foods at full price.",
+            );
           } catch (e) {
             onError?.(`Could not download the file. ${problemMessage(e)}`);
           } finally {

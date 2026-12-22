@@ -191,8 +191,30 @@ describe("Plan & bills status panel", () => {
     expect(screen.getByText(/For busy shops/)).toBeInTheDocument();
   });
 
+  it("trial is opt-in: untouched box sends startTrial false (D-146F)", async () => {
+    renderPage();
+    const box = await screen.findByLabelText(/Start with a free trial/);
+    expect(box).not.toBeChecked();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Growth" }));
+    expect(await screen.findByText("Start Growth?")).toBeInTheDocument();
+    expect(screen.getByText(/No trial\. Bill:/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    await waitFor(() =>
+      expect(
+        state.calls.some(
+          (c) =>
+            c.path === "/subscription/plans" &&
+            c.method === "POST" &&
+            (c.body as { startTrial?: boolean } | undefined)?.startTrial === false,
+        ),
+      ).toBe(true),
+    );
+  });
+
   it("choose flow asks to confirm before starting, then starts once", async () => {
     renderPage();
+    // Trial only when the owner ticks the box (D-146F opt-in).
+    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
     fireEvent.click(await screen.findByRole("button", { name: "Choose Growth" }));
     expect(await screen.findByText("Start Growth?")).toBeInTheDocument();
     expect(state.calls.filter((c) => c.path === "/subscription/plans" && c.method === "POST")).toHaveLength(0);

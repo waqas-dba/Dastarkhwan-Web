@@ -17,7 +17,6 @@ import {
   fetchGoogleStatus,
   googleOutcomeMessage,
   isGoogleVisibleForConfig,
-  isPlatformHostForConfig,
   safeGoogleStartPath,
 } from "@/features/auth/googleApi";
 
@@ -26,18 +25,23 @@ import {
  * Connect shows only where Google can work (platform host + server
  * config enabled with a client ID) — never a dead control.
  * Disconnect shows whenever the account is linked, even when Google
- * sign-in is turned off (flag killed / config removed): removing a
- * credential must stay possible, and the backend allows unlink
- * while the flag is off. On shop domains there is no row at all.
+ * sign-in is turned off (flag killed / config removed) and even off
+ * the platform host (shop domain / platform hosts misconfigured):
+ * removing a credential must stay possible, and the backend unlink
+ * is deliberately not flag/config/host gated (C-1). Connect, by
+ * contrast, shows only on a platform host where Google can work.
  * Linking and unlinking both re-enter the existing password (never
  * auto-link on email match), and disconnect is refused with plain
  * guard copy when Google is the account's only way to sign in.
  */
 export function GoogleSection({
   onNavigate,
+  hostnameOverride,
 }: {
   /** Test seam for the full-page Google redirect. */
   onNavigate?: (url: string) => void;
+  /** Test seam for the serving host (shop domain vs platform host). */
+  hostnameOverride?: string;
 } = {}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -52,20 +56,21 @@ export function GoogleSection({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  const visible = isGoogleVisibleForConfig(window.location.hostname, config);
-  const onPlatformHost = isPlatformHostForConfig(window.location.hostname, config);
+  const hostname = hostnameOverride ?? window.location.hostname;
+  const visible = isGoogleVisibleForConfig(hostname, config);
   const status = useQuery({
     queryKey: ["identity", "google-status"],
     queryFn: fetchGoogleStatus,
     retry: false,
-    // Asked on every platform host, Google on or off: only the
-    // server knows whether this account is linked, and a linked
-    // account must always reach Disconnect.
-    enabled: onPlatformHost,
+    // Asked on every host, Google on or off (C-1): only the server
+    // knows whether this account is linked, and a linked account
+    // must always reach Disconnect — including on a shop domain.
+    // Connect stays gated by `visible` below.
   });
 
-  if (!onPlatformHost) return null;
-  // Google off (or config not loaded) and not linked: no row.
+  // Not connectable here and not linked: no row. (Off-host this also
+  // covers status pending/error: no flash, no fake row; a linked
+  // account's Disconnect row appears once status answers.)
   if (!visible && !status.data?.connected) return null;
   // Server says disabled and not linked: no row either.
   if (status.data && !status.data.enabled && !status.data.connected) return null;

@@ -16,6 +16,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
+import { mapTileConfig } from "@/lib/mapConfig";
 import { getPublicCustomerPolicy, type CustomerPolicyKind } from "./customerPolicies";
 import { getProfile, whatsAppLink, firstPaintRetry } from "./api";
 import { applyShopFavicon } from "@/lib/shareMeta";
@@ -642,11 +643,11 @@ function BranchMap({
         if (cancelled || !containerRef.current) return;
         stateRef.current?.map.remove();
         const map = L.map(containerRef.current, { scrollWheelZoom: false });
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        }).addTo(map);
+        // Tiles from the one configurable provider (mapConfig.ts), like
+        // MapPicker/MapEditorDialog — a deployment's own tile server and
+        // attribution apply here too, not hardcoded public OSM.
+        const tiles = mapTileConfig();
+        L.tileLayer(tiles.url, { maxZoom: 19, attribution: tiles.attribution }).addTo(map);
         const markers = new Map<string, ReturnType<typeof L.marker>>();
         const pinIcon = L.divIcon({
           className: "",

@@ -5,9 +5,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TenantShell } from "./shell/TenantShell";
 import { setTenantSession } from "@/lib/auth/session";
 
-const state = vi.hoisted(() => ({ permissions: [] as string[] }));
+const state = vi.hoisted(() => ({
+  permissions: [] as string[],
+  logout: null as null | (() => Promise<boolean>),
+}));
 
 vi.mock("@/lib/api/client", () => ({
+  logoutSession: vi.fn(async () => (state.logout ? state.logout() : true)),
   apiRequest: vi.fn(async (path: string) => {
     if (path === "/tenants/me") return [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }];
     if (path === "/identity/auth/switch-tenant")
@@ -36,6 +40,7 @@ function renderShell() {
             <Route index element={<div>Dashboard body</div>} />
             <Route path="subscription" element={<div>Plan and bills body</div>} />
           </Route>
+          <Route path="/login" element={<div>Login screen</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -43,6 +48,7 @@ function renderShell() {
 }
 
 beforeEach(() => {
+  state.logout = null;
   setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
 });
 
@@ -121,6 +127,23 @@ describe("TenantShell mobile More menu (G1)", () => {
     // Expand again from the header (sidebar still inert behind More).
     fireEvent.click(reopened[reopened.length - 1]!);
     expect((await screen.findAllByRole("link", { name: /^Foods$/ })).length).toBe(1);
+  });
+
+  it("D-02: sign-out shows busy, disables repeat taps, and a failure still lands on login", async () => {
+    state.permissions = ["orders.view"];
+    let rejectLogout: (e: Error) => void = () => undefined;
+    state.logout = () =>
+      new Promise<boolean>((_resolve, reject) => {
+        rejectLogout = reject;
+      });
+    renderShell();
+    const buttons = await screen.findAllByRole("button", { name: "Sign out" });
+    fireEvent.click(buttons[0]!);
+    const busy = await screen.findAllByRole("button", { name: /Sign/ });
+    expect(busy.some((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect(screen.getAllByText("Signing out…").length).toBeGreaterThan(0);
+    rejectLogout(new Error("push chunk failed"));
+    expect(await screen.findByText("Login screen")).toBeInTheDocument();
   });
 
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {

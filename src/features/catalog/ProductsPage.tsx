@@ -182,7 +182,9 @@ export default function ProductsPage() {
       a.click();
       // Defer revoke so downloads are not cancelled in browsers that read asynchronously.
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMsg("Menu copy saved.");
+      setMsg(
+        "Menu copy saved. Deals and discounts are not in this file — bringing it back in makes plain foods at full price.",
+      );
     } catch (e) {
       setErr(`Could not download the file. ${problemMessage(e)}`);
     } finally {

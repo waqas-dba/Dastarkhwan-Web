@@ -135,9 +135,23 @@ export function LocationGate({
 
   // Stored selection that no longer validates is cleared once the
   // branch list is settled, so it cannot resurrect next visit.
+  // Guard on what is actually stored NOW: this passive effect can
+  // flush after the customer has already confirmed a replacement
+  // selection in the sheet (FA-RW-12: stale pickup seed, dine-in-only
+  // branch, fast Continue) — clearing unconditionally then wipes the
+  // just-saved valid location, so the menu opens with no confirmed
+  // method (no dine-in banner, refresh re-asks). Only clear when
+  // storage still holds this same invalid selection.
   useEffect(() => {
     if (!branchesLoading && saved && !verdict.valid && branches.length > 0) {
-      clearLocation(slug);
+      const stored = loadLocation(slug);
+      if (
+        stored &&
+        stored.method === saved.method &&
+        stored.branchCode === saved.branchCode
+      ) {
+        clearLocation(slug);
+      }
     }
   }, [branchesLoading, saved, verdict.valid, branches.length, slug]);
 

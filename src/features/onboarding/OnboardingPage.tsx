@@ -2400,9 +2400,10 @@ function FinishStep({
  * complete setup, from the real public catalogue (GET /subscription/plans).
  * Backend mechanics, mirrored exactly:
  *  - No current subscription → POST /subscription/plans with the chosen
- *    published version. A plan with trial days starts Trialing at once
- *    (no payment now; the first bill comes when the trial ends). A plan
- *    without a trial starts Pending with an invoice: operations stay
+ *    published version. The trial is opt-in (D-146F): only ticking the
+ *    trial box starts Trialing (no payment now; the first bill comes
+ *    when the trial ends). Without that tick (or a plan with no trial)
+ *    it starts Pending with an invoice: operations stay
  *    paused until the manual payment (bank / JazzCash / Easypaisa) is
  *    submitted and verified — there is no online payment to invent.
  *  - A current entitled subscription (e.g. an auto-trial from before
@@ -2417,7 +2418,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const plans = useQuery({ queryKey: ["subscription", "plans"], queryFn: subscriptionApi.plans });
   const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
   const [selected, setSelected] = useState<string | null>(null);
-  const [startTrial, setStartTrial] = useState(true); // Default ON when plan offers trial (avoid surprise unpaid invoice)
+  const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

@@ -89,7 +89,12 @@ describe("failure reason pick-list", () => {
 
 describe("mapsLink", () => {
   it("only with a pin", () => {
-    expect(mapsLink(31.5, 74.3)).toContain("query=31.5,74.3");
+    // OSM directions, never Google (binding Leaflet + OSM rule): the
+    // customer's precise pin must not be sent to Google Maps.
+    expect(mapsLink(31.5, 74.3)).toBe(
+      "https://www.openstreetmap.org/directions?to=31.5%2C74.3",
+    );
+    expect(mapsLink(31.5, 74.3)).not.toContain("google");
     expect(mapsLink(null, 74.3)).toBeNull();
   });
 });

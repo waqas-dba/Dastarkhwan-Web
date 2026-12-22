@@ -25,6 +25,11 @@ import { apiRequest } from "@/lib/api/client";
  */
 
 export type PushPlane = "tenant" | "platform";
+
+/** D-02 bound for the sign-out deregister pre-step: long enough for a
+ *  healthy round trip, short enough that a hung server cannot delay
+ *  logout / password change / account deletion. */
+export const PUSH_SIGN_OUT_DEREGISTER_TIMEOUT_MS = 3_000;
 export type PushCategory = "orders" | "billing" | "security" | "platform_ops";
 
 export interface FirebaseWebConfig {
@@ -421,10 +426,13 @@ export async function registerPushDevice(
 export async function deregisterPushDevice(
   plane: PushPlane,
   identifier: string,
+  opts: { timeoutMs?: number; noRefreshRetry?: boolean } = {},
 ): Promise<void> {
   await apiRequest(`${basePath(plane)}/devices/deregister`, {
     auth: plane,
     body: { identifier },
+    timeoutMs: opts.timeoutMs,
+    noRefreshRetry: opts.noRefreshRetry,
   });
 }
 
@@ -583,9 +591,10 @@ async function attemptDeregister(
   sessionPlane: PushPlane,
   identifier: string,
   owner: { plane: PushPlane; userId: string; tenantId: string | null },
+  opts: { timeoutMs?: number; noRefreshRetry?: boolean } = {},
 ): Promise<boolean> {
   try {
-    await deregisterPushDevice(sessionPlane, identifier);
+    await deregisterPushDevice(sessionPlane, identifier, opts);
   } catch {
     storePendingRevoke({ identifier, ...owner });
     return false;
@@ -671,23 +680,37 @@ export async function disablePushOnThisDevice(
  * Shared-device safety: deregister this phone regardless of whether the
  * next person wants alerts. Called on logout, password change, account
  * deletion and tenant switch, while the outgoing session can still
- * authorise the call. Best-effort and bounded by the API client
- * timeout — sign-out is never held hostage — but local state is NOT
+ * authorise the call. Best-effort, short-bounded and never rejecting
+ * (D-02) — sign-out is never held hostage — but local state is NOT
  * cleared before the server confirms: an offline logout keeps the
  * identifier/binding plus a pending-revoke hint, retried on the next
  * session/sign-in (see revokePushBindingForOtherUser). A binding owned
  * by the other plane is left untouched for its own plane's session.
  */
 export async function deregisterPushForSignOut(plane: PushPlane): Promise<void> {
-  const identifier = storedIdentifier();
-  const binding = storedBinding();
-  if (!identifier) return;
-  if (binding && binding.plane !== plane) return;
-  await attemptDeregister(plane, identifier, {
-    plane: binding?.plane ?? plane,
-    userId: binding?.userId ?? "",
-    tenantId: binding?.tenantId ?? null,
-  });
+  // D-02: this runs BEFORE logout / password change / deletion, so it
+  // must never hold them hostage: short timeout, no 401->refresh
+  // cycle (that alone could add ~10s and end the session early),
+  // and it never rejects — any failure keeps the pending-revoke
+  // hint for the next sign-in instead.
+  try {
+    const identifier = storedIdentifier();
+    const binding = storedBinding();
+    if (!identifier) return;
+    if (binding && binding.plane !== plane) return;
+    await attemptDeregister(
+      plane,
+      identifier,
+      {
+        plane: binding?.plane ?? plane,
+        userId: binding?.userId ?? "",
+        tenantId: binding?.tenantId ?? null,
+      },
+      { timeoutMs: PUSH_SIGN_OUT_DEREGISTER_TIMEOUT_MS, noRefreshRetry: true },
+    );
+  } catch {
+    /* best-effort only; pending-revoke hint covers failure */
+  }
 }
 
 /**

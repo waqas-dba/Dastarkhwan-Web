@@ -88,11 +88,33 @@ describe("boot probe gating", () => {
     expect(mockedProbeTenant).not.toHaveBeenCalled();
   });
 
-  it("tenant hint on a public page probes tenant (not anonymous)", async () => {
+  it("D-03: tenant hint on a public page does NOT probe tenant", async () => {
     localStorage.setItem("dk_signed_in", "1");
     await renderAt("/");
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+    expect(mockedProbePlatform).not.toHaveBeenCalled();
+  });
+
+  it.each(["/s/shop", "/s/shop/checkout", "/t", "/t/abc123", "/pricing", "/features"])(
+    "D-03: tenant hint on public path %s does NOT probe tenant",
+    async (path) => {
+      localStorage.setItem("dk_signed_in", "1");
+      await renderAt(path);
+      expect(mockedProbeTenant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("tenant hint on the login page still probes tenant", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    await renderAt("/login");
     expect(mockedProbeTenant).toHaveBeenCalledTimes(1);
     expect(mockedProbePlatform).not.toHaveBeenCalled();
+  });
+
+  it("D-03: tenant pending logout retries at boot on a public path", async () => {
+    setPendingLogout("tenant", true);
+    await renderAt("/s/shop");
+    expect(mockedProbeTenant).toHaveBeenCalledTimes(1);
   });
 
   it("platform pending logout retries at boot on ANY path (REV-B-07)", async () => {
@@ -220,5 +242,59 @@ describe("H1: boot probe never gates rendering", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
     expect(await screen.findByText("recovered")).toBeInTheDocument();
     expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("D-01: server-down banner retry probe gating", () => {
+  async function renderBannerAt(path: string) {
+    mockedIsServerDown.mockReturnValue(true);
+    mockedRetryAt.mockReturnValue(Date.now() + 30_000);
+    window.history.pushState(null, "", path);
+    render(
+      <AppProviders>
+        <div>page body</div>
+      </AppProviders>,
+    );
+    expect(await screen.findByText("page body")).toBeInTheDocument();
+    // Boot probe (if any) is not the banner retry under test.
+    mockedProbeTenant.mockClear();
+    mockedProbePlatform.mockClear();
+  }
+
+  it("anonymous storefront: Try again now fires no tenant refresh", async () => {
+    await renderBannerAt("/s/shop");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+    expect(mockedProbePlatform).not.toHaveBeenCalled();
+  });
+
+  it("hint on storefront: Try again now still fires no tenant refresh", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    await renderBannerAt("/s/shop");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+  });
+
+  it("hint on a session path: Try again now re-probes tenant", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    await renderBannerAt("/app/orders");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbeTenant).toHaveBeenCalledTimes(1);
+    expect(mockedProbeTenant).toHaveBeenCalledWith({ backoff: false });
+  });
+
+  it("pending tenant logout on storefront: Try again now retries it", async () => {
+    setPendingLogout("tenant", true);
+    await renderBannerAt("/s/shop");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbeTenant).toHaveBeenCalledTimes(1);
+  });
+
+  it("platform path: Try again now probes platform, not tenant", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    await renderBannerAt("/platform/tenants");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbePlatform).toHaveBeenCalledTimes(1);
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
   });
 });

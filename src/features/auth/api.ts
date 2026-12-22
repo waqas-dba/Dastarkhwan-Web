@@ -1,13 +1,19 @@
 import { apiRequest, logoutSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { setSelectedBranchId } from "@/lib/branch/branchState";
+import { deregisterPushBestEffort } from "@/lib/push/deregisterForSignOut";
 import { getSessionTenantId, getTenantSession, mergeSessionUser, setPlatformMustChangePassword, setTenantSession, type SessionUser } from "@/lib/auth/session";
 // Phone-alerts hooks load lazily: the push client must not ride the
 // customer first-load entry chunk (bundle budget) for a settings-only
-// capability. Each hook dynamic-imports it at call time.
+// capability. The sign-out pre-step is best-effort and time-boxed
+// (D-02): a failed/hung chunk or deregister call must never block
+// logout, password change or account deletion.
 async function deregisterPushForSignOut(): Promise<void> {
-  const { deregisterPushForSignOut: run } = await import("@/lib/push/pushClient");
-  await run("tenant");
+  try {
+    await deregisterPushBestEffort("tenant");
+  } catch {
+    /* D-02: never block logout / change / deletion on push */
+  }
 }
 
 export interface LoginResponse {
@@ -51,9 +57,11 @@ export function adoptSession(res: LoginResponse, rememberMe?: boolean, credentia
   // business, revoke that binding now — before any opt-in. The new
   // person opts in fresh; nothing carries over, and a failed revoke
   // keeps its pending hint for the next session.
-  void import("@/lib/push/pushClient").then((m) =>
-    m.revokePushBindingForOtherUser("tenant", user.id, getSessionTenantId()),
-  );
+  void import("@/lib/push/pushClient")
+    .then((m) =>
+      m.revokePushBindingForOtherUser("tenant", user.id, getSessionTenantId()),
+    )
+    .catch(() => undefined);
   return res;
 }
 

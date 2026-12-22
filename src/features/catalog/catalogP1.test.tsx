@@ -371,7 +371,9 @@ describe("import bulk-apply busy state (no lost edits / half-applied confirm)", 
 });
 
 describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => {
-  it("Edit shows Sizes/variants and Add-ons with prices; add and delete size work", async () => {
+  // Heavy full-page journey (builder + editors + two publish cycles):
+  // explicit timeout like the other workspace journeys, assertions unchanged.
+  it("Edit shows Sizes/variants and Add-ons with prices; add and delete size work", { timeout: 20000 }, async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
@@ -402,10 +404,21 @@ describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => 
     await waitFor(() => expect(state.createVariant).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Small", price: 350 })));
     // Live menu republishes straight away so customers see the new size.
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalled());
+    // VER-FE-001: delete is disabled while the add's save/publish/refetch
+    // is still in flight; wait for it to re-enable instead of confirming
+    // into a busy guard that would silently drop the deletion.
+    const deleteSize = screen.getByRole("button", { name: "Delete size Large" });
+    await waitFor(() => expect(deleteSize).not.toBeDisabled());
+    const publishesBeforeDelete = state.publishMenu.mock.calls.length;
     // Delete the existing size (with confirmation).
-    fireEvent.click(screen.getByRole("button", { name: "Delete size Large" }));
+    fireEvent.click(deleteSize);
     fireEvent.click(await screen.findByRole("button", { name: "Yes, delete size" }));
     await waitFor(() => expect(state.deleteVariant).toHaveBeenCalledWith("p1", "v1"));
+    // The deletion also republishes the live menu and says so plainly.
+    await waitFor(() =>
+      expect(state.publishMenu.mock.calls.length).toBeGreaterThan(publishesBeforeDelete),
+    );
+    expect(await screen.findByText(/Size “Large” deleted/)).toBeInTheDocument();
   });
 });
 

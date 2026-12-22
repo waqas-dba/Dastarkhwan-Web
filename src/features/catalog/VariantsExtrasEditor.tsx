@@ -53,7 +53,11 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
 
   /** FE-02/FE-06: guarded, and reports success so forms only clear/close
-   *  when the change actually saved — typed input survives a failure. */
+   *  when the change actually saved — typed input survives a failure.
+   *  VER-FE-001: change/delete buttons are disabled while busy (like
+   *  move/turn-off already were), so a tap during an in-flight
+   *  save/publish cannot open a confirm whose act() then silently
+   *  drops the confirmed change. */
   const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
     if (busyRef.current) return false;
     busyRef.current = true;
@@ -151,6 +155,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
                   </Button>
                   <Button
                     variant="ghost"
+                    disabled={busy}
                     aria-label={`Change size ${v.name}`}
                     onClick={() => {
                       setErr(null);
@@ -161,7 +166,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
                   >
                     Change
                   </Button>
-                  <Button size="compact" variant="ghost" aria-label={`Delete size ${v.name}`} onClick={() => setDeleteId(v.id)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Delete size ${v.name}`} onClick={() => setDeleteId(v.id)}>
                     <Trash2 className="h-4 w-4" aria-hidden /> Delete
                   </Button>
                 </span>
@@ -369,7 +374,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   <Button size="compact" variant="outline" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
                     {g.isActive ? "Turn off" : "Turn on"}
                   </Button>
-                  <Button size="compact" variant="ghost" aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
                     <Trash2 className="h-4 w-4" aria-hidden /> Remove from this food
                   </Button>
                 </span>
@@ -511,7 +516,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                         <Button size="compact" variant="ghost" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
                           {m.isActive ? "Turn off" : "Turn on"}
                         </Button>
-                        <Button size="compact" variant="ghost" aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>
+                        <Button size="compact" variant="ghost" disabled={busy} aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>
                           <Trash2 className="h-4 w-4" aria-hidden /> Delete
                         </Button>
                       </span>

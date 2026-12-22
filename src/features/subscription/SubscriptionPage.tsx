@@ -247,7 +247,7 @@ export default function SubscriptionPage() {
   });
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
-  const [startTrial, setStartTrial] = useState(true); // Default ON when plan offers trial (avoid surprise unpaid invoice)
+  const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
   const [cycle, setCycle] = useState(0);
   const payKey = useRef<string>(newIdempotencyKey());
 
@@ -430,7 +430,7 @@ export default function SubscriptionPage() {
                   ? "Your shop already had its free trial, so payment is due first."
                   : startTrial
                     ? `Free for ${plan.trialDays} days first — no payment now.`
-                    : "You chose not to start with the free trial, so payment is due first."
+                    : "Tick below to start with the free trial — otherwise payment is due first."
                 : planPriceForCycle(plan, cycle) === 0
                   ? "This plan does not cost anything."
                   : "No free trial — your shop opens after your first payment is confirmed."

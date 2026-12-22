@@ -71,10 +71,12 @@ export function failureReasonText(picked: string, note: string): string {
   return picked === "Other" ? trimmed : `${picked} — ${trimmed}`;
 }
 
-/** Open the customer's place in Google Maps (only when a pin exists). */
+/** Open directions to the customer's place in OpenStreetMap (only when
+ *  a pin exists) — the binding Leaflet + OSM rule, no Google; same URL
+ *  shape as the storefront directions link (shopInfo.tsx). */
 export function mapsLink(latitude: number | null, longitude: number | null): string | null {
   if (latitude == null || longitude == null) return null;
-  return `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
+  return `https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`;
 }
 
 /** The legacy single area, judged by its OWN mode (backend quote

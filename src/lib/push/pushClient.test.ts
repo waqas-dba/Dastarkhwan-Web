@@ -180,6 +180,9 @@ describe("shared-device lifecycle", () => {
     await deregisterPushForSignOut("tenant");
     expect(api.calls[0]?.path).toBe("/notifications/devices/deregister");
     expect(api.calls[0]?.options.body).toEqual({ identifier: "tok-shared" });
+    // D-02: short-bounded, and no 401->refresh cycle may delay sign-out.
+    expect(api.calls[0]?.options.timeoutMs).toBeLessThanOrEqual(3_000);
+    expect(api.calls[0]?.options.noRefreshRetry).toBe(true);
     expect(storedIdentifier()).toBeNull();
     expect(storedBinding()).toBeNull();
   });

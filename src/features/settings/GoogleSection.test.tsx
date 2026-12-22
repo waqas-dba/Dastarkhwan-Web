@@ -51,7 +51,7 @@ function enableGoogle() {
   });
 }
 
-function renderSection(onNavigate = vi.fn(), entry = "/app/settings") {
+function renderSection(onNavigate = vi.fn(), entry = "/app/settings", hostnameOverride?: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -59,7 +59,7 @@ function renderSection(onNavigate = vi.fn(), entry = "/app/settings") {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/app/settings" element={<GoogleSection onNavigate={onNavigate} />} />
+          <Route path="/app/settings" element={<GoogleSection onNavigate={onNavigate} hostnameOverride={hostnameOverride} />} />
           <Route path="/login" element={<p>Login page</p>} />
         </Routes>
       </MemoryRouter>
@@ -224,6 +224,45 @@ describe("GoogleSection", () => {
     expect(
       await screen.findByText(/Google sign-in status could not be loaded/),
     ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
+  });
+
+  it("C-1: off platform host, linked account can still Disconnect", async () => {
+    mockedStatus.mockResolvedValue({
+      enabled: true,
+      linked: true,
+      connected: true,
+      email: "owner@gmail.com",
+      linkedAtUtc: "2026-12-21T00:00:00Z",
+      hasPassword: true,
+    });
+    mockedDisconnect.mockResolvedValue({ connected: false, sessionsRevoked: true });
+    renderSection(vi.fn(), "/app/settings", "www.myrestaurant.pk");
+    expect(await screen.findByText(/Google connected/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Google" }));
+    fireEvent.change(await screen.findByLabelText("Your password"), {
+      target: { value: "my-password-1" },
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Disconnect Google" }).at(-1)!,
+    );
+    await waitFor(() => expect(mockedDisconnect).toHaveBeenCalledWith("my-password-1"));
+    expect(await screen.findByText("Login page")).toBeTruthy();
+  });
+
+  it("C-1: off platform host, unlinked account gets no row and no Connect", async () => {
+    mockedStatus.mockResolvedValue({
+      enabled: true,
+      linked: false,
+      connected: false,
+      email: null,
+      linkedAtUtc: null,
+      hasPassword: true,
+    });
+    renderSection(vi.fn(), "/app/settings", "www.myrestaurant.pk");
+    await waitFor(() => expect(mockedStatus).toHaveBeenCalled());
+    expect(screen.queryByText("Google sign-in")).toBeNull();
     expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
   });
 
