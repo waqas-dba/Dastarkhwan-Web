@@ -120,7 +120,7 @@ export function timeoutProblem(): ApiProblem {
   return new ApiProblem(
     0,
     "network.timeout",
-    "The server took too long to answer. Please check your connection and try again.",
+    "Server took too long. Check your connection and try again.",
   );
 }
 
@@ -204,15 +204,9 @@ function endSession(kind: SessionKind): void {
  *  cart/table scratch, and no session-end broadcast to other tabs.
  *  Explicit logout (logoutSession) always ends fully via endSession. */
 function expireSession(kind: SessionKind): void {
-  if (
-    kind === "tenant" &&
-    typeof window !== "undefined" &&
-    isPublicPath(window.location.pathname)
-  ) {
+  if (kind === "tenant" && isPublicPath(window.location.pathname))
     endTenantSessionOnPublicPath();
-  } else {
-    endSession(kind);
-  }
+  else endSession(kind);
 }
 
 function hasCurrentSession(kind: SessionKind): boolean {

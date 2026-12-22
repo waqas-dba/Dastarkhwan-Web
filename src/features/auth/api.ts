@@ -1,7 +1,6 @@
 import { apiRequest, logoutSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { setSelectedBranchId } from "@/lib/branch/branchState";
-import { deregisterPushBestEffort } from "@/lib/push/deregisterForSignOut";
 import { getSessionTenantId, getTenantSession, mergeSessionUser, setPlatformMustChangePassword, setTenantSession, type SessionUser } from "@/lib/auth/session";
 // Phone-alerts hooks load lazily: the push client must not ride the
 // customer first-load entry chunk (bundle budget) for a settings-only
@@ -10,7 +9,7 @@ import { getSessionTenantId, getTenantSession, mergeSessionUser, setPlatformMust
 // logout, password change or account deletion.
 async function deregisterPushForSignOut(): Promise<void> {
   try {
-    await deregisterPushBestEffort("tenant");
+    await (await import("@/lib/push/deregisterForSignOut")).deregisterPushBestEffort("tenant");
   } catch {
     /* D-02: never block logout / change / deletion on push */
   }

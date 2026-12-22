@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   isServerDown,
@@ -26,7 +26,9 @@ import {
 } from "@/lib/auth/session";
 import { ThemeProvider } from "@/lib/theme/theme";
 import { ApiProblem } from "@/lib/api/problem";
-import { VersionRefreshBanner } from "./versionBanner";
+const VersionRefreshBanner = lazy(() =>
+  import("./versionBanner").then((m) => ({ default: m.VersionRefreshBanner })),
+);
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
@@ -238,7 +240,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <ThemeProvider>
       <QueryClientProvider client={client}>
         <ServerDownBanner />
-        <VersionRefreshBanner />
+        <Suspense fallback={null}>
+          <VersionRefreshBanner />
+        </Suspense>
         {children}
       </QueryClientProvider>
     </ThemeProvider>

@@ -575,13 +575,7 @@ const PUBLIC_MARKETING_PATHS = new Set([
  *  pending-logout retry, which callers gate in separately. Auth,
  *  session and platform paths are not public. */
 export function isPublicPath(pathname: string): boolean {
-  return (
-    PUBLIC_MARKETING_PATHS.has(pathname) ||
-    pathname === "/s" ||
-    pathname.startsWith("/s/") ||
-    pathname === "/t" ||
-    pathname.startsWith("/t/")
-  );
+  return PUBLIC_MARKETING_PATHS.has(pathname) || /^\/[st](\/|$)/.test(pathname);
 }
 
 /** Exact-prefix-boundary check: "/app" matches "/app", "/app/orders",

@@ -10,7 +10,6 @@ import { apiRequest, logoutSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { setPlatformMustChangePassword, setPlatformToken } from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
-import { deregisterPushBestEffort } from "@/lib/push/deregisterForSignOut";
 import {
   createFeatureBody,
   createPlanBody,
@@ -485,7 +484,7 @@ export async function platformLogout(): Promise<boolean> {
   // regardless of who signs in next. Best-effort + time-boxed (D-02):
   // a failed/hung push chunk must never block platform sign-out.
   try {
-    await deregisterPushBestEffort("platform");
+    await (await import("@/lib/push/deregisterForSignOut")).deregisterPushBestEffort("platform");
   } catch {
     /* D-02: never block platform sign-out on push */
   }
