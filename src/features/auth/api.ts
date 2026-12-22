@@ -37,6 +37,8 @@ export function adoptSession(res: LoginResponse, rememberMe?: boolean, credentia
     // and account screens would all lie. The refresh cookie the server
     // set can still be probed on the next load, where refresh carries
     // the user (or /me supplies it).
+    // Client-only code (catalogue: lib/api/problem.ts) — never a
+    // backend errorCode.
     throw new ApiProblem(
       502,
       "auth.missing_user",

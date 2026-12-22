@@ -110,6 +110,8 @@ describe("googleApi wire contracts", () => {
       user: null,
       returnTo: null,
     });
+    // auth.google_bad_response is client-synthesised (never a backend
+    // code) — see catalogue in lib/api/problem.ts.
     await expect(completeGoogleSignUp("03001234567")).rejects.toMatchObject({
       code: "auth.google_bad_response",
     });

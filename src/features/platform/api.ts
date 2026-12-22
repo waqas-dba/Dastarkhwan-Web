@@ -41,6 +41,13 @@ export interface PlatformLoginResult {
   expiresAt?: string;
   accessTokenExpiresAt?: string;
   enrollmentUri?: string;
+  /** MFA enrollment-begin ONLY (setup / setup-with-token): the base32
+   *  TOTP secret as an explicit manual-entry key, so the setup screen
+   *  shows/copies it without parsing the secret back out of
+   *  enrollmentUri. Null/absent on every other response (login,
+   *  refresh, confirm). Same one-time disclosure as enrollmentUri:
+   *  hold in memory for the setup screen only — never log or store. */
+  manualEntryKey?: string | null;
   [key: string]: unknown;
 }
 
@@ -348,6 +355,10 @@ export async function platformMfaSetup(body: { email: string; password: string; 
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() + 30_000) {
       const refreshed = await refreshPlatformSession().catch(() => false);
       if (!refreshed && !getPlatformSession()?.accessToken) {
+        // Client-only code (catalogue: lib/api/problem.ts) — the
+        // backend never emits auth.session_expired; its real 401s are
+        // auth.not_authenticated / auth.invalid_refresh_token. This
+        // one is synthesised here after a definitive refresh refusal.
         throw new ApiProblem(401, "auth.session_expired", "Your platform session has ended. Sign in again, then start authenticator setup.");
       }
     }

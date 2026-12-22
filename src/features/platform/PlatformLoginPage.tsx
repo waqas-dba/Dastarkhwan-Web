@@ -128,6 +128,10 @@ export default function PlatformLoginPage() {
   const [code, setCode] = useState("");
   const [enrollmentToken, setEnrollmentToken] = useState("");
   const [enrollmentUri, setEnrollmentUri] = useState("");
+  /** Manual-entry key from the enrollment-begin response
+   *  (manualEntryKey). Memory-only for this screen: never logged,
+   *  never stored; cleared when leaving the confirm view. */
+  const [manualEntryKey, setManualEntryKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +140,18 @@ export default function PlatformLoginPage() {
    *  not from enroll/token flows where setup is required. */
   const [mfaOptionalFromLogin, setMfaOptionalFromLogin] = useState(false);
   const captcha = usePlatformCaptcha();
+  /** Deliberate view switches start clean: an error from the previous
+   *  view must not greet the person on the next one. (The
+   *  enrollment-required path sets view + guidance directly.) */
+  const goToView = (next: View) => {
+    // Leaving a view drops the one-time enrollment secret from memory.
+    setEnrollmentUri("");
+    setManualEntryKey("");
+    setKeyCopied(false);
+    setError(null);
+    setFieldErrors({});
+    setView(next);
+  };
   const captchaToken = captcha.token ?? undefined;
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
@@ -144,11 +160,16 @@ export default function PlatformLoginPage() {
   function validate(opts: { codeRequired?: boolean; tokenRequired?: boolean } = {}): boolean {
     const errs: Record<string, string> = {};
     if (!email.trim()) errs.email = "Please write your staff email.";
-    else if (!email.trim().includes("@")) errs.email = "That email does not look right.";
+    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
+      errs.email = "That email does not look right.";
     if (!password) errs.password = "Please write your password.";
+    // Only validate the code where its field is on screen (login /
+    // confirm): a stale mistyped code from the login view must not
+    // silently block the token/enroll views, where no code field
+    // exists to show the error on.
     const trimmedCode = code.trim();
     if (opts.codeRequired && !trimmedCode) errs.code = "Please write the 6-digit code from the app.";
-    else if (trimmedCode && !/^\d{6}$/.test(trimmedCode))
+    else if ((view === "login" || view === "confirm") && trimmedCode && !/^\d{6}$/.test(trimmedCode))
       errs.code = "The code is 6 digits, like 123456.";
     if (opts.tokenRequired && !enrollmentToken.trim())
       errs.token = "Please paste the enrollment token you were given.";
@@ -196,6 +217,7 @@ export default function PlatformLoginPage() {
 
   async function onLogin(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!validate()) return;
     setBusy(true);
     setError(null);
@@ -211,6 +233,8 @@ export default function PlatformLoginPage() {
         // MFA setup is pending but optional during sign-in — let the user
         // choose to set it up now or skip and continue without MFA.
         setEnrollmentUri(result.enrollmentUri);
+        setManualEntryKey(result.manualEntryKey?.trim() ?? "");
+        setKeyCopied(false);
         setMfaOptionalFromLogin(true);
         setView("confirm");
       } else {
@@ -246,6 +270,7 @@ export default function PlatformLoginPage() {
 
   async function onStartSetup(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!validate()) return;
     setBusy(true);
     setError(null);
@@ -253,6 +278,8 @@ export default function PlatformLoginPage() {
       const result = await platformMfaSetup({ email: email.trim(), password, captchaToken, rememberMe });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);
+        setManualEntryKey(result.manualEntryKey?.trim() ?? "");
+        setKeyCopied(false);
         setCode("");
         setView("confirm");
       } else if (!finish(result)) {
@@ -279,6 +306,7 @@ export default function PlatformLoginPage() {
    *  it flows into the same QR + confirm screen. */
   async function onStartSetupWithToken(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!validate({ tokenRequired: true })) return;
     setBusy(true);
     setError(null);
@@ -292,6 +320,8 @@ export default function PlatformLoginPage() {
       });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);
+        setManualEntryKey(result.manualEntryKey?.trim() ?? "");
+        setKeyCopied(false);
         setCode("");
         setView("confirm");
       } else if (!finish(result)) {
@@ -315,6 +345,7 @@ export default function PlatformLoginPage() {
 
   async function onConfirm(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!validate({ codeRequired: true })) return;
     setBusy(true);
     setError(null);
@@ -379,14 +410,15 @@ export default function PlatformLoginPage() {
               </div>
               <p className="mb-1 text-sm text-muted">Setup key (if you cannot scan):</p>
               <p className="break-all rounded-md bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-ink">
-                {setupKey(enrollmentUri)}
+                {setupKey(manualEntryKey, enrollmentUri)}
               </p>
               <Button
                 type="button"
                 variant="outline"
+                aria-live="polite"
                 className="mt-2 min-h-touch lg:min-h-[38px] w-full"
                 onClick={() => {
-                  const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
+                  const secret = rawSetupKey(manualEntryKey, enrollmentUri);
                   void navigator.clipboard?.writeText(secret).then(
                     () => setKeyCopied(true),
                     () => setKeyCopied(false),
@@ -401,8 +433,9 @@ export default function PlatformLoginPage() {
                 id="pl-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
+                maxLength={6}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               />
             </Field>
             {captcha.showWidget ? (
@@ -425,7 +458,7 @@ export default function PlatformLoginPage() {
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
-                    setView("login");
+                    goToView("login");
                   }}
                 >
                   Back to sign in
@@ -433,7 +466,7 @@ export default function PlatformLoginPage() {
               </div>
             ) : null}
             {!mfaOptionalFromLogin ? (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("login")}>
                 Back to sign in
               </Button>
             ) : null}
@@ -471,8 +504,9 @@ export default function PlatformLoginPage() {
                   id="pl-code"
                   inputMode="numeric"
                   autoComplete="one-time-code"
+                maxLength={6}
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 />
               </Field>
             ) : null}
@@ -546,11 +580,11 @@ export default function PlatformLoginPage() {
                     admin must give you an enrollment token:
                   </p>
                   {getPlatformToken() ? (
-                    <Button type="button" variant="outline" className="min-h-touch lg:min-h-[38px] w-full" onClick={() => setView("enroll")}>
+                    <Button type="button" variant="outline" className="min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("enroll")}>
                       Set up my authenticator
                     </Button>
                   ) : null}
-                  <Button type="button" variant="outline" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => setView("token")}>
+                  <Button type="button" variant="outline" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("token")}>
                     I have an enrollment token
                   </Button>
                   <Link
@@ -570,7 +604,7 @@ export default function PlatformLoginPage() {
                 </p>
               </>
             ) : (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("login")}>
                 Back to sign in
               </Button>
             )}
@@ -581,13 +615,20 @@ export default function PlatformLoginPage() {
   );
 }
 
-/** Extracts the TOTP secret from the otpauth URI and groups it in fours so
- *  it can be typed into an authenticator app by hand. Falls back to the
- *  full URI if the shape is unexpected. */
-function setupKey(enrollmentUri: string): string {
-  const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1];
-  if (!secret) return enrollmentUri;
-  return secret.replace(/(.{4})/g, "$1 ").trim();
+/** The raw manual-entry key to copy: the backend's explicit
+ *  manualEntryKey when present. URI parsing is ONLY a contract-compat
+ *  fallback for an older backend that does not send the field yet
+ *  (and for a login response carrying an enrollment URI without one);
+ *  new backends always send manualEntryKey at enrollment-begin. */
+function rawSetupKey(manualEntryKey: string, enrollmentUri: string): string {
+  if (manualEntryKey) return manualEntryKey;
+  return /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
+}
+
+/** Groups the manual-entry key in fours so it can be typed into an
+ *  authenticator app by hand. */
+function setupKey(manualEntryKey: string, enrollmentUri: string): string {
+  return rawSetupKey(manualEntryKey, enrollmentUri).replace(/(.{4})/g, "$1 ").trim();
 }
 
 /** Scannable QR of the otpauth URI, rendered with the vendored table-QR

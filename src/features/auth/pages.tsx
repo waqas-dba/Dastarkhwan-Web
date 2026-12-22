@@ -154,6 +154,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
+        aria-pressed={show}
         className="absolute end-0 top-0 flex min-h-touch lg:min-h-[38px] min-w-touch lg:min-w-10 items-center justify-center text-muted"
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
@@ -230,6 +231,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
   const [email, setEmail] = useState(initialEmail);
   const [state, setState] = useState<"idle" | "sending" | "sent" | "bad-email" | "failed">("idle");
   const send = async () => {
+    if (state === "sending") return;
     const parsed = emailSchema.safeParse({ email });
     if (!parsed.success) {
       setState("bad-email");
@@ -563,7 +565,7 @@ export function LoginPage() {
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
         <Link className={AUTH_LINK_CLASS} to="/register">
-          {"Get started — choose your plan"}
+          {"Create your account"}
         </Link>
       </p>
     </div>
@@ -619,6 +621,7 @@ export function GoogleCompletePage() {
   const needsName = pendingState === "ready" && !pending?.displayName?.trim();
 
   const submit = async () => {
+    if (busy) return;
     setServerError(null);
     if (needsName && !displayName.trim()) {
       setNameError("Please write your name");
@@ -917,7 +920,12 @@ export function VerifyEmailPage() {
   }, [token]);
   return (
     <div className="text-center">
-      {state === "working" ? <p className="text-base">Confirming your email…</p> : null}
+      {state === "working" ? (
+        <>
+          <h1 className="mb-2 text-xl font-semibold">Confirming your email…</h1>
+          <p className="text-muted" role="status">One moment.</p>
+        </>
+      ) : null}
       {state === "ok" ? (
         <>
           <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
@@ -1007,7 +1015,7 @@ export function ForgotPasswordPage() {
           <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register("email")} />
         </Field>
         <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
-          {"Send the link"}
+          {isSubmitting ? "Please wait…" : "Send the link"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm">
@@ -1060,7 +1068,8 @@ export function ResetPasswordPage() {
         <h1 className="mb-2 text-xl font-semibold">This link is not complete</h1>
         <p className="mb-6 text-muted">Please open the link from your email again, or request a new one.</p>
         <Button
-          className="w-full"
+          size="lg"
+          className="min-h-touchlg w-full"
           onClick={() => navigate(forPlatform ? "/forgot-password?return=platform" : "/forgot-password")}
         >
           {"Request a new link"}
@@ -1081,12 +1090,12 @@ export function ResetPasswordPage() {
           <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} maxLength={256} />
         </Field>
         <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
-          {"Save new password"}
+          {isSubmitting ? "Please wait…" : "Save new password"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm">
         <Link
-          className="font-semibold text-brand"
+          className={AUTH_LINK_CLASS}
           to={forPlatform ? "/forgot-password?return=platform" : "/forgot-password"}
         >
           {"Request a new link"}
@@ -1158,6 +1167,7 @@ export function ChangePasswordPage() {
   }, [isSignedIn, probeOutcome, endedRedirectReady, user, navigate]);
 
   const submit = async () => {
+    if (busy) return;
     setSubmitCount((c) => c + 1);
     const errs: Record<string, string> = {};
     if (!currentPw) errs["cp-current"] = "Please write the password you were given.";

@@ -207,7 +207,7 @@ describe("BoundaryEditor when the saved boundary cannot load (owner live bug)", 
   });
 
   it("403: permission wording, editor still visible", async () => {
-    state.loadError = { status: 403, code: "auth.forbidden" };
+    state.loadError = { status: 403, code: "forbidden" }; // real backend 403 code (bare, not auth.*)
     renderEditor();
     expect(
       await screen.findByText(/Your job does not include the shop boundary/),

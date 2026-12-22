@@ -168,19 +168,74 @@ describe("QR encoding failure", () => {
   });
 });
 
+describe("manual-entry key (manualEntryKey contract)", () => {
+  function stubClipboard() {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    return writeText;
+  }
+
+  it("shows and copies manualEntryKey, not a secret parsed from the URI", async () => {
+    const writeText = stubClipboard();
+    // URI secret deliberately differs: if the page still parsed the
+    // URI, the AAAA key would show/copy instead of manualEntryKey.
+    mockedSetup.mockImplementation(async () => ({
+      enrollmentUri:
+        "otpauth://totp/Dastarkhwan:staff?secret=" + "AAAAAAAAAAAAAAAA" + "&issuer=Dastarkhwan",
+      manualEntryKey: "JBSWY3DPEHPK3PXQ",
+    }));
+    const { container } = renderPage("/platform/login?setup=1");
+    fillCredentials(container);
+    fireEvent.click(screen.getByRole("button", { name: "Start authenticator setup" }));
+    expect(await screen.findByText("JBSW Y3DP EHPK 3PXQ")).toBeInTheDocument();
+    expect(screen.queryByText(/AAAA/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DPEHPK3PXQ"));
+    expect(await screen.findByRole("button", { name: "Setup key copied" })).toBeInTheDocument();
+    // Never stored: the one-time secret must not land in web storage.
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("older backend without manualEntryKey: falls back to the URI secret", async () => {
+    const writeText = stubClipboard();
+    mockedSetupWithToken.mockImplementation(async () => ({
+      enrollmentUri:
+        "otpauth://totp/Dastarkhwan:staff?secret=" + "JBSWY3DPEHPK3PXP" + "&issuer=Dastarkhwan",
+      manualEntryKey: null,
+    }));
+    const { container } = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "I have an enrollment token" }));
+    fillCredentials(container);
+    fireEvent.change(container.querySelector("#pl-token")!, {
+      target: { value: "enrollment-token-value" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start authenticator setup" }));
+    expect(await screen.findByText("JBSW Y3DP EHPK 3PXP")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DPEHPK3PXP"));
+  });
+});
+
 describe("expired platform token during setup (real api module)", () => {
   it("refreshes the cookie session before the setup call when the token is expired", async () => {
     const actual = await vi.importActual<typeof import("./api")>("./api");
     setPlatformToken("expired-token", {
       accessTokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
     });
-    mockedApiRequest.mockImplementation(async () => ({ enrollmentUri: "otpauth://x" }) as never);
+    mockedApiRequest.mockImplementation(
+      async () => ({ enrollmentUri: "otpauth://x", manualEntryKey: "JBSWY3DPEHPK3PXP" }) as never,
+    );
     const result = await actual.platformMfaSetup({
       email: "staff@example.com",
       password: "pw",
       rememberMe: true,
     });
     expect(result.enrollmentUri).toBe("otpauth://x");
+    expect(result.manualEntryKey).toBe("JBSWY3DPEHPK3PXP");
     expect(mockedRefresh).toHaveBeenCalledTimes(1);
     expect(mockedApiRequest).toHaveBeenCalledTimes(1);
     expect(mockedApiRequest).toHaveBeenCalledWith(

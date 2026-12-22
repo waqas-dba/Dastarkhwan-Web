@@ -121,7 +121,7 @@ describe("auth touch targets (D-06)", () => {
     });
     for (const el of [
       forgot,
-      screen.getByRole("link", { name: /Get started/ }),
+      screen.getByRole("link", { name: /Create your account/ }),
       screen.getByRole("button", { name: "Show password" }),
       screen.getByText("Remember me on this device").closest("label"),
     ]) {

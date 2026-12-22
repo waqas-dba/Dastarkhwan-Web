@@ -1,9 +1,22 @@
 /** Canonical RFC 9457 ProblemDetails envelope (backend decision D-059):
  *  { type, title, status, detail } — the error CODE rides in `type` (or an
- *  `errorCode`/`code` extension). Validation failures also carry the
- *  additive OB-09 `errors: [{field, message}]` extension (detail stays
- *  the first message). The UI maps code → plain-language message; raw
- *  exception text is never shown. */
+ *  `errorCode`/`code` extension).
+ *
+ *  Client-only codes (synthesised by this app, NEVER emitted by the
+ *  backend — do not use them in fixtures simulating a backend reply;
+ *  real backend 401s are auth.not_authenticated for a resource call
+ *  and auth.invalid_refresh_token for a refresh refusal):
+ *  - auth.session_expired   platform/api.ts, after a definitive
+ *                           refresh refusal strands MFA setup
+ *  - auth.missing_user      auth/api.ts, sign-in answer without a user
+ *  - auth.google_bad_response  auth/googleApi.ts, malformed Google
+ *                           completion answer
+ *  - network.* / http.<status>  this module / client.ts transport layer
+ *
+ *  Validation failures also carry the additive OB-09
+ *  `errors: [{field, message}]` extension (detail stays the first
+ *  message). The UI maps code → plain-language message; raw exception
+ *  text is never shown. */
 /** One structured publish problem (backend CatalogPublishProblemDto),
  *  carried in the problem body's `problems` extension (M-2). */
 /** One OB-09 field-level validation error: JSON field path of the

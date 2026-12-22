@@ -248,6 +248,8 @@ export async function completeGoogleSignUp(
   if (res.outcome !== "signed-in" || !res.accessToken || !res.user) {
     // Never pretend sign-in completed on a shape the backend contract
     // does not produce.
+    // Client-only code (catalogue: lib/api/problem.ts) — never a
+    // backend errorCode.
     throw new ApiProblem(
       502,
       "auth.google_bad_response",

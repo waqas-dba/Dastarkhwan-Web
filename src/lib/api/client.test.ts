@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * refresh -> retry once for tenant AND platform, single-flight,
  * 409-concurrent retry, transient retention, probe gating/backoff,
  * logout generation + pending-logout, Web Locks, BroadcastChannel,
- * and downloads through the same path. Each test gets fresh modules
+ * and downloads through the same path. Fixture codes are the real
+ * backend vocabulary: a resource 401 is auth.not_authenticated, a
+ * refresh refusal is auth.invalid_refresh_token (the client branches
+ * on status, never on these strings). Each test gets fresh modules
  * so once-per-load probe/generation state cannot leak between tests.
  */
 
@@ -99,7 +102,7 @@ describe("401 -> refresh -> retry once", () => {
     stubFetch((url) => {
       if (url.includes("/identity/auth/refresh")) return refreshOk();
       apiCalls += 1;
-      return apiCalls === 1 ? problem(401, "auth.expired") : jsonResponse(200, { ok: true });
+      return apiCalls === 1 ? problem(401, "auth.not_authenticated") : jsonResponse(200, { ok: true });
     });
     await expect(client.apiRequest("/orders")).resolves.toEqual({ ok: true });
     expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
@@ -118,7 +121,7 @@ describe("401 -> refresh -> retry once", () => {
   it("retries only once: a second 401 surfaces", async () => {
     session.setTenantSession({ accessToken: "stale", user });
     stubFetch((url) =>
-      url.includes("/identity/auth/refresh") ? refreshOk() : problem(401, "auth.expired"),
+      url.includes("/identity/auth/refresh") ? refreshOk() : problem(401, "auth.not_authenticated"),
     );
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({ status: 401 });
     expect(callsTo("/orders")).toHaveLength(2);
@@ -127,7 +130,7 @@ describe("401 -> refresh -> retry once", () => {
 
   it("403 never triggers refresh", async () => {
     session.setTenantSession({ accessToken: "tok", user });
-    stubFetch(() => problem(403, "access.forbidden"));
+    stubFetch(() => problem(403, "forbidden"));
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({ status: 403 });
     expect(callsTo("/identity/auth/refresh")).toHaveLength(0);
     expect(session.getTenantSession()?.accessToken).toBe("tok");
@@ -143,7 +146,7 @@ describe("401 -> refresh -> retry once", () => {
           expiresAt: new Date(Date.now() + 900_000).toISOString(),
         });
       apiCalls += 1;
-      return apiCalls === 1 ? problem(401, "auth.expired") : jsonResponse(200, { ok: true });
+      return apiCalls === 1 ? problem(401, "auth.not_authenticated") : jsonResponse(200, { ok: true });
     });
     await expect(
       client.apiRequest("/platform/tenants", { auth: "platform" }),
@@ -166,8 +169,8 @@ describe("401 -> refresh -> retry once", () => {
     session.setPlatformToken("stale-platform", { rememberMe: true });
     stubFetch((url) =>
       url.includes("/platform/auth/refresh")
-        ? problem(401, "auth.session_expired")
-        : problem(401, "auth.expired"),
+        ? problem(401, "auth.invalid_refresh_token")
+        : problem(401, "auth.not_authenticated"),
     );
     await expect(
       client.apiRequest("/platform/tenants", { auth: "platform" }),
@@ -204,7 +207,7 @@ describe("401 -> refresh -> retry once", () => {
       seenAuth.push(auth);
       return auth === "Bearer fresh-token"
         ? jsonResponse(200, { ok: true })
-        : problem(401, "auth.expired");
+        : problem(401, "auth.not_authenticated");
     });
     const a = client.apiRequest("/orders");
     const b = client.apiRequest("/catalog/products");
@@ -228,7 +231,7 @@ describe("409 concurrent rotation + transient retention", () => {
           ? problem(409, "auth.refresh_concurrent")
           : refreshOk("rotated-token");
       }
-      return problem(401, "auth.expired");
+      return problem(401, "auth.not_authenticated");
     });
     await expect(client.refreshSession("tenant")).resolves.toBe("ok");
     expect(refreshCalls).toBe(2);
@@ -291,7 +294,7 @@ describe("409 concurrent rotation + transient retention", () => {
 
 describe("probe (boot / login mount / guard miss)", () => {
   it("probes once per load after a definitive refusal", async () => {
-    stubFetch(() => problem(401, "auth.session_expired"));
+    stubFetch(() => problem(401, "auth.invalid_refresh_token"));
     await expect(client.probeTenantSession()).resolves.toBe("rejected");
     await expect(client.probeTenantSession()).resolves.toBe("rejected");
     expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
@@ -407,7 +410,7 @@ describe("apiDownload", () => {
       if (url.includes("/identity/auth/refresh")) return refreshOk();
       downloads += 1;
       return downloads === 1
-        ? problem(401, "auth.expired")
+        ? problem(401, "auth.not_authenticated")
         : new Response("a,b\n1,2", { status: 200, headers: { "Content-Type": "text/csv" } });
     });
     const blob = await client.apiDownload("/orders/export.csv");
@@ -427,7 +430,7 @@ describe("apiDownload", () => {
         return jsonResponse(200, { accessToken: "fresh-platform" });
       downloads += 1;
       return downloads === 1
-        ? problem(401, "auth.expired")
+        ? problem(401, "auth.not_authenticated")
         : new Response("pdf", { status: 200 });
     });
     const blob = await client.apiDownload("/platform/report", "platform");
@@ -640,7 +643,7 @@ describe("cycle-2 review fixes (REV-B-01..07, REV-C-06)", () => {
     stubFetch(() => {
       refreshCalls += 1;
       return refreshCalls === 1
-        ? problem(401, "auth.session_expired")
+        ? problem(401, "auth.invalid_refresh_token")
         : refreshOk();
     });
     await expect(client.probeTenantSession()).resolves.toBe("rejected");
@@ -972,7 +975,7 @@ describe("server-down circuit breaker (owner console 2026-12-19)", () => {
   });
 
   it("HTTP refusals never open the circuit (server is up; login 401 is an auth answer)", async () => {
-    stubFetch(() => problem(401, "auth.expired"));
+    stubFetch(() => problem(401, "auth.invalid_refresh_token"));
     for (let i = 0; i < 5; i++)
       await expect(client.refreshSession("platform")).resolves.toBe("rejected");
     expect(client.isServerDown()).toBe(false);
