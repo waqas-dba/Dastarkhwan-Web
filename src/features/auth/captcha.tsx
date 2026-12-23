@@ -15,7 +15,28 @@ export interface CaptchaConfig {
   mode: "off" | "always" | "onSuspicious" | string;
   provider?: string | null;
   siteKey?: string | null;
+  /** Client-only marker (never sent by the backend): the config could
+   *  not be read at all. Distinct from a server answer of
+   *  enabled:false — "we do not know" must never render or read as
+   *  "safely disabled" (final auth review 2026-12-23). */
+  unavailable?: boolean;
 }
+
+/** The five honest captcha states. Disabled = the server said off.
+ *  Config-unavailable = the config could not be read. Provider-
+ *  unavailable = the server wants a check but named no usable
+ *  provider/site key. Required = widget must be solved now.
+ *  Load-failed = the provider script/widget failed here. Only
+ *  "required" may block submit, and only until it loads or fails —
+ *  a failed widget never locks the person out permanently: submit
+ *  re-opens and the server remains the enforcer. */
+export type CaptchaStatus =
+  | "loading"
+  | "disabled"
+  | "config-unavailable"
+  | "provider-unavailable"
+  | "ready"
+  | "load-failed";
 
 const SCRIPT_URLS: Record<string, string> = {
   turnstile: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
@@ -48,8 +69,27 @@ function loadScript(provider: string): Promise<boolean> {
       script.src = url;
       script.async = true;
       script.defer = true;
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
+      script.onload = () => {
+        if (widgetApi(provider)) {
+          resolve(true);
+          return;
+        }
+        // Script arrived but the provider API is absent (blocked or
+        // stubbed by an extension/filter): a load failure like
+        // onerror. Do not cache it, or "Try the security check
+        // again" would replay this same dead load until a full
+        // page reload (external finding F8).
+        scriptLoads.delete(provider);
+        script.remove();
+        resolve(false);
+      };
+      script.onerror = () => {
+        // Do not cache a failure forever: "Try the security check
+        // again" must be able to reload the provider script.
+        scriptLoads.delete(provider);
+        script.remove();
+        resolve(false);
+      };
       document.head.appendChild(script);
     });
     scriptLoads.set(provider, pending);
@@ -59,8 +99,15 @@ function loadScript(provider: string): Promise<boolean> {
 
 export interface CaptchaState {
   config: CaptchaConfig | null;
+  status: CaptchaStatus;
+  /** Server has asked for a check (or mode is always). */
+  required: boolean;
   /** True when the widget should be on screen right now. */
   showWidget: boolean;
+  /** Widget script/render failed: submit is unblocked, retry offered. */
+  widgetFailed: boolean;
+  onWidgetFailed: () => void;
+  retryWidget: () => void;
   token: string | null;
   /** Call when the server answers a captcha error: reveals the widget. */
   require: () => void;
@@ -83,12 +130,19 @@ let captchaCache: { config: CaptchaConfig; at: number } | null = null;
 let captchaFailedAt = 0;
 let captchaInFlight: Promise<CaptchaConfig> | null = null;
 
+/** Test seam: forget cached config / failure cooldown. */
+export function resetCaptchaConfigCache(): void {
+  captchaCache = null;
+  captchaFailedAt = 0;
+  captchaInFlight = null;
+}
+
 function loadCaptchaConfig(): Promise<CaptchaConfig> {
   const now = Date.now();
   if (captchaCache && now - captchaCache.at < CAPTCHA_SUCCESS_CACHE_MS)
     return Promise.resolve(captchaCache.config);
   if (captchaFailedAt && now - captchaFailedAt < CAPTCHA_FAILURE_COOLDOWN_MS)
-    return Promise.resolve({ enabled: false, mode: "off" });
+    return Promise.resolve({ enabled: false, mode: "off", unavailable: true });
   captchaInFlight ??= apiRequest<CaptchaConfig>("/identity/auth/captcha-config", { auth: "none" })
     .then((c) => {
       captchaCache = { config: c, at: Date.now() };
@@ -97,7 +151,7 @@ function loadCaptchaConfig(): Promise<CaptchaConfig> {
     })
     .catch(() => {
       captchaFailedAt = Date.now();
-      return { enabled: false, mode: "off" } as CaptchaConfig;
+      return { enabled: false, mode: "off", unavailable: true } as CaptchaConfig;
     })
     .finally(() => {
       captchaInFlight = null;
@@ -107,15 +161,14 @@ function loadCaptchaConfig(): Promise<CaptchaConfig> {
 
 export function useCaptcha(): CaptchaState {
   const [config, setConfig] = useState<CaptchaConfig | null>(null);
-  const [required, setRequired] = useState(false);
+  const [requiredByServer, setRequiredByServer] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  const [widgetFailed, setWidgetFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     void loadCaptchaConfig().then((c) => {
-      // Config unreadable: render no widget; the server still enforces
-      // its gate and a captcha error will say so truthfully.
       if (live) setConfig(c);
     });
     return () => {
@@ -123,32 +176,89 @@ export function useCaptcha(): CaptchaState {
     };
   }, []);
 
-  const enabled = !!config?.enabled && !!config.provider && !!config.siteKey;
-  const showWidget = enabled && (config?.mode === "always" || required);
-  const require = useCallback(() => setRequired(true), []);
+  const providerKnown =
+    !!config?.provider && config.provider.toLowerCase() in SCRIPT_URLS;
+  const usable = !!config?.enabled && providerKnown && !!config.siteKey;
+  const required = config?.mode === "always" || requiredByServer;
+  const showWidget = usable && required;
+  const status: CaptchaStatus =
+    config === null
+      ? "loading"
+      : config.unavailable
+        ? "config-unavailable"
+        : !config.enabled
+          ? "disabled"
+          : !usable
+            ? "provider-unavailable"
+            : widgetFailed && required
+              ? "load-failed"
+              : "ready";
+  const require = useCallback(() => setRequiredByServer(true), []);
   const reset = useCallback(() => {
     setToken(null);
+    setWidgetFailed(false);
+    setResetKey((k) => k + 1);
+  }, []);
+  const onWidgetFailed = useCallback(() => {
+    setToken(null);
+    setWidgetFailed(true);
+  }, []);
+  const retryWidget = useCallback(() => {
+    setWidgetFailed(false);
     setResetKey((k) => k + 1);
   }, []);
   return {
     config,
+    status,
+    required,
     showWidget,
+    widgetFailed,
+    onWidgetFailed,
+    retryWidget,
     token,
     require,
     reset,
     setToken,
-    blocked: showWidget && !token,
+    // Only a showing, not-yet-solved widget blocks. Config/provider/
+    // load failures never block: the server enforces its own gate and
+    // answers truthfully, so nobody is locked out by a dead widget.
+    blocked: showWidget && !token && !widgetFailed,
     resetKey,
   };
+}
+
+/** Plain-words notice for the non-ready states, shown only once a
+ *  check is actually required (or mode is always) — never as noise on
+ *  a form the server has not challenged. Returns null for disabled /
+ *  loading / ready. */
+export function captchaNotice(state: {
+  status?: CaptchaStatus;
+  required?: boolean;
+}): string | null {
+  if (!state.required) return null;
+  switch (state.status) {
+    case "config-unavailable":
+      return "We could not load the security-check settings. You can still try to sign in — if a check is needed, we will tell you.";
+    case "provider-unavailable":
+      return "A security check is needed, but it is not set up on this page. You can still try to sign in, or contact support for help.";
+    case "load-failed":
+      return "The security check could not load. You can try the check again, or try signing in — if a check is needed, we will tell you.";
+    default:
+      return null;
+  }
 }
 
 /** The provider widget. Remount (key) to reset after a spent token. */
 export function CaptchaWidget({
   config,
   onToken,
+  onLoadFailed,
+  onRetry,
 }: {
   config: CaptchaConfig | null;
   onToken: (token: string | null) => void;
+  onLoadFailed?: () => void;
+  onRetry?: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -165,17 +275,33 @@ export function CaptchaWidget({
       const api = ok ? widgetApi(provider) : null;
       if (!api) {
         setFailed(true);
+        onLoadFailed?.();
         return;
       }
       try {
         widgetId = api.render(host, {
           sitekey: siteKey,
-          callback: (t: string) => onToken(t),
+          callback: (t: string) => {
+            // A solved check supersedes an earlier runtime error.
+            if (!cancelled) setFailed(false);
+            onToken(t);
+          },
           "expired-callback": () => onToken(null),
-          "error-callback": () => onToken(null),
+          // A runtime widget error is a load failure, not a silent
+          // dead widget: without this the person is left with a
+          // disabled "Complete the security check first" button and
+          // no retry but a page reload (external finding F8). The
+          // five-state load-failed path offers Try again and lets
+          // the server remain the enforcer.
+          "error-callback": () => {
+            onToken(null);
+            if (!cancelled) setFailed(true);
+            onLoadFailed?.();
+          },
         });
       } catch {
         setFailed(true);
+        onLoadFailed?.();
       }
     });
     return () => {
@@ -198,9 +324,21 @@ export function CaptchaWidget({
       <p className="mb-2 text-sm font-medium text-ink">Security check</p>
       <div ref={hostRef} />
       {failed ? (
-        <p className="text-sm text-warning" role="alert">
-          The security check could not load. Please check your connection and reload this page.
-        </p>
+        <div role="alert">
+          <p className="text-sm text-warning">
+            The security check could not load. Check your connection, then try the check
+            again — or try signing in anyway.
+          </p>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-1 inline-flex min-h-touch items-center px-1 text-sm font-semibold text-brand lg:min-h-[38px]"
+            >
+              Try the security check again
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

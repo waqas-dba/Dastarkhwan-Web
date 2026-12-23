@@ -28,6 +28,11 @@ vi.mock("@/lib/api/client", () => ({
 const captchaOff = vi.hoisted(() => () => ({
   useCaptcha: () => ({
     config: { enabled: false, mode: "off" },
+    status: "disabled",
+    required: false,
+    widgetFailed: false,
+    onWidgetFailed: () => undefined,
+    retryWidget: () => undefined,
     showWidget: false,
     token: null,
     require: () => undefined,
@@ -37,6 +42,7 @@ const captchaOff = vi.hoisted(() => () => ({
     resetKey: 0,
   }),
   CaptchaWidget: () => null,
+  captchaNotice: () => null,
 }));
 vi.mock("./captcha", captchaOff);
 vi.mock("@/features/auth/captcha", captchaOff);

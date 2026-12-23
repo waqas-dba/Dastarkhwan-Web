@@ -8,14 +8,32 @@ import { Field } from "@/components/shared";
 import {
   getPlatformMustChangePassword,
   getPlatformToken,
+  hasPendingLogout,
+  hasPlatformSessionHint,
   safePlatformReturnTo,
   setPlatformMustChangePassword,
   subscribeSession,
 } from "@/lib/auth/session";
 import { probePlatformSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
-import { PasswordInput, RememberMeField } from "@/features/auth/pages";
-import { CaptchaWidget, type CaptchaConfig } from "@/features/auth/captcha";
+import {
+  AUTH_LINK_CLASS,
+  AUTH_PRIMARY_CLASS,
+  AUTH_SECONDARY_CLASS,
+  AuthenticatorCodeInput,
+  ErrorSummary,
+  InlineAlert,
+  PasswordInput,
+  ReadOnlyIdentity,
+  RememberMeField,
+} from "@/features/auth/components";
+import { authProblemMessage } from "@/features/auth/messages";
+import {
+  CaptchaWidget,
+  captchaNotice,
+  type CaptchaConfig,
+  type CaptchaStatus,
+} from "@/features/auth/captcha";
 import {
   adoptPlatformSession,
   getPlatformCaptchaConfig,
@@ -25,7 +43,6 @@ import {
   platformMfaSetupWithToken,
   type PlatformLoginResult,
 } from "./api";
-import { Feedback } from "./shared";
 import { qrSvgPath } from "@/features/tables/qr";
 
 type View = "login" | "enroll" | "token" | "confirm";
@@ -39,9 +56,10 @@ type View = "login" | "enroll" | "token" | "confirm";
  */
 function usePlatformCaptcha() {
   const [config, setConfig] = useState<CaptchaConfig | null>(null);
-  const [required, setRequired] = useState(false);
+  const [requiredByServer, setRequiredByServer] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  const [widgetFailed, setWidgetFailed] = useState(false);
   useEffect(() => {
     let live = true;
     void getPlatformCaptchaConfig().then((c) => {
@@ -51,19 +69,51 @@ function usePlatformCaptcha() {
       live = false;
     };
   }, []);
-  const enabled = !!config?.enabled && !!config.provider && !!config.siteKey;
-  const showWidget = enabled && (config?.mode === "always" || required);
+  // Same five honest states as the tenant hook (captcha.tsx):
+  // disabled ≠ config-unavailable ≠ provider-unavailable ≠
+  // load-failed; only a showing unsolved widget blocks submit.
+  const usable =
+    !!config?.enabled &&
+    !!config.provider &&
+    ["turnstile", "hcaptcha", "recaptcha"].includes(config.provider.toLowerCase()) &&
+    !!config.siteKey;
+  const required = config?.mode === "always" || requiredByServer;
+  const showWidget = usable && required;
+  const status: CaptchaStatus =
+    config === null
+      ? "loading"
+      : config.unavailable
+        ? "config-unavailable"
+        : !config.enabled
+          ? "disabled"
+          : !usable
+            ? "provider-unavailable"
+            : widgetFailed && required
+              ? "load-failed"
+              : "ready";
   return {
     config,
+    status,
+    required,
     showWidget,
+    widgetFailed,
+    onWidgetFailed: () => {
+      setToken(null);
+      setWidgetFailed(true);
+    },
+    retryWidget: () => {
+      setWidgetFailed(false);
+      setResetKey((k) => k + 1);
+    },
     token,
-    require: () => setRequired(true),
+    require: () => setRequiredByServer(true),
     reset: () => {
       setToken(null);
+      setWidgetFailed(false);
       setResetKey((k) => k + 1);
     },
     setToken,
-    blocked: showWidget && !token,
+    blocked: showWidget && !token && !widgetFailed,
     resetKey,
   };
 }
@@ -82,13 +132,15 @@ export default function PlatformLoginPage() {
   // G-02: return to the platform screen the guard sent us from (same-app
   // platform paths only — never an open redirect).
   const returnTo = safePlatformReturnTo(params.get("returnTo"));
-  // Remembered platform login survives reload/restart: probe the
-  // refresh cookie once on mount (boot already did on this path; the
-  // client once-gates it) and go straight in when it answers. A
-  // session-only cookie that died with the browser simply refuses —
-  // nothing resurrects beyond the cookie. Suppressed after a
-  // deliberate sign-out in this load; a pending logout retries
-  // instead of refreshing.
+  // Remembered platform login survives reload/restart: with the
+  // signed-in hint present, probe the refresh cookie once on mount
+  // (boot already did on this path; the client once-gates it) and go
+  // straight in when it answers. No hint = anonymous visitor = ZERO
+  // auth calls (P2-1: no refresh, no 401 console noise); the hint is
+  // set at credential sign-in and cleared on logout/expiry, and a
+  // stale hint's refused probe clears it inside the client. The one
+  // exception is a pending-logout marker, retried instead of
+  // refreshing so an unconfirmed sign-out cannot resurrect.
   const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
   // One-time password (REV-C-01/C-06): the server will not issue a
   // platform session until it is changed through the tenant flow.
@@ -108,7 +160,11 @@ export default function PlatformLoginPage() {
   useEffect(() => {
     if (probedRef.current) return;
     probedRef.current = true;
-    if (!getPlatformToken()) void probePlatformSession();
+    if (
+      !getPlatformToken() &&
+      (hasPlatformSessionHint() || hasPendingLogout("platform"))
+    )
+      void probePlatformSession();
   }, []);
   // ?setup=1 is the deliberate already-signed-in authenticator setup
   // entry (linked from the platform shell): stay on this page for it
@@ -134,8 +190,14 @@ export default function PlatformLoginPage() {
   const [manualEntryKey, setManualEntryKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
+  const [keyRevealed, setKeyRevealed] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [enrolled, setEnrolled] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pendingSession = useRef<PlatformLoginResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
   /** Set when enrollmentUri came from platformLogin (MFA optional during sign-in),
    *  not from enroll/token flows where setup is required. */
   const [mfaOptionalFromLogin, setMfaOptionalFromLogin] = useState(false);
@@ -143,22 +205,51 @@ export default function PlatformLoginPage() {
   /** Deliberate view switches start clean: an error from the previous
    *  view must not greet the person on the next one. (The
    *  enrollment-required path sets view + guidance directly.) */
-  const goToView = (next: View) => {
-    // Leaving a view drops the one-time enrollment secret from memory.
-    setEnrollmentUri("");
-    setManualEntryKey("");
+  const goToView = (next: View, opts: { keepSecret?: boolean } = {}) => {
+    // Single state-clearing transition for every view change: the
+    // one-time secret, typed code/token and errors never leak into
+    // the next step. Password is kept only while moving forward into
+    // setup/confirm (those calls resend it); returning to sign-in
+    // from confirm clears it too.
+    if (!opts.keepSecret) {
+      setEnrollmentUri("");
+      setManualEntryKey("");
+    }
     setKeyCopied(false);
+    setKeyRevealed(false);
+    setCopyFailed(false);
+    setCode("");
+    setEnrollmentToken("");
+    setMfaOptionalFromLogin(false);
     setError(null);
     setFieldErrors({});
+    setSubmitCount(0);
+    if (next === "login" && view === "confirm") setPassword("");
     setView(next);
   };
+  // Step heading receives focus on every view change so keyboard and
+  // screen-reader users are told which step they are on.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus();
+  }, [view, enrolled]);
+  // "Copied" is a momentary confirmation, not a permanent state.
+  useEffect(() => {
+    if (!keyCopied) return;
+    const t = setTimeout(() => setKeyCopied(false), 3000);
+    return () => clearTimeout(t);
+  }, [keyCopied]);
   const captchaToken = captcha.token ?? undefined;
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
 
   /** Validate first, at the field, before any request is sent. */
   function validate(opts: { codeRequired?: boolean; tokenRequired?: boolean } = {}): boolean {
-    const errs: Record<string, string> = {};
+    const errs: Record<string, string | undefined> = {};
     if (!email.trim()) errs.email = "Please write your staff email.";
     else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
       errs.email = "That email does not look right.";
@@ -174,22 +265,32 @@ export default function PlatformLoginPage() {
     if (opts.tokenRequired && !enrollmentToken.trim())
       errs.token = "Please paste the enrollment token you were given.";
     setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+    if (Object.keys(errs).length > 0) {
+      setSubmitCount((c) => c + 1);
+      const firstId = errs.email
+        ? "pl-email"
+        : errs.password
+          ? "pl-password"
+          : errs.code
+            ? "pl-code"
+            : "pl-token";
+      // Focus after the error renders.
+      requestAnimationFrame(() => document.getElementById(firstId)?.focus());
+      return false;
+    }
+    return true;
   }
 
-  function failureMessage(e: unknown): string {
-    if (e instanceof ApiProblem && e.code.includes("captcha")) {
-      captcha.require();
-      captcha.reset();
-      return captcha.config?.enabled
-        ? "Please complete the security check below, then try again."
-        : "Sign-in needs an extra security check that could not load here. Please reload this page, or contact the platform owner.";
-    }
-    if (e instanceof ApiProblem && e.isRateLimited) {
-      return "Too many tries. Please wait a few minutes and try again.";
-    }
-    if (e instanceof ApiProblem && e.code.startsWith("network.")) return e.detail;
-    return genericError;
+  function failureMessage(e: unknown, fallback = genericError): string {
+    // A spent captcha token must never be replayed: reset after ANY
+    // failed attempt that consumed one, not only captcha refusals.
+    if (captcha.token) captcha.reset();
+    const mapped = authProblemMessage(e, "platform", {
+      fallback,
+      captchaEnabled: captcha.status === "ready",
+    });
+    if (mapped.action === "captcha") captcha.require();
+    return mapped.message;
   }
 
   function finish(result: PlatformLoginResult | null | undefined): boolean {
@@ -235,8 +336,14 @@ export default function PlatformLoginPage() {
         setEnrollmentUri(result.enrollmentUri);
         setManualEntryKey(result.manualEntryKey?.trim() ?? "");
         setKeyCopied(false);
-        setMfaOptionalFromLogin(true);
+        setKeyRevealed(false);
+        setCopyFailed(false);
+        setCode("");
+        setEnrollmentToken("");
+        setError(null);
+        setFieldErrors({});
         setView("confirm");
+        setMfaOptionalFromLogin(true);
       } else {
         setError(genericError);
       }
@@ -249,9 +356,9 @@ export default function PlatformLoginPage() {
         // START setup (that would let a stolen password attach an
         // attacker's authenticator): setup needs an enrollment token
         // from another admin, or an already signed-in platform session.
-        setView("token");
+        goToView("token");
         setError(
-          "Your password is correct. This server requires an authenticator app for platform sign-in. For safety, a password alone cannot start setting one up. If another platform admin can give you an enrollment token, enter it below and you will be signed in. If you are the only admin, first make sure you are not still on a one-time password: use \"Change password first\" below, sign in there with the same email and password, choose your own password, then come back and sign in here again — setup can only start after that. If it still asks for a token and there is no other admin, the server owner must issue one from the server side; there is no safe way around it from this screen.",
+          "Your password is correct. This server requires an authenticator app, and a password alone cannot start setting one up. Enter an enrollment token from another admin below. Still on a one-time password? Use \"Change password first\" below, then come back and sign in again.",
         );
       } else {
         setError(failureMessage(err));
@@ -280,7 +387,12 @@ export default function PlatformLoginPage() {
         setEnrollmentUri(result.enrollmentUri);
         setManualEntryKey(result.manualEntryKey?.trim() ?? "");
         setKeyCopied(false);
+        setKeyRevealed(false);
+        setCopyFailed(false);
         setCode("");
+        setEnrollmentToken("");
+        setError(null);
+        setFieldErrors({});
         setView("confirm");
       } else if (!finish(result)) {
         setError(genericError);
@@ -292,9 +404,10 @@ export default function PlatformLoginPage() {
         return;
       }
       setError(
-        err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited && !err.code.startsWith("network.")
-          ? "Setup could not start. A password alone is not enough to set up an authenticator — sign in first where this server allows it, or use an enrollment token from another admin."
-          : failureMessage(err),
+        failureMessage(
+          err,
+          "Setup could not start. A password alone is not enough to set up an authenticator — sign in first where this server allows it, or use an enrollment token from another admin.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -322,7 +435,12 @@ export default function PlatformLoginPage() {
         setEnrollmentUri(result.enrollmentUri);
         setManualEntryKey(result.manualEntryKey?.trim() ?? "");
         setKeyCopied(false);
+        setKeyRevealed(false);
+        setCopyFailed(false);
         setCode("");
+        setEnrollmentToken("");
+        setError(null);
+        setFieldErrors({});
         setView("confirm");
       } else if (!finish(result)) {
         setError(genericError);
@@ -334,9 +452,10 @@ export default function PlatformLoginPage() {
         return;
       }
       setError(
-        err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited
-          ? "That did not work. Check your email, password and the enrollment token — the token may have expired. Ask the admin for a new one if needed."
-          : failureMessage(err),
+        failureMessage(
+          err,
+          "That did not work. Check your email, password and the enrollment token — the token may have expired. Ask the admin for a new one if needed.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -354,7 +473,17 @@ export default function PlatformLoginPage() {
       // same one-time code into a second login call — replay protection
       // would refuse it.
       const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim(), captchaToken, rememberMe });
-      if (!finish(result)) setError(genericError);
+      if (result?.accessToken) {
+        // Enrollment success is confirmed on screen before entering
+        // the workspace — never a silent navigate. The session is
+        // adopted only when the person continues, so the workspace
+        // guard cannot bounce them mid-confirmation.
+        setEnrolled(true);
+        setEnrollmentUri("");
+        setManualEntryKey("");
+        setCode("");
+        pendingSession.current = result;
+      } else if (!finish(result)) setError(genericError);
     } catch (err) {
       if (!handleMustChange(err)) setError(failureMessage(err));
     } finally {
@@ -363,7 +492,7 @@ export default function PlatformLoginPage() {
   }
 
   return (
-    <div className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-6">
+    <main className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-6">
       <div className="platform-login-card w-full max-w-md rounded-card bg-surface p-4 shadow-pop sm:p-5">
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -371,30 +500,107 @@ export default function PlatformLoginPage() {
             <ShieldCheck className="h-6 w-6" aria-hidden />
           </span>
           <div>
-            <h1 className="text-xl font-semibold text-ink">Dastarkhwan Platform</h1>
+            <p className="text-xl font-semibold text-ink">Dastarkhwan Platform</p>
             <p className="text-sm text-muted">Staff only. This area manages every business on Dastarkhwan.</p>
           </div>
           </div>
-          <ThemeToggle className="shrink-0 px-2 text-xs" />
+          <ThemeToggle className="shrink-0 px-2 text-xs" disabled={busy} />
         </div>
 
-        {params.get("logoutFailed") ? (
-          <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
-            You are signed out on this device, but we could not confirm the sign-out with the
-            server. We will keep retrying it. On a shared device, please close the browser too.
-          </p>
+        {/* One primary banner at a time; a live error outranks URL notes. */}
+        {error ? (
+          <div className="mb-4">
+            <InlineAlert tone="danger">{error}</InlineAlert>
+          </div>
+        ) : params.get("logoutFailed") ? (
+          <div className="mb-4">
+            <InlineAlert tone="warning">
+              You are signed out on this device, but we could not confirm the sign-out with the
+              server. We will keep retrying it. On a shared device, please close the browser too.
+            </InlineAlert>
+          </div>
+        ) : params.get("changed") ? (
+          <div className="mb-4">
+            <InlineAlert tone="success">
+              Password changed. Please sign in again with your new password.
+            </InlineAlert>
+          </div>
+        ) : params.get("expired") ? (
+          <div className="mb-4">
+            <InlineAlert tone="warning">Your session ended. Please sign in again.</InlineAlert>
+          </div>
         ) : null}
-        {params.get("expired") ? (
-          <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
-            Your session ended. Please sign in again.
-          </p>
-        ) : null}
-        <div className="mb-4">
-          <Feedback error={error} />
-        </div>
+        <h1 ref={headingRef} tabIndex={-1} className="mb-3 text-lg font-semibold text-ink outline-none">
+          {enrolled
+            ? "Authenticator set up"
+            : view === "confirm"
+              ? "Confirm your authenticator"
+              : view === "enroll"
+                ? "Set up your authenticator"
+                : view === "token"
+                  ? "Use your enrollment token"
+                  : "Platform sign-in"}
+        </h1>
+        <ErrorSummary
+          errors={{
+            "pl-email": fieldErrors.email,
+            "pl-password": fieldErrors.password,
+            "pl-code": fieldErrors.code,
+            "pl-token": fieldErrors.token,
+          }}
+          submitCount={submitCount}
+        />
 
-        {view === "confirm" ? (
+        {enrolled ? (
+          <div>
+            <div className="mb-4">
+              <InlineAlert tone="success">
+                Authenticator set up for <bdi>{email.trim()}</bdi>. You are signed in — from now
+                on, sign in with your password and the 6-digit code from the app.
+              </InlineAlert>
+            </div>
+            <Button
+              type="button"
+              size="lg"
+              className={AUTH_PRIMARY_CLASS}
+              onClick={() => {
+                // Never a silent no-op: if the session cannot be
+                // adopted here, say so and offer the way back.
+                if (!pendingSession.current || !finish(pendingSession.current)) {
+                  setError(
+                    "Your authenticator is set up, but we could not finish signing you in here. Please sign in again with your password and the 6-digit code from the app.",
+                  );
+                }
+              }}
+            >
+              Continue to the platform
+            </Button>
+            {error ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className={`mt-3 ${AUTH_PRIMARY_CLASS}`}
+                onClick={() => {
+                  pendingSession.current = null;
+                  setEnrolled(false);
+                  setPassword("");
+                  setCode("");
+                  goToView("login");
+                }}
+              >
+                Back to sign in
+              </Button>
+            ) : null}
+          </div>
+        ) : view === "confirm" ? (
           <form noValidate onSubmit={onConfirm}>
+            <ReadOnlyIdentity
+              label="Staff email"
+              value={email.trim()}
+              status={{ state: "pending", label: "Authenticator: not set up yet" }}
+              className="mb-3"
+            />
             <div className="mb-4 rounded-control bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
               <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-muted">
@@ -408,40 +614,98 @@ export default function PlatformLoginPage() {
               <div className="mb-3 flex justify-center">
                 <QrImage value={enrollmentUri} />
               </div>
-              <p className="mb-1 text-sm text-muted">Setup key (if you cannot scan):</p>
-              <p className="break-all rounded-md bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-ink">
-                {setupKey(manualEntryKey, enrollmentUri)}
+              <p className="mb-1 text-sm text-muted" id="pl-setup-key-label">
+                Setup key (if you cannot scan):
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                aria-live="polite"
-                className="mt-2 min-h-touch lg:min-h-[38px] w-full"
-                onClick={() => {
-                  const secret = rawSetupKey(manualEntryKey, enrollmentUri);
-                  void navigator.clipboard?.writeText(secret).then(
-                    () => setKeyCopied(true),
-                    () => setKeyCopied(false),
-                  );
-                }}
-              >
-                {keyCopied ? "Setup key copied" : "Copy setup key"}
-              </Button>
+              <p className="mb-2 text-sm font-medium text-warning">
+                Keep this key secret. Do not share it with anyone.
+              </p>
+              {keyRevealed ? (
+                <p
+                  aria-labelledby="pl-setup-key-label"
+                  className="break-all rounded-control bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-ink"
+                >
+                  {setupKey(manualEntryKey, enrollmentUri)}
+                </p>
+              ) : (
+                <p className="rounded-control bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-muted" aria-hidden>
+                  •••• •••• •••• ••••
+                </p>
+              )}
+              <div className="mt-2 flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-pressed={keyRevealed}
+                  className={`${AUTH_SECONDARY_CLASS} flex-1`}
+                  disabled={busy}
+                  onClick={() => setKeyRevealed((r) => !r)}
+                >
+                  {keyRevealed ? "Hide setup key" : "Show setup key"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-live="polite"
+                  className={`${AUTH_SECONDARY_CLASS} flex-1`}
+                  disabled={busy}
+                  onClick={() => {
+                    const secret = rawSetupKey(manualEntryKey, enrollmentUri);
+                    setCopyFailed(false);
+                    // Clipboard may be unavailable (insecure context /
+                    // older WebView) or refuse: never throw, never
+                    // fail silently — reveal the key for manual copy.
+                    if (!navigator.clipboard?.writeText) {
+                      setKeyRevealed(true);
+                      setCopyFailed(true);
+                      return;
+                    }
+                    void navigator.clipboard.writeText(secret).then(
+                      () => setKeyCopied(true),
+                      () => {
+                        setKeyCopied(false);
+                        setKeyRevealed(true);
+                        setCopyFailed(true);
+                      },
+                    );
+                  }}
+                >
+                  {keyCopied ? "Setup key copied" : "Copy setup key"}
+                </Button>
+              </div>
+              {copyFailed ? (
+                <p role="alert" className="mt-2 text-sm font-medium text-danger">
+                  Copying did not work here. The key is shown above — select it and copy it by
+                  hand.
+                </p>
+              ) : null}
             </div>
-            <Field label="Code from the app" htmlFor="pl-code" helper="The 6-digit code your authenticator app is showing now." error={fieldErrors.code}>
-              <Input
-                id="pl-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              />
-            </Field>
+            <AuthenticatorCodeInput
+              id="pl-code"
+              label="Code from the app"
+              helper="The 6-digit code your authenticator app is showing now."
+              error={fieldErrors.code}
+              value={code}
+              disabled={busy}
+              onChange={(v) => {
+                setCode(v);
+                setFieldErrors((prev) => ({ ...prev, code: undefined }));
+              }}
+            />
             {captcha.showWidget ? (
-              <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
+              <CaptchaWidget
+                key={captcha.resetKey}
+                config={captcha.config}
+                onToken={captcha.setToken}
+                onLoadFailed={captcha.onWidgetFailed}
+                onRetry={captcha.retryWidget}
+              />
+            ) : captchaNotice(captcha) ? (
+              <p role="alert" className="mb-4 text-sm font-medium text-warning">
+                {captchaNotice(captcha)}
+              </p>
             ) : null}
-            <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className={AUTH_PRIMARY_CLASS} disabled={busy || captcha.blocked}>
               {busy ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Confirm and sign in"}
             </Button>
             {mfaOptionalFromLogin ? (
@@ -454,7 +718,7 @@ export default function PlatformLoginPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-touch lg:min-h-[38px] w-full"
+                  className={AUTH_SECONDARY_CLASS}
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
@@ -466,7 +730,7 @@ export default function PlatformLoginPage() {
               </div>
             ) : null}
             {!mfaOptionalFromLogin ? (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("login")}>
+              <Button type="button" variant="ghost" className={`mt-2 ${AUTH_SECONDARY_CLASS}`} disabled={busy} onClick={() => goToView("login")}>
                 Back to sign in
               </Button>
             ) : null}
@@ -486,7 +750,11 @@ export default function PlatformLoginPage() {
                 autoCorrect="off"
                 spellCheck={false}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                }}
               />
             </Field>
             <Field label="Password" htmlFor="pl-password" error={fieldErrors.password}>
@@ -495,20 +763,27 @@ export default function PlatformLoginPage() {
                 id="pl-password"
                 autoComplete="current-password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                }}
               />
             </Field>
             {view === "login" ? (
-              <Field label="Authenticator code" htmlFor="pl-code" optional helper="The 6-digit code from your authenticator app, if you set one up." error={fieldErrors.code}>
-                <Input
-                  id="pl-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                maxLength={6}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                />
-              </Field>
+              <AuthenticatorCodeInput
+                id="pl-code"
+                label="Authenticator code"
+                optional
+                helper="The 6-digit code from your authenticator app, if you set one up."
+                error={fieldErrors.code}
+                value={code}
+                disabled={busy}
+                onChange={(v) => {
+                  setCode(v);
+                  setFieldErrors((prev) => ({ ...prev, code: undefined }));
+                }}
+              />
             ) : null}
             {view === "token" ? (
               <>
@@ -525,7 +800,11 @@ export default function PlatformLoginPage() {
                     autoCorrect="off"
                     spellCheck={false}
                     value={enrollmentToken}
-                    onChange={(e) => setEnrollmentToken(e.target.value)}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setEnrollmentToken(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, token: undefined }));
+                    }}
                   />
                 </Field>
                 <p className="mb-3 text-sm text-muted">
@@ -533,12 +812,13 @@ export default function PlatformLoginPage() {
                   authenticator app; after you confirm the code it shows, you are signed in.
                 </p>
                 <p className="mb-3 text-sm text-muted">
-                  Still on a one-time password you were given — or the only admin, with nobody to
-                  give you a token? Change the password first, then come back and sign in here:
+                  Still on a one-time password? Change it first, then come back and sign in here:
                 </p>
                 <Link
                   to="/login?mustChange=1"
-                  className="mb-3 inline-flex min-h-touch lg:min-h-[38px] items-center rounded-control border border-line px-4 font-semibold text-brand"
+                  aria-disabled={busy || undefined}
+                  onClick={busy ? (e) => e.preventDefault() : undefined}
+                  className={`mb-3 inline-flex min-h-touch lg:min-h-[38px] items-center rounded-control border border-line px-4 font-semibold text-brand ${busy ? "pointer-events-none opacity-60" : ""}`}
                 >
                   Change password first
                 </Link>
@@ -556,12 +836,23 @@ export default function PlatformLoginPage() {
             <RememberMeField
               id="pl-remember-me"
               checked={rememberMe}
+              disabled={busy}
               onChange={(e) => setRememberMe(e.target.checked)}
             />
             {captcha.showWidget ? (
-              <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
+              <CaptchaWidget
+                key={captcha.resetKey}
+                config={captcha.config}
+                onToken={captcha.setToken}
+                onLoadFailed={captcha.onWidgetFailed}
+                onRetry={captcha.retryWidget}
+              />
+            ) : captchaNotice(captcha) ? (
+              <p role="alert" className="mb-4 text-sm font-medium text-warning">
+                {captchaNotice(captcha)}
+              </p>
             ) : null}
-            <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className={AUTH_PRIMARY_CLASS} disabled={busy || captcha.blocked}>
               {busy
                 ? "Please wait…"
                 : captcha.blocked
@@ -575,21 +866,23 @@ export default function PlatformLoginPage() {
                 <div className="mt-4 rounded-control bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
                     <span className="font-semibold">First time here?</span> Sign in above with your email and
-                    password. An authenticator is optional unless this server requires one. If it is
-                    required and you have not set one up, a password alone cannot start setup — an
-                    admin must give you an enrollment token:
+                    password. If this server requires an authenticator and you have not set one up,
+                    sign-in will ask for an enrollment token from another admin — a password alone
+                    cannot start setup:
                   </p>
                   {getPlatformToken() ? (
-                    <Button type="button" variant="outline" className="min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("enroll")}>
+                    <Button type="button" variant="outline" className={AUTH_SECONDARY_CLASS} disabled={busy} onClick={() => goToView("enroll")}>
                       Set up my authenticator
                     </Button>
                   ) : null}
-                  <Button type="button" variant="outline" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("token")}>
+                  <Button type="button" variant="outline" className={`mt-2 ${AUTH_SECONDARY_CLASS}`} disabled={busy} onClick={() => goToView("token")}>
                     I have an enrollment token
                   </Button>
                   <Link
                     to="/login?mustChange=1"
-                    className="mt-2 inline-flex min-h-touch lg:min-h-[38px] w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
+                    aria-disabled={busy || undefined}
+                    onClick={busy ? (e) => e.preventDefault() : undefined}
+                    className={`mt-2 inline-flex min-h-touch lg:min-h-[38px] w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline ${busy ? "pointer-events-none opacity-60" : ""}`}
                   >
                     Given a one-time password? Change password first
                   </Link>
@@ -597,21 +890,23 @@ export default function PlatformLoginPage() {
                 <p className="mt-3 text-center text-sm">
                   <Link
                     to="/forgot-password?return=platform"
-                    className="inline-flex min-h-touch lg:min-h-[38px] items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
+                    aria-disabled={busy || undefined}
+                    onClick={busy ? (e) => e.preventDefault() : undefined}
+                    className={`${AUTH_LINK_CLASS} underline-offset-4 hover:underline ${busy ? "pointer-events-none opacity-60" : ""}`}
                   >
                     Forgot your password?
                   </Link>
                 </p>
               </>
             ) : (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch lg:min-h-[38px] w-full" onClick={() => goToView("login")}>
+              <Button type="button" variant="ghost" className={`mt-2 ${AUTH_SECONDARY_CLASS}`} disabled={busy} onClick={() => goToView("login")}>
                 Back to sign in
               </Button>
             )}
           </form>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -642,7 +937,7 @@ function QrImage({ value }: { value: string }) {
         viewBox={qr.viewBox}
         role="img"
         aria-label="QR code for authenticator setup"
-        className="h-44 w-44 rounded-md bg-white p-2"
+        className="h-44 w-44 rounded-control bg-white p-2"
       >
         <rect width="100%" height="100%" fill="#fff" />
         <path d={qr.path} fill="#000" />

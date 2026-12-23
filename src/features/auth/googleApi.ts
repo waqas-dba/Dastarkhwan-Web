@@ -142,7 +142,7 @@ export function googleOutcomeMessage(
     case "check-email":
       return {
         tone: "info",
-        text: "Please check your email. Tap the link we sent to confirm your email, then sign in.",
+        text: "Please check your email. If your account needs confirming, a link is on its way — tap it to confirm your email, then sign in.",
       };
     case "disconnected":
       return {

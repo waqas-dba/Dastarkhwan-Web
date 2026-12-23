@@ -53,12 +53,14 @@ describe("platform captcha config (defensive across backend generations)", () =>
     apiRequestMock
       .mockResolvedValueOnce({ unexpected: true })
       .mockResolvedValueOnce({ enabled: false, mode: "off" });
-    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({ enabled: false });
+    const cfg = await getPlatformCaptchaConfig();
+    expect(cfg).toMatchObject({ enabled: false });
+    expect(cfg.unavailable).toBeUndefined();
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
   });
 
 
-  it("both failing means no widget, never a throw", async () => {
+  it("both failing means config-unavailable (not safely disabled), never a throw", async () => {
     apiRequestMock
       .mockRejectedValueOnce(new Error("offline"))
       .mockRejectedValueOnce(new Error("offline"));
@@ -67,6 +69,7 @@ describe("platform captcha config (defensive across backend generations)", () =>
       mode: "off",
       provider: null,
       siteKey: null,
+      unavailable: true,
     });
   });
 

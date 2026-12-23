@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Search, ShieldOff, Trash2 } from "lucide-react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
-import { PasswordInput } from "@/features/auth/pages";
+import { PasswordInput } from "@/features/auth/components";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";

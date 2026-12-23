@@ -112,7 +112,7 @@ export function GoogleSignInButton({
         onClick={start}
         disabled={starting}
         aria-busy={starting}
-        className="flex min-h-touchlg w-full items-center justify-center gap-3 rounded-control border border-[#747775] bg-white px-4 text-[15px] font-medium text-[#1f1f1f] transition hover:bg-[#f8f9fa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60"
+        className="flex min-h-touchlg lg:min-h-control w-full items-center justify-center gap-3 rounded-control border border-[#747775] bg-white px-4 text-[15px] font-medium text-[#1f1f1f] transition hover:bg-[#f8f9fa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60"
       >
         <GoogleMark />
         <span>{starting ? "Opening Google…" : "Continue with Google"}</span>

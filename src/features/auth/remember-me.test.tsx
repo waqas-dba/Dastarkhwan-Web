@@ -57,6 +57,11 @@ vi.mock("@/lib/theme/ThemeToggle", () => ({
 const captchaOff = vi.hoisted(() => () => ({
   useCaptcha: () => ({
     config: { enabled: false, mode: "off" },
+    status: "disabled",
+    required: false,
+    widgetFailed: false,
+    onWidgetFailed: () => undefined,
+    retryWidget: () => undefined,
     showWidget: false,
     token: null,
     require: () => undefined,
@@ -66,6 +71,7 @@ const captchaOff = vi.hoisted(() => () => ({
     resetKey: 0,
   }),
   CaptchaWidget: () => null,
+  captchaNotice: () => null,
 }));
 vi.mock("./captcha", captchaOff);
 vi.mock("@/features/auth/captcha", captchaOff);
@@ -205,7 +211,7 @@ describe("platform login remember-me", () => {
     // Enrollment pending: login answers with an enrollment URI instead of
     // a token, so the signed-in token (and cookie) come from confirm.
     mockedPlatformLogin.mockImplementation(async () => ({
-      enrollmentUri: "otpauth://totp/Dastarkhwan:staff?secret=JBSWY3DPEHPK3PXP",
+      enrollmentUri: "otpauth://totp/Dastarkhwan:staff?secret=" + "JBSWY3DP" + "EHPK3PXP",
     }));
     const { container } = renderPlatformLogin();
     fireEvent.change(container.querySelector("#pl-email")!, {

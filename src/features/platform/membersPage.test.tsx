@@ -110,7 +110,13 @@ beforeEach(() => {
       verificationEmailSent: true,
       mustChangePassword: true,
       mfaEnrolled: false,
-      messages: ["A verification email has been sent."],
+      // Backend wording after the M2 fix cycle: flag means queued and
+      // copy is conditional. The page rebuilds the line from the flags
+      // regardless, so an older unconditional string could not render.
+      messages: [
+        "A verification email is on its way. They must verify their email before signing in. If it does not arrive, ask them to use resend-verification on the sign-in page.",
+        "They must change the password you set when they first sign in.",
+      ],
     },
   });
 });
@@ -147,7 +153,46 @@ describe("platform staff management", () => {
       password: "long-enough-password",
       roleIds: ["r1"],
     });
-    expect(await screen.findByText(/A verification email has been sent/)).toBeTruthy();
+    // Conditional copy only (M2): queued is not "has been sent",
+    // and the other server next-step still shows.
+    expect(
+      await screen.findByText(/A verification link is on its way; if it does not arrive/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/has been sent/)).toBeNull();
+    expect(
+      screen.getByText(/must change the password you set/),
+    ).toBeTruthy();
+  });
+
+  it("staff creation with verificationEmailSent=false says it could not be queued (M2)", async () => {
+    createPlatformStaffMock.mockResolvedValue({
+      user: { userId: "22222222-2222-2222-2222-222222222222", isPlatformMember: true },
+      roles: [{ id: "r1", name: "Support" }],
+      createdAccount: false,
+      nextSteps: {
+        emailVerificationRequired: true,
+        verificationEmailSent: false,
+        mustChangePassword: false,
+        mfaEnrolled: true,
+        messages: [
+          "Their email is not verified and the verification email could not be queued just now. Ask them to use resend-verification on the sign-in page.",
+        ],
+      },
+    });
+    wrap();
+    await screen.findByText("Ayesha");
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "new@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^Mobile/), { target: { value: "03219999999" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), {
+      target: { value: "long-enough-password" },
+    });
+    const staffForm = within(screen.getByLabelText(/^Email/).closest("form")!);
+    fireEvent.click(staffForm.getByLabelText(/Helpdesk/));
+    fireEvent.click(screen.getByRole("button", { name: "Add staff member" }));
+    expect(
+      await screen.findByText(/verification email could not be queued just now/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/on its way|has been sent/)).toBeNull();
   });
 
   it("mirrors backend staff validation: Pakistani mobile, common password, name max", async () => {

@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
-import { PasswordInput } from "@/features/auth/pages";
+import { PasswordInput } from "@/features/auth/components";
 import {
   PASSWORD_HELPER,
   PASSWORD_MAX_LENGTH,

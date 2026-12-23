@@ -1059,3 +1059,67 @@ describe("server-down circuit breaker (owner console 2026-12-19)", () => {
     expect(fetchMock.mock.calls.length).toBe(before + 1);
   });
 });
+
+describe("refresh refusal console noise (final auth 2026-12-23)", () => {
+  it("expected-anonymous 401 probe stays silent", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    stubFetch(() => problem(401, "auth.invalid_refresh_token"));
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("P2-1: 401 with a stale signed-in hint is silent, clears the hint, and does not loop", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    stubFetch(() => problem(401, "auth.invalid_refresh_token"));
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(warn).not.toHaveBeenCalled();
+    // Stale hint gone: the next anonymous visit fires no refresh.
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+    // No loop: a repeat probe in this load makes no second call.
+    const calls = fetchMock.mock.calls.length;
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    warn.mockRestore();
+  });
+
+  it("P2-1: 401 with a stale platform hint is silent and clears it", async () => {
+    sessionStorage.setItem("dk_platform_signed_in", "1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    stubFetch(() => problem(401, "auth.invalid_refresh_token"));
+    await expect(client.probePlatformSession()).resolves.toBe("rejected");
+    expect(warn).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("dk_platform_signed_in")).toBeNull();
+    expect(session.hasPlatformSessionHint()).toBe(false);
+    warn.mockRestore();
+  });
+
+  it("P2-1: logout clears the signed-in hint (tenant and platform)", async () => {
+    session.setTenantSession(
+      { accessToken: "tok", user },
+      { rememberMe: true, credentialSignIn: true },
+    );
+    session.setPlatformToken("ptok", { rememberMe: false, credentialSignIn: true });
+    expect(localStorage.getItem("dk_signed_in")).toBe("1");
+    expect(sessionStorage.getItem("dk_platform_signed_in")).toBe("1");
+    stubFetch(() => jsonResponse(200, {}));
+    await expect(client.logoutSession("tenant")).resolves.toBe(true);
+    await expect(client.logoutSession("platform")).resolves.toBe(true);
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_platform_signed_in")).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+    expect(session.hasPlatformSessionHint()).toBe(false);
+  });
+
+  it("non-401 refusal warns even when anonymous", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    stubFetch(() => problem(403, "auth.csrf_check_failed"));
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("tenant refresh refused: HTTP 403"),
+    );
+    warn.mockRestore();
+  });
+});

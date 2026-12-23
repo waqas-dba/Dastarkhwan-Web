@@ -57,6 +57,11 @@ vi.mock("@/lib/theme/ThemeToggle", () => ({ ThemeToggle: () => null }));
 const captchaOff = vi.hoisted(() => () => ({
   useCaptcha: () => ({
     config: { enabled: false, mode: "off" },
+    status: "disabled",
+    required: false,
+    widgetFailed: false,
+    onWidgetFailed: () => undefined,
+    retryWidget: () => undefined,
     showWidget: false,
     token: null,
     require: () => undefined,
@@ -66,6 +71,7 @@ const captchaOff = vi.hoisted(() => () => ({
     resetKey: 0,
   }),
   CaptchaWidget: () => null,
+  captchaNotice: () => null,
 }));
 vi.mock("./captcha", captchaOff);
 

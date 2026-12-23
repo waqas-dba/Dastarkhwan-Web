@@ -683,7 +683,8 @@ function OnboardingWizard() {
       <div className="mx-auto w-full max-w-xl text-center">
         <h1 className="mb-2 text-xl font-semibold">Please confirm your email first</h1>
         <p className="mb-4 text-muted">
-          We sent a link to {getTenantSession()?.user.email ?? "your email"}. Tap the link, then come back here.
+          Your email still needs confirming. If a confirmation link is in the inbox for{" "}
+          {getTenantSession()?.user.email ?? "your email"}, tap it, then come back here.
           Setting up your restaurant needs a confirmed email.
         </p>
         {verifyMsg ? (
@@ -699,7 +700,11 @@ function OnboardingWizard() {
             onClick={() => {
               setVerifyBusy(true);
               void sendVerification()
-                .then(() => setVerifyMsg("Sent — check your inbox for the new link."))
+                .then(() =>
+                    setVerifyMsg(
+                      "If this email still needs confirming, a new link is on its way. Check your inbox and spam folder.",
+                    ),
+                  )
                 .catch((e) => {
                   // 409 = already confirmed: reload status and continue.
                   if (e instanceof ApiProblem && e.isConflict) void status.refetch();

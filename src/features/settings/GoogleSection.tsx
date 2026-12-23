@@ -9,7 +9,7 @@ import {
   clearClientSessionData,
   endTenantSession,
 } from "@/lib/auth/session";
-import { PasswordInput } from "@/features/auth/pages";
+import { PasswordInput } from "@/features/auth/components";
 import { GoogleMark, useGoogleRuntimeConfig } from "@/features/auth/googleButton";
 import {
   beginGoogleLink,

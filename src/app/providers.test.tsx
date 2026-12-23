@@ -82,10 +82,39 @@ describe("boot probe gating", () => {
     expect(mockedProbeTenant).not.toHaveBeenCalled();
   });
 
-  it("/platform/login probes platform (remembered login survives)", async () => {
+  it("P2-1: anonymous /platform/login (no hint) probes neither session", async () => {
+    await renderAt("/platform/login");
+    expect(mockedProbePlatform).not.toHaveBeenCalled();
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+  });
+
+  it("P2-1: platform hint on /platform/login still probes platform (remembered login survives)", async () => {
+    localStorage.setItem("dk_platform_signed_in", "1");
     await renderAt("/platform/login");
     expect(mockedProbePlatform).toHaveBeenCalledTimes(1);
     expect(mockedProbeTenant).not.toHaveBeenCalled();
+  });
+
+  it("P2-1: session-only platform hint on /platform/login still probes platform", async () => {
+    sessionStorage.setItem("dk_platform_signed_in", "1");
+    await renderAt("/platform/login");
+    expect(mockedProbePlatform).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["/login", "/register", "/forgot-password", "/reset-password", "/verify-email"])(
+    "P2-1: anonymous %s (no hint) probes neither session",
+    async (path) => {
+      await renderAt(path);
+      expect(mockedProbeTenant).not.toHaveBeenCalled();
+      expect(mockedProbePlatform).not.toHaveBeenCalled();
+    },
+  );
+
+  it("P2-1: tenant hint alone on /platform/login probes neither session", async () => {
+    localStorage.setItem("dk_signed_in", "1");
+    await renderAt("/platform/login");
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+    expect(mockedProbePlatform).not.toHaveBeenCalled();
   });
 
   it("D-03: tenant hint on a public page does NOT probe tenant", async () => {
@@ -293,6 +322,21 @@ describe("D-01: server-down banner retry probe gating", () => {
   it("platform path: Try again now probes platform, not tenant", async () => {
     localStorage.setItem("dk_signed_in", "1");
     await renderBannerAt("/platform/tenants");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbePlatform).toHaveBeenCalledTimes(1);
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+  });
+
+  it("P2-1: anonymous /platform/login: Try again now fires no refresh", async () => {
+    await renderBannerAt("/platform/login");
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(mockedProbePlatform).not.toHaveBeenCalled();
+    expect(mockedProbeTenant).not.toHaveBeenCalled();
+  });
+
+  it("P2-1: platform hint on /platform/login: Try again now re-probes platform", async () => {
+    localStorage.setItem("dk_platform_signed_in", "1");
+    await renderBannerAt("/platform/login");
     fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
     expect(mockedProbePlatform).toHaveBeenCalledTimes(1);
     expect(mockedProbeTenant).not.toHaveBeenCalled();

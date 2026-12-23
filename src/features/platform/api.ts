@@ -388,6 +388,9 @@ export interface PlatformCaptchaConfig {
   mode: string;
   provider?: string | null;
   siteKey?: string | null;
+  /** Client-only: config could not be read — NOT the same as the
+   *  server answering enabled:false (final auth review 2026-12-23). */
+  unavailable?: boolean;
 }
 
 function asCaptchaConfig(raw: unknown): PlatformCaptchaConfig | null {
@@ -412,11 +415,12 @@ function asCaptchaConfig(raw: unknown): PlatformCaptchaConfig | null {
  * enabled:false — and never falls through. Both failing = no widget;
  * the server still enforces its gate and says so on submit.
  */
-const CAPTCHA_OFF: PlatformCaptchaConfig = {
+const CAPTCHA_UNAVAILABLE: PlatformCaptchaConfig = {
   enabled: false,
   mode: "off",
   provider: null,
   siteKey: null,
+  unavailable: true,
 };
 /** Failure cooldown + shared in-flight (owner console 2026-12-19):
  *  backend down must not mean two refused captcha-config requests
@@ -438,7 +442,7 @@ export function getPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
     platformCaptchaFailedAt &&
     Date.now() - platformCaptchaFailedAt < PLATFORM_CAPTCHA_FAILURE_COOLDOWN_MS
   )
-    return Promise.resolve(CAPTCHA_OFF);
+    return Promise.resolve(CAPTCHA_UNAVAILABLE);
   platformCaptchaInFlight ??= loadPlatformCaptchaConfig().finally(() => {
     platformCaptchaInFlight = null;
   });
@@ -457,7 +461,7 @@ async function loadPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
   } catch (e) {
     if (e instanceof ApiProblem && e.status === 0) {
       platformCaptchaFailedAt = Date.now();
-      return CAPTCHA_OFF;
+      return CAPTCHA_UNAVAILABLE;
     }
     // Older backend without the platform endpoint — fall through.
   }
@@ -473,7 +477,7 @@ async function loadPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
     // Config unreadable either way.
   }
   platformCaptchaFailedAt = Date.now();
-  return CAPTCHA_OFF;
+  return CAPTCHA_UNAVAILABLE;
 }
 
 /** Adopt a platform sign-in result (login / MFA confirm / setup):
@@ -1098,6 +1102,9 @@ export interface CreatePlatformStaffResult {
   createdAccount: boolean;
   nextSteps: {
     emailVerificationRequired: boolean;
+    /** Queued, not sent/delivered (final-auth review M2 fix cycle).
+     *  Never render this as proof an email "has been sent"; the
+     *  staff next-steps copy stays conditional. */
     verificationEmailSent: boolean;
     mustChangePassword: boolean;
     mfaEnrolled: boolean;

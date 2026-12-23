@@ -51,6 +51,11 @@ vi.mock("@/lib/theme/ThemeToggle", () => ({
 const captchaOff = vi.hoisted(() => () => ({
   useCaptcha: () => ({
     config: { enabled: false, mode: "off" },
+    status: "disabled",
+    required: false,
+    widgetFailed: false,
+    onWidgetFailed: () => undefined,
+    retryWidget: () => undefined,
     showWidget: false,
     token: null,
     require: () => undefined,
@@ -60,6 +65,7 @@ const captchaOff = vi.hoisted(() => () => ({
     resetKey: 0,
   }),
   CaptchaWidget: () => null,
+  captchaNotice: () => null,
 }));
 vi.mock("@/features/auth/captcha", captchaOff);
 
@@ -152,6 +158,9 @@ describe("QR encoding failure", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/QR code could not be shown/i);
     expect(alert).toHaveTextContent(/setup key/i);
+    // Key stays hidden until deliberately revealed.
+    expect(screen.queryByText(/JBSW Y3DP EHPK 3PXP/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show setup key" }));
     expect(screen.getByText(/JBSW Y3DP EHPK 3PXP/)).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: /QR code/i })).not.toBeInTheDocument();
   });
@@ -190,6 +199,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
     const { container } = renderPage("/platform/login?setup=1");
     fillCredentials(container);
     fireEvent.click(screen.getByRole("button", { name: "Start authenticator setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show setup key" }));
     expect(await screen.findByText("JBSW Y3DP EHPK 3PXQ")).toBeInTheDocument();
     expect(screen.queryByText(/AAAA/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
@@ -214,6 +224,7 @@ describe("manual-entry key (manualEntryKey contract)", () => {
       target: { value: "enrollment-token-value" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Start authenticator setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show setup key" }));
     expect(await screen.findByText("JBSW Y3DP EHPK 3PXP")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("JBSWY3DP" + "EHPK3PXP"));

@@ -548,10 +548,18 @@ export function pathNeedsSession(pathname: string): boolean {
 }
 
 /** Platform equivalent: boot silent-refresh is gated to /platform*
- *  paths (including the platform login), so anonymous public pages
- *  never probe the platform cookie. */
+ *  paths, so anonymous public pages never probe the platform cookie.
+ *  The platform LOGIN is an anonymous surface (P2-1): there the probe
+ *  additionally requires the signed-in hint (see isPlatformLoginPath),
+ *  while platform workspace paths probe hint-or-not like /app. */
 export function pathNeedsPlatformSession(pathname: string): boolean {
   return pathname === "/platform" || pathname.startsWith("/platform/");
+}
+
+/** The anonymous platform sign-in surface. Silent restore here is
+ *  hint-gated (P2-1): no hint, no refresh call, no 401 console noise. */
+export function isPlatformLoginPath(pathname: string): boolean {
+  return pathname === "/platform/login" || pathname.startsWith("/platform/login/");
 }
 
 const PUBLIC_MARKETING_PATHS = new Set([

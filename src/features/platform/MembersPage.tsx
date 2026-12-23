@@ -31,7 +31,7 @@ import {
   usePlatformAccess,
 } from "./platformAccess";
 import { UserPicker, userLabel } from "./pickers";
-import type { PlatformUserDto } from "./api";
+import type { CreatePlatformStaffResult, PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 import { isCommonPassword } from "./contract";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
@@ -41,6 +41,26 @@ const MEMBERS_PAGE_SIZE = 100; // matches listPlatformMembers pageSize
 function groupOf(permission: string): string {
   const head = permission.split(".").slice(0, 2).join(".");
   return head || "Other";
+}
+
+/** Next-step lines after staff creation, with truthful verification
+ *  copy owned here (final-auth review M2). The backend's
+ *  `verificationEmailSent` means queued (M2 fix cycle), never
+ *  delivered — so no server wording is rendered verbatim here: the
+ *  verification line is rebuilt from the structured flags and stays
+ *  conditional whatever the flag semantics, while the other server
+ *  messages (password change, MFA, ready) pass through unchanged. */
+function staffNextStepMessages(
+  nextSteps: CreatePlatformStaffResult["nextSteps"],
+): string[] {
+  const rest = nextSteps.messages.filter(
+    (m) => !/verification email/i.test(m),
+  );
+  if (!nextSteps.emailVerificationRequired) return rest;
+  const verification = nextSteps.verificationEmailSent
+    ? "They must verify their email before signing in. A verification link is on its way; if it does not arrive, ask them to use resend-verification on the sign-in page."
+    : "Their email is not verified and the verification email could not be queued just now. Ask them to use resend-verification on the sign-in page.";
+  return [verification, ...rest];
 }
 
 /** Platform access control: staff list + one-step staff creation
@@ -229,7 +249,7 @@ export default function MembersPage() {
         roleIds: [...staffRoleIds],
       }),
     onSuccess: (result) => {
-      setStaffNextSteps(result.nextSteps.messages);
+      setStaffNextSteps(staffNextStepMessages(result.nextSteps));
       setStaffPassword("");
       setStaffEmail("");
       setStaffMobile("");

@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import type { Dict as ApiDict } from "./api";
 import { shortId } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { AlertTriangle } from "lucide-react";
 import { SectionCard, SuccessNote, problemMessage } from "@/components/shared";
+import { InlineAlert } from "@/features/auth/components";
 import { ApiProblem } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 type Dict = ApiDict;
@@ -14,12 +14,7 @@ export function Feedback({ success, error }: { success?: string | null; error?: 
   return (
     <div className="space-y-2">
       {success ? <SuccessNote>{success}</SuccessNote> : null}
-      {error ? (
-        <div className="flex items-start gap-2 rounded-control bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="alert">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span>{error}</span>
-        </div>
-      ) : null}
+      {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
     </div>
   );
 }

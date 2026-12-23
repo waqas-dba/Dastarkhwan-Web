@@ -14,7 +14,9 @@ import {
   getSessionTenantId,
   getTenantSession,
   hasPendingLogout,
+  hasPlatformSessionHint,
   hasSessionHint,
+  isPlatformLoginPath,
   isPublicPath,
   msUntilExpiry,
   msUntilProactiveRefresh,
@@ -131,13 +133,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // from storage. Gating (AUTH-FE-01/03):
     // - Tenant: probe on a path that needs a session (hint may be
     //   missing while the persistent cookie is still valid), or when
-    //   a hint says a cookie may exist on a NON-public path (auth
-    //   pages). Public customer/marketing pages never fire an auth
-    //   request, hint or not (D-03): the probe runs on first arrival
-    //   at a session/auth path instead.
-    // - Platform: probe ONLY on /platform* paths, hint or not, so a
-    //   remembered platform login survives reload/restart while
-    //   public pages never probe the platform cookie.
+    //   a hint says a cookie may exist on a NON-public, non-platform
+    //   path (auth pages). Public customer/marketing pages never fire
+    //   an auth request, hint or not (D-03): the probe runs on first
+    //   arrival at a session/auth path instead. Anonymous auth pages
+    //   with no hint fire ZERO auth calls (P2-1).
+    // - Platform: probe ONLY on /platform* paths. Workspace paths
+    //   probe hint-or-not (like /app); the platform LOGIN is an
+    //   anonymous surface and probes only with the platform hint
+    //   (P2-1), so a remembered login still survives reload/restart
+    //   while an anonymous visit stays silent.
     // - A pending unconfirmed logout is retried instead of refreshing
     //   (inside probeSession), wherever the probe is gated in.
     // Transient boot failure (network/5xx/429) retries with backoff
@@ -152,7 +157,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
       !getTenantSession() &&
       (hasPendingLogout("tenant") ||
         pathNeedsSession(pathname) ||
-        (hasSessionHint() && !isPublicPath(pathname)))
+        (hasSessionHint() &&
+          !isPublicPath(pathname) &&
+          !pathNeedsPlatformSession(pathname)))
     ) {
       probes.push(probeTenantSession());
     }
@@ -160,10 +167,13 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // exactly like the tenant one above: the marker means a platform
     // cookie may still be live after sign-out, and waiting for the
     // next /platform visit would resurrect there. Ordinary platform
-    // probing stays gated to /platform* paths.
+    // probing stays gated to /platform* paths, and on the login
+    // surface additionally to the signed-in hint (P2-1).
     if (
       !getPlatformToken() &&
-      (pathNeedsPlatformSession(pathname) || hasPendingLogout("platform"))
+      (hasPendingLogout("platform") ||
+        (pathNeedsPlatformSession(pathname) &&
+          (!isPlatformLoginPath(pathname) || hasPlatformSessionHint())))
     ) {
       probes.push(probePlatformSession());
     }
@@ -297,7 +307,11 @@ function ServerDownBanner() {
           // must never fire a tenant refresh either. A pending-
           // logout retry is the one exception, owed on any path.
           const pathname = window.location.pathname;
-          if (pathNeedsPlatformSession(pathname) || hasPendingLogout("platform"))
+          if (
+            hasPendingLogout("platform") ||
+            (pathNeedsPlatformSession(pathname) &&
+              (!isPlatformLoginPath(pathname) || hasPlatformSessionHint()))
+          )
             void probePlatformSession({ backoff: false });
           if (
             hasPendingLogout("tenant") ||

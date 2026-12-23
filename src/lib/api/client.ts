@@ -240,10 +240,14 @@ async function refreshAttempt(
     if (isNetworkProblem(problem)) noteNetworkFailure();
     else noteServerReachable();
     const code = problem.code;
-    // Name the refusal in the console (owner live diagnosis 2026-12-15):
-    // a bare 401 does not say whether the cookie was missing, expired
-    // or revoked. No token material is logged.
-    console.warn(`[auth] ${kind} refresh refused: HTTP ${res.status} ${code || "(no code)"}`);
+    // A plain 401 refresh refusal (cookie absent/expired/revoked) is
+    // a designed answer, never console noise (P2-1): anonymous
+    // surfaces no longer probe at all, and a stale hint's one probe
+    // ends the session + clears the hint below, so warning here only
+    // frightens. Non-401 refusals (403 CSRF, 429, 5xx, must-change)
+    // are real anomalies and still warn — no token material logged.
+    if (res.status !== 401)
+      console.warn(`[auth] ${kind} refresh refused: HTTP ${res.status} ${code || "(no code)"}`);
     if (res.status === 409 && code.includes("auth.refresh_concurrent")) {
       return "concurrent";
     }
@@ -395,8 +399,13 @@ export async function refreshPlatformSession(): Promise<boolean> {
 // visitor as signed out; a definitive answer is remembered for the
 // load. A pending (unconfirmed) logout is retried INSTEAD of
 // refreshing, so a reload can never resurrect a signed-out session.
-// Callers gate WHERE this runs: session paths, the login screens and
-// guard misses — never anonymous public pages.
+// Callers gate WHERE this runs (P2-1): anonymous surfaces (tenant
+// login/register/etc, platform login, public pages) probe ONLY with
+// a signed-in hint or a pending-logout marker — no hint means zero
+// auth calls. Deliberate session destinations (guards for /app and
+// /platform workspace, change-password, the Google-return landing
+// whose cookie was just set) probe hint-or-not, so a valid cookie
+// with a cleared hint still restores there.
 // ---------------------------------------------------------------------------
 const probeDefinitive: Record<SessionKind, boolean> = { tenant: false, platform: false };
 // REV-B-07: a session starting (this tab's credential sign-in, or

@@ -34,6 +34,11 @@ vi.mock("@/lib/api/client", () => ({
 const captchaOff = vi.hoisted(() => () => ({
   useCaptcha: () => ({
     config: { enabled: false, mode: "off" },
+    status: "disabled",
+    required: false,
+    widgetFailed: false,
+    onWidgetFailed: () => undefined,
+    retryWidget: () => undefined,
     showWidget: false,
     token: null,
     require: () => undefined,
@@ -43,6 +48,7 @@ const captchaOff = vi.hoisted(() => () => ({
     resetKey: 0,
   }),
   CaptchaWidget: () => null,
+  captchaNotice: () => null,
 }));
 vi.mock("./captcha", captchaOff);
 
@@ -324,7 +330,7 @@ describe("mobile completion", () => {
     } as never);
     renderComplete();
     // Untrusted email: never claim Google confirmed it.
-    expect(await screen.findByText(/creating your account with/)).toBeTruthy();
+    expect(await screen.findByText(/Your Google email/)).toBeTruthy();
     expect(screen.queryByText(/Google confirmed/)).toBeNull();
     fireEvent.change(screen.getByLabelText(/Mobile number/), {
       target: { value: "03001234567" },
