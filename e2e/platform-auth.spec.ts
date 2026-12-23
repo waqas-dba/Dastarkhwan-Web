@@ -97,6 +97,11 @@ test("platform must-change refresh routes to tenant change-password only when a 
   s.platformCookieSession = true;
   s.platformCookieValue = "platform-refresh-1";
   await mockApi(page, s);
+  // A presented refresh cookie means this browser signed in before, so
+  // the signed-in hint a real sign-in leaves is present too (P2-1:
+  // /platform/login probes only with the hint; anonymous no-hint
+  // visits make zero auth calls).
+  await page.addInitScript(() => localStorage.setItem("dk_platform_signed_in", "1"));
   await page.context().addCookies([
     {
       name: "dk_platform_refresh",
