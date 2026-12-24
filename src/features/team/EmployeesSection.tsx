@@ -157,6 +157,13 @@ export function EmployeesSection({
     ? usageQueries[usageBranches.findIndex((b) => b.branchId === effectiveBranchId)]?.data
     : undefined;
   const addBlocked = !!effectiveBranchId && !!filteredUsage && !canAddEmployee(filteredUsage);
+  // Tooltip must name the real block: "limit reached" is wrong when the
+  // shop's current plan version carries no employee limit at all.
+  const addBlockedTitle = !addBlocked
+    ? undefined
+    : employeeUsageState(filteredUsage) === "not-configured"
+      ? "Employees per branch is not included in your shop's current plan"
+      : "The employee limit for this branch has been reached";
   const canAdd = addableBranches.length > 0;
   // Branch tab only, and only for a caller who cannot already reach
   // every employee (branch manager / assignments delegate) — the
@@ -217,7 +224,7 @@ export function EmployeesSection({
               disabled={addBlocked}
               onClick={() => setAddExistingOpen(true)}
               title={
-                addBlocked ? "The employee limit for this branch has been reached" : undefined
+                addBlockedTitle
               }
             >
               <Plus className="h-4 w-4" aria-hidden /> Add existing employee
@@ -229,7 +236,7 @@ export function EmployeesSection({
               disabled={addBlocked}
               onClick={() => setAddOpen(true)}
               title={
-                addBlocked ? "The employee limit for this branch has been reached" : undefined
+                addBlockedTitle
               }
             >
               <Plus className="h-4 w-4" aria-hidden /> Add employee
