@@ -15,6 +15,7 @@ import {
   canAssignRole,
   canOfferAssignmentManagingRoleOnChange,
   employeeActorAccess,
+  employeeLimitNotSetUpMessage,
   employeeUsageState,
   filterAssignableMembers,
   memberLabel,
@@ -268,7 +269,7 @@ export function AddExistingMemberDialog({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
           <span>
             {usageState === "not-configured"
-              ? `Employees are not set up on your plan for ${branchName} yet, so nobody can be added here. Ask the owner about the plan under Plan & bills.`
+              ? employeeLimitNotSetUpMessage(branchName)
               : `Your employee limit for ${branchName} has been reached, so nobody can be added here. Deactivate an employee at this branch, or ask the owner about a plan with more employees.`}
           </span>
         </p>

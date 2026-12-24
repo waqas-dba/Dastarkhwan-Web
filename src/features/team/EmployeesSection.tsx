@@ -35,6 +35,7 @@ import {
   employeeEditPayload,
   employeeStatusLabel,
   employeeStatusTone,
+  employeeLimitNotSetUpMessage,
   employeeUsageState,
   employeeUsageSummary,
   filterEmployees,
@@ -651,8 +652,7 @@ export function EmployeeUsageCard({
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
-                Employees are not set up on your plan for this branch yet, so nobody can be added
-                here. {planLink}
+                {employeeLimitNotSetUpMessage("this branch")} {planLink}
               </span>
             </p>
           ) : null}

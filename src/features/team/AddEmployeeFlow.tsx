@@ -18,6 +18,7 @@ import {
   canAssignRole,
   canOfferAssignmentManagingRoleOnAdd,
   employeeActorAccess,
+  employeeLimitNotSetUpMessage,
   employeeUsageState,
   offerableBranchRoles,
   validateEmployeeDetails,
@@ -283,10 +284,15 @@ export function AddEmployeeDialog({
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
               <span>
-                {usageState === "not-configured"
-                  ? `Employees are not set up on your plan for ${branch.name} yet, so nobody can be added there.`
-                  : `Your employee limit for ${branch.name} has been reached, so nobody can be added there.`}{" "}
-                Choose another branch, or ask the owner about the plan under Plan &amp; bills.
+                {usageState === "not-configured" ? (
+                  employeeLimitNotSetUpMessage(branch.name)
+                ) : (
+                  <>
+                    Your employee limit for {branch.name} has been reached, so nobody can be added
+                    there. Choose another branch, or ask the owner about the plan under Plan &amp;
+                    bills.
+                  </>
+                )}
               </span>
             </div>
           ) : null}

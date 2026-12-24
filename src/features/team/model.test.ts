@@ -16,6 +16,7 @@ import {
   employeeActorAccess,
   employeeEditPayload,
   employeeStatusLabel,
+  employeeLimitNotSetUpMessage,
   employeeUsageState,
   employeeUsageSummary,
   filterAssignableMembers,
@@ -218,6 +219,14 @@ describe("per-branch employee usage states (D-154)", () => {
     expect(employeeUsageState(unset)).toBe("not-configured");
     expect(canAddEmployee(unset)).toBe(false);
     expect(employeeUsageSummary(unset).allowed).toBe("Not set up yet");
+  });
+  it("not-set-up wording names the renewal trap and today's fix, asserts no cause", () => {
+    const msg = employeeLimitNotSetUpMessage("Main Branch");
+    expect(msg).toContain("not included in the plan your shop is on right now");
+    expect(msg).toContain("nobody can be added at Main Branch");
+    expect(msg).toContain("Editing or publishing a plan does not change your shop straight away");
+    expect(msg).toContain("move to new plan terms at renewal");
+    expect(msg).toContain("limit must be set for your shop");
   });
   it("unknown usage does not pre-gate; the server refusal is surfaced", () => {
     expect(employeeUsageState(undefined)).toBe("unknown");

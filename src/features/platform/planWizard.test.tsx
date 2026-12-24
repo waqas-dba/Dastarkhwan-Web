@@ -203,6 +203,43 @@ describe("plan wizard required-feature blocking", () => {
   });
 });
 
+describe("plan wizard draft-vs-existing-shops warning (2026-12-24 employee-limit trap)", () => {
+  const existingPlan = {
+    id: "plan-1", code: "PREMIUM-PLAN-01", name: "Premium Plan 01", description: null,
+    visibility: 0, status: 1, displayOrder: 0, recommended: false,
+    entitlements: [],
+    draftVersion: {
+      id: "ver-2", versionNumber: 2, name: "Premium Plan 01", status: 0,
+      monthlyPrice: 4999, annualPrice: 49990, currency: "PKR", trialDays: 14, gracePeriodDays: 7,
+      entitlements: [
+        { featureKey: "ordering.delivery", booleanValue: true, unlimited: false },
+        { featureKey: "store.max_branches", numericValue: 3, unlimited: false },
+        { featureKey: "store.max_employees_per_branch", numericValue: 5, unlimited: false },
+      ],
+    },
+  };
+
+  it("edit draft: Features step warns existing shops keep current limits until renewal", () => {
+    renderWizard({ mode: { kind: "edit", plan: existingPlan } as never });
+    fireEvent.click(screen.getByRole("button", { name: /Features & limits/ }));
+    expect(screen.getByText(/You are editing a draft/)).toBeTruthy();
+    expect(screen.getByText(/keep their current features and limits/)).toBeTruthy();
+    expect(screen.getByText(/move to these new terms only at renewal/)).toBeTruthy();
+    expect(screen.getByText(/Custom feature overrides for this business/)).toBeTruthy();
+    // Check & save repeats it at the publish decision.
+    fireEvent.click(screen.getByRole("button", { name: /Next: Check/ }));
+    expect(screen.getByText(/keep their current features and limits until renewal/)).toBeTruthy();
+    expect(screen.getByText(/Publishing only changes what new shops buy/)).toBeTruthy();
+  });
+
+  it("create: no existing-shops warning (nobody is on a new plan yet)", () => {
+    renderWizard();
+    goToFeaturesStep();
+    expect(screen.queryByText(/You are editing a draft/)).toBeNull();
+    expect(screen.queryByText(/Custom feature overrides for this business/)).toBeNull();
+  });
+});
+
 describe("feature key picker", () => {
   it("picking a known key fills name and locks the kind; existing keys are disabled", async () => {
     wrap(

@@ -296,6 +296,23 @@ export function employeeUsageSummary(
   };
 }
 
+/** Plain-words reason nobody can be added when the shop's current plan
+ *  version carries no employees-per-branch limit (fail-closed). Names
+ *  the trap honestly: editing/publishing a plan does not move an
+ *  existing shop until renewal, so the fix for today is a limit set
+ *  for this shop (platform custom override), not a plan edit. The
+ *  usage DTO cannot distinguish old-version / plan-without-the-key /
+ *  subscription-not-entitled, so the wording asserts none of them. */
+export function employeeLimitNotSetUpMessage(place: string): string {
+  return (
+    `Employees per branch is not included in the plan your shop is on right now, ` +
+    `so nobody can be added at ${place}. Editing or publishing a plan does not ` +
+    `change your shop straight away — shops move to new plan terms at renewal. ` +
+    `To add employees now, the limit must be set for your shop: ask the owner ` +
+    `to check Plan & bills, or contact Dastarkhwan.`
+  );
+}
+
 export interface EmployeeDetailsInput {
   displayName: string;
   email: string;

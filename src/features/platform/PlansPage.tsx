@@ -314,7 +314,7 @@ export default function PlansPage() {
         <Card title={`Manage: ${selectedPlan.name}`}>
           <p className="mb-3 text-sm text-muted">
             {hasDraft
-              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it the version new shops buy; shops already subscribed move to the new terms at renewal.`
+              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it the version new shops buy; shops already subscribed keep their current features and limits and move to the new terms only at renewal. To change one shop now, set a custom override on that business's Subscription tab.`
               : selectedStatus === "Published" && notYetLive
                 ? `Published, but not live yet — version ${newestPublished?.versionNumber} starts on ${formatDate(newestPublished?.effectiveAtUtc)}. Until then shops cannot buy this version.`
                 : selectedStatus === "Published"
@@ -340,8 +340,8 @@ export default function PlansPage() {
                       setConfirm({
                         title: publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?",
                         body: publishDate
-                          ? "The draft is published but shops cannot buy it until that date. Shops already subscribed pick up the new terms at renewal after it goes live."
-                          : "The draft becomes the live version straight away. Shops already subscribed pick up the new terms at renewal.",
+                          ? "The draft is published but shops cannot buy it until that date. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal after it goes live. To change one shop now, set a custom override on that business's Subscription tab."
+                          : "The draft becomes the live version straight away for new shops. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal — publishing does not change them today. To change one shop now, set a custom override on that business's Subscription tab.",
                         label: publishDate ? "Publish from that date" : "Publish now",
                         run: () => publishMut.mutate(selectedPlan.id),
                       })
@@ -880,6 +880,15 @@ export function PlanWizard({
 
       {step === 2 ? (
         <div>
+          {!isCreate ? (
+            <p className="mb-3 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              You are editing a draft. Shops already on this plan keep their current features and
+              limits — even after you publish, they move to these new terms only at renewal. If a
+              shop needs a new limit today (for example employees per branch), set it under{" "}
+              <strong>Custom feature overrides for this business</strong> on that business&apos;s
+              Subscription tab instead.
+            </p>
+          ) : null}
           <p className="mb-3 text-sm text-muted">
             Switch on what this plan includes. For a limit, type the number — leave it empty if the
             plan does not include it. Only features marked “shown on pricing” appear on the public
@@ -1114,6 +1123,12 @@ export function PlanWizard({
             </span>
             <Switch checked={publishNow} onChange={setPublishNow} label="Publish straight away" />
           </div>
+          {!isCreate ? (
+            <p className="text-sm text-muted">
+              Either way, shops already on this plan keep their current features and limits until
+              renewal. Publishing only changes what new shops buy.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
