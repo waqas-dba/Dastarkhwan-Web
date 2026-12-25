@@ -16,7 +16,7 @@ import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalo
 import { subscriptionApi } from "@/features/subscription/api";
 import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
-import { isPendingReview, money, planPriceForCycle } from "@/features/subscription/model";
+import { isPendingReview, money, planCommissionLine, planPriceForCycle, trialCommissionLine } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
 import { CHANNELS, channelAvailability, planChannelSummary } from "./channels";
 import { searchPlaces } from "@/lib/geocoding";
@@ -2461,7 +2461,9 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
         const created = await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, startTrial);
         if (created.trialAlreadyUsed) {
           setNotice(
-            "Your shop already had its free trial, so there is no trial this time — your shop opens after your payment is checked and confirmed under “Plan & bills”.",
+            planPriceForCycle(chosen, cycle) === 0
+              ? "Your shop already had its free trial, so there is no trial this time. This plan has no plan price, so no payment is due for the plan."
+              : "Your shop already had its free trial, so there is no trial this time — your shop opens after your payment is checked and confirmed under “Plan & bills”.",
           );
         }
       } else if (!isCurrentChoice) {
@@ -2676,12 +2678,21 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                   {plan.description ? (
                     <span className="mt-1 block text-sm text-muted">{plan.description}</span>
                   ) : null}
+                  {planCommissionLine(plan.commissionRatePercent) ? (
+                    <span className="mt-1 block text-sm font-medium">
+                      {planCommissionLine(plan.commissionRatePercent)}
+                    </span>
+                  ) : null}
                   <span className="mt-1 block text-sm font-medium">
                     {trialDays > 0 && current?.trialAlreadyUsed
-                      ? `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
+                      ? price === 0
+                        ? "Your shop already had its free trial, so there is no trial this time. No plan price, so no payment is due for the plan."
+                        : `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
                       : trialDays > 0
-                        ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
-                        : "No free trial — your shop opens after your first payment is confirmed."}
+                        ? `${price === 0 ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, no plan price.` : `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`}${trialCommissionLine(plan.commissionRatePercent) ? ` ${trialCommissionLine(plan.commissionRatePercent)}` : ""}`
+                        : price === 0
+                          ? "No free trial and no plan price, so no payment is due for the plan."
+                          : "No free trial — your shop opens after your first payment is confirmed."}
                   </span>
                   {/* Ways to order, stated plainly on the card
                       (UX-007) — the owner must never first learn a

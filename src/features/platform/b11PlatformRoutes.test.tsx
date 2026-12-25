@@ -209,8 +209,8 @@ describe("platform dues (money to chase)", () => {
     // Mobile cards + desktop table both render (CSS shows one), so
     // row assertions scope to the table.
     const table = within(screen.getByRole("table"));
-    expect(table.getByText(/Renewal bill/)).toBeTruthy();
-    expect(table.getByText(/First bill/)).toBeTruthy();
+    expect(table.getByText(/Plan bill — renewal/)).toBeTruthy();
+    expect(table.getByText(/Plan bill — first/)).toBeTruthy();
     expect(table.getByText("2 days")).toBeTruthy();
     expect(table.getByText("Not yet")).toBeTruthy();
     expect(table.getByText(/500.*paid/)).toBeTruthy();

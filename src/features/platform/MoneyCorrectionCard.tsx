@@ -9,6 +9,7 @@ import { money, paymentMethodLabel, paymentStatusLabel } from "@/features/subscr
 import type { InvoiceDto } from "./api";
 import { invoiceStatusName, isPayableInvoice } from "./contract";
 import { Card, errText } from "./shared";
+import { invoicePurposeLabel, isPlanBillPurpose } from "./dues";
 import {
   correctionKindLabel,
   extendPaidPeriod,
@@ -36,6 +37,14 @@ const ACTION_LABELS: Record<Action, string> = {
  * choose what to fix, pick the invoice/payment, amount or days, and a
  * required reason. History below shows every correction with its
  * before/after facts. No online payment anywhere.
+ *
+ * BILL-09 SoD mirror (§8.2/§10.2): a commission bill can never be
+ * cancelled, by anyone, so it is never offered for void. Giving
+ * credit, cancelling a payment or recording a refund on a commission
+ * bill needs BOTH money keys — without the commission key those
+ * options are disabled and the missing key is named. Unknown/absent
+ * purpose fails closed the same way the backend does. The backend
+ * re-checks all of this; this mirror only stops dead-end offers.
  */
 export default function MoneyCorrectionCard({
   tenantId,
@@ -43,12 +52,15 @@ export default function MoneyCorrectionCard({
   invoices,
   active,
   notify,
+  canCommission = false,
 }: {
   tenantId: string;
   tenantName: string;
   invoices: InvoiceDto[];
   active: boolean;
   notify: (kind: "success" | "error", message: string) => void;
+  /** BILL-09: second key for corrections targeting a commission bill. */
+  canCommission?: boolean;
 }) {
   const qc = useQueryClient();
   const [action, setAction] = useState<Action>("credit");
@@ -88,11 +100,20 @@ export default function MoneyCorrectionCard({
         (appliedCreditByInvoice.get(row.invoiceId) ?? 0) + sign * row.amount,
       );
   }
+  // Commission bills (and unknown-purpose bills, fail-closed) are
+  // never voidable — not offered at all, whoever is asking.
   const unpaidInvoices = invoices.filter(
     (inv) =>
+      isPlanBillPurpose(inv.purpose) &&
       invoiceStatusName(inv.status) !== "Void" &&
       inv.paid <= (appliedCreditByInvoice.get(inv.id) ?? 0),
   );
+  const unvoidableCount = invoices.filter(
+    (inv) =>
+      !isPlanBillPurpose(inv.purpose) &&
+      invoiceStatusName(inv.status) !== "Void" &&
+      inv.paid <= (appliedCreditByInvoice.get(inv.id) ?? 0),
+  ).length;
   const payableInvoices = invoices.filter(isPayableInvoice);
   const paymentRows = payments.data?.items ?? [];
   const voidablePayments = paymentRows.filter((p) =>
@@ -164,24 +185,39 @@ export default function MoneyCorrectionCard({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (valid) setConfirmOpen(true);
+    if (valid && !chosenBlocked) setConfirmOpen(true);
   }
 
   const invoiceOptions = action === "void-invoice" ? unpaidInvoices : payableInvoices;
   const paymentOptions = action === "refund" ? approvedPayments : voidablePayments;
   const chosenInvoice = invoiceOptions.find((inv) => inv.id === invoiceId);
   const chosenPayment = paymentOptions.find((p) => p.id === paymentId);
+  // A payment's bill purpose: its own DTO field, else the invoice it
+  // settled (both are in hand here). Absent both = unknown = closed.
+  const paymentPurpose = (pay: (typeof paymentRows)[number]) =>
+    pay.purpose ?? invoices.find((inv) => inv.id === pay.invoiceId)?.purpose;
+  const needsCommissionKey = (purpose: string | null | undefined) =>
+    !isPlanBillPurpose(purpose) && !canCommission;
+  const chosenBlocked =
+    (action === "credit" && !!chosenInvoice && needsCommissionKey(chosenInvoice.purpose)) ||
+    ((action === "void-payment" || action === "refund") &&
+      !!chosenPayment &&
+      needsCommissionKey(paymentPurpose(chosenPayment)));
+  const blockedOptionsPresent =
+    (action === "credit" && payableInvoices.some((inv) => needsCommissionKey(inv.purpose))) ||
+    ((action === "void-payment" || action === "refund") &&
+      paymentOptions.some((pay) => needsCommissionKey(paymentPurpose(pay))));
   const confirmBody = (() => {
     const why = reason.trim() ? ` Reason: "${reason.trim()}".` : "";
     switch (action) {
       case "void-invoice":
-        return `Cancel invoice ${chosenInvoice?.number ?? ""} (${chosenInvoice ? money(chosenInvoice.total, chosenInvoice.currency) : ""}) for ${tenantName}? Any credit applied returns to their balance; waiting payments are rejected.${why}`;
+        return `Cancel invoice ${chosenInvoice?.number ?? ""} (${invoicePurposeLabel(chosenInvoice?.purpose) ?? "purpose not shown"}, ${chosenInvoice ? money(chosenInvoice.total, chosenInvoice.currency) : ""}) for ${tenantName}? Any credit applied returns to their balance; waiting payments are rejected.${why}`;
       case "credit":
-        return `Apply ${chosenInvoice ? money(amountNum, chosenInvoice.currency) : amountNum} credit to invoice ${chosenInvoice?.number ?? ""} for ${tenantName}?${why}`;
+        return `Apply ${chosenInvoice ? money(amountNum, chosenInvoice.currency) : amountNum} credit to invoice ${chosenInvoice?.number ?? ""} (${invoicePurposeLabel(chosenInvoice?.purpose) ?? "purpose not shown"}) for ${tenantName}? This settles a bill already issued — it is not a commission correction on the next bill.${why}`;
       case "void-payment":
-        return `Cancel payment of ${chosenPayment ? money(chosenPayment.amount, chosenPayment.currency) : ""} (${chosenPayment ? paymentMethodLabel(chosenPayment.method) : ""}) for ${tenantName}? An approved payment's amount is removed from the bill.${why}`;
+        return `Cancel payment of ${chosenPayment ? money(chosenPayment.amount, chosenPayment.currency) : ""} (${chosenPayment ? paymentMethodLabel(chosenPayment.method) : ""}, ${chosenPayment ? (invoicePurposeLabel(paymentPurpose(chosenPayment)) ?? "purpose not shown") : ""}) for ${tenantName}? An approved payment's amount is removed from the bill.${why}`;
       case "refund":
-        return `Record a refund of ${chosenPayment ? money(amountNum, chosenPayment.currency) : amountNum} for ${tenantName}? Extra held as credit is handed back first; the bill reopens only after that.${why}`;
+        return `Record a refund of ${chosenPayment ? money(amountNum, chosenPayment.currency) : amountNum} (${chosenPayment ? (invoicePurposeLabel(paymentPurpose(chosenPayment)) ?? "purpose not shown") : ""}) for ${tenantName}? Extra held as credit is handed back first; the bill reopens only after that.${why}`;
       case "extend":
         return `Extend ${tenantName}'s current paid period by ${daysNum} day(s)?${why}`;
     }
@@ -193,6 +229,9 @@ export default function MoneyCorrectionCard({
         For wrong amounts, wrong periods and duplicate proofs. Every fix needs a reason and is
         kept in the history below with before/after facts. Part payments and overpayments can
         also be verified or recorded as cash — the extra is held as credit, used on the next bill automatically or handed back, never lost.
+        Credit here settles a bill that has already been issued; a commission correction (on
+        the Commission card) changes the next commission bill before it is made. Never use both
+        for the same mistake, or the shop is credited twice.
       </p>
       <form onSubmit={submit} className="space-y-3">
         <Field label="What needs fixing?" htmlFor="mc-action">
@@ -215,8 +254,8 @@ export default function MoneyCorrectionCard({
             htmlFor="mc-invoice"
             helper={
               action === "void-invoice"
-                ? "Only invoices with no real money recorded can be cancelled (credit used on it returns to the balance). A waiting payment on it is rejected with your reason."
-                : "Credit settles like a payment, clearly labelled. It cannot be more than the amount still owed."
+                ? "Only plan bills with no real money recorded can be cancelled (credit used on it returns to the balance). A waiting payment on it is rejected with your reason. A commission bill can never be cancelled, by anyone — correct it with a commission correction, credit, or a recorded refund instead, so commission bills are not listed here."
+                : "Credit settles a bill already issued, like a payment, clearly labelled. It cannot be more than the amount still owed. It is not the same as a commission correction, which changes the next commission bill before it is made — do not use both for the same mistake."
             }
           >
             <Select
@@ -228,9 +267,17 @@ export default function MoneyCorrectionCard({
             >
               <option value="">Choose an invoice…</option>
               {invoiceOptions.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.number} — {money(inv.outstanding, inv.currency)} still owed of{" "}
+                <option
+                  key={inv.id}
+                  value={inv.id}
+                  disabled={action === "credit" && needsCommissionKey(inv.purpose)}
+                >
+                  {inv.number} — {invoicePurposeLabel(inv.purpose) ?? "Purpose not shown"} —{" "}
+                  {money(inv.outstanding, inv.currency)} still owed of{" "}
                   {money(inv.total, inv.currency)}
+                  {action === "credit" && needsCommissionKey(inv.purpose)
+                    ? " (needs the commission permission)"
+                    : ""}
                 </option>
               ))}
             </Select>
@@ -255,14 +302,34 @@ export default function MoneyCorrectionCard({
             >
               <option value="">Choose a payment…</option>
               {paymentOptions.map((p) => (
-                <option key={p.id} value={p.id}>
+                <option key={p.id} value={p.id} disabled={needsCommissionKey(paymentPurpose(p))}>
                   {money(p.amount, p.currency)} · {paymentMethodLabel(p.method)} ·{" "}
                   {paymentStatusLabel(p.status)}
-                  {p.invoiceNumber ? ` · invoice ${p.invoiceNumber}` : ""}
+                  {p.invoiceNumber ? ` · invoice ${p.invoiceNumber}` : ""} ·{" "}
+                  {invoicePurposeLabel(paymentPurpose(p)) ?? "Purpose not shown"}
+                  {needsCommissionKey(paymentPurpose(p))
+                    ? " (needs the commission permission)"
+                    : ""}
                 </option>
               ))}
             </Select>
           </Field>
+        ) : null}
+        {action === "void-invoice" && unvoidableCount > 0 ? (
+          <p className="text-sm text-muted" role="note">
+            {unvoidableCount} bill(s) are not listed: a commission bill cannot be cancelled by
+            anyone, and a bill whose purpose was not shown is treated the same safe way. Correct
+            it with a commission correction, credit, or a recorded refund instead.
+          </p>
+        ) : null}
+        {blockedOptionsPresent ? (
+          <p className="text-sm text-muted" role="note">
+            Options marked “needs the commission permission” target a commission bill (or a bill
+            whose purpose was not shown). That act
+            needs both money permissions, and your role is missing the commission permission
+            (platform.commission.manage) — ask a platform admin who holds it, or have the role
+            given that permission.
+          </p>
         ) : null}
         {needsAmount ? (
           <Field label="Amount" htmlFor="mc-amount">
@@ -310,7 +377,7 @@ export default function MoneyCorrectionCard({
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <Button type="submit" disabled={!valid || mut.isPending} className="min-h-touch lg:min-h-[38px]">
+        <Button type="submit" disabled={!valid || chosenBlocked || mut.isPending} className="min-h-touch lg:min-h-[38px]">
           {mut.isPending ? "Saving…" : ACTION_LABELS[action]}
         </Button>
       </form>

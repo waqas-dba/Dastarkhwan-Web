@@ -46,6 +46,8 @@ const state = vi.hoisted(() => ({
   instructionsError: null as Error | null,
   alerts: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   history: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
+  commissionSummary: null as Record<string, unknown> | null,
+  commissionStatements: [] as Record<string, unknown>[],
   calls: [] as { path: string; method: string; body?: unknown }[],
 }));
 
@@ -64,10 +66,21 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/subscription/plans") && method === "GET")
       return { items: state.plans, totalCount: state.plans.length, page: 1, pageSize: 50 };
     if (path === "/subscription/plans" && method === "POST") {
+      // Derive the created episode from the chosen plan (mock API):
+      // trial only when asked and offered; an Rs 0 plan starts
+      // active; anything else waits for payment confirmation.
+      const body = opts?.body as { planVersionId?: string; startTrial?: boolean } | undefined;
+      const plan = (state.plans as Record<string, unknown>[]).find(
+        (p) => p.publishedVersionId === body?.planVersionId,
+      ) ?? { id: "plan-growth", publishedVersionId: "ver-growth", name: "Growth", monthlyPrice: 2999, trialDays: 14 };
+      const trialing = Boolean(body?.startTrial && plan.trialDays);
       state.current = {
-        id: "sub1", planId: "plan-growth", planVersionId: "ver-growth", planName: "Growth",
-        planVersion: 1, status: "Trialing", billingCycle: 0, agreedPrice: 2999, currency: "PKR",
-        startsAtUtc: new Date().toISOString(), trialEndsAtUtc: iso(14), graceExtensionDays: 0,
+        id: "sub1", planId: plan.id, planVersionId: plan.publishedVersionId, planName: plan.name,
+        planVersion: 1,
+        status: trialing ? "Trialing" : plan.monthlyPrice === 0 ? "Active" : "Pending",
+        billingCycle: 0, agreedPrice: plan.monthlyPrice ?? 0, currency: "PKR",
+        startsAtUtc: new Date().toISOString(),
+        trialEndsAtUtc: trialing ? iso(14) : null, graceExtensionDays: 0,
         entitlements: [],
       };
       return state.current;
@@ -101,6 +114,18 @@ vi.mock("@/lib/api/client", () => ({
     if (path.includes("/alerts/") && path.endsWith("/read")) return {};
     if (path.startsWith("/subscription/history")) return paged(state.history);
     if (path.startsWith("/subscription/audit")) return page([]);
+    if (path === "/subscription/commission/summary")
+      return state.commissionSummary ?? {
+        currency: "PKR", enablementMode: "None", effectiveRatePercent: null,
+        effectiveRateSource: "Missing", currentPeriod: null, accruedUnbilled: 0,
+        outstandingCommission: 0, outstandingSubscription: 0, commissionCreditBalance: 0,
+        overpaymentCreditBalance: 0, openExceptionCount: 0, nextStatementAtUtc: null,
+        paused: false,
+      };
+    if (path.startsWith("/subscription/commission/statements?")) return page(state.commissionStatements);
+    if (path.startsWith("/subscription/commission/statements/"))
+      return { statement: state.commissionStatements[0], branchBands: [], adjustments: [] };
+    if (path.startsWith("/subscription/commission/accruals")) return page([]);
     if (path === "/subscription/plan-change" && method === "DELETE") {
       if (state.current) {
         state.current = { ...state.current, pendingPlanChangeStatus: null, pendingPlanName: null };
@@ -128,7 +153,7 @@ function activeSub(over: Record<string, unknown> = {}) {
 }
 
 /** P1 real tabs: status/next-action first, one job per tab. */
-async function openTab(name: string) {
+async function openTab(name: string | RegExp) {
   fireEvent.click(await screen.findByRole("tab", { name }));
 }
 
@@ -160,6 +185,8 @@ beforeEach(() => {
   state.instructionsError = null;
   state.alerts = page([]);
   state.history = page([]);
+  state.commissionSummary = null;
+  state.commissionStatements = [];
   state.calls = [];
 });
 
@@ -542,5 +569,290 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     await openTab("My plan");
     expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
+  });
+});
+
+describe("commission tab permission gating (BILL-10, mock API)", () => {
+  it("subscription.view holder gets a Commission tab", async () => {
+    state.current = activeSub();
+    renderPage();
+    expect(await screen.findByRole("tab", { name: "Commission" })).toBeInTheDocument();
+  });
+
+  it("branch manager (no subscription.view) gets no commission surface at all", async () => {
+    state.permissions = ["orders.view", "orders.update", "kitchen.view"];
+    state.current = activeSub();
+    renderPage();
+    expect(await screen.findByText(/Plan & bills is not part of your job/)).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument();
+    expect(state.calls.some((c) => c.path.includes("/commission/"))).toBe(false);
+  });
+});
+
+describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)", () => {
+  const zeroPlan = (name: string, commissionRatePercent: number | null, trialDays = 0) => ({
+    id: `plan-${name}`, code: name.toUpperCase(), name, description: "For small shops",
+    monthlyPrice: 0, annualPrice: 0, currency: "PKR", trialDays,
+    recommended: false, publishedVersionId: `ver-${name}`, entitlements: [],
+    commissionRatePercent,
+  });
+
+  it("price 0 + commission rate: card, confirm and result all disclose commission", async () => {
+    state.plans = [zeroPlan("ZeroPrice", 3)];
+    renderPage();
+    const card = await screen.findByLabelText("ZeroPrice plan");
+    expect(within(card).getByText(/Commission: 3% of each completed order \(Rs 30 on a Rs 1,000 order\)/)).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        "No plan price — you pay commission on completed orders instead, unless Dastarkhwan sets a special rate for your shop or a branch.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/does not cost anything|nothing to pay/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroPrice" }));
+    expect(
+      await screen.findByText(/ZeroPrice has no plan price\. Commission: 3% of each completed order \(Rs 30 on a Rs 1,000 order\)/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    expect(
+      await screen.findByText(/Your ZeroPrice plan is active\. Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
+  });
+
+  it("price 0 + explicit 0% rate: scoped no-plan-price / no-commission wording", async () => {
+    state.plans = [zeroPlan("TrulyFree", 0)];
+    renderPage();
+    const card = await screen.findByLabelText("TrulyFree plan");
+    expect(
+      within(card).getByText(
+        "No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("No plan price.")).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Choose TrulyFree" }));
+    expect(
+      await screen.findByText(
+        "TrulyFree has no plan price. No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    expect(
+      await screen.findByText(
+        /Your TrulyFree plan is active\. No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("price 0 + no rate set: no commission line and no absolute promise (D8)", async () => {
+    state.plans = [zeroPlan("NullRate", null)];
+    renderPage();
+    const card = await screen.findByLabelText("NullRate plan");
+    expect(within(card).getByText("No plan price.")).toBeInTheDocument();
+    expect(within(card).queryByText(/Commission:/)).not.toBeInTheDocument();
+    expect(within(card).queryByText(/No commission/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Choose NullRate" }));
+    expect(await screen.findByText("NullRate has no plan price.")).toBeInTheDocument();
+    expect(screen.queryByText(/nothing to pay|does not cost anything/i)).not.toBeInTheDocument();
+  });
+
+  it("change dialog to an Rs 0 commission plan discloses the rate, never '(free)'", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], zeroPlan("ZeroPrice", 3)];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to ZeroPrice" }));
+    expect(
+      await screen.findByText(/your plan is ZeroPrice \(no plan price\)\. Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/\(free\)/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
+    expect(
+      await screen.findByText(/Plan change saved\. ZeroPrice will start .*Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("trial commission disclosure + paid-plan commission line (BILL-12 P2, mock API)", () => {
+  const trialSentence =
+    /Commission is still counted on completed orders during the free trial and billed later — you do not pay it now\./;
+  const plan = (
+    name: string,
+    monthlyPrice: number,
+    commissionRatePercent: number | null,
+    trialDays = 14,
+  ) => ({
+    id: `plan-${name}`, code: name.toUpperCase(), name, description: "For small shops",
+    monthlyPrice, annualPrice: monthlyPrice * 10, currency: "PKR", trialDays,
+    recommended: false, publishedVersionId: `ver-${name}`, entitlements: [],
+    commissionRatePercent,
+  });
+
+  it("Rs 0 + trial + rate: card and confirm state commission counts during trial, never payment due first", async () => {
+    state.plans = [plan("ZeroTrial", 0, 3)];
+    renderPage();
+    const card = await screen.findByLabelText("ZeroTrial plan");
+    // Unticked trial box: still no "payment is due first" on an Rs 0 plan.
+    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
+    expect(within(card).queryByText(/payment is due first/)).not.toBeInTheDocument();
+    expect(within(card).getByText(/no plan price either way/)).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
+    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroTrial" }));
+    expect(await screen.findByText(/free trial for 14 days, and no plan price after that either\. Commission: 3%/)).toBeInTheDocument();
+    expect(screen.getAllByText(trialSentence).length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    expect(
+      await screen.findByText(/Your free trial of ZeroTrial has started.*Commission is still counted on completed orders during the free trial/),
+    ).toBeInTheDocument();
+  });
+
+  it("Rs 0 + trial already used: card never says payment is due first", async () => {
+    state.plans = [plan("ZeroUsed", 0, 3)];
+    state.history = page([
+      {
+        id: "sub-old", planId: "plan-old", planName: "Starter", status: "Expired",
+        billingCycle: 0, agreedPrice: 1500, currency: "PKR",
+        startsAtUtc: iso(-60), currentPeriodEndsAtUtc: iso(-30),
+        graceExtensionDays: 0, entitlements: [], trialAlreadyUsed: true,
+      },
+    ]);
+    renderPage();
+    const card = await screen.findByLabelText("ZeroUsed plan");
+    expect(
+      await within(card).findByText(/Your shop already had its free trial\. No plan price — you pay commission/),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText(/payment is due first/)).not.toBeInTheDocument();
+    // No trial is on offer, so no trial-accrual sentence either.
+    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
+  });
+
+  it("explicit 0% + trial: hedged no-commission line, no trial-accrual warning", async () => {
+    state.plans = [plan("ZeroFree", 0, 0)];
+    renderPage();
+    const card = await screen.findByLabelText("ZeroFree plan");
+    expect(
+      within(card).getByText(
+        "No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
+    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroFree" }));
+    expect(await screen.findByText(/free trial for 14 days/)).toBeInTheDocument();
+    expect(screen.queryByText(trialSentence)).not.toBeInTheDocument();
+  });
+
+  it("paid plan + rate: confirm and result disclose commission and trial accrual", async () => {
+    state.plans = [plan("PaidRate", 1500, 3)];
+    renderPage();
+    const card = await screen.findByLabelText("PaidRate plan");
+    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
+    fireEvent.click(within(card).getByRole("button", { name: "Choose PaidRate" }));
+    expect(
+      await screen.findByText(/Free for 14 days\. Then .* every month.*Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(trialSentence).length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    expect(
+      await screen.findByText(/Your free trial of PaidRate has started.*Commission: 3%.*Commission is still counted on completed orders during the free trial/),
+    ).toBeInTheDocument();
+  });
+
+  it("paid plan + no rate set: confirm shows no commission line and no trial sentence (D8)", async () => {
+    state.plans = [plan("PaidNull", 1500, null)];
+    renderPage();
+    const card = await screen.findByLabelText("PaidNull plan");
+    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Choose PaidNull" }));
+    expect(await screen.findByText(/No trial\. Bill:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Commission:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No commission/)).not.toBeInTheDocument();
+    expect(screen.queryByText(trialSentence)).not.toBeInTheDocument();
+  });
+
+  it("change to a paid plan + rate: dialog and result disclose commission", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], plan("PaidRate", 1500, 3, 0)];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to PaidRate" }));
+    expect(
+      await screen.findByText(/your plan is PaidRate \(.* every month\)\. No charge today\. Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
+    expect(
+      await screen.findByText(/Plan change saved\. PaidRate will start .*no charge today\. Commission: 3% of each completed order/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("pay tab purpose wording + stale selection (BILL-10 fix, mock API)", () => {
+  const bill = (over: Record<string, unknown>) => ({
+    id: "inv-plan", number: "P-9", issuedAtUtc: iso(-2), dueAtUtc: iso(12),
+    periodStartUtc: iso(-2), periodEndUtc: iso(28), currency: "PKR",
+    subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued",
+    purpose: "Renewal", lines: [], ...over,
+  });
+
+  it("commission bill selected: commission wording, not plan activation", async () => {
+    state.current = activeSub();
+    state.invoices = page([
+      bill({}),
+      bill({ id: "inv-comm", number: "C-100", subtotal: 900, total: 900, outstanding: 900, purpose: "Commission" }),
+    ]);
+    renderPage();
+    await openTab(/Pay a bill/);
+    expect(await screen.findByText(/your plan is not active until we confirm/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Which bill?"), { target: { value: "inv-comm" } });
+    expect(
+      await screen.findByText(/this commission bill still shows as unpaid until we confirm/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/your plan is not active until we confirm/)).not.toBeInTheDocument();
+  });
+
+  it("paying a commission bill missing from the loaded list clears the stale selection", async () => {
+    state.current = activeSub();
+    state.invoices = page([bill({})]);
+    state.commissionSummary = {
+      currency: "PKR", enablementMode: "Live", effectiveRatePercent: 3,
+      effectiveRateSource: "Plan", currentPeriod: null, accruedUnbilled: 0,
+      outstandingCommission: 900, outstandingSubscription: 2999,
+      commissionCreditBalance: 0, overpaymentCreditBalance: 0,
+      openExceptionCount: 0, nextStatementAtUtc: null, paused: false,
+    };
+    state.commissionStatements = [{
+      id: "st1", kind: "Canonical", periodStartUtc: iso(-40), periodEndUtc: iso(-10),
+      currency: "PKR", grossCommission: 900, reversalTotal: 0, manualAdjustmentNet: 0,
+      preCreditNet: 900, commissionCreditApplied: 0, overpaymentCreditApplied: 0,
+      creditEarned: 0, amountDueAtIssue: 900, accrualCount: 30, adjustmentCount: 0,
+      openExceptionCountAtIssue: 0, issuedAtUtc: iso(-10), invoiceId: "inv-comm-missing",
+      invoiceNumber: "C-100", dueAtUtc: iso(5), invoiceTotal: 900, invoicePaid: 0,
+      outstanding: 900, issuanceState: "Issued",
+    }];
+    renderPage();
+    // Select the plan bill first, so a stale selection exists.
+    await openTab(/Pay a bill/);
+    fireEvent.change(await screen.findByLabelText("Which bill?"), { target: { value: "inv-plan" } });
+    expect(screen.getByLabelText("Which bill?")).toHaveValue("inv-plan");
+
+    await openTab("Commission");
+    // Parent wiring: loaded payments/invoices = ready, so the honest
+    // empty history may show.
+    expect(await screen.findByText(/No commission payments yet/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "See details and orders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pay this commission bill" }));
+
+    // The named bill is not in the loaded invoices: selection and
+    // amount are cleared, not left on the earlier plan bill.
+    expect(await screen.findByLabelText("Which bill?")).toHaveValue("");
+    expect(screen.getByLabelText(/Amount you paid/)).toHaveValue("");
   });
 });

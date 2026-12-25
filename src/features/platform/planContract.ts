@@ -63,6 +63,10 @@ export interface PlanVersionDto {
   gracePeriodDays: number;
   effectiveAtUtc?: string | null;
   entitlements: EntitlementInput[];
+  /** BILL-03: this version's commission percent; null = plan sets no
+   *  rate (standard rate applies), 0 = explicit free-commission plan.
+   *  Absent on older payloads — absence must round-trip as absence. */
+  commissionRatePercent?: number | null;
   [key: string]: unknown;
 }
 
@@ -86,6 +90,9 @@ export interface PlanDto {
   draftVersion?: PlanVersionDto | null;
   /** When the published version goes live (Lane D); future = not buyable yet. */
   publishedVersionEffectiveAtUtc?: string | null;
+  /** BILL-03: projected version's commission percent (same version as
+   *  price); null/absent = plan sets no rate. */
+  commissionRatePercent?: number | null;
   [key: string]: unknown;
 }
 
@@ -196,6 +203,13 @@ export interface PlanForm {
   currency: string;
   trialDays: string;
   gracePeriodDays: string;
+  /** Commission percent as typed: "" = plan sets no rate (standard rate
+   *  applies), "0" = free on purpose. BILL-09. */
+  commissionRatePercent: string;
+  /** True when the draft DTO actually carried the field. When false
+   *  (older payload), update-draft must OMIT the field so the stored
+   *  rate is kept and the SoD gate is not tripped (absent ≠ null). */
+  commissionRateKnown: boolean;
   choices: Record<string, EntitlementChoice>;
 }
 
@@ -211,6 +225,8 @@ export const emptyPlanForm = (): PlanForm => ({
   currency: "PKR",
   trialDays: "14",
   gracePeriodDays: "7",
+  commissionRatePercent: "",
+  commissionRateKnown: true,
   choices: {},
 });
 
@@ -256,6 +272,15 @@ export function validatePlanPricing(form: PlanForm): PlanFormErrors {
   errors.annualPrice = moneyError(form.annualPrice, "Yearly price");
   if (!/^[A-Za-z]{3}$/.test(form.currency.trim()))
     errors.currency = "Currency must be a three-letter code, for example PKR.";
+  const commission = form.commissionRatePercent.trim();
+  if (commission) {
+    if (!/^\d+(\.\d+)?$/.test(commission))
+      errors.commissionRatePercent = "Type the percent itself, for example 3 for 3%. Leave empty if this plan sets no rate.";
+    else if ((commission.split(".")[1]?.length ?? 0) > 4)
+      errors.commissionRatePercent = "At most 4 decimal places, for example 2.5.";
+    else if (Number(commission) > 100)
+      errors.commissionRatePercent = "Commission cannot be more than 100%.";
+  }
   errors.trialDays = daysError(form.trialDays, "Free trial days", 365);
   errors.gracePeriodDays = daysError(form.gracePeriodDays, "Grace days", 90);
   for (const k of Object.keys(errors) as (keyof PlanFormErrors)[])
@@ -434,11 +459,28 @@ function sharedBody(form: PlanForm, features: FeatureDto[]) {
 export function createPlanBody(form: PlanForm, features: FeatureDto[]) {
   // No code: the server generates it from the name at save (collisions
   // suffix automatically). form.code is display-only for existing plans.
-  return sharedBody(form, features);
+  // Commission: empty = null (plan sets no rate); a typed value — 0
+  // included — is sent as-is. Writing a non-null rate needs the
+  // commission permission server-side (draft-base SoD, BILL-02 §3.4).
+  const commission = form.commissionRatePercent.trim();
+  return {
+    ...sharedBody(form, features),
+    commissionRatePercent: commission ? Number(commission) : null,
+  };
 }
 
 export function updateDraftBody(form: PlanForm, features: FeatureDto[]) {
-  return sharedBody(form, features);
+  // Absent-vs-null (BILL-03): when the draft payload never carried the
+  // field, omit it entirely — the backend keeps the stored rate and a
+  // subscriptions-only save cannot half-fail. When known, always send
+  // the round-tripped value (null = cleared/inherit) so an unchanged
+  // rate resubmits exactly and only a real change needs both keys.
+  if (!form.commissionRateKnown) return sharedBody(form, features);
+  const commission = form.commissionRatePercent.trim();
+  return {
+    ...sharedBody(form, features),
+    commissionRatePercent: commission ? Number(commission) : null,
+  };
 }
 
 /** Prefill the form from a plan + its draft version (edit-draft flow). */
@@ -457,6 +499,12 @@ export function formFromPlan(plan: PlanDto): PlanForm {
     trialDays: draft ? String(draft.trialDays) : plan.trialDays != null ? String(plan.trialDays) : "14",
     gracePeriodDays:
       draft ? String(draft.gracePeriodDays) : plan.gracePeriodDays != null ? String(plan.gracePeriodDays) : "7",
+    // The DRAFT value is the SoD comparison base — never the published
+    // projection. No draft (or a payload without the field) = unknown:
+    // the field stays empty and update-draft omits it (see above).
+    commissionRatePercent:
+      draft && draft.commissionRatePercent != null ? String(draft.commissionRatePercent) : "",
+    commissionRateKnown: !!draft && "commissionRatePercent" in draft,
     choices: entitlementsToChoices(draft?.entitlements ?? plan.entitlements ?? []),
   };
 }

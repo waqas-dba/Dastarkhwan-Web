@@ -48,3 +48,33 @@ export function formatPlanMoney(amount: number, currency: string | null | undefi
     return `${code} ${amount}`;
   }
 }
+
+/**
+ * Public plan commission line (D8, BILL-10). Deliberately duplicated
+ * from subscription/model.ts planCommissionLine: importing that
+ * module here would add chunk names to the entry dep map and break
+ * the entry bundle budget. A vitest pins both wordings identical.
+ * Null/absent = no line (never promise "no commission" when a
+ * standard/special rate may govern a shop); explicit 0 = free.
+ */
+export function planCommissionLine(rate: number | null | undefined): string | null {
+  if (rate == null || !Number.isFinite(rate) || rate < 0) return null;
+  if (rate === 0)
+    return "No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.";
+  const example = Math.round(rate * 10 * 100) / 100;
+  const exampleText = `Rs ${example.toLocaleString("en-PK", {
+    minimumFractionDigits: Number.isInteger(example) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+  const rateText = `${Number(rate.toFixed(4)).toString()}%`;
+  return `Commission: ${rateText} of each completed order (${exampleText} on a Rs 1,000 order). Your shop's rate can differ if Dastarkhwan sets a special rate for your shop or a branch.`;
+}
+
+/** Trial disclosure (D3), duplicated from subscription/model.ts
+ *  trialCommissionLine for the same bundle reason; a test pins the
+ *  two wordings identical. Null/0 = no sentence. */
+export function trialCommissionLine(rate: number | null | undefined): string | null {
+  return rate != null && Number.isFinite(rate) && rate > 0
+    ? "Commission is still counted on completed orders during the free trial and billed later — you do not pay it now."
+    : null;
+}

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
 import type { PlanDto } from "./api";
 import { entitlementView, type Entitlement } from "./entitlements";
-import { money, planPriceForCycle } from "./model";
+import { money, planCommissionLine, planPriceForCycle } from "./model";
 
 /**
  * Plan card for Plan & bills choose/change (G9), following the onboarding
@@ -130,6 +130,9 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
           ) : null}
         </p>
       )}
+      {planCommissionLine(plan.commissionRatePercent) ? (
+        <p className="mt-1 text-sm font-medium">{planCommissionLine(plan.commissionRatePercent)}</p>
+      ) : null}
       {note ? <p className="mt-1 text-sm font-medium">{note}</p> : null}
       <details className="mt-2">
         <summary className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-sm font-semibold text-brand">

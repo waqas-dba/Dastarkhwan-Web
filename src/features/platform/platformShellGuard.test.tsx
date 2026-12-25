@@ -25,13 +25,14 @@ vi.mock("@/lib/api/client", () => ({
 vi.mock("./api", () => ({
   countDues: vi.fn(async () => 0),
   countPendingPayments: vi.fn(async () => 0),
+  getCommissionQueueCounts: vi.fn(async () => ({ openExceptions: 0, pendingFinalStatements: 0 })),
   getPlatformMe: vi.fn(async () => ({ email: "a@b.c", displayName: "A" })),
   platformLogout: vi.fn(async () => true),
   updatePlatformProfile: vi.fn(async () => undefined),
 }));
 
 vi.mock("./platformAccess", () => ({
-  P: { subscriptionsManage: "subscriptions.manage" },
+  P: { subscriptionsManage: "subscriptions.manage", commissionManage: "commission.manage" },
   firstAllowedPath: () => "/platform",
   platformRouteAllowed: () => true,
   usePlatformAccess: () => ({

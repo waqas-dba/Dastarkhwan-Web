@@ -127,7 +127,15 @@ export interface InvoiceDto {
   paid: number;
   outstanding: number;
   status: number | string;
-  lines: { description: string; quantity: number; unitPrice: number; amount: number }[];
+  lines: {
+    description: string; quantity: number; unitPrice: number; amount: number;
+    /** BILL-07: Subscription | Commission; statement link on commission lines. */
+    lineKind?: string;
+    commissionStatementId?: string | null;
+  }[];
+  /** BILL-07: Initial | Renewal | PlanChange | Commission. Null/absent
+   *  only on older payloads — render no purpose label then, never guess. */
+  purpose?: string | null;
 }
 
 /** ManualPaymentDto — proofUrl/remarks exist for the review screen (P-8). */
@@ -155,6 +163,8 @@ export interface PaymentDto {
   invoiceTotal?: number | null;
   invoiceOutstanding?: number | null;
   nextStep?: string | null;
+  /** BILL-07: the invoice's purpose (Commission = commission bill). */
+  purpose?: string | null;
 }
 
 /** DuePaymentDto — tenantName server-composed (D-146C). */
@@ -873,6 +883,50 @@ export async function countPendingPayments(): Promise<number> {
   return page.totalCount;
 }
 
+/** BILL-11 commission queue counts: the ONLY source for platform
+ *  commission queue numbers (open exceptions incl. shadow, final
+ *  bills waiting). Overview/attention are subscriptions-key-only and
+ *  their commission fields read 0 for a subscriptions-only caller, so
+ *  no badge/card may take commission counts from them. This endpoint
+ *  reads open with EITHER money key; neither key must not call it.
+ *  Lives here beside the other count legs so Overview/Shell do not
+ *  pull the commission chunk. Query key everywhere:
+ *  ["platform", "commission", "queue-counts"] — under the commission
+ *  prefix, so existing commission invalidations refresh it. */
+export interface CommissionQueueCounts {
+  /** Live counts. */
+  openExceptions: number;
+  pendingFinalStatements: number;
+  /** Health snapshot from the last reconciliation scan (about daily),
+   *  not live. reconciliationScannedAtUtc null = no scan yet in this
+   *  process = unknown, never proven zero. reconciliationIssues is a
+   *  lower-bound count. Ages are hours, may be fractional. */
+  openExceptionsOver24h: number;
+  oldestOpenExceptionAgeHours: number | null;
+  waitingRefunds: number;
+  oldestWaitingRefundAgeHours: number | null;
+  reconciliationIssues: number;
+  sweepFailures: number;
+  /** Count of shops (tenants) whose commission-bill making is late. */
+  statementGenerationStale: number;
+  oldestUnstatementedAccrualAgeHours: number | null;
+  reconciliationScannedAtUtc: string | null;
+  /** Partial-scan flags (additive, may be absent on an older BE):
+   *  true = the scan could not cover everything, so counts are a
+   *  lower bound and an all-zero scan is not "no problems found".
+   *  missingOrdersDeferred = orders still being counted (not an
+   *  error). Absent = unknown, rendered without completeness claims. */
+  reconciliationScanTruncated?: boolean;
+  missingOrdersUnknown?: boolean;
+  missingOrdersDeferred?: number;
+}
+export function getCommissionQueueCounts() {
+  return apiRequest<CommissionQueueCounts>(
+    "/platform/subscriptions/commission/queue-counts",
+    { auth: "platform" },
+  );
+}
+
 export async function countDues(): Promise<number> {
   const page = list<DueDto>(
     await apiRequest<unknown>("/platform/subscriptions/payments/due?page=1&pageSize=1", { auth: "platform" }),
@@ -1232,7 +1286,11 @@ export function getOperationsHealth() {
   return apiRequest<OperationsHealth>("/platform/operations/health", { auth: "platform" });
 }
 
-/** P-17: anonymises customer-identifying fields; orders/financials stay. */
+/** Subscriptions-key-only. Commission count fields the backend may
+ *  add here are deliberately NOT declared or read: they read 0 for
+ *  subscriptions-only callers, so queue-counts is the only commission
+ *  count source (BILL-11 false-zero rule). Overdue counts likewise
+ *  come from the dues list already loaded, never from here. */
 export interface PlatformAttention {
   pendingPayments: number; ageingPendingPayments: number; overdueDues: number;
   trialOrGraceEndingSoon: number; activeRenewalsDueSoon: number; suspended: number;
@@ -1246,6 +1304,8 @@ export function getPlatformAttention() {
  * SUBSCRIPTIONS; the tenants list counts suspended BUSINESSES — the
  * overview labels both so the two numbers never read as one. */
 export interface CurrencyTotal { currency: string; amount: number }
+/** Subscriptions-key-only; commission counts are never read from
+ *  here either (see PlatformAttention) — queue-counts only. */
 export interface PlatformOverview {
   activeSubscriptions: number; payingSubscriptions: number; trialSubscriptions: number;
   pastDueSubscriptions: number; suspendedSubscriptions: number; pendingSubscriptions: number;

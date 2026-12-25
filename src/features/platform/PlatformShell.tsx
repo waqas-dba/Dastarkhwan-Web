@@ -28,7 +28,7 @@ import { SessionServerDown } from "@/app/shells";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
-import { countDues, countPendingPayments, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
+import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
 import {
   P,
   firstAllowedPath,
@@ -111,11 +111,17 @@ export default function PlatformShell() {
   });
   const queryClient = useQueryClient();
   const access = usePlatformAccess();
-  // B9 (UX-062): waiting-work badges on Payments/Dues. Permission-true
-  // (only a subscriptions manager's shell asks) and cheap (one-row
-  // count pages, never the fetch-all lists). A failed count shows no
-  // badge rather than a wrong zero.
+  // B9 (UX-062): waiting-work badge on Money. Permission-true and
+  // cheap (count legs, never fetch-all lists). Payments/dues counts
+  // are subscriptions-key-only; commission queue counts come from
+  // queue-counts with EITHER money key (never overview/attention,
+  // whose commission fields read 0 for subscriptions-only callers).
+  // Neither key = no calls, no badge; a failed/loading leg qualifies
+  // the badge (n+ / ?) rather than letting a partial sum read as the
+  // complete total or rendering a wrong zero.
   const canMoney = access.isSuccess && access.can(P.subscriptionsManage);
+  const canCommissionQueues =
+    access.isSuccess && (canMoney || access.can(P.commissionManage));
   const pendingCount = useQuery({
     queryKey: ["platform", "payments", "pending-count"],
     queryFn: countPendingPayments,
@@ -128,23 +134,85 @@ export default function PlatformShell() {
     enabled: canMoney,
     staleTime: 30_000,
   });
-  const navBadge = (to: string): number | null => {
-    if (to !== "/platform/money") return null;
-    const n = (pendingCount.data ?? 0) + (duesCount.data ?? 0);
-    return n > 0 ? n : null;
+  const commissionQueues = useQuery({
+    queryKey: ["platform", "commission", "queue-counts"],
+    queryFn: getCommissionQueueCounts,
+    enabled: canCommissionQueues,
+    staleTime: 30_000,
+  });
+  const badgeParts = (): { n: number; title: string }[] => {
+    const parts: { n: number; title: string }[] = [];
+    if (canMoney && pendingCount.data != null)
+      parts.push({ n: pendingCount.data, title: `${pendingCount.data} payment(s) to review` });
+    if (canMoney && duesCount.data != null)
+      parts.push({ n: duesCount.data, title: `${duesCount.data} open due(s)` });
+    if (canCommissionQueues && commissionQueues.data) {
+      parts.push({
+        n: commissionQueues.data.openExceptions,
+        title: `${commissionQueues.data.openExceptions} order(s) waiting for a commission rate`,
+      });
+      parts.push({
+        n: commissionQueues.data.pendingFinalStatements,
+        title: `${commissionQueues.data.pendingFinalStatements} final commission bill(s) waiting`,
+      });
+    }
+    return parts;
   };
   const badgeEl = (to: string, label: string) => {
-    const n = navBadge(to);
-    if (n === null) return null;
-    const p = pendingCount.data ?? 0;
-    const d = duesCount.data ?? 0;
+    if (to !== "/platform/money") return null;
+    const parts = badgeParts();
+    const n = parts.reduce((sum, part) => sum + part.n, 0);
+    // P2-2: ANY leg still loading / failed (payments, dues or
+    // commission — including a refetch error that kept stale data)
+    // must not let the known number read as the complete total. The
+    // badge shows "n+" (or "?" when the known legs are zero and a leg
+    // failed) and title/aria itemise the incomplete legs. A plain
+    // background refetch (no error yet) adds no qualifier, so the
+    // badge does not flicker. BILL-12 P2-3: a failed leg with NO
+    // known data at all (commission-only queue-counts error, or every
+    // leg errored) still shows "?" — silent absence would read as
+    // "nothing waiting". Initial loading with nothing known yet
+    // shows no badge (it is not an error and makes no claim); the
+    // badge appears once a leg lands or fails. Neither key = no
+    // legs, no calls, no badge.
+    const legs = [
+      ...(canMoney
+        ? [
+            { q: pendingCount, name: "payment counts" },
+            { q: duesCount, name: "due counts" },
+          ]
+        : []),
+      ...(canCommissionQueues
+        ? [{ q: commissionQueues, name: "commission counts" }]
+        : []),
+    ];
+    const incomplete = legs.filter(({ q }) => q.isLoading || q.isError);
+    const unknownOnly =
+      n <= 0 && incomplete.some(({ q }) => q.isError);
+    if (n <= 0 && !unknownOnly) return null;
+    const detail = [
+      ...parts.map((part) => part.title),
+      ...incomplete.map(({ q, name }) =>
+        q.isError
+          ? q.data != null
+            ? `${name} could not be refreshed, so the total may have changed`
+            : `${name} could not be loaded, so the total may be higher`
+          : `${name} are still loading, so the total may be higher`,
+      ),
+    ].join(" · ");
     return (
       <span
         className="ms-auto rounded-badge bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-foreground"
-        title={`${p} payment(s) to review · ${d} open due(s)`}
-        aria-label={`${n} waiting on ${label} (${p} to review, ${d} due)`}
+        title={detail}
+        aria-label={
+          unknownOnly
+            ? `Waiting count on ${label} is not complete (${detail})`
+            : incomplete.length > 0
+              ? `At least ${n} waiting on ${label} (${detail})`
+              : `${n} waiting on ${label} (${detail})`
+        }
       >
-        {n > 99 ? "99+" : n}
+        {unknownOnly ? "?" : n > 99 ? "99+" : incomplete.length > 0 ? `${n}+` : n}
       </span>
     );
   };

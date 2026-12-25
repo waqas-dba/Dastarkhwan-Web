@@ -27,6 +27,8 @@ import {
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, Pager, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 import TenantDetailBilling, { type Notify } from "./TenantDetailBilling";
+import TenantCommissionCard from "./TenantCommissionCard";
+import { listCommissionStatements } from "./commission";
 
 /**
  * Platform tenant detail as a tabbed workspace (B4, UX-015): Overview /
@@ -228,6 +230,16 @@ export default function TenantDetailPage() {
 
   const { can } = usePlatformAccess();
   const canSubs = can(P.subscriptionsManage);
+  const canCommission = can(P.commissionManage);
+  const canSupport = can(P.supportRead);
+  // BILL-09 P1.2: commission key without support read. The backend
+  // tenant-detail endpoint is support.read-only, so this landing
+  // never fires it (nor orders/domains/invoices): it renders the
+  // commission card alone, whose endpoints authorize the commission
+  // key. Branch names come from the commission branch directory
+  // (BILL-11, either money key), not the support read. Support data
+  // stays gated exactly as before.
+  const commissionOnly = !canSupport && canCommission;
   const canLifecycle = can(P.tenantsManageStatus);
   const canDeleteTenant = can(P.tenantsDelete);
   const canAudit = can(P.subscriptionsAudit);
@@ -273,7 +285,15 @@ export default function TenantDetailPage() {
 
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; destructive?: boolean; run: () => void } | null>(null);
 
-  const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id });
+  const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id && !commissionOnly });
+  // Shop name for the commission-only landing, from a commission read
+  // the role may use (statement rows carry tenantName); no statement
+  // yet = honest "this shop", never a guessed name.
+  const commissionName = useQuery({
+    queryKey: ["platform", "commission", "statements", "tenant-name", id],
+    queryFn: () => listCommissionStatements({ tenantId: id, page: 1, pageSize: 1 }),
+    enabled: !!id && commissionOnly,
+  });
   const tenant = detail.data?.tenant;
   const subscription = detail.data?.subscription ?? null;
   const store = detail.data?.store ?? null;
@@ -282,24 +302,24 @@ export default function TenantDetailPage() {
   const invoices = useQuery({
     queryKey: ["platform", "tenant", id, "invoices"],
     queryFn: () => getTenantInvoices(id),
-    enabled: !!id && canSubs && visited.has("billing"),
+    enabled: !!id && canSubs && !commissionOnly && visited.has("billing"),
   });
   const [ordersPage, setOrdersPage] = useState(1);
   const orders = useQuery({
     queryKey: ["platform", "tenant", id, "orders", ordersPage],
     queryFn: () => getTenantOrders(id, ordersPage, 20),
-    enabled: !!id && visited.has("orders"),
+    enabled: !!id && !commissionOnly && visited.has("orders"),
   });
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const orderDetail = useQuery({
     queryKey: ["platform", "tenant", id, "order", openOrderId],
     queryFn: () => getTenantOrder(id, openOrderId!),
-    enabled: !!openOrderId && visited.has("orders"),
+    enabled: !!openOrderId && !commissionOnly && visited.has("orders"),
   });
   const domains = useQuery({
     queryKey: ["platform", "domains", id],
     queryFn: () => listAllPlatformDomains(id),
-    enabled: visited.has("business"),
+    enabled: !commissionOnly && visited.has("business"),
   });
   const tenantDomains = (domains.data?.items ?? []).filter((d) => d.tenantId === id);
   const [auditPage, setAuditPage] = useState(1);
@@ -310,7 +330,7 @@ export default function TenantDetailPage() {
       auditFilter === "all"
         ? listSubscriptionAuditPage(auditPage, 50, id)
         : listSubscriptionAuditPage(auditPage, 50, id, auditFilter),
-    enabled: !!id && canAudit && visited.has("activity"),
+    enabled: !!id && canAudit && !commissionOnly && visited.has("activity"),
   });
   const auditRows = audit.data?.items ?? [];
 
@@ -411,6 +431,43 @@ export default function TenantDetailPage() {
               : invoiceCheckPending
                 ? "Invoices still owed are checked when you open Subscription — open that tab for the full picture."
                 : "Custom domains waiting for DNS proof are checked when you open Store & branches — open that tab for the full picture.";
+
+  if (commissionOnly) {
+    const shopName = commissionName.data?.items[0]?.tenantName ?? null;
+    return (
+      <div className="space-y-4">
+        <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-[38px]">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Money → Commission
+        </Link>
+        <PageHeader
+          scope="Platform · one business: commission"
+          title={shopName ? `Commission — ${shopName}` : "Shop commission"}
+          subtitle="Commission for this shop only."
+        />
+        <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+          Your role holds the commission permission, so commission for this shop is open to you
+          here. Shop, store, order and plan details need the support permission
+          (platform.support.read), which your role does not hold, so they are not shown.
+          Branch names and branch-by-branch rates are open to you below. Nothing here is
+          hidden by mistake.
+        </p>
+        {tabFeedback("billing")}
+        {/* key: remount per shop so open dialogs, pages and the branch
+            selection can never carry across a tenant switch. */}
+        <TenantCommissionCard
+          key={id}
+          tenantId={id}
+          tenantName={shopName ?? "this shop"}
+          branches={[]}
+          branchesUnavailable
+          canSubs={canSubs}
+          canCommission={canCommission}
+          active
+          notify={notifyFor("billing")}
+        />
+      </div>
+    );
+  }
 
   if (detail.isLoading) {
     return <div className="space-y-3"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-32 w-full" /></div>;
@@ -649,6 +706,8 @@ export default function TenantDetailPage() {
             tenantName={tenant.name}
             subscription={subscription}
             canSubs={canSubs}
+            canCommission={canCommission}
+            branches={(store?.branches ?? []).map((b) => ({ branchId: b.branchId, name: b.name }))}
             active={visited.has("billing")}
             invoices={{
               items: invoices.data?.items ?? [],

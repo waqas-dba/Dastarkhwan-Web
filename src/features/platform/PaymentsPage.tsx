@@ -5,7 +5,8 @@ import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/misc";
+import { Badge, Skeleton } from "@/components/ui/misc";
+import { invoicePurposeLabel } from "./dues";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel, subscriptionStatusLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
@@ -91,6 +92,11 @@ export default function PaymentsPage() {
                   <dt className="text-muted">Invoice</dt>
                   <dd className="text-end text-ink">
                     <span className="font-mono text-xs">{p.invoiceNumber ?? "—"}</span>
+                    {invoicePurposeLabel(p.purpose) ? (
+                      <Badge tone={p.purpose === "Commission" ? "warning" : "info"} className="ms-2">
+                        {invoicePurposeLabel(p.purpose)}
+                      </Badge>
+                    ) : null}
                     {p.planName ? <span className="block text-xs text-muted">{p.planName}</span> : null}
                     {p.subscriptionStatus != null ? (
                       <span className="block text-xs text-muted">Subscription: {subscriptionStatusLabel(p.subscriptionStatus)}</span>
@@ -143,6 +149,11 @@ export default function PaymentsPage() {
                 <td className={tdCls}>{money(p.amount, p.currency)}</td>
                 <td className={tdCls}>{paymentMethodLabel(p.method)}<span className="block font-mono text-xs text-muted">{p.reference}</span></td>
                 <td className={tdCls}><span className="font-mono text-xs">{p.invoiceNumber ?? "—"}</span>
+                  {invoicePurposeLabel(p.purpose) ? (
+                    <Badge tone={p.purpose === "Commission" ? "warning" : "info"} className="ms-2">
+                      {invoicePurposeLabel(p.purpose)}
+                    </Badge>
+                  ) : null}
                   <span className="block text-xs text-muted">{p.planName ?? ""}</span>
                   {p.subscriptionStatus != null ? (
                     <span className="block text-xs text-muted">
@@ -188,6 +199,7 @@ export default function PaymentsPage() {
               <p className="text-sm text-muted">
                 {paymentMethodLabel(dialog.payment.method)} · ref <span className="font-mono">{dialog.payment.reference}</span>
                 {dialog.payment.invoiceNumber ? <> · invoice <span className="font-mono">{dialog.payment.invoiceNumber}</span></> : null}
+                {invoicePurposeLabel(dialog.payment.purpose) ? <> · {invoicePurposeLabel(dialog.payment.purpose)}</> : null}
                 {dialog.payment.planName ? <> · {dialog.payment.planName}</> : null}
                 {" "}· paid {formatDate(dialog.payment.paidAtUtc)}
               </p>

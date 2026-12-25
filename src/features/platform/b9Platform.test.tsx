@@ -34,6 +34,16 @@ const api = vi.hoisted(() => ({
   })),
   getPlatformOverview: vi.fn(async () => null),
   currencyTotalsLine: () => "PKR 0",
+  // BILL-11 overview leg: commission queue counts (either money key).
+  getCommissionQueueCounts: vi.fn(async () => ({
+    openExceptions: 0, pendingFinalStatements: 0,
+    openExceptionsOver24h: 0, oldestOpenExceptionAgeHours: null,
+    waitingRefunds: 0, oldestWaitingRefundAgeHours: null,
+    reconciliationIssues: 0, sweepFailures: 0,
+    statementGenerationStale: 0,
+    oldestUnstatementedAccrualAgeHours: null,
+    reconciliationScannedAtUtc: new Date().toISOString(),
+  })),
 }));
 vi.mock("./api", () => api);
 
@@ -44,6 +54,7 @@ vi.mock("./platformAccess", () => ({
     tenantsCreate: "tenants.create",
     supportRead: "platform.support.read",
     subscriptionsManage: "platform.subscriptions.manage",
+    commissionManage: "platform.commission.manage",
     subscriptionsAudit: "platform.subscriptions.audit",
     accessAuditRead: "access.audit.read",
     usersRead: "identity.users.read",

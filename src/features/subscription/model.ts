@@ -657,3 +657,95 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
     cta: manageCta("Choose a plan", "choose-plan"),
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Commission plain words (BILL-10, D-174). Kept in this existing     */
+/* module on purpose: a new shared module would add its chunk name    */
+/* to the entry dep map and break the entry bundle budget (14B        */
+/* headroom). The public pricing page carries its own copy of          */
+/* planCommissionLine in marketing/pricing.ts for the same reason;    */
+/* a test pins the two wordings identical.                            */
+/* ------------------------------------------------------------------ */
+
+/** Rate percent with trailing zeros trimmed: 3 -> "3%", 2.5 -> "2.5%". */
+export function formatRatePercent(rate: number): string {
+  return `${Number(rate.toFixed(4)).toString()}%`;
+}
+
+/** Commission on a Rs 1,000 order, display-rounded to paisa. */
+export function exampleCommission(rate: number): number {
+  return Math.round(rate * 10 * 100) / 100;
+}
+
+/**
+ * Plan commission line (D8). Null/absent = the plan sets no rate, so
+ * NO line is shown (a standard or special rate may still govern a
+ * specific shop — promising "no commission" would be false).
+ * Explicit 0 is a real free rate and says so. A set rate never
+ * promises it is the rate every shop pays.
+ */
+export function planCommissionLine(rate: number | null | undefined): string | null {
+  if (rate == null || !Number.isFinite(rate) || rate < 0) return null;
+  if (rate === 0)
+    return "No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.";
+  const example = exampleCommission(rate);
+  const exampleText = `Rs ${example.toLocaleString("en-PK", {
+    minimumFractionDigits: Number.isInteger(example) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+  return `Commission: ${formatRatePercent(rate)} of each completed order (${exampleText} on a Rs 1,000 order). Your shop's rate can differ if Dastarkhwan sets a special rate for your shop or a branch.`;
+}
+
+/**
+ * Trial disclosure (D3, §12.3 gate 5): commission accrues during the
+ * trial and is billed later; no commission payment is due during the
+ * trial. Only a set rate above 0 gets the sentence — explicit 0 needs
+ * no warning, and a null rate must not promise either way (D8: a
+ * standard/special rate may still govern the shop).
+ */
+export function trialCommissionLine(rate: number | null | undefined): string | null {
+  return rate != null && Number.isFinite(rate) && rate > 0
+    ? "Commission is still counted on completed orders during the free trial and billed later — you do not pay it now."
+    : null;
+}
+
+/** Where the tenant's rate comes from, in plain words. Never the
+ *  other levels' values, never a reason. */
+export function rateSourceLabel(source: string | null | undefined): string {
+  switch (source) {
+    case "Branch":
+      return "Dastarkhwan set a special rate for this branch.";
+    case "Tenant":
+      return "Dastarkhwan set a special rate for your shop.";
+    case "Plan":
+      return "This is the rate from your plan.";
+    case "Platform":
+      return "This is the standard rate for all shops.";
+    case "RecoveryOverride":
+      return "Rate set by Dastarkhwan for this order.";
+    default:
+      return "";
+  }
+}
+
+/** Plan-vs-commission label for bills and payments. Null when the
+ *  backend sent no (or an unknown) purpose — show no label rather
+ *  than guessing "plan" or printing a raw code. */
+export function invoicePurposeLabel(purpose: string | null | undefined): string | null {
+  switch (purpose) {
+    case "Commission":
+      return "Commission bill";
+    case "Initial":
+      return "Plan bill — first";
+    case "Renewal":
+      return "Plan bill — renewal";
+    case "PlanChange":
+      return "Plan bill — plan change";
+    default:
+      return null;
+  }
+}
+
+export function isCommissionPurpose(purpose: string | null | undefined): boolean {
+  return purpose === "Commission";
+}

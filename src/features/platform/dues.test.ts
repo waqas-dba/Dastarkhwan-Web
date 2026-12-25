@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
+import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl, invoicePurposeLabel } from "./dues";
 
 describe("duesWhatsAppUrl", () => {
   it("reads the backend's ownerWhatsAppUrl field", () => {
@@ -18,9 +18,15 @@ describe("duesWhatsAppUrl", () => {
 
 describe("dues plain words (Lane D)", () => {
   it("labels invoice purposes", () => {
-    expect(duePurposeLabel("Initial")).toBe("First bill");
-    expect(duePurposeLabel("PlanChange")).toBe("Plan-change bill");
-    expect(duePurposeLabel("SomethingElse")).toBe("SomethingElse");
+    expect(duePurposeLabel("Initial")).toBe("Plan bill — first");
+    expect(duePurposeLabel("Commission")).toBe("Commission bill");
+    expect(duePurposeLabel("PlanChange")).toBe("Plan bill — plan change");
+    // BILL-12 P2-6: unknown purpose degrades to plain generic,
+    // never the raw code; known values unchanged.
+    expect(duePurposeLabel("SomethingElse")).toBe("Bill");
+    expect(invoicePurposeLabel("Commission")).toBe("Commission bill");
+    expect(invoicePurposeLabel("SomethingElse")).toBeNull();
+    expect(invoicePurposeLabel(null)).toBeNull();
   });
   it("never sums across currencies", () => {
     expect(

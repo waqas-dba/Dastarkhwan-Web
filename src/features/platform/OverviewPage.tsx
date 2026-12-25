@@ -12,7 +12,8 @@ import { money } from "@/features/subscription/model";
 import { stuckDomains } from "./attention";
 import { duesTotalsByCurrency } from "./dues";
 import {
-  acknowledgePlanPrices, currencyTotalsLine, getLaunchReadiness, getOperationsHealth,
+  acknowledgePlanPrices, currencyTotalsLine, getCommissionQueueCounts,
+  getLaunchReadiness, getOperationsHealth,
   listAllPlatformDomains, getPlatformAttention, getPlatformOverview,
   getServerBuild, listDeletionRequests, listDues, listPendingPayments, listTenants,
 } from "./api";
@@ -21,7 +22,7 @@ import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { operationsSummary } from "./contract";
 import { FRONTEND_BUILD_SHA, releaseLine } from "@/lib/buildInfo";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card } from "./shared";
+import { Card, commissionHealth, karachiDateTime, lastCheckedLine } from "./shared";
 
 /**
  * Platform overview, ordered as the admin's day (B9 / UX-047/062): one
@@ -38,6 +39,14 @@ import { Card } from "./shared";
 export default function OverviewPage() {
   const { can } = usePlatformAccess();
   const canMoney = can(P.subscriptionsManage);
+  const canCommission = can(P.commissionManage);
+  // Commission queue counts read open with EITHER money key
+  // (queue-counts), so that leg follows either — but only that leg:
+  // overview/attention/payments/dues are subscriptions-key-only, so a
+  // commission-only role must never fire them (403), and commission
+  // counts never come from overview/attention (they read 0 for a
+  // subscriptions-only caller).
+  const canCommissionRead = canMoney || canCommission;
   const canTenants = can(P.tenantsPlatform);
   const canHealth = can(P.supportRead);
   const canUsers = can(P.usersRead);
@@ -63,6 +72,13 @@ export default function OverviewPage() {
   });
   // MVP-01 / OB-13: launch-data checker (backend catalogue + support contacts).
   const launch = useQuery({ queryKey: ["platform", "launch-readiness"], queryFn: getLaunchReadiness, enabled: canMoney });
+  // Commission queue counts (open exceptions + final bills waiting)
+  // from queue-counts only — either money key, neither key no call.
+  const commissionQueues = useQuery({
+    queryKey: ["platform", "commission", "queue-counts"],
+    queryFn: getCommissionQueueCounts,
+    enabled: canCommissionRead,
+  });
   const launchMerged = launch.data ? mergeLaunchReadiness(launch.data, SUPPORT_CONTACT) : null;
   const queryClient = useQueryClient();
   // MVP-01: confirm placeholder-seed prices are the real prices.
@@ -71,7 +87,7 @@ export default function OverviewPage() {
     onSuccess: (data) => queryClient.setQueryData(["platform", "launch-readiness"], data),
   });
 
-  const legs = [pending, dues, subscriptions, overview, deletions, domains, tenants, suspended, health, launch]
+  const legs = [pending, dues, subscriptions, overview, deletions, domains, tenants, suspended, health, launch, commissionQueues]
     .filter((q) => q.fetchStatus !== "idle" || q.dataUpdatedAt > 0);
   const freshest = Math.max(0, ...legs.map((q) => q.dataUpdatedAt));
   const anyFetching = legs.some((q) => q.isFetching);
@@ -79,6 +95,8 @@ export default function OverviewPage() {
 
   const duesTotal = duesTotalsByCurrency(dues.data?.items ?? []).map((t) => money(t.total, t.currency)).join(" + ") || money(0, "PKR");
   const summary = operationsSummary(health.data);
+  // Overdue (incl. commission bills) derived from the dues list
+  // already loaded — never an attention field (false-zero rule).
   const overdueCount = (dues.data?.items ?? []).filter((d) => d.isOverdue).length;
   const stuck = stuckDomains(domains.data?.items ?? []);
   const expiringCount = subscriptions.data?.trialOrGraceEndingSoon ?? 0;
@@ -129,6 +147,45 @@ export default function OverviewPage() {
       detail: `See the Launch readiness list below: ${launchMerged.failing.slice(0, 3).map((c) => c.title).join("; ")}${launchMerged.failing.length > 3 ? "; …" : ""}.`,
     });
   }
+  if (canCommissionRead) {
+    if (commissionQueues.isError)
+      attention.push(loadFailed("Commission queues", "/platform/money?view=commission"));
+    else if ((commissionQueues.data?.openExceptions ?? 0) > 0) attention.push({
+      key: "commission-exceptions", icon: Wallet, tone: "warning", to: "/platform/money?view=commission",
+      title: `${commissionQueues.data!.openExceptions} order${commissionQueues.data!.openExceptions === 1 ? "" : "s"} waiting for a commission rate`,
+      detail: "No commission is charged for these until each one is fixed or waived in Money → Commission.",
+    });
+    if (!commissionQueues.isError && (commissionQueues.data?.pendingFinalStatements ?? 0) > 0) attention.push({
+      key: "commission-pending-finals", icon: Wallet, tone: "warning", to: "/platform/money?view=commission",
+      title: `${commissionQueues.data!.pendingFinalStatements} final commission bill${commissionQueues.data!.pendingFinalStatements === 1 ? "" : "s"} waiting to be made`,
+      detail: "Each one shows on that shop's Subscription tab preview, with what it is waiting for.",
+    });
+    // Health snapshot rows (BILL-11): only nonzero/actionable items,
+    // plus the unknown (not-run) and old-information states — a fresh
+    // all-clear scan adds no attention row. Error already pushed the
+    // load-failed row above; loading adds nothing (never a zero).
+    if (!commissionQueues.isError && commissionQueues.data) {
+      const health = commissionHealth(commissionQueues.data);
+      if (health.state === "not-run") attention.push({
+        key: "commission-health-not-run", icon: ShieldAlert, tone: "neutral",
+        to: "/platform/money?view=commission",
+        title: "Commission health check has not run yet",
+        detail: "Health problems, if any, are not known yet — this is not proof that all is well. Open Money → Commission to see the live counts.",
+      });
+      else if (health.rows.length === 0 && health.stale) attention.push({
+        key: "commission-health-stale", icon: ShieldAlert, tone: "neutral",
+        to: "/platform/money?view=commission",
+        title: "Commission health check information is old",
+        detail: `Last checked ${karachiDateTime(health.scannedAtUtc)} (Pakistan time) and found no problems then, but that was over a day ago — things may have changed since.`,
+      });
+      else for (const row of health.rows) attention.push({
+        key: row.key, icon: Wallet, tone: row.tone ?? "warning",
+        to: "/platform/money?view=commission",
+        title: row.title,
+        detail: `${row.detail} ${lastCheckedLine(health)}`,
+      });
+    }
+  }
   if (canUsers) {
     if (deletions.isError) attention.push(loadFailed("Account deletion requests", "/platform/access?view=users"));
     else if ((deletions.data?.length ?? 0) > 0) attention.push({
@@ -154,9 +211,9 @@ export default function OverviewPage() {
     });
   }
 
-  const attentionLoading = [pending, dues, subscriptions, deletions, domains, suspended]
+  const attentionLoading = [pending, dues, subscriptions, deletions, domains, suspended, commissionQueues]
     .some((q) => q.isLoading);
-  const hasAttentionScope = canMoney || canUsers || canHealth || canTenants;
+  const hasAttentionScope = canMoney || canCommission || canUsers || canHealth || canTenants;
 
   const stats = [
     canMoney && { label: "Total dues outstanding", hint: dues.isError ? "Could not load — open Dues to chase to try again." : overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : dues.isError ? "—" : duesTotal, icon: Wallet, to: "/platform/money?view=dues" },
@@ -186,7 +243,7 @@ export default function OverviewPage() {
           <p className="text-base text-ink">Your role has no daily screens yet.</p>
           <p className="mt-1 text-sm text-muted">
             Nothing here is hidden from you by mistake — your role simply has no
-            payments, tenants, users or health permissions yet. Ask a platform
+            payments, commission, tenants, users or health permissions yet. Ask a platform
             administrator to give your role the permissions for your work.
           </p>
         </div>

@@ -61,6 +61,9 @@ import {
 import { FeatureFormDialog } from "./FeatureFormDialog";
 import { featureKindLabel } from "./featureKeys";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { P, usePlatformAccess } from "./platformAccess";
+import { checkRateInput, commissionErrText, formatRatePercent, rateExample } from "./commission";
+import { CommissionRateCard } from "./CommissionShared";
 
 const PLANS_PAGE_SIZE = 20;
 
@@ -75,6 +78,7 @@ type WizardMode = { kind: "create" } | { kind: "edit"; plan: PlanDto };
  * draft version; status can only be set to Inactive/Archived.
  */
 export default function PlansPage() {
+  const { can } = usePlatformAccess();
   const qc = useQueryClient();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +202,13 @@ export default function PlansPage() {
       </p>
       <Feedback success={success} error={error} />
 
+      <CommissionRateCard
+        scope={{ kind: "platform" }}
+        title="Standard commission rate (all shops)"
+        emptyText="Shops whose plan, shop and branch set no rate have nothing to fall back to — their completed orders wait in Money → Commission until a rate is set. A plan can set its own rate in the plan designer; a shop or branch rate is set on that shop's Subscription tab."
+        canWrite={can(P.commissionManage)}
+      />
+
       {plans.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : plans.isError ? (
@@ -264,6 +275,21 @@ export default function PlansPage() {
                         {p.draftVersion ? (
                           <span className="block text-xs text-muted">
                             Draft v{p.draftVersion.versionNumber}: {money(p.draftVersion.monthlyPrice, p.draftVersion.currency)} / month (not live)
+                          </span>
+                        ) : null}
+                        {p.commissionRatePercent != null ? (
+                          <span className="block text-xs text-muted">
+                            Commission {formatRatePercent(p.commissionRatePercent)} on each completed order
+                            {p.commissionRatePercent === 0 ? " (free on this plan)" : ""}
+                          </span>
+                        ) : null}
+                        {p.draftVersion && p.draftVersion.commissionRatePercent !== p.commissionRatePercent ? (
+                          <span className="block text-xs text-muted">
+                            Draft commission:{" "}
+                            {p.draftVersion.commissionRatePercent != null
+                              ? formatRatePercent(p.draftVersion.commissionRatePercent)
+                              : "no plan rate (standard rate applies)"}{" "}
+                            — shops move to it only at renewal
                           </span>
                         ) : null}
                       </>
@@ -529,6 +555,7 @@ export function PlanWizard({
   onRetryFeatures,
   onClose,
   onDone,
+  canCommission: canCommissionProp,
 }: {
   mode: WizardMode;
   features: FeatureDto[];
@@ -537,7 +564,11 @@ export function PlanWizard({
   onRetryFeatures?: () => void;
   onClose: () => void;
   onDone: (msg: string) => void;
+  /** Test seam; normally read from the signed-in staff member's keys. */
+  canCommission?: boolean;
 }) {
+  const { can } = usePlatformAccess();
+  const canCommission = canCommissionProp ?? can(P.commissionManage);
   const isCreate = mode.kind === "create";
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<PlanForm>(() =>
@@ -678,6 +709,25 @@ export function PlanWizard({
     setStep(target);
   }
 
+  const [confirmCommission, setConfirmCommission] = useState(false);
+  const commissionCheck = checkRateInput(form.commissionRatePercent);
+  const storedCommission = isCreate
+    ? ""
+    : mode.plan.draftVersion?.commissionRatePercent != null
+      ? String(mode.plan.draftVersion.commissionRatePercent)
+      : "";
+  // Unknown draft rate (no draft, or an older payload without the
+  // field): update-draft omits it and the stored rate is kept, so the
+  // field must be disabled with that explanation — typing here would
+  // otherwise be silently dropped on save.
+  const commissionKnown = isCreate || form.commissionRateKnown;
+  const commissionChanged =
+    commissionKnown &&
+    form.commissionRatePercent.trim() !== storedCommission.trim() &&
+    !(form.commissionRatePercent.trim() !== "" &&
+      storedCommission.trim() !== "" &&
+      Number(form.commissionRatePercent) === Number(storedCommission));
+
   const saveMut = useMutation({
     mutationFn: async () => {
       const plan = isCreate
@@ -703,9 +753,11 @@ export function PlanWizard({
             ? `Plan "${form.name.trim()}" saved as a draft. Publish it when ready.`
             : "Draft saved. Publish it when ready.",
       ),
-    onError: (err) => setDialogError(errText(err)),
+    onError: (err) =>
+      setDialogError(
+        commissionChanged ? commissionErrText(err) : errText(err),
+      ),
   });
-
   const includedCount = activeFeatures.filter(
     (f) => f.isKnownKey !== false && choiceIncludes(f, form.choices[f.key]),
   ).length;
@@ -875,6 +927,55 @@ export function PlanWizard({
               />
             </Field>
           </div>
+          <Field
+            label="Commission percent on each completed order"
+            htmlFor="pw-commission"
+            optional
+            error={errors.commissionRatePercent}
+            helper={
+              !commissionKnown
+                ? "The saved draft commission rate was not shown to this screen, so it cannot be changed here. Saving keeps it exactly as it is — it is not cleared or replaced — and you can still save the rest of the plan."
+                : canCommission
+                  ? "Type the percent itself: 3 means 3% (Rs 30 on a Rs 1,000 order). Leave empty if this plan sets no rate — the standard rate then applies. 0 means free on purpose for shops on this plan. Shops already on this plan keep their current rate and move to a new one only at renewal."
+                  : "Changing the commission rate needs the commission permission (platform.commission.manage), which your role does not hold. The saved rate is shown and kept exactly as it is — you can still save the rest of the plan."
+            }
+          >
+            <Input
+              id="pw-commission"
+              type="number"
+              min="0"
+              max="100"
+              step="0.0001"
+              inputMode="decimal"
+              placeholder={commissionKnown ? "Empty = standard rate applies" : "Saved rate not shown — kept as it is"}
+              disabled={!canCommission || !commissionKnown}
+              value={form.commissionRatePercent}
+              onChange={(e) => set("commissionRatePercent", e.target.value)}
+            />
+          </Field>
+          {!commissionKnown ? (
+            <p className="text-sm text-muted" role="status">
+              Commission rate not shown: the draft rate on file stays exactly as it is when you
+              save. This empty box does not mean “no plan rate”.
+            </p>
+          ) : commissionCheck.value != null && !commissionCheck.error ? (
+            <p className="text-sm text-muted" role="status">
+              {rateExample(commissionCheck.value)}.
+              {commissionChanged && !isCreate
+                ? " This changes the draft rate — shops already subscribed move to it only at renewal, not today."
+                : ""}
+            </p>
+          ) : form.commissionRatePercent.trim() === "" ? (
+            <p className="text-sm text-muted" role="status">
+              No plan rate: the standard Dastarkhwan rate applies to shops on this plan (unless a
+              shop or branch rate is set). Empty is not 0% — type 0 only for a free-commission plan.
+            </p>
+          ) : null}
+          {commissionCheck.warning && canCommission && commissionKnown ? (
+            <p className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+              {commissionCheck.warning}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -1099,6 +1200,14 @@ export function PlanWizard({
               ["Price", `${money(Number(form.monthlyPrice) || 0, form.currency)} / month (30 days) · ${money(Number(form.annualPrice) || 0, form.currency)} / year (365 days)`],
               ["Free trial", `${form.trialDays || 0} days`],
               ["Grace period", `${form.gracePeriodDays || 0} days`],
+              [
+                "Commission",
+                !commissionKnown
+                  ? "Saved draft rate not shown — kept exactly as it is on save"
+                  : form.commissionRatePercent.trim()
+                  ? `${formatRatePercent(Number(form.commissionRatePercent))} on each completed order${Number(form.commissionRatePercent) === 0 ? " (free on this plan)" : ""}${commissionChanged && !isCreate ? " — existing shops move to it only at renewal" : ""}`
+                  : "No plan rate — the standard rate applies",
+              ],
               ["Features included", `${includedCount} of ${activeFeatures.filter((f) => f.isKnownKey !== false).length}`],
               ["Required features included", `${mandatoryFeatures(activeFeatures).filter((f) => choiceIncludes(f, form.choices[f.key])).length} of ${mandatoryFeatures(activeFeatures).length}`],
               ["Recommended", form.recommended ? "Yes" : "No"],
@@ -1169,8 +1278,10 @@ export function PlanWizard({
             onClick={() => {
               const ok = [validateStep(0), validateStep(1), validateStep(2)];
               const firstBad = ok.findIndex((v) => !v);
-              if (firstBad === -1) saveMut.mutate();
-              else setStep(firstBad);
+              if (firstBad !== -1) setStep(firstBad);
+              else if (commissionChanged && commissionCheck.needsConfirm && !confirmCommission)
+                setConfirmCommission(true);
+              else saveMut.mutate();
             }}
           >
             {publishNow ? <Rocket className="h-4 w-4" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
@@ -1203,6 +1314,17 @@ export function PlanWizard({
           }}
         />
       ) : null}
+      <ConfirmDialog
+        open={confirmCommission}
+        title={`Set commission to ${formatRatePercent(commissionCheck.value)}?`}
+        body={`${commissionCheck.warning ?? ""} ${commissionCheck.value != null ? rateExample(commissionCheck.value) + "." : ""} Shops already on this plan move to the new rate only at renewal.`}
+        confirmLabel={`Yes, ${formatRatePercent(commissionCheck.value)}`}
+        onClose={() => setConfirmCommission(false)}
+        onConfirm={() => {
+          setConfirmCommission(false);
+          saveMut.mutate();
+        }}
+      />
       <ConfirmDialog
         open={confirmClose}
         title="Discard this plan?"

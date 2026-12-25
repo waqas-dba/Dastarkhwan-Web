@@ -16,6 +16,7 @@
  *   tenants.create              POST /platform/tenants
  *   platform.support.read       tenant detail/store/orders, domains, operations health
  *   platform.subscriptions.manage  plans/features/subscriptions/payments/dues/instructions
+ *   platform.commission.manage     commission writes (reads: either money key, BILL-02 §10.2)
  *   platform.subscriptions.audit   GET /platform/subscriptions/audit
  *   access.roles.read           GET /platform/access/roles + /permissions
  *   access.roles.manage         role create/update/permissions/delete
@@ -52,6 +53,7 @@ export const P = {
   tenantsDelete: "tenants.delete",
   supportRead: "platform.support.read",
   subscriptionsManage: "platform.subscriptions.manage",
+  commissionManage: "platform.commission.manage",
   subscriptionsAudit: "platform.subscriptions.audit",
   rolesRead: "access.roles.read",
   rolesManage: "access.roles.manage",
@@ -139,6 +141,8 @@ export const PLATFORM_SECTIONS: PlatformSection[] = [
       { key: "payments", label: "Payments to review", anyOf: [P.subscriptionsManage], legacyPath: "/platform/payments" },
       { key: "dues", label: "Dues to chase", anyOf: [P.subscriptionsManage], legacyPath: "/platform/dues" },
       { key: "subscriptions", label: "All subscriptions", anyOf: [P.subscriptionsManage], legacyPath: "/platform/subscriptions" },
+      // BILL-09: commission reads open with either money key (§10.2).
+      { key: "commission", label: "Commission", anyOf: [P.subscriptionsManage, P.commissionManage] },
     ],
   },
   {
@@ -199,13 +203,19 @@ export function platformViewUrl(section: PlatformSection, viewKey: string): stri
  * Direct-URL guard: the same requirements as the nav/views. Tenant
  * detail is a support read (platform.support.read), even though it
  * hangs under the tenants list (tenants.platform) — the backend gates
- * them differently, so the UI must too. Legacy paths keep their own
+ * them differently, so the UI must too. The one widening (BILL-09
+ * P1.2): platform.commission.manage may open the same URL, but the
+ * page then renders ONLY the commission card and never fires the
+ * support-gated detail/orders/domains requests (the backend detail
+ * endpoint stays support.read-only; commission endpoints authorize
+ * the commission key themselves). Legacy paths keep their own
  * view's requirement, so a redirect never widens access. A section URL
  * with a named ?view= needs that view; without one, any visible view
  * opens it (the section lands on the first view this person may see).
  */
 export function platformRouteAllowed(pathname: string, can: Can, search = ""): boolean {
-  if (/^\/platform\/tenants\/.+/.test(pathname)) return can(P.supportRead);
+  if (/^\/platform\/tenants\/.+/.test(pathname))
+    return [P.supportRead, P.commissionManage].some(can);
   for (const section of PLATFORM_SECTIONS) {
     const legacy = section.views.find((v) => v.legacyPath === pathname);
     if (legacy) return viewVisible(legacy, can);
@@ -223,6 +233,7 @@ export function firstAllowedPath(can: Can): string {
   // Waiting money is the daily job: a subscriptions manager lands on
   // Payments to review, not on the Plans catalogue that precedes it.
   if (can(P.subscriptionsManage)) return "/platform/money";
+  if (can(P.commissionManage)) return "/platform/money?view=commission";
   for (const section of PLATFORM_SECTIONS) {
     if (section.key === "overview") continue;
     const view = visibleViews(section, can)[0];
@@ -314,6 +325,7 @@ const PERMISSION_PLAIN_NAMES: Record<string, string> = {
   "subscription.manage": "Request subscription changes and renewals",
   "subscription.payments.submit": "Submit a manual subscription payment",
   "platform.subscriptions.manage": "Manage plans and tenant agreements",
+  "platform.commission.manage": "Manage commission",
   "platform.subscriptions.audit": "View subscription admin audit",
   "platform.orders.data_erasure": "Erase tenant customer order data",
   "platform.support.read": "Read tenant, store and orders for support (read-only)",

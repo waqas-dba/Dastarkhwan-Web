@@ -22,6 +22,9 @@ export interface PlanDto {
    *  (GET /subscription/plans) includes them, so pricing can show exactly
    *  what each plan includes without hard-coding features. */
   entitlements?: Entitlement[];
+  /** Standard plan commission rate (D8): null/absent = plan sets no
+   *  rate (show no commission line); explicit 0 = free commission. */
+  commissionRatePercent?: number | null;
   [key: string]: unknown;
 }
 export interface CurrentSubscription {
@@ -78,6 +81,9 @@ export interface InvoiceDto {
   outstanding: number;
   status: string | number;
   lines: { description: string; quantity: number; unitPrice: number; amount: number }[];
+  /** Initial | Renewal | PlanChange | Commission. Absent on older
+   *  payloads — then no purpose label is shown, never a guess. */
+  purpose?: string | null;
 }
 export interface ManualPayment {
   id: string;
@@ -96,6 +102,10 @@ export interface ManualPayment {
   /** Tenant-visible reason when Rejected (S-6) — shown so they can fix and resubmit. */
   rejectionReason?: string | null;
   proofUrl?: string | null;
+  /** Purpose of the bill this payment settles (Commission = a
+   *  commission bill payment). Absent on older payloads. */
+  purpose?: string | null;
+  invoiceNumber?: string | null;
 }
 export interface PaymentInstruction {
   id: string;

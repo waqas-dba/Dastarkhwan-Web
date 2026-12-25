@@ -20,6 +20,8 @@ import { featureTypeName, planStatusName } from "./planContract";
 import { Card, errText, tdCls, thCls, TableShell } from "./shared";
 import { knownFeatureKey } from "./featureKeys";
 import MoneyCorrectionCard from "./MoneyCorrectionCard";
+import TenantCommissionCard, { type CommissionBranch } from "./TenantCommissionCard";
+import { invoicePurposeLabel } from "./dues";
 
 /**
  * Subscription & Billing tab of platform tenant detail (B4: UX-015 tabbed
@@ -94,6 +96,11 @@ export function TenantInvoicesCard({
                 <tr key={inv.id} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>
                     <span className="font-mono text-xs">{inv.number}</span>
+                    {invoicePurposeLabel(inv.purpose) ? (
+                      <Badge tone={inv.purpose === "Commission" ? "warning" : "info"} className="ms-2">
+                        {invoicePurposeLabel(inv.purpose)}
+                      </Badge>
+                    ) : null}
                     <span className="block text-xs text-muted">
                       {formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}
                     </span>
@@ -128,12 +135,15 @@ export interface InvoicesState {
 }
 
 export default function TenantDetailBilling({
-  tenantId, tenantName, subscription, canSubs, active, invoices, notify,
+  tenantId, tenantName, subscription, canSubs, canCommission = false, branches = [], active, invoices, notify,
 }: {
   tenantId: string;
   tenantName: string;
   subscription: TenantSubscriptionDto | null;
   canSubs: boolean;
+  /** BILL-09: commission writes; reads open with either money key. */
+  canCommission?: boolean;
+  branches?: CommissionBranch[];
   /** True once the tab has been opened — gates every lazy query here. */
   active: boolean;
   invoices: InvoicesState;
@@ -482,7 +492,7 @@ export default function TenantDetailBilling({
     mutationFn: () => recordCashPayment(tenantId, { invoiceId: cashInvoice, amount: Number(cashAmount), note: cashNote }),
     onSuccess: () => {
       const readBack = selectedInvoice
-        ? `Cash payment recorded for ${tenantName}: ${money(Number(cashAmount), selectedInvoice.currency)} against invoice ${selectedInvoice.number}.`
+        ? `Cash payment recorded for ${tenantName}: ${money(Number(cashAmount), selectedInvoice.currency)} against invoice ${selectedInvoice.number}${invoicePurposeLabel(selectedInvoice.purpose) ? ` (${invoicePurposeLabel(selectedInvoice.purpose)})` : ""}.`
         : `Cash payment recorded for ${tenantName}.`;
       setCashOpen(false);
       setCashStep("form");
@@ -563,6 +573,9 @@ export default function TenantDetailBilling({
         <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
           Invoices and subscription changes need the subscription admin permission, which your role
           does not hold. The subscription summary above is read-only for you.
+          {canCommission
+            ? " Commission below is open to you with the commission permission."
+            : " Commission also needs the subscription or commission permission."}
         </p>
       )}
 
@@ -571,6 +584,22 @@ export default function TenantDetailBilling({
           tenantId={tenantId}
           tenantName={tenantName}
           invoices={invoices.items}
+          active={active}
+          notify={notify}
+          canCommission={canCommission}
+        />
+      ) : null}
+
+      {canSubs || canCommission ? (
+        // key: remount per shop so open dialogs, pages and the branch
+        // selection can never carry across a tenant switch.
+        <TenantCommissionCard
+          key={tenantId}
+          tenantId={tenantId}
+          tenantName={tenantName}
+          branches={branches}
+          canSubs={canSubs}
+          canCommission={canCommission}
           active={active}
           notify={notify}
         />
@@ -808,7 +837,8 @@ export default function TenantDetailBilling({
                 <option value="">Choose an invoice…</option>
                 {payableInvoices.map((inv) => (
                   <option key={inv.id} value={inv.id}>
-                    {inv.number} — {money(inv.outstanding, inv.currency)} still owed
+                    {inv.number} — {invoicePurposeLabel(inv.purpose) ?? "Purpose not shown"} —{" "}
+                    {money(inv.outstanding, inv.currency)} still owed
                   </option>
                 ))}
               </Select>
@@ -844,6 +874,7 @@ export default function TenantDetailBilling({
             <dl className="space-y-1">
               <div className="flex justify-between gap-3"><dt className="text-muted">Business</dt><dd className="font-medium">{tenantName}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Invoice</dt><dd className="font-medium">{selectedInvoice.number}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Bill type</dt><dd className="font-medium">{invoicePurposeLabel(selectedInvoice.purpose) ?? "Purpose not shown"}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Cash received</dt><dd className="font-medium">{money(Number(cashAmount), selectedInvoice.currency)}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Still owed after this</dt><dd className="font-medium">{money(Math.max(0, selectedInvoice.outstanding - Number(cashAmount)), selectedInvoice.currency)}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Payment date</dt><dd className="font-medium">Today ({formatDate(new Date().toISOString())})</dd></div>

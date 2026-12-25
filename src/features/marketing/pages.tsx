@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
-import { entitlementIncluded, formatPlanMoney, isBuyable, planCta, publicEntitlements } from "./pricing";
+import { entitlementIncluded, formatPlanMoney, isBuyable, planCommissionLine, planCta, publicEntitlements, trialCommissionLine } from "./pricing";
 
 export function HomePage() {
   return (
@@ -16,7 +16,7 @@ export function HomePage() {
           <p className="marketing-eyebrow"><span aria-hidden="true" /> A simpler day for your restaurant</p>
           <h1>Your food brings people together. Your tools should make it easier.</h1>
           <p className="marketing-lede">
-            One clear place for your menu, orders and branches. Customers order from your own page or scan a table QR code — no app to install and no commission on your sales.
+            One clear place for your menu, orders and branches. Customers order from your own page or scan a table QR code — no app to install.
           </p>
           <div className="marketing-actions">
             <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
@@ -105,7 +105,7 @@ export function FeaturesPage() {
 export function HowItWorksPage() {
   const steps = [
     { n: 1, title: "Create your account", body: "Your name, email and mobile number. We email you a link to confirm your email — you can sign in with your email or your mobile number." },
-    { n: 2, title: "Choose your plan", body: "You choose a plan when you set up your shop. Some plans start with a free trial; on other plans your shop opens after your first payment is confirmed. See Prices for what each plan includes." },
+    { n: 2, title: "Choose your plan", body: "You choose a plan when you set up your shop. Some plans start with a free trial or have no plan price; on other plans your shop opens after your first payment is confirmed. See Prices for what each plan includes." },
     { n: 3, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
     { n: 4, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
     { n: 5, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
@@ -156,7 +156,17 @@ function PlanCard({ plan }: { plan: PlanDto }) {
       ) : (
         <p className="mb-3 text-lg font-semibold text-muted">Coming soon</p>
       )}
-      {buyable && plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days (once per shop)</p> : null}
+      {planCommissionLine(plan.commissionRatePercent) ? (
+        <p className="mb-3 text-sm font-medium">{planCommissionLine(plan.commissionRatePercent)}</p>
+      ) : null}
+      {buyable && plan.trialDays ? (
+        <p className="mb-3 text-sm text-muted">
+          Free trial: {plan.trialDays} days (once per shop)
+          {trialCommissionLine(plan.commissionRatePercent)
+            ? ` ${trialCommissionLine(plan.commissionRatePercent)}`
+            : ""}
+        </p>
+      ) : null}
       {entitlements.length > 0 ? (
         <ul className="mb-4 space-y-1.5 text-sm">
           {entitlements.map((e) => {
@@ -201,7 +211,7 @@ export function PricingPage() {
       <div className="marketing-page-head">
         <p className="marketing-eyebrow">Prices</p>
         <h1>Simple prices</h1>
-        <p>Monthly (30 days) or yearly (365 days) price, shown live from our plans — the price here is the price you pay. No commission on your orders. Free trial on eligible plans, once per shop.</p>
+        <p>Monthly (30 days) or yearly (365 days) price, shown live from our plans — the price here is the price you pay. If a plan also has commission on completed orders, it is written on that plan below in plain words, with an example. Free trial on eligible plans, once per shop.</p>
       </div>
       {plans.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {plans.isError ? (
@@ -231,7 +241,7 @@ export function FaqPage() {
   const faqs = [
     ["Do I need a computer?", "No. Everything works on your phone."],
     ["Do customers need an app?", "No. They open your link or scan a QR code in their phone's browser."],
-    ["Do you take a percentage of my sales?", "No. There is no commission on orders — you pay one plan price, monthly or yearly."],
+    ["Do you take a percentage of my sales?", "It depends on the plan. Some plans have no commission; a plan with commission says so on the Prices page, in plain words with an example (for example, 3% is Rs 30 on a Rs 1,000 order). Your own rate is always shown in your account under Plan & bills → Commission before you owe anything."],
     ["How do I pay?", "There is no online payment. You pay for your plan by bank transfer, JazzCash, Easypaisa or cash, tell us the reference, and our team checks and confirms it. Your customers pay cash — at the counter, or to the rider on delivery."],
     ["What if I have more than one branch?", "You can run many branches from one account, with one shared menu. A branch can have its own price for an item, and each branch has its own hours and delivery area. How many branches you can add depends on your plan — see the prices above."],
     ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
@@ -394,7 +404,7 @@ const TERMS_SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "Plans and payment",
     body: [
-      "Dastarkhwan is paid by subscription: a plan price per month or per year, shown on the Prices page and in your account. There is no commission on your orders. Eligible plans may start with a free trial, once per shop. You pay by bank transfer, JazzCash, Easypaisa or cash, and tell us the payment reference in your account; your plan starts or renews once the payment is confirmed. If payment is not confirmed by the end of the extra time (grace period) shown in your account, your shop pauses until payment is confirmed. Plan changes take effect at the next renewal, never in the middle of a paid period. You can cancel so that your plan ends when the current paid period ends.",
+      "Dastarkhwan is paid by subscription: a plan price per month or per year, shown on the Prices page and in your account. Some plans also include commission — a percentage of each completed order — and where a plan includes it, the rate is shown on the Prices page and your own rate is shown in your account under Plan & bills → Commission. Commission is billed separately from the plan price, in arrears, and is paid the same way as plan bills. Eligible plans may start with a free trial, once per shop. You pay by bank transfer, JazzCash, Easypaisa or cash, and tell us the payment reference in your account; your plan starts or renews once the payment is confirmed. If payment is not confirmed by the end of the extra time (grace period) shown in your account, your shop pauses until payment is confirmed. Plan changes take effect at the next renewal, never in the middle of a paid period. You can cancel so that your plan ends when the current paid period ends.",
     ],
   },
   {

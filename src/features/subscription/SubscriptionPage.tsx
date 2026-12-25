@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,11 @@ import { ImageUpload } from "@/features/media/ImageUpload";
 import { ProofLink } from "@/features/media/ProofLink";
 import { subscriptionApi, SUBSCRIPTION_PAGE_SIZE, type PlanDto } from "./api";
 import { EntitlementList, PlanCard } from "./PlanCard";
+
+// BILL-10: the Commission tab is its own lazy chunk — it loads only
+// when a subscription.view holder opens it (branch managers have no
+// commission surface and never download it).
+const CommissionTab = lazy(() => import("./CommissionTab"));
 import { SubscriptionStatusPanel } from "./SubscriptionStatusPanel";
 import {
   alertBillPaid,
@@ -30,8 +35,10 @@ import {
   displaySubscriptionStatus,
   deriveStatusPanel,
   effectivePaymentMethod,
+  invoicePurposeLabel,
   invoiceStatusLabel,
   alertKindLabel,
+  isCommissionPurpose,
   isGraceEndingAlert,
   isPayableInvoice,
   isPendingReview,
@@ -45,10 +52,12 @@ import {
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
+  planCommissionLine,
   planPriceForCycle,
   subscriptionStatusLabel,
   subscriptionStatusName,
   todayInputValue,
+  trialCommissionLine,
   type StatusPanelCtaAction,
 } from "./model";
 
@@ -349,12 +358,14 @@ export default function SubscriptionPage() {
   // One tab state, in the URL (deep-linkable, Back works): the five
   // one-job tabs. "overview" is the old name for the plan tab and is
   // still accepted so saved links keep working.
-  type SubTab = "plan" | "pay" | "bills" | "payments" | "history";
+  type SubTab = "plan" | "pay" | "bills" | "commission" | "payments" | "history";
   const rawTab = searchParams.get("tab");
   const tab: SubTab =
     rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
       ? rawTab
-      : "plan";
+      : rawTab === "commission" && canView
+        ? "commission"
+        : "plan";
   const setTab = (next: SubTab) => {
     const params = new URLSearchParams(searchParams);
     if (next === "plan") params.delete("tab");
@@ -376,6 +387,19 @@ export default function SubscriptionPage() {
       setTab("plan");
       setTimeout(() => scrollTo("your-plan"), 0);
     }
+  };
+
+  // Commission tab pay buttons reuse this page's Pay-a-bill flow:
+  // preselect the exact bill (commission or plan) and switch tabs.
+  // A named bill that is not in the loaded list (settled since, or
+  // not loaded yet) clears any earlier selection instead of silently
+  // keeping a stale bill the user did not just choose.
+  const onPayBill = (invoiceId: string | null) => {
+    const inv = invoiceId ? unpaidInvoices.find((i) => i.id === invoiceId) : null;
+    if (inv) setPayForm((f) => ({ ...f, invoiceId: inv.id, amount: String(inv.outstanding) }));
+    else if (invoiceId) setPayForm((f) => ({ ...f, invoiceId: "", amount: "" }));
+    setTab("pay");
+    setTimeout(() => scrollTo("how-to-pay"), 0);
   };
 
   const cycleToggle = (
@@ -423,16 +447,42 @@ export default function SubscriptionPage() {
             (sub.pendingPlanId
               ? plan.id === sub.pendingPlanId
               : !!sub.pendingPlanVersionId && plan.publishedVersionId === sub.pendingPlanVersionId);
+          // Rs 0 is only the plan price: with a commission rate the
+          // card must not promise the plan "does not cost anything"
+          // (the commission line above this note carries the rate);
+          // with no rate set, "no plan price" is all that is true —
+          // a standard/special rate may still govern this shop. An
+          // Rs 0 plan never says payment is due first / opens after
+          // payment, trial or not: nothing is due. A trial on a
+          // rate-above-0 plan states commission still counts during
+          // the trial and is billed later (D3); explicit 0 and null
+          // rates get no such sentence.
+          const freePlan = planPriceForCycle(plan, cycle) === 0;
+          const trialLine =
+            plan.trialDays && !trialAlreadyUsed
+              ? trialCommissionLine(plan.commissionRatePercent)
+              : null;
+          const trialSuffix = trialLine ? ` ${trialLine}` : "";
+          const noPriceNote =
+            (plan.commissionRatePercent ?? 0) > 0
+              ? "No plan price — you pay commission on completed orders instead, unless Dastarkhwan sets a special rate for your shop or a branch."
+              : "No plan price.";
           const note =
             mode === "choose"
               ? plan.trialDays
                 ? trialAlreadyUsed
-                  ? "Your shop already had its free trial, so payment is due first."
+                  ? freePlan
+                    ? `Your shop already had its free trial. ${noPriceNote}`
+                    : "Your shop already had its free trial, so payment is due first."
                   : startTrial
-                    ? `Free for ${plan.trialDays} days first — no payment now.`
-                    : "Tick below to start with the free trial — otherwise payment is due first."
-                : planPriceForCycle(plan, cycle) === 0
-                  ? "This plan does not cost anything."
+                    ? freePlan
+                      ? `Free for ${plan.trialDays} days first — no payment now, and no plan price after that either.${trialSuffix}`
+                      : `Free for ${plan.trialDays} days first — no payment now.${trialSuffix}`
+                    : freePlan
+                      ? `Tick below to start with the free trial — no plan price either way.${trialSuffix}`
+                      : `Tick below to start with the free trial — otherwise payment is due first.${trialSuffix}`
+                : freePlan
+                  ? noPriceNote
                   : "No free trial — your shop opens after your first payment is confirmed."
               : null;
           return (
@@ -561,9 +611,9 @@ export default function SubscriptionPage() {
     <SectionCard ariaLabel="Choose your plan" id="choose-plan" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">Choose your plan</h2>
       <p className="mb-3 text-sm text-muted">
-        Your shop does not have an active plan right now. Choose a plan below — if it starts with a
-        free trial you can begin at once; otherwise we will make a bill, and your plan starts when
-        we confirm your payment.
+        Your shop does not have an active plan right now. Choose a plan below — a free trial or a
+        plan with no plan price can begin at once; otherwise we will make a bill, and your plan
+        starts when we confirm your payment.
       </p>
       {canManage ? (
         <div className="space-y-3">
@@ -846,7 +896,11 @@ export default function SubscriptionPage() {
       ) : (
         <>
           <h3 className="mb-2 font-semibold">I have paid — tell us</h3>
-          <p className="mb-3 text-sm text-muted">After you send the money, tell us here. We will check and confirm — your plan is not active until we confirm.</p>
+          <p className="mb-3 text-sm text-muted">
+            {selectedInvoice && isCommissionPurpose(selectedInvoice.purpose)
+              ? "After you send the money, tell us here. We will check and confirm — this commission bill still shows as unpaid until we confirm."
+              : "After you send the money, tell us here. We will check and confirm — your plan is not active until we confirm."}
+          </p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
           <Field label="Which bill?" htmlFor="payInvoice">
             <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "" })); }}>
@@ -855,7 +909,7 @@ export default function SubscriptionPage() {
                 const waiting = pendingInvoices.has(i.id);
                 return (
                   <option key={i.id} value={i.id} disabled={waiting}>
-                    Bill {i.number} — {money(i.outstanding, i.currency)} to pay{waiting ? " (waiting for checking)" : ""}
+                    Bill {i.number}{invoicePurposeLabel(i.purpose) ? ` (${invoicePurposeLabel(i.purpose)})` : ""} — {money(i.outstanding, i.currency)} to pay{waiting ? " (waiting for checking)" : ""}
                   </option>
                 );
               })}
@@ -953,6 +1007,17 @@ export default function SubscriptionPage() {
       const cycleWord = cycle === 1 ? "year" : "month";
       const trial = Boolean(plan.trialDays) && startTrial && !trialAlreadyUsed;
       const free = price === 0;
+      // Commitment point: when the plan sets a commission rate
+      // (incl. explicit 0) the line is disclosed here and in the
+      // result, paid plan or Rs 0 alike; when it sets none, no line
+      // is shown (D8) and no absolute promise is made, since a
+      // standard/special rate may still govern this shop. A chosen
+      // trial on a rate-above-0 plan also states commission counts
+      // during the trial and is billed later (D3).
+      const commissionLine = planCommissionLine(plan.commissionRatePercent);
+      const commissionSuffix = commissionLine ? ` ${commissionLine}` : "";
+      const trialLine = trial ? trialCommissionLine(plan.commissionRatePercent) : null;
+      const trialSuffix = trialLine ? ` ${trialLine}` : "";
       const methodsPhrase = offeredMethods.length
         ? `you pay by ${offeredMethods.map(paymentMethodLabel).join(", ")} and tell us here`
         : "you pay using the payment details on this page and tell us here";
@@ -960,15 +1025,15 @@ export default function SubscriptionPage() {
         title: `Start ${plan.name}?`,
         body: free
           ? trial
-            ? `${plan.name} is free for ${plan.trialDays} days first, and free after that too — nothing to pay.`
-            : `${plan.name} is free — nothing to pay.`
+            ? `${plan.name}: free trial for ${plan.trialDays} days, and no plan price after that either.${commissionSuffix}${trialSuffix}`
+            : `${plan.name} has no plan price.${commissionSuffix}`
           : trial
-            ? `Free for ${plan.trialDays} days. Then ${money(price, plan.currency)} every ${cycleWord} — ${methodsPhrase}.`
+            ? `Free for ${plan.trialDays} days. Then ${money(price, plan.currency)} every ${cycleWord} — ${methodsPhrase}.${commissionSuffix}${trialSuffix}`
             : plan.trialDays && trialAlreadyUsed
-              ? `No trial this time (already used). Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`
+              ? `No trial this time (already used). Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`
               : plan.trialDays && !startTrial
-                ? `No trial. Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`
-                : `Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`,
+                ? `No trial. Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`
+                : `Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`,
         confirmLabel: "Start this plan",
         reasonLabel: null as string | null,
         destructive: false,
@@ -977,14 +1042,14 @@ export default function SubscriptionPage() {
           const created = await subscriptionApi.choosePlan(String(plan.publishedVersionId), cycle, startTrial);
           const createdStatus = subscriptionStatusName(created.status);
           return createdStatus === "Trialing"
-            ? `Your free trial of ${created.planName} has started${created.trialEndsAtUtc ? ` — it ends on ${formatDate(created.trialEndsAtUtc)}` : ""}.`
+            ? `Your free trial of ${created.planName} has started${created.trialEndsAtUtc ? ` — it ends on ${formatDate(created.trialEndsAtUtc)}` : ""}.${commissionSuffix}${trialSuffix}`
             : createdStatus === "Active"
-              ? `Your ${created.planName} plan is active.`
+              ? `Your ${created.planName} plan is active.${commissionSuffix}`
               : price === 0
-                ? `Plan chosen — ${created.planName} does not cost anything, so there is nothing to pay.`
+                ? `Plan chosen — ${created.planName} has no plan price.${commissionSuffix}`
                 : created.trialAlreadyUsed
-                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — open the “Pay a bill” tab to pay and tell us, and your ${created.planName} plan starts when we confirm your payment.`
-                  : `Plan chosen. Open the “Pay a bill” tab to pay and tell us — your ${created.planName} plan starts when we confirm your payment.`;
+                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — open the “Pay a bill” tab to pay and tell us, and your ${created.planName} plan starts when we confirm your payment.${commissionSuffix}`
+                  : `Plan chosen. Open the “Pay a bill” tab to pay and tell us — your ${created.planName} plan starts when we confirm your payment.${commissionSuffix}`;
         },
       };
     }
@@ -993,19 +1058,24 @@ export default function SubscriptionPage() {
       const price = planPriceForCycle(plan, cycle);
       const cycleWord = cycle === 1 ? "year" : "month";
       const from = sub?.pendingChangeAtUtc ?? sub?.currentPeriodEndsAtUtc ?? sub?.trialEndsAtUtc;
+      // Same rule as choose: "(free)" would hide a commission rate,
+      // and a paid plan's rate is disclosed too — the plan's line
+      // shows whenever it sets one (incl. explicit 0).
+      const commissionLine = planCommissionLine(plan.commissionRatePercent);
+      const commissionSuffix = commissionLine ? ` ${commissionLine}` : "";
       return {
         title: `Change to ${plan.name}?`,
         body:
           price === 0
-            ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (free). No charge today.`
-            : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${money(price, plan.currency)} every ${cycleWord}). No charge today.`,
+            ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (no plan price).${commissionSuffix} No charge today.`
+            : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${money(price, plan.currency)} every ${cycleWord}). No charge today.${commissionSuffix}`,
         confirmLabel: "Save plan change",
         reasonLabel: "Why are you changing?" as string | null,
         destructive: false,
         action: "change",
         run: async (): Promise<string> => {
           await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, reason.trim() || null);
-          return `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.`;
+          return `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}`;
         },
       };
     }
@@ -1120,6 +1190,9 @@ export default function SubscriptionPage() {
             ariaLabel: unpaidInvoices.length > 0 ? `Pay a bill (${unpaidInvoices.length} open)` : "Pay a bill",
           },
           { value: "bills" as const, label: "Bills" },
+          // Permission-true: no subscription.view (branch manager) =
+          // no Commission tab at all, not a disabled one.
+          ...(canView ? [{ value: "commission" as const, label: "Commission" }] : []),
           { value: "payments" as const, label: "Payments" },
           { value: "history" as const, label: "History" },
         ]}
@@ -1138,6 +1211,35 @@ export default function SubscriptionPage() {
         )
       ) : null}
       {effectiveTab === "pay" ? howToPaySection : null}
+      {effectiveTab === "commission" && canView ? (
+        <Suspense
+          fallback={
+            <SectionCard ariaLabel="Commission">
+              <h2 className="mb-2 text-base font-semibold">Commission</h2>
+              <SectionSkeleton label="commission" />
+            </SectionCard>
+          }
+        >
+          <CommissionTab
+            canPay={canSubmit}
+            isAnnual={Number(sub?.billingCycle ?? 0) === 1}
+            payments={paymentItems}
+            invoices={invoiceItems}
+            settlementState={
+              payments.isLoading || invoices.isLoading
+                ? "loading"
+                : payments.isError || invoices.isError
+                  ? "error"
+                  : "ready"
+            }
+            onRetrySettlement={() => {
+              void payments.refetch();
+              void invoices.refetch();
+            }}
+            onPayBill={onPayBill}
+          />
+        </Suspense>
+      ) : null}
 
       {effectiveTab === "bills" ? (
       <SectionCard ariaLabel="Bills" id="bills">
@@ -1156,6 +1258,9 @@ export default function SubscriptionPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
                       Bill <bdi className="font-semibold">{i.number}</bdi>{" "}
+                      {invoicePurposeLabel(i.purpose) ? (
+                        <Badge tone={i.purpose === "Commission" ? "info" : "neutral"}>{invoicePurposeLabel(i.purpose)}</Badge>
+                      ) : null}{" "}
                       <span className="text-sm text-muted">{formatDate(i.periodStartUtc)} – {formatDate(i.periodEndUtc)} · bill due {formatDate(i.dueAtUtc)}</span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
@@ -1218,6 +1323,9 @@ export default function SubscriptionPage() {
                         <ProofLink proofUrl={p.proofUrl} auth="tenant" label="See receipt (picture or PDF)" />
                       ) : null}
                     </span>
+                    {invoicePurposeLabel(p.purpose) ? (
+                      <Badge tone={p.purpose === "Commission" ? "info" : "neutral"}>{invoicePurposeLabel(p.purpose)} payment</Badge>
+                    ) : null}
                     <Badge tone={paymentStatusLabel(p.status) === "Confirmed" ? "success" : isRejected(p.status) ? "danger" : "warning"}>
                       {paymentStatusLabel(p.status)}
                     </Badge>

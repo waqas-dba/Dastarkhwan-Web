@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   emailConfirmed: true,
   storeError: null as Error | null,
   subscription: null as unknown,
+  plans: null as unknown[] | null,
   branches: [] as Record<string, unknown>[],
   hoursWeekly: [] as unknown[],
   storePhone: "0300 1234567" as string | null,
@@ -243,6 +244,7 @@ vi.mock("@/lib/api/client", () => ({
       return { items: state.payments, totalCount: state.payments.length };
     }
     if (path.startsWith("/subscription/plans")) {
+      if (state.plans) return { items: state.plans, totalCount: state.plans.length };
       return {
         items: [
           {
@@ -345,6 +347,7 @@ function resetWizardState() {
     state.emailConfirmed = true;
     state.storeError = null;
     state.subscription = null;
+    state.plans = null;
     state.branches = [];
     state.hoursWeekly = [];
     state.storePhone = "0300 1234567";
@@ -441,6 +444,54 @@ describe("onboarding wizard resume", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("Rs 0 plan with no trial never says the shop opens after payment (BILL-12 P2)", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    state.plans = [
+      {
+        id: "plan-zero", code: "ZERO", name: "ZeroPrice", monthlyPrice: 0, annualPrice: 0,
+        currency: "PKR", trialDays: 0, recommended: false, publishedVersionId: "ver-zero",
+        entitlements: [], commissionRatePercent: 3,
+      },
+    ];
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No free trial and no plan price, so no payment is due for the plan\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/opens after your first payment is confirmed/)).not.toBeInTheDocument();
+  });
+
+  it("trial + commission rate states commission counts during the trial (BILL-12 P2)", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    state.plans = [
+      {
+        id: "plan-trial", code: "TRIAL", name: "TrialRate", monthlyPrice: 1500, annualPrice: 15000,
+        currency: "PKR", trialDays: 14, recommended: false, publishedVersionId: "ver-trial",
+        entitlements: [], commissionRatePercent: 3,
+      },
+      {
+        id: "plan-free", code: "FREE", name: "TrialFree", monthlyPrice: 0, annualPrice: 0,
+        currency: "PKR", trialDays: 14, recommended: false, publishedVersionId: "ver-free",
+        entitlements: [], commissionRatePercent: 0,
+      },
+    ];
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    // Exactly one trial-accrual sentence: the rate-above-0 plan only,
+    // never the explicit-0% plan.
+    const sentences = await screen.findAllByText(
+      /Commission is still counted on completed orders during the free trial and billed later — you do not pay it now\./,
+    );
+    expect(sentences).toHaveLength(1);
+    expect(
+      screen.getByText(
+        /No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch\./,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("pending (unpaid) plan: no plan-change offer the backend would refuse", async () => {
