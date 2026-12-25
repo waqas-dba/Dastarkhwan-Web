@@ -46,7 +46,7 @@ export function customersScope(
 }
 
 const CUSTOMERS_GATE_COPY =
-  "The customer book is shown only to the owner, managers and cashiers, because it holds customer names, phone numbers and addresses. Your job can see orders, but not this list. Ask the owner or a manager if you need a customer's details.";
+  "Ask the owner or a manager if you need a customer's details.";
 
 export function CustomersPage() {
   const { can } = usePermissions();
@@ -103,7 +103,7 @@ export function CustomersPage() {
     );
   return (
     <div>
-      <PageHeader title="Customers" scope={scope} subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from you. Shown only to the owner, managers and cashiers."} />
+      <PageHeader title="Customers" scope={scope} subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from your shop."} />
       <FilterBar label="Find customers">
         <FilterField label="Search customers" htmlFor="customersSearch" className="relative min-w-[200px] flex-1">
         <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />

@@ -82,7 +82,7 @@ beforeEach(() => {
 describe("one picture save model (UX-027)", () => {
   it("no Save pictures button; auto-save copy and cover switch with the picture", async () => {
     wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect(await screen.findByText(/Adding or removing a picture saves it immediately/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Save pictures$/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Try saving pictures again/ })).toBeNull();
     // Cover visibility lives here, beside the cover picture.
@@ -116,7 +116,7 @@ describe("one picture save model (UX-027)", () => {
 describe("business identity (UX-011)", () => {
   it("customers don't see this, and tenant status is visible in plain words", async () => {
     wrap(<BusinessSettings />);
-    expect(await screen.findByText(/Customers don't see this/)).toBeTruthy();
+    expect(await screen.findByText(/Used for bills and records. Customers see your shop name/)).toBeTruthy();
     expect(await screen.findByText(/Suspended by Dastarkhwan/)).toBeTruthy();
     expect(screen.getByText(/Paperwork check/)).toBeTruthy();
     expect((await screen.findByLabelText(/Business name/)) as HTMLInputElement).toBeTruthy();

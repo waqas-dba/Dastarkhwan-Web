@@ -172,11 +172,7 @@ export function BoundaryEditor({
     <div className="mt-3 scroll-mt-28 pb-24 sm:scroll-mt-4 sm:pb-0">
       <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
       <p className="mb-3 text-sm text-muted">
-        Whole shop — same for every branch. One boundary for your whole shop
-        building — it belongs to the shop, not to one branch alone, so every
-        branch sees the same boundary. A circle around the
-        building or a shape you draw; this is not your delivery area and not
-        the branch pin, it only marks your building/site.
+        Mark the shop building with a circle or a drawn shape. All branches share this boundary. Delivery areas and branch pins stay separate.
         {saved
           ? ""
           : loadError
@@ -401,7 +397,7 @@ export function BoundaryEditor({
       <ConfirmDialog
         open={confirmRemove}
         title="Remove the shop boundary?"
-        body="The saved building boundary will be deleted. Delivery areas and the branch pin are not changed."
+        body="Delete the building boundary? Delivery areas and branch pins stay unchanged."
         confirmLabel="Remove boundary"
         destructive
         onClose={() => setConfirmRemove(false)}

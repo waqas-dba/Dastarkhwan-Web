@@ -287,11 +287,11 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Shop → Tables &amp; QR.</p>
+      <p className="mb-3 text-sm text-muted">Each tab saves separately. Find table QR codes in Shop → Tables &amp; QR.</p>
       {busy ? (
-        <p className="mb-3"><SaveStatus state="saving" /></p>
+        <div className="mb-3"><SaveStatus state="saving" /></div>
       ) : anyDirty ? (
-        <p className="mb-3"><SaveStatus state="unsaved" /></p>
+        <div className="mb-3"><SaveStatus state="unsaved" /></div>
       ) : null}
 
       {status === "Draft" || status === "Suspended" ? (
@@ -362,7 +362,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             ) : key === "delivery" ? (
               <SectionCard title="Delivery settings">
                 <p className="mb-3 text-sm text-muted">
-                  Turn delivery on or off, set the fee, and draw this branch&apos;s delivery area together in Shop settings.
+                  Set delivery, fees and areas in Shop → Delivery.
                 </p>
                 <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=delivery&branchId=${id}`}>
                   Open Shop delivery settings
@@ -397,7 +397,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             ) : (
               <SectionCard title={`Tables & QR at ${b.name}`}>
               <div className="space-y-3">
-                <p className="text-sm text-muted">Manage table areas, tables, QR codes, and dine-in checks together in Shop settings. Open tables and bills are on the Tables now screen.</p>
+                <p className="text-sm text-muted">Set up tables and QR codes in Shop → Tables &amp; QR. Use Tables now for open tables and bills.</p>
                 <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=tables-qr&branchId=${id}`}>
                   Open Shop Tables &amp; QR
                 </Link>
@@ -513,10 +513,10 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" helper="Required before opening. This branch's own number — customers see this one (the shop number does not cover a branch).">
+        <Field label="Phone (this branch)" htmlFor="bphone" helper="Required before opening. Customers see this branch number.">
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="This branch's own WhatsApp number. Customers send their placed order to this number — the shop's WhatsApp number is not used for a branch.">
+        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="Customers send orders to this branch's WhatsApp number.">
           <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
         </Field>
         <Field label="Email (this branch)" htmlFor="bemail" optional>
@@ -628,7 +628,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
             <div className="rounded-card border border-danger/40 bg-danger/5 p-3">
               <h3 className="mb-1 text-sm font-bold text-danger">Danger zone</h3>
               <p className="mb-2 text-xs text-muted">
-                Suspending pauses this branch until you re-open it. Closing forever cannot be undone.
+                Suspending lasts until you reopen. Closing forever cannot be undone.
               </p>
               <div className="flex flex-wrap gap-2">
                 {status === "Active" ? (
@@ -645,8 +645,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
 
           {mainLocked && status !== "Closed" ? (
             <p className="w-full text-sm text-muted" role="note">
-              This is your main branch, so it cannot be suspended or closed while your other branches are
-              open. Make another branch the main branch first. Pausing orders still works.
+              Make another branch the main branch before suspending or closing this one. You can still pause orders.
             </p>
           ) : null}
         </div>
@@ -1109,7 +1108,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
-      <p className="mb-4 text-sm text-muted">Set the times you are open each day ({hours.data?.timezone ?? "Asia/Karachi"} time), Monday first like customers see. A day with no times is closed. Overnight is fine — for example open 18:00, close 02:00 next day. Open 24 hours? Set open 00:00, close 23:59. Special days below replace the normal times for those dates only.</p>
+      <p className="mb-4 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. Leave a day blank to close. Overnight hours can end the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
       {hours.data?.status ? (
         <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
           Customers see:{" "}
@@ -1210,7 +1209,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
         <div className="mt-6 rounded-control border border-line p-3">
           <p className="text-base font-semibold">Same hours at another branch?</p>
           <p className="mb-3 text-sm text-muted">
-            Copy this branch's saved weekly hours to another branch. That branch's special days stay as they are.
+            Copy weekly hours to another branch. Its special hours stay unchanged.
             {hoursDirty ? " You have unsaved changes above — save first, or the copy uses the last saved hours." : ""}
           </p>
           <div className="flex flex-wrap items-end gap-2">
@@ -1265,7 +1264,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
       />
 
       <h3 className="mb-2 mt-8 text-base font-semibold">Special days (holiday or different hours)</h3>
-      <p className="mb-3 text-sm text-muted">One day, or a whole stretch like Eid or Ramadan: pick the first date and, if it runs longer, the last date — every day in between gets the same special hours in one save.</p>
+      <p className="mb-3 text-sm text-muted">Choose a start and end date to apply the same hours across several days.</p>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="First date" htmlFor="spDate"><Input id="spDate" type="date" value={special.date} onChange={(e) => setSpecial((s) => ({ ...s, date: e.target.value }))} disabled={!canManage} /></Field>
         <Field label="Last date (only if more than one day)" htmlFor="spEndDate" optional><Input id="spEndDate" type="date" value={special.endDate} min={special.date || undefined} onChange={(e) => setSpecial((s) => ({ ...s, endDate: e.target.value }))} disabled={!canManage} /></Field>
@@ -1462,8 +1461,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
-        Choose how customers can order from this branch. If a way of ordering is not in your plan, it cannot be
-        turned on — you can see what your plan includes, and change plan, under{" "}
+        Choose how customers can order. See available options under{" "}
         <Link className="font-semibold text-brand" to="/app/subscription">
           Plan &amp; bills
         </Link>
@@ -1589,10 +1587,10 @@ export function PaymentTab({
       {unsavedPayDialog}
       <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" />
       <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives" />
-      <p className="mt-2 text-sm text-muted">Delivery orders are cash on delivery only. There is no card or online payment.</p>
+      <p className="mt-2 text-sm text-muted">Delivery accepts cash on delivery only.</p>
       {!methods.cashAtCounter && !methods.cashOnDelivery ? (
         <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          All payment ways are off — customers will have no way to pay. Turn at least one on.
+          Turn on at least one payment method so customers can pay.
         </p>
       ) : null}
       {canManage ? (
@@ -1798,7 +1796,7 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
       <ConfirmDialog
         open={confirmRotate !== null}
         title={confirmRotate === "store" ? "Make a new shop QR?" : "Make a new branch QR?"}
-        body="The QR code you already printed will stop working right away. Print the new code and replace the old one."
+        body="The old QR code stops working immediately. Print the new code and replace the old one."
         confirmLabel="Make new QR"
         onClose={() => setConfirmRotate(null)}
         onConfirm={() => {
@@ -1810,7 +1808,7 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
       <ConfirmDialog
         open={confirmRevoke !== null}
         title={confirmRevoke === "store" ? "Stop the shop QR?" : "Stop this branch's QR?"}
-        body="Printed copies will stop working right away. You can make a new QR code later, but old prints will not work again."
+        body="Printed copies stop working immediately. You can create a new code later."
         confirmLabel="Stop QR code"
         destructive
         onClose={() => setConfirmRevoke(null)}
@@ -1823,7 +1821,7 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
       <ConfirmDialog
         open={confirmDownload !== null}
         title="Download a new QR picture?"
-        body="Downloading makes a NEW QR code. QR pictures you already printed will stop working, so you will need to print and replace them."
+        body="Downloading creates a new QR code. Old prints stop working. Print and replace them."
         confirmLabel="Yes, download new QR"
         onClose={() => setConfirmDownload(null)}
         onConfirm={() => {

@@ -59,8 +59,7 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
     <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your business">
       <h2 className="mb-2 text-base font-semibold">Your business</h2>
       <p className="mb-4 text-sm text-muted">
-        This is the name of your business account with Dastarkhwan — for bills and records.
-        Customers don&apos;t see this; they see your shop name in Profile.
+        Used for bills and records. Customers see your shop name in Profile.
       </p>
       {profile.data ? (
         <p className="mb-4 text-sm text-ink" role="status">
@@ -123,9 +122,7 @@ function Downloads() {
     <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Downloads">
       <h2 className="mb-2 text-base font-semibold">Downloads</h2>
       <p className="mb-4 text-sm text-muted">
-        Your menu as a spreadsheet file (CSV) — open it in Excel or Google Sheets. Deals and discounts are not in
-        this file — bringing it back in makes plain foods at full price. To download orders, use the button on the
-        Reports page.
+        Download your menu as a CSV. Reimported foods use full prices. Use Reports to download orders.
       </p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <Button
@@ -178,7 +175,6 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
         <History className="h-5 w-5 text-brand" aria-hidden /> Recent shop &amp; menu activity
       </h2>
-      <p className="mb-3 text-sm text-muted">The latest changes to your shop and menu — so you can always see what changed.</p>
       {store.isError || catalog.isError ? (
         <ErrorState
           message={problemMessage(store.error ?? catalog.error)}

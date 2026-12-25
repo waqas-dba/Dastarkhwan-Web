@@ -192,21 +192,21 @@ export default function StoreWorkspacePage() {
         : (activeTab?.label ?? "Shop overview");
   const headerSubtitle =
     active && STOREFRONT_GROUP.includes(active)
-      ? "Your public shop link, look & colours, own web address, and privacy & terms."
+      ? "Manage your shop link, look and policies."
       : active === "delivery"
-        ? "Turn delivery on or off, set the flat fee, and manage delivery areas for each branch."
+        ? "Set delivery, fees and areas for each branch."
         : active === "tax"
-          ? "Whole-shop tax, service charge, and large-discount approval limit."
+          ? "Set shop taxes, charges and discount limits."
           : active === "details"
-            ? "Your shop's name, contacts, map pin, and pictures — customers see these online."
+            ? "Edit your shop name, contacts, location and pictures."
             : active === "business"
-              ? "Your business account name, data downloads, and recent activity."
+              ? "Manage your business account and downloads."
               : active && TABLES_GROUP.includes(active)
                 ? "Set up table areas, tables, QR codes, and location checks."
                 : active === "branches"
-                  ? "Open a branch to edit its address, opening hours, payment ways, and team."
+                  ? "Open a branch to edit its details and team."
                   : active === "policies"
-                    ? "Write and publish the Privacy Policy and Ordering Terms customers see for this shop."
+                    ? "Write and publish customer policies."
                     : "See whether customers can order right now and finish anything missing.";
 
   return (
@@ -314,12 +314,6 @@ function BoundaryTab({ onDirtyChange }: StoreTabPageProps) {
  *  status, out of the old Advanced fold, with downloads and activity. */
 function BusinessTab({ onDirtyChange }: StoreTabPageProps) {
   return (
-    <div>
-      <p className="mb-4 text-sm text-muted">
-        This is your business account with Dastarkhwan — customers don&apos;t see this. Customers
-        see your shop name in Profile.
-      </p>
-      <BusinessSettings onDirtyChange={onDirtyChange} />
-    </div>
+    <BusinessSettings onDirtyChange={onDirtyChange} />
   );
 }

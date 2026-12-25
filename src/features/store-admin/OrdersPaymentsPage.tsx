@@ -164,7 +164,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             ? "Tax and charges for the whole shop. How customers pay is set on each branch page (Shop → Branches)."
             : mode === "branch-payments"
               ? "How customers pay at this branch. Tax and charges for the whole shop are in Shop → Tax & charges."
-              : "Tax and charges for the whole shop, and how customers pay at each branch."}
+              : "Set shop charges and branch payment options."}
         </p>
       ) : (
         <PageHeader title="Orders & payments" scope="Whole shop tax; payment ways per branch" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
@@ -190,7 +190,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           <Field label="Service charge percent" htmlFor="serviceCharge" helper="Added to new orders only.">
             <Input id="serviceCharge" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.service} onChange={set("service")} disabled={!canManage} />
           </Field>
-          <Field label="Large discount needs approval above %" htmlFor="threshold" optional helper="Leave empty for no limit. Discounts bigger than this need a person with approval permission.">
+          <Field label="Large discount needs approval above %" htmlFor="threshold" optional helper="Leave empty for no limit. Larger discounts need approval.">
             <Input id="threshold" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
           </Field>
         </div>

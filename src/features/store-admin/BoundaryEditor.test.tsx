@@ -90,8 +90,8 @@ beforeEach(() => {
 describe("BoundaryEditor", () => {
   it("labels the boundary whole-shop, same for every branch (UX-009)", async () => {
     renderEditor();
-    expect(await screen.findByText(/Whole shop — same for every branch/)).toBeTruthy();
-    expect(screen.getByText(/not to one branch alone/)).toBeTruthy();
+    expect(await screen.findByText(/All branches share this boundary/)).toBeTruthy();
+    expect(screen.getByText(/Delivery areas and branch pins stay separate/)).toBeTruthy();
   });
 
   it("saves a circle boundary around the building", async () => {
@@ -177,7 +177,7 @@ describe("BoundaryEditor when the saved boundary cannot load (owner live bug)", 
     expect(screen.queryByText(/Something went wrong/)).toBeNull();
     expect(screen.getByText(/You can draw your building boundary now/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Draw your building boundary" })).toBeTruthy();
-    expect(screen.getByText(/belongs to the shop, not to one branch alone/)).toBeTruthy();
+    expect(screen.getByText(/All branches share this boundary/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
     // Draw the building (polygon) in draft mode.

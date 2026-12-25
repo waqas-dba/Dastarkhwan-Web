@@ -267,7 +267,7 @@ describe("branch workspace component", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Opening hours/i }));
     expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/i }));
-    expect(await screen.findByText(/Set the times you are open/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Hours use .* time/i)).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/hours");
     // Back to Basics: the unsaved edit survived, marker was shown.
     expect(screen.getByRole("tab", { name: /Basics.*unsaved/i })).toBeInTheDocument();
@@ -339,7 +339,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/i }));
-    expect(await screen.findByText(/Set the times you are open/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText(/Hours use .* time/i, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/hours");
     // Leaving the branch while still dirty DOES block.

@@ -292,9 +292,7 @@ function BranchDeliverySettings({
       ) : null}
       {hasActiveZone ? (
         <p className="mt-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Because a delivery area is set, customers ordering delivery must add a location pin at
-          checkout so the shop can check they are inside your delivery area. Their written address
-          is always required too.
+          Customers must add a pin and address at checkout so you can check they are in the delivery area.
         </p>
       ) : null}
 

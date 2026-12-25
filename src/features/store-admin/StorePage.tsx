@@ -220,7 +220,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           <PageHeader
             title="Shop details"
             scope="Whole shop"
-            subtitle="Your shop's name, contacts and pictures — customers see these online."
+            subtitle="Edit the name, contacts and pictures customers see online."
           />
         </>
       )}
@@ -280,8 +280,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           Customer contact
         </h3>
         <p className="mb-3 text-sm text-muted">
-          These are the shop&apos;s own contact details. Each branch also has its own phone and
-          opening hours — set those under Branches.
+          Set shop contacts here. Set branch phones and hours under Branches.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Phone number customers call" htmlFor="phone" optional error={fieldErr.phone}>
@@ -291,12 +290,12 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             label="WhatsApp number"
             htmlFor="whatsAppNumber"
             optional
-            helper="Pakistani mobile number, like 0300 1234567. Placed orders are sent to this number on WhatsApp."
+            helper="Example: 0300 1234567. Customers send orders here on WhatsApp."
             error={fieldErr.whatsAppNumber}
           >
             <Input id="whatsAppNumber" type="tel" inputMode="tel" value={form.whatsAppNumber ?? ""} onChange={set("whatsAppNumber")} disabled={!canManage} />
           </Field>
-          <Field label="Email customers can use" htmlFor="email" optional helper="Shown on your Contact page and at the bottom of your shop page." error={fieldErr.email}>
+          <Field label="Email customers can use" htmlFor="email" optional helper="Shown on Contact and at the bottom of your shop page." error={fieldErr.email}>
             <Input id="email" type="email" inputMode="email" value={form.email ?? ""} onChange={set("email")} disabled={!canManage} />
           </Field>
           <Field label="Website" htmlFor="websiteUrl" optional helper="A full secure link starting with https://" error={fieldErr.websiteUrl}>
@@ -309,8 +308,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           Your social links
         </h3>
         <p className="mb-3 text-sm text-muted">
-          Paste the link. Leave empty to hide. Customers see these at the bottom of your shop
-          page and on Contact.
+          Leave blank to hide a link. Links appear on Contact and at the bottom of your shop page.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {SOCIAL_FIELDS.map((field) => (
@@ -325,8 +323,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           Message for customers
         </h3>
         <p className="mb-3 text-sm text-muted">
-          One short line on your shop page, like “Closed on Friday” or “Eid hours: open after
-          Maghrib”. It never changes whether you show as open or closed.
+          Add a short note, such as “Closed on Friday”. This does not change your opening status.
         </p>
         <Field
           label="Message"
@@ -468,9 +465,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
 
       <SectionCard title="Pictures" action={<span className="text-xs font-semibold text-success">Auto-saved</span>}>
         <p className="mb-4 text-sm text-muted">
-          Pictures save by themselves — choose or remove a picture and it is saved straight
-          away; there is no Save button for pictures. Choose the picture from your phone or
-          computer.
+          Adding or removing a picture saves it immediately.
         </p>
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">

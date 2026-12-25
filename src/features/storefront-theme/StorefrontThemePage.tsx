@@ -203,7 +203,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
       {embedded ? null : (
       <PageHeader
         title="Shop look & colours"
-        subtitle="Change your shop colours and choose how your online shop looks to customers."
+        subtitle="Choose your shop colours and layout."
         action={
           published ? (
             <Badge tone="success">
@@ -236,8 +236,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
         <div className="mb-4 rounded-card border border-line bg-surface p-4" role="alert">
           <h2 className="mb-1 text-base font-semibold text-ink">Someone else saved a newer look</h2>
           <p className="mb-3 text-sm text-muted">
-            Your changes here were not saved, so nothing was overwritten. Load the newest saved
-            look, then make your changes again.
+            Your changes were not saved. Load the latest look, then edit it again.
           </p>
           <Button
             size="lg"
@@ -277,7 +276,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
       ) : null}
       {!canManage ? (
         <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          You can look at these settings, but only someone with permission to manage the shop can change them.
+          Only staff who manage the shop can change these settings.
         </p>
       ) : null}
 
@@ -289,7 +288,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               <Palette className="h-5 w-5 text-brand" aria-hidden /> Pick a ready-made look
             </h2>
             <p className="mb-3 text-sm text-muted">
-              Tap a picture to try the whole look at once. Nothing changes for customers until you publish. A ready-made look also turns About and opening hours back on and puts Menu before About — you can change those below after tapping.
+              Choose a look to preview it. Publish to show it to customers. Presets turn on About and hours, and put Menu before About. You can change these below.
             </p>
             {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- radios inside are the focusable controls (roving tabindex) */}
             <div
@@ -422,13 +421,11 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                 onChange={(v) => patch({ showHours: v })}
               />
               <p className="px-3 py-2 text-sm text-muted">
-                Hiding Opening hours never hides whether you are open or closed — customers always
-                see that. Customers choose a city and branch before browsing; branch choice always
-                stays in the shop header.
+                Customers always see open or closed status and the branch picker, even when hours are hidden.
               </p>
               {draft.showAbout && !(storeQuery.data?.descriptionFull?.trim() || storeQuery.data?.descriptionShort?.trim()) ? (
                 <p className="px-3 py-2 text-sm font-medium text-warning" role="note">
-                  About is on, but no shop story is written yet, so customers will not see it.{" "}
+                  Add a shop story to show About to customers.{" "}
                   <Link className="font-semibold underline" to="/app/store?tab=details">Write it in Shop profile</Link>.
                 </p>
               ) : null}
@@ -580,8 +577,7 @@ function NotInPlan() {
       <Lock className="mx-auto mb-3 h-10 w-10 text-muted" aria-hidden />
       <h1 className="mb-2 text-xl font-semibold text-ink">This feature is not in your plan</h1>
       <p className="mb-5 text-base text-muted">
-        Changing how your shop looks is part of a bigger plan. If you published a look before,
-        it stays live for customers — it does not go back to the standard look.
+        Any published look stays live. Upgrade your plan to change it.
       </p>
       <Link to="/app/subscription">
         <Button size="lg">

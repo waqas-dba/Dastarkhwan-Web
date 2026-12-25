@@ -112,7 +112,7 @@ export function DeliveryZones({
     <div className="mt-5">
       <h3 className="mb-1 text-base font-semibold">Your delivery areas</h3>
       <p className="mb-2 text-sm text-muted">
-        Customers can order delivery when their place is inside any area that is on.{" "}
+        Customers can order inside any active area.{" "}
         {allowanceText(allowance)}
       </p>
       {readOnly ? (
@@ -132,8 +132,7 @@ export function DeliveryZones({
       ) : null}
       {zones.length === 0 ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          No delivery area yet — add one so customers know where you deliver. The branch cannot
-          open with delivery on until an area is on.
+          Add and turn on a delivery area before opening the branch for delivery.
         </p>
       ) : (
         <ul className="mb-3 divide-y divide-line rounded-card border border-line">
@@ -472,8 +471,7 @@ function ZoneEditor({
       ) : null}
       {!hasPin ? (
         <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          No pin for this branch yet — set the branch place first (Address &amp; place), then come
-          back. The pin shows where your shop is; it is not part of the delivery area.
+          Set the branch pin in Address &amp; place first. It marks the shop location.
         </p>
       ) : null}
       <div className="rounded-card border border-line bg-surface p-3">

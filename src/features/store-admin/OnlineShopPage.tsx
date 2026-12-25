@@ -97,7 +97,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
           <PageHeader
             title="Online shop"
             scope="Whole shop"
-            subtitle="The shop page customers see — its web address, look and sharing."
+            subtitle="Manage your shop link and appearance."
           />
         </>
       )}
@@ -182,11 +182,10 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
           ) : null}
         </div>
         {copyFailed ? (
-          <p className="mb-3 text-sm text-warning">Copying did not work on this device — please copy the address by hand.</p>
+          <p className="mb-3 text-sm text-warning">Could not copy. Select and copy the address.</p>
         ) : null}
         <p className="mb-4 text-sm text-muted">
-          You can change the last part of the address below. If you change it, your old address keeps working
-          too — printed links and QR codes never break, and nobody else can take your old address.
+          Change the last part of your address. Old links and QR codes keep working, and your old address stays reserved.
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[220px] flex-1">

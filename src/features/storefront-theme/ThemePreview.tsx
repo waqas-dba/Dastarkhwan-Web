@@ -296,8 +296,7 @@ export function ThemePreview({
         </footer>
       </div>
       <figcaption className="mt-2 text-center text-sm text-muted">
-        Preview with your real shop name, pictures and menu. Customers choose a city and branch
-        first; whether you are open right now depends on the branch and time, so it is not shown here.
+        Preview uses your shop name, pictures and menu. Open status depends on the branch and time.
       </figcaption>
       {warnings.length > 0 ? (
         <ul className="mt-2 space-y-1" aria-label="Things to check">

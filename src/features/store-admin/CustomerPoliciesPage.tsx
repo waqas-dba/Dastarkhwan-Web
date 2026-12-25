@@ -311,11 +311,7 @@ export default function CustomerPoliciesPage({ onDirtyChange }: StoreTabPageProp
   return (
     <div className="max-w-4xl space-y-3">
       <p className="text-sm text-muted">
-        Write the policies customers see for this shop. Only published text is
-        public. Starter outlines are prompts, not legal advice; replace every
-        placeholder prompt, delete sections for services your shop does not
-        offer, and have the final wording checked for the places where you
-        operate.
+        Customers see policies after publishing. Starter text is a guide, not legal advice. Replace prompts, remove unused sections and have the text checked for your location.
       </p>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Customer policies">
         {kinds.map((item) => (

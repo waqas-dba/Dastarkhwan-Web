@@ -137,7 +137,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
     <div>
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
-          Set up table areas, tables and QR codes. Open tables and bills are on the Tables now screen.
+          Set up tables and QR codes here. Use Tables now for open tables and bills.
         </p>
       ) : (
         <PageHeader
@@ -204,7 +204,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               <Field
                 label="How long a table stays open (hours)"
                 htmlFor="lifetime"
-                helper="After this time, an empty table closes by itself. A table with unpaid food stays open for staff to settle — it is never cancelled by itself. Most shops use 12."
+                helper="Empty tables close after this time. Tables with unpaid food stay open for staff to settle. Default: 12 hours."
               >
                 <Input
                   id="lifetime"

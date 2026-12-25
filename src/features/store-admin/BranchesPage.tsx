@@ -95,7 +95,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
       <div>
-        <PageHeader embedded={embedded} title="Branches" subtitle="The branches you work at. Open one to see its people and details." scope={embedded ? undefined : "Branches you can see — open one to edit it"} />
+        <PageHeader embedded={embedded} title="Branches" subtitle="Open a branch to view its details and staff." scope={embedded ? undefined : "Branches you can see — open one to edit it"} />
           <ul className="space-y-2">
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
@@ -255,7 +255,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           ) : undefined
         }
       />
-      <p className="-mt-2 mb-3 text-sm text-muted">Each branch has its own address, opening hours, contact number, and ways for customers to order.</p>
+      <p className="-mt-2 mb-3 text-sm text-muted">Each branch has its own address, hours, contacts and order settings.</p>
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
@@ -359,7 +359,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           </div>
         }
       >
-        <p className="mb-2 text-sm text-muted">Set up this branch’s contact details and place. We’ll carry over shared settings you choose, then show any branch-specific steps left before it can take orders.</p>
+        <p className="mb-2 text-sm text-muted">Add the branch details and location. You can copy shared settings before finishing setup.</p>
         <JourneyBar label="Add a branch steps" steps={BRANCH_STEPS} current={step} />
         <p className="mb-3 text-sm font-semibold text-ink">Step {step + 1} of {BRANCH_STEPS.length}: {BRANCH_STEPS[step]}</p>
         {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
@@ -367,13 +367,13 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
 
         {step === 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Branch name" htmlFor="branchName" helper="Required. For example, Main Branch or DHA Phase 2.">
+            <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch or DHA Phase 2.">
               <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" required />
             </Field>
-            <Field label="Branch code" htmlFor="branchCode" helper="Required. We suggest one from the name; use a different code for each branch." error={codeTouched && codeProblem ? codeProblem : undefined}>
+            <Field label="Branch code" htmlFor="branchCode" helper="Suggested from the name. Use a unique code." error={codeTouched && codeProblem ? codeProblem : undefined}>
               <Input id="branchCode" value={codeTouched ? code : suggestedCode} onChange={(e) => { setCodeTouched(true); setCode(e.target.value); }} placeholder="main-branch" autoComplete="off" required />
             </Field>
-            <Field label="Branch phone" htmlFor="branchPhone" optional helper="Customers need a branch phone number before this branch can open.">
+            <Field label="Branch phone" htmlFor="branchPhone" optional helper="Required before opening.">
               <Input id="branchPhone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 1234567" />
             </Field>
             <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional>
@@ -401,7 +401,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
               <Field label="Postal code" htmlFor="branchPostal" optional><Input id="branchPostal" inputMode="numeric" value={address.postalCode ?? ""} onChange={(e) => setAddress((current) => ({ ...current, postalCode: e.target.value }))} /></Field>
             </div>
             <div className="rounded-card border border-line bg-surface p-3">
-              <p className="text-sm text-muted">A map pin is needed before this branch can open. Delivery distance is measured from this place.</p>
+              <p className="text-sm text-muted">Required before opening. Delivery distance starts here.</p>
               <p className="mt-1 text-sm font-medium" role="status">{pin ? "Map pin set for this branch." : "No map pin selected yet."}</p>
               <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}><MapIcon className="h-4 w-4" aria-hidden /> Choose map place</Button>
             </div>
@@ -416,7 +416,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         {step === 2 ? (
           <>
             {data.items.length > 0 ? (
-              <Field label="Copy shared settings from" htmlFor="branchCopyFrom" helper="Opening hours, ways to order and the delivery fee are copied. The address, map pin, delivery area and table QR codes always belong to this branch.">
+              <Field label="Copy shared settings from" htmlFor="branchCopyFrom" helper="Copies hours, order options and delivery fee. Address, pin, delivery area and table QR codes stay separate.">
                 <Select id="branchCopyFrom" value={copyFromId ?? defaultSourceId} onChange={(e) => setCopyFromId(e.target.value)}>
                   {data.items.map((b) => <option key={b.id} value={b.id}>{b.name}{b.isMain ? " (main branch)" : ""}</option>)}
                   <option value="">Start without copied settings</option>
@@ -435,7 +435,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                 <div><dt className="text-muted">Shared settings</dt><dd className="font-medium">{(copyFromId ?? defaultSourceId) ? data.items.find((b) => b.id === (copyFromId ?? defaultSourceId))?.name : "Set up after saving"}</dd></div>
               </dl>
             </section>
-            <p className="mt-3 text-sm text-muted">The branch stays closed while any required setup is missing. After saving, its checklist will guide you through items such as a branch phone, a delivery area, or tables for dine-in.</p>
+            <p className="mt-3 text-sm text-muted">The branch stays closed until setup is complete. Use its checklist after saving.</p>
           </>
         ) : null}
       </Dialog>

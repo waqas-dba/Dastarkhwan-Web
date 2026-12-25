@@ -205,8 +205,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
         )}
         {branches.data?.isOverLimit ? (
           <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
-            Your plan now allows fewer branches than you have. Your branches keep working — nothing was
-            deleted — but you cannot add more until you upgrade.{" "}
+            Your branches still work. Upgrade your plan to add more.{" "}
             <Link className="font-semibold underline" to="/app/subscription">
               See plans
             </Link>
@@ -261,7 +260,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
         <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Open, pause or close">
           <h2 className="mb-2 text-base font-semibold">Open, pause or close</h2>
           <p className="mb-4 text-sm text-muted">
-            Pausing hides your shop from customers until you start it again. Closing the shop is final.
+            Pausing hides the shop until you restart it. Closing is permanent.
           </p>
           <div className="flex flex-wrap gap-2">
             {statusName === "Draft" ? (
@@ -289,7 +288,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
             </Button>
           </div>
           {(statusName === "Draft" || statusName === "Suspended") && !allReady ? (
-            <p className="mt-2 text-sm text-muted">Finish the “Before you open” list above first — then this button becomes available.</p>
+            <p className="mt-2 text-sm text-muted">Complete the “Before you open” list first.</p>
           ) : null}
         </section>
       ) : null}
