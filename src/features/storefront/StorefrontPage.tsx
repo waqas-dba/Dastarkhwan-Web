@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -46,6 +46,12 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
 import { areaOf, telHref } from "./shopInfo";
 import { ShopAnnouncement, ShopFooter, ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
+import {
+  MENU_RENDER_INITIAL_BUDGET,
+  budgetForSection,
+  nextMenuBudget,
+  windowMenuSections,
+} from "./menuRenderWindow";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 
 /* ── Loading skeletons ──────────────────────────────────────────────── */
@@ -155,9 +161,22 @@ function StorefrontInner({
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   // Q-15c (L10-07): filtering runs on the deferred value so typing
-  // stays responsive on large menus (no virtualization — anchor
-  // scrolling / find-in-page / SR flow stay intact).
+  // stays responsive on large menus. FQA-020: above 240 filtered
+  // foods only a budget of cards is rendered at first (see
+  // menuRenderWindow); at or below that, rendering is unchanged —
+  // anchor scrolling / find-in-page / SR flow stay intact.
   const deferredSearch = useDeferredValue(search);
+  // FQA-020 render budget: how many filtered foods are in the DOM.
+  // Raised by the scroll sentinel, the "Show more foods" button and
+  // category taps; reset when the search or branch changes so a new
+  // result set starts from the first screenful again. A background
+  // menu refetch deliberately does not reset it (no collapse under
+  // a customer who has scrolled deep into a huge menu).
+  const [renderBudget, setRenderBudget] = useState(MENU_RENDER_INITIAL_BUDGET);
+  // Category tap whose section is not rendered yet: reveal first,
+  // scroll once it exists (effect below).
+  const [pendingSectionIdx, setPendingSectionIdx] = useState<number | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   // E-14: cart "Change" reopens the item sheet prefilled from the line.
   const [editingLine, setEditingLine] = useState<CartLine | null>(null);
@@ -309,7 +328,69 @@ function StorefrontInner({
       .filter(({ section }) => section.items.length > 0);
   }, [menu, deferredSearch]);
 
-  const sectionIds = filteredSections.map(({ idx }) => idx).join(",");
+  // FQA-020: the sections actually rendered. Identical to
+  // filteredSections at/below the threshold; above it, sections
+  // past the budget are omitted until revealed. Category tabs and
+  // the search count still use the full filteredSections.
+  const menuWindow = useMemo(
+    () => windowMenuSections(filteredSections, renderBudget),
+    [filteredSections, renderBudget],
+  );
+
+  useEffect(() => {
+    setRenderBudget(MENU_RENDER_INITIAL_BUDGET);
+    setPendingSectionIdx(null);
+  }, [deferredSearch, branch?.code]);
+
+  const scrollSectionIntoView = (idx: number) => {
+    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
+  // Reveal-then-scroll: runs after the raised budget has rendered,
+  // so the anchor exists; rAF lets layout settle before scrolling.
+  useEffect(() => {
+    if (pendingSectionIdx === null) return;
+    const idx = pendingSectionIdx;
+    const scroll = () => {
+      scrollSectionIntoView(idx);
+      setPendingSectionIdx(null);
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+      const raf = window.requestAnimationFrame(scroll);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    scroll();
+  }, [pendingSectionIdx, menuWindow.visible]);
+
+  // Scroll sentinel: reveal the next chunk before the customer
+  // reaches the end of what is rendered. Re-observing after each
+  // reveal re-fires for a still-near sentinel (tall viewport), so
+  // chunks keep coming until it is pushed out of range. The
+  // "Show more foods" button below is the no-observer /
+  // keyboard / screen-reader path to the same reveal.
+  useEffect(() => {
+    if (!menuWindow.hasMore || typeof IntersectionObserver === "undefined") return;
+    const el = sentinelRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderBudget((b) => nextMenuBudget(b, menuWindow.totalItems));
+        }
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [menuWindow.hasMore, menuWindow.totalItems, renderBudget]);
+
+  // Active-section tracking observes only rendered sections;
+  // not-yet-revealed sections have no element to observe, and the
+  // effect re-runs as reveals add sections.
+  const sectionIds = menuWindow.visible.map(({ idx }) => idx).join(",");
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined" || !sectionIds) return;
     const observer = new IntersectionObserver(
@@ -357,10 +438,18 @@ function StorefrontInner({
   const scrollToSection = (idx: number) => {
     setSelectedCategoryIdx(idx);
     setActiveSection(idx);
-    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "start",
-    });
+    // FQA-020: a category past the render budget is not in the DOM
+    // yet — raise the budget to cover its whole section, then the
+    // pending-scroll effect lands on it once rendered. Categories
+    // already rendered (every category on a normal menu) scroll
+    // immediately, exactly as before; the budget never shrinks.
+    const needed = budgetForSection(filteredSections, idx);
+    if (menuWindow.hasMore && needed > renderBudget) {
+      setRenderBudget(needed);
+      setPendingSectionIdx(idx);
+      return;
+    }
+    scrollSectionIntoView(idx);
   };
 
   const noOnlineOrdering = !closed && !options.some((o) => o.available);
@@ -703,7 +792,7 @@ function StorefrontInner({
                     </div>
                   </div>
 
-                  {filteredSections.map(({ section, idx }) => (
+                  {menuWindow.visible.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]">
                       <div className="mb-4 mt-8 flex items-center gap-2.5">
                         <span aria-hidden className="h-4 w-1 rounded-control bg-accent" />
@@ -933,6 +1022,30 @@ function StorefrontInner({
                       )}
                     </section>
                   ))}
+                  {/* FQA-020: only on huge menus. The sentinel
+                      auto-reveals the next chunk on scroll; the
+                      button is the plain, always-available path
+                      (no IntersectionObserver, keyboard, SR) and
+                      says honestly how many foods are still
+                      unrendered. Neither exists at/below the
+                      threshold, so normal menus are unchanged. */}
+                  {menuWindow.hasMore ? (
+                    <>
+                      <div ref={sentinelRef} aria-hidden className="h-px" />
+                      <div className="flex justify-center pb-2 pt-1">
+                        <Button
+                          variant="outline"
+                          size="lg"
+                          className="min-h-touch rounded-control px-6 font-extrabold lg:min-h-10"
+                          onClick={() =>
+                            setRenderBudget((b) => nextMenuBudget(b, menuWindow.totalItems))
+                          }
+                        >
+                          Show more foods ({menuWindow.remainingItems} more)
+                        </Button>
+                      </div>
+                    </>
+                  ) : null}
                 </>
               )}
             </>

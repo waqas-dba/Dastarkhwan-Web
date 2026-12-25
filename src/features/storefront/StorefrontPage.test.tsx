@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StorefrontPage from "./StorefrontPage";
@@ -24,6 +24,9 @@ const fixture = vi.hoisted(() => ({
   menuFails: false,
   manyItems: false,
   profileError: null as unknown,
+  /* FQA-020: when > 0, the menu is this many sections of 90 foods
+   * each ("Cat <s>" / "Food <s>-<i>") instead of the small fixture. */
+  largeSections: 0,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -106,6 +109,19 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path.includes("/menu")) {
       if (fixture.menuFails) throw new Error("network down");
+      if (fixture.largeSections > 0) {
+        return {
+          storeName: "Shop",
+          branchCode: "main",
+          sections: Array.from({ length: fixture.largeSections }, (_, s) => ({
+            name: `Cat ${s}`,
+            items: Array.from({ length: 90 }, (_, i) => ({
+              name: `Food ${s}-${i}`, description: null, imageUrl: null, price: 100,
+              orderCode: `L${s}-${i}.0`, isAvailable: true, variants: [], modifierGroups: [],
+            })),
+          })),
+        };
+      }
       return {
         storeName: "Shop",
         branchCode: "main",
@@ -782,5 +798,122 @@ describe("Q-04 search/tabs/view-mode", () => {
     renderShop();
     await screen.findByText("Zinger Burger");
     expect(screen.getByRole("button", { name: "Picture view" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+// Rendering hundreds of cards in jsdom is slow under suite load;
+// these tests get a longer timeout than the 5s default.
+describe("FQA-020 progressive rendering on huge menus", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    fixture.twoSections = false;
+    fixture.twoBranches = false;
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
+    fixture.isOpen = true;
+    fixture.menuFails = false;
+    fixture.sizedItem = false;
+    fixture.soldOut = false;
+    fixture.manyItems = false;
+    fixture.largeSections = 3; // 3 sections x 90 foods = 270 > 240 threshold
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+  });
+
+  afterEach(() => {
+    fixture.largeSections = 0;
+    vi.unstubAllGlobals();
+    // jsdom has no scrollIntoView; remove the test double again.
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("small menu renders everything with no Show more button (unchanged)", async () => {
+    fixture.largeSections = 0;
+    fixture.manyItems = true; // 10 foods
+    renderShop();
+    expect(await screen.findByText("Side 9")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show more foods/ })).toBeNull();
+  });
+
+  it("large menu renders only the initial budget; Show more reveals the rest", async () => {
+    renderShop();
+    // First 120 foods: all of Cat 0, first 30 of Cat 1.
+    expect(await screen.findByText("Food 0-89")).toBeTruthy();
+    expect(screen.getByText("Food 1-29")).toBeTruthy();
+    expect(screen.queryByText("Food 1-30")).toBeNull();
+    expect(screen.queryByText("Food 2-0")).toBeNull();
+    // Every category still has a tab, even unrendered ones.
+    expect(screen.getByRole("button", { name: "Cat 2" })).toBeTruthy();
+    const more = screen.getByRole("button", { name: "Show more foods (150 more)" });
+    fireEvent.click(more);
+    expect(await screen.findByText("Food 2-89")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show more foods/ })).toBeNull();
+  });
+
+  it("scroll sentinel reveals the next chunk without a tap", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+    renderShop();
+    await screen.findByText("Food 1-29");
+    expect(screen.queryByText("Food 2-0")).toBeNull();
+    const target = document.getElementById("menu-section-0")!;
+    act(() => {
+      for (const cb of [...callbacks]) {
+        cb(
+          [{ isIntersecting: true, target } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      }
+    });
+    expect(await screen.findByText("Food 2-89")).toBeTruthy();
+  });
+
+  it("category tap on an unrendered section reveals it, then scrolls to it", async () => {
+    const scrolledTo: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.id);
+    };
+    renderShop();
+    await screen.findByText("Food 1-29");
+    expect(document.getElementById("menu-section-2")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cat 2" }));
+    expect(await screen.findByText("Food 2-89")).toBeTruthy();
+    await waitFor(() => expect(scrolledTo).toContain("menu-section-2"));
+  });
+
+  it("search keeps the true count, budgets the results, category jump works, clearing resets", async () => {
+    const scrolledTo: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.id);
+    };
+    renderShop();
+    await screen.findByText("Food 1-29");
+    // Reveal everything first, so the search reset is observable.
+    fireEvent.click(screen.getByRole("button", { name: /Show more foods/ }));
+    expect(await screen.findByText("Food 2-89")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Search food…"), { target: { value: "food" } });
+    // Count text is the true total found, not the rendered budget.
+    expect(await screen.findByText(/270 food found/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Food 2-0")).toBeNull());
+    expect(screen.getByRole("button", { name: "Show more foods (150 more)" })).toBeTruthy();
+
+    // Category jump while searching reveals the target then scrolls.
+    fireEvent.click(screen.getByRole("button", { name: "Cat 2" }));
+    expect(await screen.findByText("Food 2-89")).toBeTruthy();
+    await waitFor(() => expect(scrolledTo).toContain("menu-section-2"));
+
+    // Clearing the search resets the budget to the first screenful.
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await waitFor(() => expect(screen.queryByText("Food 2-0")).toBeNull());
+    expect(screen.getByText("Food 1-29")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show more foods (150 more)" })).toBeTruthy();
   });
 });

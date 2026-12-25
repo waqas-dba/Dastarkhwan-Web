@@ -202,6 +202,10 @@ describe("preview price", () => {
     ).toBe(405);
     expect(componentUnitPrice({ basePrice: 450 })).toBe(450);
     expect(componentUnitPrice({ variantFromPrice: 300 })).toBe(300);
+    // Lower of base/cheapest size, mirroring the backend freeze:
+    // base 700 / Small 500 must preview 500, never overstate.
+    expect(componentUnitPrice({ basePrice: 700, variantFromPrice: 500 })).toBe(500);
+    expect(componentUnitPrice({ basePrice: 500, variantFromPrice: 700 })).toBe(500);
     expect(componentUnitPrice(null)).toBeNull();
   });
 

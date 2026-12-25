@@ -571,9 +571,11 @@ export function dealComponentsSummary(
 }
 
 /** The price one component food is known by: what a customer actually
- *  pays buying it alone — its usual price (or cheapest size) with its
- *  own discount taken off, so a deal's "Save Rs. X" never overstates.
- *  Null = honestly unknown. */
+ *  pays buying it alone — the LOWER of its usual price and cheapest
+ *  size (a sized food charges the size leg; either leg alone could
+ *  overstate), with its own discount taken off, so a deal's
+ *  "Save Rs. X" never overstates. Mirrors the backend publish freeze
+ *  (FQA-016). Null = honestly unknown. */
 export function componentUnitPrice(p: {
   basePrice?: number | null;
   variantFromPrice?: number | null;
@@ -581,12 +583,10 @@ export function componentUnitPrice(p: {
   discountType?: ProductDiscountType | null;
   discountValue?: number | null;
 } | null | undefined): number | null {
-  const leg =
-    p?.basePrice != null && Number.isFinite(p.basePrice)
-      ? p.basePrice
-      : p?.variantFromPrice != null && Number.isFinite(p.variantFromPrice)
-        ? p.variantFromPrice
-        : null;
+  const legs = [p?.basePrice, p?.variantFromPrice].filter(
+    (v): v is number => v != null && Number.isFinite(v),
+  );
+  const leg = legs.length ? Math.min(...legs) : null;
   if (leg == null) return null;
   return discountedPreview(leg, discountDraftOf(p)) ?? leg;
 }
