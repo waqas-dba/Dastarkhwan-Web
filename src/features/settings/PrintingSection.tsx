@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { ChefHat, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared";
@@ -99,7 +100,12 @@ export function PrintingSection() {
       <p className="mb-3 text-sm text-muted">
         This device only. Choose the printer in the print window that opens. Paper size
         must also match in the printer&apos;s own settings. Every phone or computer used
-        for printing needs its own choice here.
+        for printing needs its own choice here. Whether receipts and kitchen tickets print
+        at a branch, and the words at the bottom of the receipt, are{" "}
+        <Link className="font-semibold text-brand underline" to="/app/store?tab=branches">
+          managed in Shop → Branches → Printers
+        </Link>
+        .
       </p>
       {flagMessage ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">

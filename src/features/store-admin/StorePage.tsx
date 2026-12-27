@@ -377,7 +377,14 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           <StickyActionBar
             label="Save shop details"
             className="mt-3"
-            status={<SaveStatus state={busy ? "saving" : profileDirty ? "unsaved" : "saved"} what="Shop details" />}
+            // Saved is announced once by the SuccessNote at the top; a
+            // permanent "saved" here duplicated it (and showed before
+            // any save). Only unsaved/saving live in the sticky bar.
+            status={
+              busy || profileDirty ? (
+                <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop details" />
+              ) : undefined
+            }
           >
           <Button
             disabled={busy}

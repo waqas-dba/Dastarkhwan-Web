@@ -197,7 +197,7 @@ test("payment submit: unpaid bill, reference, tell us I paid (not confirmed yet)
   expect(sent[0]!.body.idempotencyKey).toBeTruthy();
 });
 
-test("employee create: branch, details, job, check, activation link", async ({ page }) => {
+test("employee create: branch, details, job, check, set-password link", async ({ page }) => {
   const world = b11World();
   await mockApi(page, {
     permissions: [
@@ -214,7 +214,7 @@ test("employee create: branch, details, job, check, activation link", async ({ p
   await page.getByRole("button", { name: "Add employee" }).first().click();
 
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/Step 1 of 4: Branch/)).toBeVisible();
+  await expect(dialog.getByRole("navigation", { name: "Add employee steps" })).toBeVisible();
   await dialog.getByRole("button", { name: "Continue" }).click();
   await dialog.getByLabel("Their full name").fill("Sara Khan");
   await dialog.getByLabel("Their email address").fill("sara@example.com");
@@ -228,7 +228,7 @@ test("employee create: branch, details, job, check, activation link", async ({ p
   await dialog.getByRole("button", { name: "Add employee" }).click();
 
   await expect(page.getByRole("dialog").getByText(/Employee added/)).toBeVisible();
-  await expect(page.getByLabel("Activation link")).toHaveValue(/activate-test-token/);
+  await expect(page.getByLabel("Set-password link")).toHaveValue(/activate-test-token/);
   expect(callsTo(world, "POST", "/tenants/t1/employees")[0]!.body).toMatchObject({
     displayName: "Sara Khan",
     email: "sara@example.com",
@@ -238,7 +238,7 @@ test("employee create: branch, details, job, check, activation link", async ({ p
   });
 });
 
-test("onboarding: full 9-step happy path to an open, ready shop", async ({ page }) => {
+test("onboarding: full 8-step happy path to an open, ready shop", async ({ page }) => {
   test.setTimeout(180_000);
   const world = b11OnboardingWorld();
   await mockApi(page, { permissions: [], placedOrders: [], b11: world });
@@ -249,22 +249,19 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
 
   await loginTo(page, "/onboarding");
 
-  // Step 1 — business.
-  await expect(page.getByText("Step 1 of 9")).toBeVisible();
-  await page.getByLabel(/Your business name/).fill("Khan Foods");
+  // Step 1 — your shop (business + shop name on one screen, D4a).
+  await expect(page.getByText("Step 1 of 8")).toBeVisible();
+  await page.getByLabel(/Business name/).fill("Khan Foods");
+  await page.getByLabel("Shop name").fill("Khan Kitchen");
+  await expect(page.getByText(/Your menu address will be/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 2 — restaurant.
-  await expect(page.getByRole("heading", { name: "Your restaurant" })).toBeVisible();
-  await page.getByLabel("Restaurant name").fill("Khan Kitchen");
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Step 3 — contacts.
+  // Step 2 — contacts.
   await expect(page.getByRole("heading", { name: "How can customers reach you?" })).toBeVisible();
   await page.getByLabel("Phone number customers call").fill("0300 1234567");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 4 — plan (trial starts, Continue opens only once entitled).
+  // Step 3 — plan (trial starts, Continue opens only once entitled).
   await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
   const planContinue = page.getByRole("button", { name: "Continue" });
   await expect(planContinue).toBeDisabled();
@@ -276,7 +273,7 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
   await planContinue.scrollIntoViewIfNeeded();
   await planContinue.click();
 
-  // Step 5 — main branch: full address + map pin.
+  // Step 4 — main branch: full address + map pin.
   await expect(page.getByRole("heading", { name: "Your main branch" })).toBeVisible();
   await page.getByLabel("City", { exact: true }).fill("Lahore");
   await page.getByLabel("District").fill("Lahore");
@@ -302,19 +299,20 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
   await expect(page.getByText("Pin is set.")).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 6 — opening hours (defaults 09:00–23:00).
+  // Step 5 — opening hours (defaults 09:00–23:00).
   await expect(page.getByRole("heading", { name: "Opening hours" })).toBeVisible();
   await page.getByRole("button", { name: "Save and continue" }).click();
 
-  // Step 7 — ways to order. A fresh branch starts with every way off,
-  // so turn takeaway on explicitly (the save refuses with none on).
+  // Step 6 — ways to order (picture cards, D4d). A fresh branch
+  // starts with every way off, so turn takeaway on explicitly.
   await expect(page.getByRole("heading", { name: "How can customers order?" })).toBeVisible();
-  const takeaway = page.getByRole("switch", { name: /Takeaway/ });
-  if (!(await takeaway.isChecked())) await takeaway.click();
-  await expect(takeaway).toBeChecked();
+  const takeaway = page.getByRole("button", { name: /Takeaway/ });
+  if ((await takeaway.getAttribute("aria-pressed")) !== "true") await takeaway.click();
+  await expect(takeaway).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/How customers pay: cash at the counter/)).toBeVisible();
   await page.getByRole("button", { name: "Save and continue" }).click();
 
-  // Step 8 — first food, with its group (category-mandatory).
+  // Step 7 — first food, with its group (category-mandatory).
   await expect(page.getByRole("heading", { name: "Add your first food item" })).toBeVisible();
   await page.getByLabel(/Item name/).fill("Chicken Burger");
   await expect(page.getByLabel(/^Group/)).toHaveValue("Menu");
@@ -323,7 +321,7 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
   await expect(addFinish).toBeEnabled();
   await addFinish.click();
 
-  // Step 9 — set up but NOT auto-opened; explicit Open tap, then ready.
+  // Step 8 — set up but NOT auto-opened; explicit Open tap, then ready.
   await expect(
     page.getByRole("heading", { name: "Your shop is set up, but not open yet" }),
   ).toBeVisible();

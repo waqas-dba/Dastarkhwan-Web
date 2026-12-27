@@ -363,10 +363,10 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             ) : key === "delivery" ? (
               <SectionCard title="Delivery settings">
                 <p className="mb-3 text-sm text-muted">
-                  Set delivery, fees and areas in Shop → Delivery.
+                  Delivery on/off, fee and areas are managed in Shop → Delivery settings — one home for every branch.
                 </p>
                 <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=delivery&branchId=${id}`}>
-                  Open Shop delivery settings
+                  Managed in Shop → Delivery settings
                 </Link>
               </SectionCard>
             ) : key === "printers" ? (
@@ -398,9 +398,9 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             ) : (
               <SectionCard title={`Tables & QR at ${b.name}`}>
               <div className="space-y-3">
-                <p className="text-sm text-muted">Set up tables and QR codes in Shop → Tables &amp; QR. Use Tables now for open tables and bills.</p>
+                <p className="text-sm text-muted">Table setup and QR codes are managed in Shop → Tables &amp; QR — one home for every branch. Use Tables now for open tables and bills.</p>
                 <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=tables-qr&branchId=${id}`}>
-                  Open Shop Tables &amp; QR
+                  Managed in Shop → Tables &amp; QR
                 </Link>
               </div>
               </SectionCard>

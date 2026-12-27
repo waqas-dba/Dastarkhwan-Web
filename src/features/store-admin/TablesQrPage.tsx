@@ -137,13 +137,13 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
     <div>
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
-          Set up tables and QR codes here. Use Tables now for open tables and bills.
+          This is the one home for table setup and QR codes, one branch at a time. A branch page links here instead of keeping its own copy. Use Tables now for open tables and bills.
         </p>
       ) : (
         <PageHeader
           title="Table setup"
           scope={`Editing branch: ${options.find((b) => b.id === branchId)?.name ?? "none found yet"}`}
-          subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables now screen."
+          subtitle="The one home for table areas, tables and QR codes. Open tables and bills are on the Tables now screen."
         />
       )}
       {msg ? (

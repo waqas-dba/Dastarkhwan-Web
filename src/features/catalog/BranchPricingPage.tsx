@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { PERM } from "@/lib/permissions";
@@ -48,6 +48,11 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
  * food or choice back to normal.
  */
 export default function BranchPricingPage() {
+  // One authoritative home for branch differences (Phase 4 D5a/D5c):
+  // sold-here + branch price (food, size and choice legs) live here.
+  // Menu builder / food editor link here with ?branchId=&menuId=&q=
+  // so the owner lands on the exact branch, menu and food.
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const planBlocked = useMenuPlanBlocked();
@@ -55,7 +60,7 @@ export default function BranchPricingPage() {
   const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
-  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null);
+  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(searchParams.get("menuId"));
   const menuId = selectedMenuId ?? defaultMenu.data?.id ?? null;
   const detail = useQuery({
     queryKey: ["catalog", "menu", menuId],
@@ -69,7 +74,7 @@ export default function BranchPricingPage() {
   });
   const products = useQuery({ queryKey: ["catalog", "products", "all"], queryFn: () => catalogApi.listAllProducts() });
   const groups = useQuery({ queryKey: ["catalog", "modifier-groups"], queryFn: catalogApi.listModifierGroups });
-  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState<string | null>(searchParams.get("branchId"));
   const branch: BranchSummaryDto | undefined =
     (branches.data ?? []).find((b) => b.id === branchId) ?? (branches.data ?? [])[0];
   const choiceOverrides = useQuery({
@@ -77,7 +82,7 @@ export default function BranchPricingPage() {
     queryFn: () => catalogApi.listBranchModifierOverrides(branch?.id as string),
     enabled: !!branch?.id && (branches.data ?? []).length > 1,
   });
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(searchParams.get("q") ?? "");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,7 +133,7 @@ export default function BranchPricingPage() {
     <div>
       <PageHeader
         title="Branch prices"
-        subtitle="Only where one branch is different."
+        subtitle="The one place for sold-here and different prices at a branch. Only where one branch is different."
         scope={branch ? `Editing branch: ${branch.name}` : "Editing branch: none found yet"}
       />
       <PlanMenuNote />
@@ -403,6 +408,67 @@ function BranchFoods({
     );
   };
 
+  // Whole-group sold-here (moved here from the builder branch view so
+  // consolidating homes loses no capability): off writes branch
+  // overrides in bulk; on restores each food, keeping any branch price.
+  const setGroupSoldHere = (sectionItems: MenuItemDto[], sectionName: string, sold: boolean) => {
+    void act(
+      async () => {
+        if (sold) {
+          for (const item of sectionItems) {
+            const override = overrideOf(item.id);
+            if (!override || override.isAvailable) continue;
+            if (override.price == null)
+              await catalogApi.clearBranchOverride(menuId, item.id, branch.id, override.concurrencyStamp);
+            else
+              await catalogApi.setBranchOverride(menuId, item.id, branch.id, {
+                price: override.price,
+                isAvailable: true,
+                ...(override.concurrencyStamp ? { concurrencyStamp: override.concurrencyStamp } : {}),
+              });
+          }
+        } else {
+          const ids = sectionItems
+            .filter((i) => overrideOf(i.id)?.isAvailable !== false)
+            .map((i) => i.id);
+          for (let i = 0; i < ids.length; i += 200)
+            await catalogApi.bulkAvailability({
+              menuId,
+              menuItemIds: ids.slice(i, i + 200),
+              target: 5, // BulkAvailabilityTarget.BranchOverride
+              isAvailable: false,
+              branchId: branch.id,
+            });
+        }
+      },
+      sold
+        ? `Everything in ${sectionName} is sold at ${branch.name}.`
+        : `${sectionName} is not sold at ${branch.name}. Other branches still sell it.`,
+      { kind: "menu", menuId },
+    );
+  };
+  const groupButtons = (sectionItems: MenuItemDto[], sectionName: string) => {
+    if (!canManage || sectionItems.length === 0) return null;
+    const anyNotSold = sectionItems.some((i) => overrideOf(i.id)?.isAvailable === false);
+    const anySold = sectionItems.some((i) => overrideOf(i.id)?.isAvailable !== false);
+    return (
+      <span className="ms-2 inline-flex flex-wrap gap-1 align-middle">
+        {anySold ? (
+          <Button size="compact" variant="ghost" disabled={!overridesReady || busy}
+            onClick={() => setGroupSoldHere(sectionItems, sectionName, false)}>
+            Not sold at {branch.name} (whole group)
+          </Button>
+        ) : null}
+        {anyNotSold ? (
+          <Button size="compact" variant="ghost" disabled={!overridesReady || busy}
+            onClick={() => setGroupSoldHere(sectionItems, sectionName, true)}>
+            Sell whole group at {branch.name}
+          </Button>
+        ) : null}
+      </span>
+    );
+  };
+
   return (
     <section aria-label={`Foods at ${branch.name}`} className="mb-8">
       <h2 className="mb-1 text-base font-bold">Foods at {branch.name}</h2>
@@ -419,6 +485,7 @@ function BranchFoods({
             <h3 className="mb-2 text-base font-bold">
               {section.name}
               {!section.isActive ? <span className="ms-2 text-sm font-normal text-muted">(hidden group)</span> : null}
+              {groupButtons(detail.items.filter((i) => (i.sectionId ?? null) === section.id), section.name)}
             </h3>
             <ul className="space-y-2">{items.map((item) => renderRow(item, section.isActive))}</ul>
             {items.length === 0 ? <p className="text-sm text-muted">Nothing in this group yet.</p> : null}

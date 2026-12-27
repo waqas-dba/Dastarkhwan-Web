@@ -37,6 +37,11 @@ import { PrintWindowUnavailableError } from "./printDocument";
 const PRINT_FAILED =
   "The print window could not be opened. Nothing was printed — please try again.";
 
+/** Success is only "sent to the print window" — the browser cannot
+ *  know paper came out, so never claim printed. */
+export const sentToPrintWindowNote = (what: string) =>
+  `${what} sent to the print window. Choose your printer there — paper coming out is the real check.`;
+
 export function OrderPrintButtons({
   orderId,
   branchId,
@@ -51,6 +56,7 @@ export function OrderPrintButtons({
   const { prefs } = usePrinterPrefs();
   const [busy, setBusy] = useState<"receipt" | "kitchen" | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   if (!canPrint || policy.isLoading || printingFlag.state === "loading")
     return null;
@@ -64,6 +70,7 @@ export function OrderPrintButtons({
     if (busy) return;
     setBusy(kind);
     setErr(null);
+    setNote(null);
     try {
       if (kind === "receipt") {
         const doc = await printingApi.getReceiptDocument(orderId);
@@ -72,6 +79,7 @@ export function OrderPrintButtons({
         const doc = await printingApi.getKitchenDocument(orderId);
         await printKitchenTicketDocument(doc, prefs.kitchenWidthMm);
       }
+      setNote(sentToPrintWindowNote(kind === "receipt" ? "Receipt" : "Kitchen ticket"));
     } catch (e) {
       // A failed snapshot read is a server problem (plain words) —
       // including the printing-flag refusal if a kill landed after
@@ -125,6 +133,11 @@ export function OrderPrintButtons({
           {PRINT_POLICY_DEGRADED_NOTE}
         </p>
       ) : null}
+      {note ? (
+        <p className="max-w-sm text-sm font-medium text-ink" role="note">
+          {note}
+        </p>
+      ) : null}
       {err ? (
         <p className="max-w-sm text-sm font-medium text-danger" role="alert">
           {err}
@@ -156,6 +169,7 @@ export function KitchenPrintButton({
   const { prefs } = usePrinterPrefs();
   const printingFlag = usePrintingFlag();
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const flagMessage =
     printingFlag.state === "off" || printingFlag.state === "error"
       ? printingFlagMessage(printingFlag.state)
@@ -170,9 +184,11 @@ export function KitchenPrintButton({
         onClick={() => {
           if (busy || !printingFlag.enabled) return;
           setBusy(true);
+          setNote(null);
           void (async () => {
             const doc = await printingApi.getKitchenDocument(order.id);
             await printKitchenTicketDocument(doc, prefs.kitchenWidthMm);
+            setNote(sentToPrintWindowNote("Kitchen ticket"));
           })()
             .catch((e: unknown) => {
               // Server refusal (e.g. a kill after load): plain words,
@@ -194,6 +210,11 @@ export function KitchenPrintButton({
       {flagMessage ? (
         <p className="mt-1 text-sm text-muted" role="note">
           {flagMessage}
+        </p>
+      ) : null}
+      {note ? (
+        <p className="mt-1 text-sm font-medium text-ink" role="note">
+          {note}
         </p>
       ) : null}
     </>

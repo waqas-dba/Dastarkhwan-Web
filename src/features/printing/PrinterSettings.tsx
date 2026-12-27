@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChefHat, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -252,8 +253,11 @@ export function PrinterSettings({
     <SectionCard title={`Printers at ${branchName}`}>
       <p className="mb-3 text-sm text-muted">
         These choices are for this branch only, on every device. Paper size (58mm or 80mm)
-        is set on each device under Settings → Printing on this device, because it belongs
-        to the printer plugged into that device.
+        belongs to the printer plugged into each device, so it is{" "}
+        <Link className="font-semibold text-brand underline" to="/app/settings">
+          managed in Settings → Printing on this device
+        </Link>
+        .
       </p>
       {msg ? (
         <div className="mb-3">
@@ -335,7 +339,12 @@ export function PrinterSettings({
             >
               {busy ? "Saving…" : "Save printer settings"}
             </Button>
-            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Printer settings" />
+            {/* Saved is announced once by the SuccessNote above; a
+                permanent "saved" here duplicated it (and showed before
+                any save). Only unsaved/saving live beside the button. */}
+            {busy || dirty ? (
+              <SaveStatus state={busy ? "saving" : "unsaved"} what="Printer settings" />
+            ) : null}
           </div>
         ) : null}
       </div>

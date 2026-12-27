@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
-import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
+import { Field, JourneyBar, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -24,6 +24,14 @@ import { EntitlementList, PlanCard } from "./PlanCard";
 // commission surface and never download it).
 const CommissionTab = lazy(() => import("./CommissionTab"));
 import { SubscriptionStatusPanel } from "./SubscriptionStatusPanel";
+import {
+  FORM_DRAFT_TTL,
+  clearFormDraft,
+  formDraftKey,
+  loadFormDraft,
+  pickStringFields,
+  saveFormDraft,
+} from "@/features/onboarding/formDraft";
 import {
   alertBillPaid,
   anyPlanPurchasable,
@@ -244,16 +252,47 @@ export default function SubscriptionPage() {
     setReason("");
     setConfirm(null);
   };
+  // D4g payment-report draft: bill, method and date only, kept on
+  // this device for the same account. Reference, amount, remarks
+  // and proof are sensitive and are NEVER kept — re-typed on return.
+  const payDraftKeyRef = useRef(formDraftKey("payment-report"));
+  const restoredPayRef = useRef<{ invoiceId: string; method: string; paidDate: string } | null | undefined>(undefined);
+  if (restoredPayRef.current === undefined) {
+    const loaded = loadFormDraft(payDraftKeyRef.current, FORM_DRAFT_TTL.paymentReport, (raw) =>
+      pickStringFields(raw, ["invoiceId", "method", "paidDate"] as const),
+    );
+    restoredPayRef.current = loaded?.data.invoiceId ? loaded.data : null;
+  }
+  const restoredPay = restoredPayRef.current;
+  const [restoredPayDraft, setRestoredPayDraft] = useState(!!restoredPay);
   const [payForm, setPayForm] = useState({
-    invoiceId: "",
-    method: "BankTransfer",
+    invoiceId: restoredPay?.invoiceId ?? "",
+    method: restoredPay?.method || "BankTransfer",
     reference: "",
     remarks: "",
-    paidDate: todayInputValue(),
+    paidDate: restoredPay?.paidDate || todayInputValue(),
     // MVP-05: amount actually paid — prefilled with the bill total,
     // editable when part (or extra) was paid.
     amount: "",
   });
+  useEffect(() => {
+    if (!payForm.invoiceId) {
+      clearFormDraft(payDraftKeyRef.current);
+      return;
+    }
+    saveFormDraft(payDraftKeyRef.current, {
+      invoiceId: payForm.invoiceId,
+      method: payForm.method,
+      paidDate: payForm.paidDate,
+    });
+  }, [payForm.invoiceId, payForm.method, payForm.paidDate]);
+  // Restored bill: refill the amount from the bill itself (the typed
+  // amount was never kept), once the bills have loaded.
+  useEffect(() => {
+    if (!restoredPayDraft || !payForm.invoiceId || payForm.amount) return;
+    const inv = (invoices.data ?? []).find((i) => i.id === payForm.invoiceId);
+    if (inv) setPayForm((f) => ({ ...f, amount: String(inv.outstanding) }));
+  }, [restoredPayDraft, payForm.invoiceId, payForm.amount, invoices.data]);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
   const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
@@ -847,6 +886,11 @@ export default function SubscriptionPage() {
   const howToPaySection = (
     <SectionCard ariaLabel="How to pay" id="how-to-pay" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">How to pay your bill</h2>
+      <JourneyBar
+        label="Paying your bill steps"
+        steps={["Pay the bill", "Tell us you paid", "We check and confirm"]}
+        current={pendingInvoices.size > 0 ? 2 : selectedInvoice ? 1 : 0}
+      />
       {instructions.isLoading ? (
         <SectionSkeleton label="payment details" />
       ) : instructions.isError ? (
@@ -896,6 +940,33 @@ export default function SubscriptionPage() {
       ) : (
         <>
           <h3 className="mb-2 font-semibold">I have paid — tell us</h3>
+          {restoredPayDraft ? (
+            <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+              <p className="font-medium">
+                Welcome back — we kept the bill, way and date you picked on this device. Your
+                transaction reference and amount are never kept, so please write them again and
+                check the bill is still the right one.
+              </p>
+              {payForm.invoiceId && invoices.isSuccess && !selectedInvoice ? (
+                <p className="mt-1 font-medium text-warning">
+                  That bill is no longer open to pay — it may already be paid or being checked.
+                  Please pick the right bill below.
+                </p>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                onClick={() => {
+                  setRestoredPayDraft(false);
+                  setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue(), amount: "" });
+                  clearFormDraft(payDraftKeyRef.current);
+                }}
+              >
+                Discard kept choices
+              </Button>
+            </div>
+          ) : null}
           <p className="mb-3 text-sm text-muted">
             {selectedInvoice && isCommissionPurpose(selectedInvoice.purpose)
               ? "After you send the money, tell us here. We will check and confirm — this commission bill still shows as unpaid until we confirm."
@@ -986,6 +1057,8 @@ export default function SubscriptionPage() {
                 // S-6: reset everything so a second click cannot re-submit
                 // into the one-pending-payment refusal.
                 setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue(), amount: "" });
+                setRestoredPayDraft(false);
+                clearFormDraft(payDraftKeyRef.current);
                 setProofUrl(null);
                 payKey.current = newIdempotencyKey();
                 return "Sent for checking. We will confirm your payment soon — it is not confirmed yet.";

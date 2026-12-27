@@ -7,6 +7,11 @@
  * stay the truth for resume/progress; the draft only restores typing
  * that was never saved, and a field the owner typed in always wins
  * over server prefill.
+ *
+ * D4g guardrail: drafts expire 14 days after the last edit (the
+ * draft carries phone numbers, so it must not live forever on a
+ * shared device). A legacy draft with no timestamp is treated as
+ * expired rather than resurrected at unknown age.
  */
 export interface OnboardingDraft {
   businessName?: string;
@@ -32,6 +37,10 @@ export interface OnboardingDraft {
   itemName?: string;
   itemPrice?: string;
   itemGroup?: string;
+  /** D3d first-food sizes (Half/Full) typed but not yet saved. */
+  itemHasSizes?: boolean;
+  itemHalfPrice?: string;
+  itemFullPrice?: string;
   /** OB-08 first-food attempt: the idempotency key plus the exact
    *  payload fingerprint it was minted for. Same fingerprint on retry
    *  reuses the key (replay, no duplicate); a changed payload mints a
@@ -41,6 +50,9 @@ export interface OnboardingDraft {
 }
 
 const PREFIX = "dastarkhwan.onboarding-draft.v1";
+
+/** 14 days from the last edit; see the guardrail note above. */
+export const ONBOARDING_DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function draftKey(userId?: string | null, businessId?: string | null): string {
   return `${PREFIX}:${userId ?? "anon"}:${businessId ?? "new"}`;
@@ -54,20 +66,30 @@ function storage(): Storage | null {
   }
 }
 
-export function loadDraft(key: string): OnboardingDraft {
+export function loadDraft(key: string, now: number = Date.now()): OnboardingDraft {
   try {
     const raw = storage()?.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as OnboardingDraft) : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    const { savedAt, ...draft } = parsed as OnboardingDraft & { savedAt?: unknown };
+    if (
+      typeof savedAt !== "number" ||
+      savedAt > now ||
+      now - savedAt > ONBOARDING_DRAFT_TTL_MS
+    ) {
+      storage()?.removeItem(key);
+      return {};
+    }
+    return draft;
   } catch {
     return {};
   }
 }
 
-export function saveDraft(key: string, draft: OnboardingDraft): void {
+export function saveDraft(key: string, draft: OnboardingDraft, now: number = Date.now()): void {
   try {
-    storage()?.setItem(key, JSON.stringify(draft));
+    storage()?.setItem(key, JSON.stringify({ ...draft, savedAt: now }));
   } catch {
     /* storage full/blocked: typing still survives in-session Back */
   }

@@ -149,7 +149,11 @@ describe("DeliveryZones list", () => {
     state.allowance = { configured: true, unlimited: false, limit: 2, used: 0, overLimit: false };
     renderZones();
     fireEvent.click(await screen.findByRole("button", { name: /Add delivery area/ }));
+    // D4e radius-first: circle is the default, name prefilled.
+    expect(screen.getByRole("radio", { name: /Distance from branch/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText(/Area name/)).toHaveValue("Delivery area");
     fireEvent.change(screen.getByLabelText(/Area name/), { target: { value: "DHA" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Draw the area/ }));
     // No shape drawn yet: saving explains plainly.
     fireEvent.click(screen.getByRole("button", { name: /^Add area$/ }));
     expect(await screen.findByText(/Draw your delivery area/)).toBeTruthy();

@@ -20,6 +20,7 @@ import { printingFlagMessage, usePrintingFlag } from "@/features/printing/printi
 import { usePrinterPrefs } from "@/features/printing/printerPrefs";
 import { printReceiptDocument } from "@/features/printing/receiptHtml";
 import { PrintWindowUnavailableError } from "@/features/printing/printDocument";
+import { sentToPrintWindowNote } from "@/features/printing/PrintActions";
 
 const INTENT_LABEL: Record<string, string> = {
   CashAtCounter: "Cash at the counter",
@@ -52,6 +53,7 @@ export default function ReceiptPage() {
   const { prefs } = usePrinterPrefs();
   const [printBusy, setPrintBusy] = useState(false);
   const [printErr, setPrintErr] = useState<string | null>(null);
+  const [printNote, setPrintNote] = useState<string | null>(null);
   if (receipt.isLoading) return <SkeletonPage />;
   if (receipt.isError || !receipt.data)
     return <ErrorState message={problemMessage(receipt.error)} onRetry={() => void receipt.refetch()} />;
@@ -68,9 +70,11 @@ export default function ReceiptPage() {
     if (printBusy || flagOff) return;
     setPrintBusy(true);
     setPrintErr(null);
+    setPrintNote(null);
     try {
       const doc = await printingApi.getReceiptDocument(id);
       await printReceiptDocument(doc, prefs.receiptWidthMm);
+      setPrintNote(sentToPrintWindowNote("Receipt"));
     } catch (e) {
       // A kill landing after load refuses here in plain words;
       // re-read the verdict so the button state catches up.
@@ -114,6 +118,11 @@ export default function ReceiptPage() {
       {printPolicy.degraded && canPrint && !flagOff ? (
         <p className="no-print mb-3 text-sm text-muted" role="note">
           {PRINT_POLICY_DEGRADED_NOTE}
+        </p>
+      ) : null}
+      {printNote ? (
+        <p className="no-print mb-3 text-sm font-medium text-ink" role="note">
+          {printNote}
         </p>
       ) : null}
       {printErr ? (

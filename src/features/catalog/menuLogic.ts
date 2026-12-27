@@ -1398,3 +1398,129 @@ export function publishCheckSummary(check: PublishCheckLike): string {
       : foods;
   return `${withDeals} · ${check.sectionCount} group${check.sectionCount === 1 ? "" : "s"}`;
 }
+
+/* ---- Publish change-summary + draft age (Phase 4 D5d) ---- */
+
+export interface PublishChangeLike {
+  kind: string;
+  name: string;
+  sectionName?: string | null;
+  isSection?: boolean;
+  isDeal?: boolean;
+  oldPrice?: number | null;
+  newPrice?: number | null;
+  oldPriceIsFrom?: boolean;
+  newPriceIsFrom?: boolean;
+  currency?: string;
+  details?: readonly string[] | null;
+}
+
+export interface PublishChangesLike {
+  hasUnpublishedChanges: boolean;
+  isPublished: boolean;
+  changes?: readonly PublishChangeLike[] | null;
+  totalChangeCount?: number;
+  draftChangedAtUtc?: string | null;
+}
+
+function priceLeg(
+  value: number | null | undefined,
+  isFrom: boolean | undefined,
+  formatMoney: (amount: number, currency?: string) => string,
+  currency?: string,
+): string | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  return `${isFrom ? "from " : ""}${formatMoney(value, currency)}`;
+}
+
+/** One plain-words line per change, e.g. "New: Chicken Karahi (Mains)
+ *  — Rs 1,450", "Removed: Roti — was Rs 30", "Changed: Mint Raita —
+ *  Rs 100 → Rs 120". A missing price leg is said plainly, never zero. */
+export function publishChangeLine(
+  change: PublishChangeLike,
+  formatMoney: (amount: number, currency?: string) => string,
+): string {
+  const what = change.isSection ? "group" : change.isDeal ? "deal" : null;
+  const name = what ? `${change.name} (${what})` : change.name;
+  const where =
+    !change.isSection && change.sectionName ? ` in ${change.sectionName}` : "";
+  const oldLeg = priceLeg(change.oldPrice, change.oldPriceIsFrom, formatMoney, change.currency);
+  const newLeg = priceLeg(change.newPrice, change.newPriceIsFrom, formatMoney, change.currency);
+  if (change.kind === "Added")
+    return `New: ${name}${where}${newLeg ? ` — ${newLeg}` : change.isSection ? "" : " — no price yet"}`;
+  if (change.kind === "Removed")
+    return `Removed: ${name}${where}${oldLeg ? ` — was ${oldLeg}` : ""}`;
+  const price =
+    oldLeg && newLeg && oldLeg !== newLeg
+      ? ` — ${oldLeg} → ${newLeg}`
+      : newLeg
+        ? ` — ${newLeg}`
+        : "";
+  const details = (change.details ?? []).filter(Boolean);
+  return `Changed: ${name}${where}${price}${details.length ? ` (${details.join("; ")})` : ""}`;
+}
+
+export interface PublishChangeSummary {
+  /** False when the backend did not send the additive summary (older
+   *  backend): the dialog must say the list is unavailable, never
+   *  claim nothing changed. */
+  known: boolean;
+  lines: string[];
+  /** Exact total from the backend; lines may be a bounded first page. */
+  total: number;
+  /** Lines not shown because the backend list is bounded. */
+  moreCount: number;
+  /** Plain headline, or null when there is nothing to summarise. */
+  headline: string | null;
+}
+
+export function publishChangeSummary(
+  check: PublishChangesLike,
+  formatMoney: (amount: number, currency?: string) => string,
+): PublishChangeSummary {
+  if (check.changes == null)
+    return { known: false, lines: [], total: 0, moreCount: 0, headline: null };
+  const lines = check.changes.map((c) => publishChangeLine(c, formatMoney));
+  const total = Math.max(check.totalChangeCount ?? lines.length, lines.length);
+  const moreCount = Math.max(0, total - lines.length);
+  let headline: string | null = null;
+  if (total > 0)
+    headline = check.isPublished
+      ? `${total} change${total === 1 ? "" : "s"} will go live for customers:`
+      : "When you put this live, customers will see:";
+  else if (check.hasUnpublishedChanges)
+    // Contract: empty list + unpublished changes = menu details moved.
+    headline = "Menu details changed (name or order) — no food or price changes.";
+  return { known: true, lines, total, moreCount, headline };
+}
+
+/** Honest draft-age words. Null/invalid stamp = unknown age: say the
+ *  changes are waiting without inventing when they started. A future
+ *  stamp (clock skew) also reads as unknown, never "in 2 hours". */
+export function draftAgeWords(
+  draftChangedAtUtc: string | null | undefined,
+  isPublished: boolean,
+  now: number = Date.now(),
+): string | null {
+  const waiting = isPublished
+    ? "Changes are waiting to go live"
+    : "This menu is waiting to go live";
+  if (!draftChangedAtUtc) return null;
+  const at = new Date(draftChangedAtUtc).getTime();
+  if (Number.isNaN(at) || at > now + 5 * 60_000) return null;
+  const mins = Math.floor((now - at) / 60_000);
+  if (mins < 2) return `${waiting} — changed just now.`;
+  if (mins < 60) return `${waiting} — first changed ${mins} minutes ago.`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24)
+    return `${waiting} — first changed ${hours} hour${hours === 1 ? "" : "s"} ago.`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return `${waiting} — first changed yesterday.`;
+  if (days < 30) return `${waiting} — first changed ${days} days ago.`;
+  const date = new Intl.DateTimeFormat("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(at));
+  return `${waiting} — first changed on ${date}.`;
+}

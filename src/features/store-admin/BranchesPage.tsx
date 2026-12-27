@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,14 @@ import { addressLengthError, branchCodeError, emailError, phoneError, slugifyBra
 import { deliveryApi } from "@/features/delivery/api";
 import { copyBranchSettings } from "./copyBranch";
 import { canReadDeliverySettings } from "@/features/delivery/model";
+import {
+  FORM_DRAFT_TTL,
+  clearFormDraft,
+  formDraftKey,
+  loadFormDraft,
+  pickStringFields,
+  saveFormDraft,
+} from "@/features/onboarding/formDraft";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -29,6 +37,36 @@ const MapEditorDialog = lazy(() =>
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 const BRANCH_STEPS = ["Branch details", "Address & map", "Review"] as const;
+
+/** D4g branch-add draft: shop setup facts only, kept on this device
+ *  for the signed-in account (formDraft guardrail). */
+interface BranchAddDraft {
+  step: string;
+  name: string;
+  code: string;
+  codeTouched: string;
+  phone: string;
+  whatsAppNumber: string;
+  email: string;
+  country: string;
+  province: string;
+  district: string;
+  city: string;
+  street: string;
+  locality: string;
+  building: string;
+  landmark: string;
+  postalCode: string;
+  pinLat: string;
+  pinLng: string;
+  copyFromId: string;
+}
+
+const BRANCH_DRAFT_FIELDS = [
+  "step", "name", "code", "codeTouched", "phone", "whatsAppNumber", "email",
+  "country", "province", "district", "city", "street", "locality", "building",
+  "landmark", "postalCode", "pinLat", "pinLng", "copyFromId",
+] as const;
 
 export default function BranchesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
@@ -74,23 +112,86 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       deliverySettings[i]?.isSuccess ? deliverySettings[i].data.enabled : null,
     ]),
   );
+  const draftKeyRef = useRef(formDraftKey("branch-add"));
+  const restoredRef = useRef<BranchAddDraft | null>(null);
+  if (restoredRef.current === null) {
+    const loaded = loadFormDraft(draftKeyRef.current, FORM_DRAFT_TTL.branchAdd, (raw) =>
+      pickStringFields(raw, BRANCH_DRAFT_FIELDS),
+    );
+    restoredRef.current = loaded && (loaded.data.name || loaded.data.city) ? loaded.data : ({} as BranchAddDraft);
+  }
+  const restored = restoredRef.current;
+  const [restoredDraft, setRestoredDraft] = useState(!!restored.name || !!restored.city);
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [codeTouched, setCodeTouched] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [whatsAppNumber, setWhatsAppNumber] = useState("");
-  const [email, setEmail] = useState("");
-  const [address, setAddress] = useState<BranchAddress>({ country: "PK", province: "", district: "", city: "", street: "", locality: "", building: "", landmark: "", postalCode: "" });
+  const [step, setStep] = useState(() => Math.min(2, Math.max(0, Number(restored.step) || 0)));
+  const [name, setName] = useState(restored.name ?? "");
+  const [code, setCode] = useState(restored.code ?? "");
+  const [codeTouched, setCodeTouched] = useState(restored.codeTouched === "1");
+  const [phone, setPhone] = useState(restored.phone ?? "");
+  const [whatsAppNumber, setWhatsAppNumber] = useState(restored.whatsAppNumber ?? "");
+  const [email, setEmail] = useState(restored.email ?? "");
+  const [address, setAddress] = useState<BranchAddress>({
+    country: restored.country || "PK",
+    province: restored.province ?? "",
+    district: restored.district ?? "",
+    city: restored.city ?? "",
+    street: restored.street ?? "",
+    locality: restored.locality ?? "",
+    building: restored.building ?? "",
+    landmark: restored.landmark ?? "",
+    postalCode: restored.postalCode ?? "",
+  });
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<string | null>(null);
-  const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(
+    restored.pinLat && restored.pinLng
+      ? { latitude: Number(restored.pinLat), longitude: Number(restored.pinLng) }
+      : null,
+  );
   // MVP-03: copy hours/channels/delivery fee from an existing branch.
   // null = not chosen yet (defaults to the main branch); "" = blank.
-  const [copyFromId, setCopyFromId] = useState<string | null>(null);
+  const [copyFromId, setCopyFromId] = useState<string | null>(restored.copyFromId ? restored.copyFromId : null);
   const [mapOpen, setMapOpen] = useState(false);
   const [createdBranch, setCreatedBranch] = useState<BranchDto | null>(null);
+
+  // D4g: keep unsaved typing on this device (same account only,
+  // expires — see formDraft). Once the branch exists the draft is
+  // done and removed.
+  useEffect(() => {
+    if (createdBranch) {
+      clearFormDraft(draftKeyRef.current);
+      return;
+    }
+    const hasTyping = !!(name.trim() || address.city?.trim() || address.street?.trim() || phone.trim());
+    if (!hasTyping) return;
+    saveFormDraft<BranchAddDraft>(draftKeyRef.current, {
+      step: String(step),
+      name,
+      code,
+      codeTouched: codeTouched ? "1" : "",
+      phone,
+      whatsAppNumber,
+      email,
+      country: address.country ?? "PK",
+      province: address.province ?? "",
+      district: address.district ?? "",
+      city: address.city ?? "",
+      street: address.street ?? "",
+      locality: address.locality ?? "",
+      building: address.building ?? "",
+      landmark: address.landmark ?? "",
+      postalCode: address.postalCode ?? "",
+      pinLat: pin ? String(pin.latitude) : "",
+      pinLng: pin ? String(pin.longitude) : "",
+      copyFromId: copyFromId ?? "",
+    });
+  }, [createdBranch, step, name, code, codeTouched, phone, whatsAppNumber, email, address, pin, copyFromId]);
+  // Stale honesty: a restored "copy settings from" branch that no
+  // longer exists falls back to the main branch, never a ghost.
+  useEffect(() => {
+    if (!copyFromId || !branches.data) return;
+    if (!branches.data.items.some((b) => b.id === copyFromId)) setCopyFromId(null);
+  }, [copyFromId, branches.data]);
 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
@@ -148,12 +249,19 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     setPin(null);
     setCopyFromId(null);
     setCreatedBranch(null);
+    setRestoredDraft(false);
+    clearFormDraft(draftKeyRef.current);
   };
   const closeWizard = () => {
     setOpen(false);
-    if (createdBranch)
+    if (createdBranch) {
       navigate(`/app/store/branches/${createdBranch.id}/basics`, { state: { branchCreated: true } });
-    resetWizard();
+      resetWizard();
+    }
+    if (!createdBranch && (name.trim() || address.city?.trim())) setRestoredDraft(true);
+    // D4g: closing without finishing keeps the typing on this
+    // device for the same account — reopening resumes it. Discard
+    // is explicit (banner below), never a side effect of closing.
   };
   const addressProblem = () => {
     const country = (address.country ?? "").trim().toUpperCase();
@@ -256,6 +364,18 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         }
       />
       <p className="-mt-2 mb-3 text-sm text-muted">Each branch has its own address, hours, contacts and order settings.</p>
+      {canManage && restoredDraft && !createdBranch ? (
+        <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+          <p className="font-medium">
+            Welcome back — we kept the branch you started on this device. Nothing is saved yet;
+            check it before you add the branch.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => setOpen(true)}>Continue that branch</Button>
+            <Button size="sm" variant="outline" onClick={resetWizard}>Discard it</Button>
+          </div>
+        </div>
+      ) : null}
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
@@ -345,7 +465,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
             <div className="flex gap-2">
-              <Button variant="outline" disabled={busy} onClick={closeWizard}>Cancel</Button>
+              <Button variant="outline" disabled={busy} onClick={closeWizard}>Close</Button>
               {step > 0 ? (
                 <Button variant="outline" disabled={busy} onClick={() => { setErr(null); setFieldErr(null); setStep((current) => current - 1); }}>
                   Back

@@ -116,7 +116,8 @@ export function DeliveryZones({
     <div className="mt-5">
       <h3 className="mb-1 text-base font-semibold">Your delivery areas</h3>
       <p className="mb-2 text-sm text-muted">
-        Customers can order inside any active area.{" "}
+        Customers can order inside any active area. Start with a simple circle — how far you
+        deliver from your branch. Drawn areas are the advanced way, for exact shapes.{" "}
         {allowanceText(allowance)}
       </p>
       {readOnly ? (
@@ -136,7 +137,8 @@ export function DeliveryZones({
       ) : null}
       {zones.length === 0 ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          Add and turn on a delivery area before opening the branch for delivery.
+          Add your first delivery area — a circle around your branch is the easy start — and
+          turn it on before opening the branch for delivery.
         </p>
       ) : (
         <ul className="mb-3 divide-y divide-line rounded-card border border-line">
@@ -332,8 +334,10 @@ function ZoneEditor({
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }) {
-  const [name, setName] = useState(zone?.name ?? "");
-  const [shape, setShape] = useState<DeliveryZoneShape>(zone?.shapeType ?? "polygon");
+  const [name, setName] = useState(zone?.name ?? (otherZones.length === 0 ? "Delivery area" : ""));
+  // D4e radius-first: a new area starts as a circle around the
+  // branch pin; drawing an exact shape is the advanced choice.
+  const [shape, setShape] = useState<DeliveryZoneShape>(zone?.shapeType ?? "circle");
   const [polygon, setPolygon] = useState<LatLngPair[] | null>(zone?.polygon ?? null);
   const [radiusKm, setRadiusKm] = useState<number | null>(zone?.radiusKm ?? null);
   const [isActive, setIsActive] = useState(zone?.isActive ?? true);
@@ -442,28 +446,28 @@ function ZoneEditor({
         <button
           type="button"
           role="radio"
-          aria-checked={shape === "polygon"}
-          disabled={busy}
-          onClick={() => setShape("polygon")}
-          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
-        >
-          <span className="flex items-center gap-2 font-semibold text-ink">
-            <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the area
-          </span>
-          <span className="mt-0.5 block text-sm text-muted">Draw the exact shape on the map.</span>
-        </button>
-        <button
-          type="button"
-          role="radio"
           aria-checked={shape === "circle"}
           disabled={busy}
           onClick={() => setShape("circle")}
           className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "circle" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
-            <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Distance from branch
+            <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Distance from branch (easy start)
           </span>
           <span className="mt-0.5 block text-sm text-muted">A circle around your shop — for example, 5 km.</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={shape === "polygon"}
+          disabled={busy}
+          onClick={() => setShape("polygon")}
+          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+        >
+          <span className="flex items-center gap-2 font-semibold text-ink">
+            <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the area (advanced)
+          </span>
+          <span className="mt-0.5 block text-sm text-muted">Draw the exact shape on the map.</span>
         </button>
       </div>
       {shape === "circle" ? (
@@ -482,7 +486,7 @@ function ZoneEditor({
       ) : null}
       {!hasPin ? (
         <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          Set the branch pin in Address &amp; place first. It marks the shop location.
+          Put the pin on your branch first — open Address &amp; place for this branch. A circle area is measured from that pin, so it cannot be saved without one.
         </p>
       ) : null}
       <div className="rounded-card border border-line bg-surface p-3">

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, PartyPopper, Store as StoreIcon } from "lucide-react";
+import { Bike, Check, CheckCircle2, MessageCircle, PartyPopper, ShoppingBag, Store as StoreIcon, UtensilsCrossed } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -19,13 +19,16 @@ import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { isPendingReview, money, planCommissionLine, planPriceForCycle, trialCommissionLine } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
-import { CHANNELS, channelAvailability, planChannelSummary } from "./channels";
+import { CHANNELS, cashSentence, channelAvailability, impliedCash, planChannelSummary, type ChannelId } from "./channels";
+import { CITY_NAMES, lookupCity } from "./cities";
+import { HOURS_PRESETS, matchingPreset } from "./hours";
 import { searchPlaces } from "@/lib/geocoding";
 import type { LatLng } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { qk } from "@/lib/api/queryKeys";
 import {
   ONBOARDING_STEP_NAMES,
+  ONBOARDING_TOTAL_STEPS,
   deriveResumeStep,
   finishLegs,
   isSuspended,
@@ -55,14 +58,14 @@ import {
   WHATSAPP_INVALID_MESSAGE,
 } from "./validation";
 
-// Step 5 reuses THE shared map editor (UX-006): place search, "Locate
+// Step 4 reuses THE shared map editor (UX-006): place search, "Locate
 // me" asked only on tap, and the same denied-permission words as every
 // management surface — no second map implementation for onboarding.
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor").then((m) => ({ default: m.MapEditorDialog })),
 );
 
-const TOTAL_STEPS = 9;
+const TOTAL_STEPS = ONBOARDING_TOTAL_STEPS;
 /** Plain step names shown with the progress bar, so the person always
  *  knows where they are and what is left. */
 const STEP_NAMES = ONBOARDING_STEP_NAMES;
@@ -86,6 +89,24 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
+/** D4b: the backend's taken-address refusal names a free suggestion
+ *  in its message ("Try 'karahi-house-2'.") — there is no structured
+ *  field yet (CONTRACT-VERIFICATION §2b), so read it from the words
+ *  and offer it as one tap. Anything unparseable returns null and
+ *  the owner edits the address by hand. */
+export function suggestedSlugFromRefusal(err: unknown): string | null {
+  if (!(err instanceof ApiProblem) || err.code !== "store.slug_taken") return null;
+  const match = /Try '([a-z0-9][a-z0-9-]*)'/.exec(err.detail);
+  return match ? match[1]! : null;
+}
+
+const CHANNEL_ICONS: Record<ChannelId, typeof ShoppingBag> = {
+  takeaway: ShoppingBag,
+  delivery: Bike,
+  dineIn: UtensilsCrossed,
+  whatsApp: MessageCircle,
+};
+
 export default function OnboardingPage() {
   return <OnboardingWizard />;
 }
@@ -100,8 +121,8 @@ export default function OnboardingPage() {
  * Each Continue first validates the step's fields (field-level messages,
  * no advance on invalid data), then UPDATES the saved record when one
  * already exists (store profile/slug, branch, hours, channels are PUTs;
- * step 1 skips its create when a business exists; the plan step (4)
- * keeps an entitled plan as-is; step 8 reuses the
+ * step 1 skips its create when a business exists; the plan step (3)
+ * keeps an entitled plan as-is; step 7 reuses the
  * product it already created and skips re-adding it to the menu).
  */
 function OnboardingWizard() {
@@ -137,6 +158,16 @@ function OnboardingWizard() {
     enabled: !!firstBranchId,
     retry: false,
   });
+  // D4e radius-first: existing delivery areas + plan allowance, so
+  // step 6 can show drawn areas as they are (never silently replace
+  // them with a radius) and pre-show whether a first area fits the
+  // plan before Save is refused.
+  const deliveryZones = useQuery({
+    queryKey: qk.deliveryZones(firstBranchId ?? ""),
+    queryFn: () => deliveryApi.listZones(firstBranchId!),
+    enabled: !!firstBranchId,
+    retry: false,
+  });
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
@@ -147,10 +178,10 @@ function OnboardingWizard() {
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
     enabled: !!defaultMenu.data?.id,
   });
-  // Foods in the library that are not on the menu yet: a Step 8 attempt
+  // Foods in the library that are not on the menu yet: a Step 7 attempt
   // that created the food but failed before placing it (or a reload)
   // must be found and reused, never duplicated (UX-001). Only read
-  // while the menu is still empty — that is the only state Step 8
+  // while the menu is still empty — that is the only state Step 7
   // resume can land in.
   const unplacedProducts = useQuery({
     queryKey: ["catalog", "products", "onboarding-unplaced"],
@@ -162,7 +193,7 @@ function OnboardingWizard() {
     retry: false,
   });
   // D-146F: setup cannot complete without a chosen, entitled plan. The
-  // plan step (4) sits after store/contacts and before branch creation,
+  // plan step (3) sits after store/contacts and before branch creation,
   // because the backend refuses the first branch without the plan's
   // store.max_branches entitlement.
   const gate = usePlanGate(!!store.data);
@@ -202,7 +233,7 @@ function OnboardingWizard() {
     cashAtCounter: true, cashOnDelivery: true,
     pin: { latitude: null, longitude: null, radiusKm: null },
     deliveryRadius: "", deliveryFee: "", itemName: "", itemPrice: "",
-    itemGroup: "Menu",
+    itemGroup: "Menu", itemHasSizes: false, itemHalfPrice: "", itemFullPrice: "",
   });
   const firstFoodAttempt = useRef<{ key: string; fingerprint: string } | null>(
     draft.firstFoodKey && draft.firstFoodFingerprint
@@ -228,10 +259,8 @@ function OnboardingWizard() {
   const [channels, setChannels] = useState(
     draft.channels ?? { takeaway: true, delivery: false, dineIn: false, whatsApp: false },
   );
-  // U-02: backend readiness maps branch.payment_method to Step 7, so
-  // Step 7 owns cash-at-counter / cash-on-delivery alongside channels.
-  const [cashAtCounter, setCashAtCounter] = useState(draft.cashAtCounter ?? true);
-  const [cashOnDelivery, setCashOnDelivery] = useState(draft.cashOnDelivery ?? true);
+  // D4d: cash switches are implied by the chosen ways (channels.ts
+  // impliedCash) — no separate cash state to keep in sync.
   // Completeness-before-public (backend store.incomplete): the branch pin
   // and, when delivery is on, a delivery distance are REQUIRED before the
   // branch may open — the wizard collects both instead of letting the
@@ -239,7 +268,7 @@ function OnboardingWizard() {
   const [pin, setPin] = useState<{ latitude: number | null; longitude: number | null; radiusKm: number | null }>(
     draft.pin ?? { latitude: null, longitude: null, radiusKm: null },
   );
-  // Step 5 map editor (UX-006): opened only on the owner's tap, so
+  // Step 4 map editor (UX-006): opened only on the owner's tap, so
   // location permission is asked only from "Locate me" inside it.
   const [mapOpen, setMapOpen] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
@@ -249,12 +278,34 @@ function OnboardingWizard() {
   const [deliveryFee, setDeliveryFee] = useState(draft.deliveryFee ?? "");
   const [itemName, setItemName] = useState(draft.itemName ?? "");
   const [itemPrice, setItemPrice] = useState(draft.itemPrice ?? "");
-  // Step 8 group (UX-001): every food needs a group on the menu — the
+  // Step 7 group (UX-001): every food needs a group on the menu — the
   // backend refuses a placement without one. Prefilled with a plain
   // default the owner can change; an existing group name replaces it
   // on prefill below.
   const [itemGroup, setItemGroup] = useState(draft.itemGroup ?? "Menu");
-  // A food created by an earlier Step 8 attempt but never placed on the
+  // D3d first-food sizes: Half/Full instead of one price.
+  const [itemHasSizes, setItemHasSizes] = useState(draft.itemHasSizes ?? false);
+  const [itemHalfPrice, setItemHalfPrice] = useState(draft.itemHalfPrice ?? "");
+  const [itemFullPrice, setItemFullPrice] = useState(draft.itemFullPrice ?? "");
+  // D4b menu address: approve-a-suggestion by default; the typing
+  // box appears only after "Change". A taken address offers the
+  // backend's free suggestion for one-tap retry.
+  const [slugEditing, setSlugEditing] = useState(false);
+  const [slugSuggestion, setSlugSuggestion] = useState<string | null>(null);
+  // D4a: shop name follows the business name until the owner edits
+  // the shop name themselves (or a saved/drafted shop name exists).
+  const storeNameTouched = useRef(drafted.current.has("storeName"));
+  const slugTouched = useRef(drafted.current.has("slug"));
+  // D4c: district/province values we filled from the city dataset —
+  // only those may be re-filled when the city changes; a value the
+  // owner typed (or a saved one) is never overwritten.
+  const autoAddress = useRef<{ district: string | null; province: string | null }>({
+    district: null,
+    province: null,
+  });
+  const savedBusinessRef = useRef<{ id: string; name: string } | null>(null);
+  const savedStoreRef = useRef<NonNullable<typeof store.data> | null>(null);
+  // A food created by an earlier Step 7 attempt but never placed on the
   // menu (reload/retry): found on resume so retrying reuses it instead
   // of creating a duplicate.
   const [foundItem, setFoundItem] = useState(false);
@@ -287,9 +338,9 @@ function OnboardingWizard() {
     const current: OnboardingDraft = {
       businessName, storeName, slug, businessType, phone, whatsApp,
       sameAsMine, branchName, city, district, province, street,
-      openTime, closeTime, channels, cashAtCounter, cashOnDelivery,
+      openTime, closeTime, channels,
       pin, deliveryRadius, deliveryFee,
-      itemName, itemPrice, itemGroup,
+      itemName, itemPrice, itemGroup, itemHasSizes, itemHalfPrice, itemFullPrice,
     };
     const diff: OnboardingDraft = {};
     for (const key of Object.keys(current) as (keyof OnboardingDraft)[]) {
@@ -304,9 +355,9 @@ function OnboardingWizard() {
   }, [
     draftStorageKey, businessName, storeName, slug, businessType, phone,
     whatsApp, sameAsMine, branchName, city, district, province, street,
-    openTime, closeTime, channels, cashAtCounter, cashOnDelivery,
+    openTime, closeTime, channels,
     pin, deliveryRadius, deliveryFee,
-    itemName, itemPrice, itemGroup,
+    itemName, itemPrice, itemGroup, itemHasSizes, itemHalfPrice, itemFullPrice,
   ]);
 
   // The business this wizard works on: the preferred one when the user
@@ -318,7 +369,7 @@ function OnboardingWizard() {
     ownedTenants.find((t) => t.id === status.data?.preferredTenantId) ?? ownedTenants[0];
   const branch = mainBranch(branches.data?.items);
 
-  // Step 7 plan annotation (UX-007), from the real current-subscription
+  // Step 6 plan annotation (UX-007), from the real current-subscription
   // entitlements — the same list Plan & bills shows. Unreadable (still
   // loading, no subscription row readable, or the API sent no list)
   // stays "unknown": switches usable, honest note, no false disable.
@@ -378,6 +429,12 @@ function OnboardingWizard() {
       baseline.current.businessName = existingBusiness.name;
       // MVP-03: an unsaved name edit in the draft wins over prefill.
       if (!drafted.current.has("businessName")) setBusinessName(existingBusiness.name);
+      // D4a resume: business saved, shop not yet — the shop box is
+      // prefilled with the business name, ready to approve or change.
+      if (!storeNameTouched.current && !drafted.current.has("storeName")) {
+        setStoreName(existingBusiness.name);
+        if (!slugTouched.current) setSlug(slugify(existingBusiness.name));
+      }
     }
   }, [existingBusiness]);
   useEffect(() => {
@@ -389,6 +446,8 @@ function OnboardingWizard() {
         store.data.businessType != null
           ? enumName(store.data.businessType, BUSINESS_TYPES)
           : "";
+      storeNameTouched.current = true;
+      slugTouched.current = true;
       if (!drafted.current.has("storeName")) setStoreName(store.data.name);
       if (!drafted.current.has("slug")) setSlug(store.data.slug);
       if (!drafted.current.has("businessType") && store.data.businessType != null) {
@@ -435,6 +494,39 @@ function OnboardingWizard() {
       setPhone((p) => (p === myMobile ? "" : p));
     }
   };
+  // D4c city first: a known city offers district + province as a
+  // confirm-prefill. Only empty or previously auto-filled boxes are
+  // filled — a value the owner typed, or a saved one, is never
+  // overwritten, and an unknown city fills nothing (no silent guess).
+  const onCityChange = (value: string) => {
+    setCity(value);
+    clearError("obCity");
+    const fact = lookupCity(value);
+    if (!fact) {
+      // Unknown city: values WE filled for the previous city no
+      // longer describe this one — clear exactly those, never a
+      // value the owner typed or a saved one.
+      if (autoAddress.current.district !== null && autoAddress.current.district === district) {
+        setDistrict("");
+        autoAddress.current.district = null;
+      }
+      if (autoAddress.current.province !== null && autoAddress.current.province === province) {
+        setProvince("");
+        autoAddress.current.province = null;
+      }
+      return;
+    }
+    if (!district.trim() || autoAddress.current.district === district) {
+      setDistrict(fact.district);
+      autoAddress.current.district = fact.district;
+      clearError("obDistrict");
+    }
+    if (!province.trim() || autoAddress.current.province === province) {
+      setProvince(fact.province);
+      autoAddress.current.province = fact.province;
+      clearError("obProvince");
+    }
+  };
   useEffect(() => {
     if (!prefilled.current.branch && branch) {
       prefilled.current.branch = true;
@@ -477,8 +569,6 @@ function OnboardingWizard() {
           dineIn: branch.dineInEnabled,
           whatsApp: branch.whatsAppOrderingEnabled,
         }));
-      setCashAtCounter(branch.cashAtCounterEnabled ?? true);
-      setCashOnDelivery(branch.cashOnDeliveryEnabled ?? true);
     }
   }, [branch]);
   useEffect(() => {
@@ -525,7 +615,7 @@ function OnboardingWizard() {
     }
   }, [hours.data]);
 
-  // Step 8 prefill, once: an existing group name replaces the plain
+  // Step 7 prefill, once: an existing group name replaces the plain
   // default, and a created-but-unplaced food is adopted (name/price
   // shown for checking, id reused on save) so a reload-retry can never
   // create a second copy of the first food.
@@ -587,8 +677,8 @@ function OnboardingWizard() {
   // map to the state that re-asks at its own step, never to "done":
   // only a real store 404 means "no store yet" (a scope/permission/
   // network error shows the error screen below, never step 2); an
-  // hours error lands on step 6, a delivery error on step 7, and an
-  // unreadable menu on step 8 — exactly where Save re-asks.
+  // hours error lands on step 5, a delivery error on step 6, and an
+  // unreadable menu on step 7 — exactly where Save re-asks.
   const resumeFacts = (entitledOverride?: boolean): ResumeFacts => ({
     hasBusiness: !!existingBusiness,
     store:
@@ -644,7 +734,7 @@ function OnboardingWizard() {
       readinessResumeStep(status.data.readiness, existingBusiness?.id) ??
       deriveResumeStep(resumeFacts());
     if (result.kind === "step") setStep(result.step);
-    else if (result.kind === "ready") setStep(9);
+    else if (result.kind === "ready") setStep(8);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, branch, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data, deliverySettings.isFetched, deliverySettings.isError, deliverySettings.data]);
 
@@ -656,7 +746,12 @@ function OnboardingWizard() {
   // partialPrefix: for steps that save in two calls (not one
   // transaction), the caller reports what already saved so a failure
   // in the second call never implies nothing was saved.
-  const next = async (fn: () => Promise<void>, to: number, partialPrefix?: () => string | undefined) => {
+  const next = async (
+    fn: () => Promise<void>,
+    to: number,
+    partialPrefix?: () => string | undefined,
+    errorMessage?: (e: unknown) => string | undefined,
+  ) => {
     setErr(null);
     setBusy(true);
     try {
@@ -664,7 +759,11 @@ function OnboardingWizard() {
       setBusy(false);
       setStep(to);
     } catch (e) {
-      fail(e, partialPrefix?.());
+      const mapped = errorMessage?.(e);
+      if (mapped) {
+        setErr(partialPrefix?.() ? `${partialPrefix()} ${mapped}` : mapped);
+        setBusy(false);
+      } else fail(e, partialPrefix?.());
     }
   };
 
@@ -769,7 +868,138 @@ function OnboardingWizard() {
 
   // MVP-03: progress counts completed legs (backend readiness when it
   // answers, else saved-record facts) — never the step on screen.
+  // D4e radius-first facts: drawn/existing areas own the geometry
+  // (the settings radius is ignored then, backend truth), so the
+  // radius box is offered only when no non-legacy area exists.
+  const existingZones = deliveryZones.data?.zones ?? [];
+  const hasDrawnZones = existingZones.some((z) => !z.isLegacyOrigin);
+  const zoneAllowance = deliveryZones.data?.allowance;
+  const firstAreaBlocked =
+    existingZones.length === 0 &&
+    zoneAllowance != null &&
+    !zoneAllowance.unlimited &&
+    (!zoneAllowance.configured || zoneAllowance.used >= zoneAllowance.limit);
+  const branchPinMissing =
+    pin.latitude == null && (branch?.latitude == null || branch?.longitude == null);
+
   const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts());
+
+  // D4a merged shop step: business leg then shop leg, sequential
+  // saves over the same two records. Refs remember a leg that saved
+  // in this session so a retry after partial failure redoes ONLY
+  // the failed leg — never re-creates the business or the shop.
+  const saveShopStep = async (slugOverride?: string) => {
+    const shopName = storeName.trim();
+    const bizName = businessName.trim() || shopName;
+    const wantedSlug = slugify(slugOverride ?? slug ?? shopName) || slugify(shopName);
+    const errs: Record<string, string> = {};
+    if (!shopName) errs.obStore = "Please write your shop's name — the name customers will see.";
+    else if (shopName.length > 160) errs.obStore = "Your shop's name can be at most 160 characters.";
+    if (bizName.length > 200) errs.obBusiness = "Your business name can be at most 200 characters.";
+    if (wantedSlug.length < 3)
+      errs.obSlug =
+        slugify(shopName).length < 3 && !slugify(slugOverride ?? slug)
+          ? "Your shop name cannot make a menu address by itself — menu addresses use English letters and numbers. Tap Change under “Your online menu address” and write one in English letters, like karahi-house."
+          : "Your menu address needs at least 3 English letters or numbers. Add a word, like your city.";
+    else if (isReservedSlug(wantedSlug))
+      errs.obSlug = "That menu address is kept for the platform. Please add a word, like your city.";
+    setErrors((prev) => ({ ...prev, ...errs }));
+    if (Object.keys(errs).length > 0) return;
+    setErr(null);
+    setSlugSuggestion(null);
+    setBusy(true);
+    let businessSaved = false;
+    try {
+      const business = existingBusiness ?? savedBusinessRef.current;
+      if (business) {
+        if (bizName !== business.name) {
+          await tenantApi.updateTenant(business.id, bizName);
+          baseline.current.businessName = bizName;
+          savedBusinessRef.current = { id: business.id, name: bizName };
+          await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
+        }
+      } else {
+        const res = await onboardingApi.createBusiness(bizName);
+        savedBusinessRef.current = { id: res.tenantId, name: bizName };
+        if (res.accessToken) {
+          // Adopt the re-issued token for the new business, keeping
+          // the signed-in user (the response carries no user object).
+          const current = getTenantSession();
+          if (current) {
+            setTenantSession({
+              accessToken: res.accessToken,
+              accessTokenExpiresAt: res.accessTokenExpiresAt,
+              user: current.user,
+            });
+          }
+          void queryClient.resetQueries(); // scope changed
+        }
+        await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
+      }
+      businessSaved = true;
+      const existingStore = store.data ?? savedStoreRef.current;
+      if (existingStore) {
+        await storeApi.updateProfile({
+          name: shopName,
+          descriptionShort: existingStore.descriptionShort ?? null,
+          descriptionFull: existingStore.descriptionFull ?? null,
+          phone: existingStore.phone ?? null,
+          whatsAppNumber: existingStore.whatsAppNumber ?? null,
+          email: existingStore.email ?? null,
+          websiteUrl: existingStore.websiteUrl ?? null,
+          defaultCurrency: existingStore.defaultCurrency ?? "PKR",
+          defaultLocale: existingStore.defaultLocale ?? "en-PK",
+          isPublic: existingStore.isPublic,
+          // Optional: blank (incl. clearing) saves as null.
+          businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
+        });
+        if (wantedSlug !== existingStore.slug) await storeApi.changeSlug(wantedSlug);
+        savedStoreRef.current = { ...existingStore, name: shopName, slug: wantedSlug };
+      } else {
+        const created = await storeApi.createStore({ name: shopName, slug: wantedSlug || null });
+        savedStoreRef.current = created;
+        if (businessType) {
+          await storeApi.updateProfile({
+            name: created.name,
+            descriptionShort: null,
+            descriptionFull: null,
+            phone: null,
+            whatsAppNumber: null,
+            email: null,
+            websiteUrl: null,
+            defaultCurrency: created.defaultCurrency ?? "PKR",
+            defaultLocale: created.defaultLocale ?? "en-PK",
+            isPublic: created.isPublic,
+            businessType: enumIndex(BUSINESS_TYPES, businessType),
+          });
+        }
+      }
+      baseline.current.storeName = shopName;
+      baseline.current.slug = wantedSlug;
+      await queryClient.invalidateQueries({ queryKey: ["store"] });
+      setBusy(false);
+      setStep(2);
+    } catch (e) {
+      setBusy(false);
+      const suggestion = suggestedSlugFromRefusal(e);
+      if (suggestion) {
+        // D4b plain recovery: name the taken address, offer the
+        // free one for one-tap retry; the business leg (if it just
+        // saved) is kept and will not be redone.
+        setSlugSuggestion(suggestion);
+        setErrors((prev) => ({
+          ...prev,
+          obSlug: `That menu address is already taken. “/s/${suggestion}” is free — use it, or change the address yourself.`,
+        }));
+        return;
+      }
+      setErr(
+        businessSaved
+          ? `Your business name was saved, but your shop was not. Press Continue again to finish — nothing you wrote is lost. ${problemMessage(e)}`
+          : problemMessage(e),
+      );
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
@@ -862,12 +1092,41 @@ function OnboardingWizard() {
 
       {step === 1 ? (
         <section>
-          <h1 className="mb-2 text-xl font-semibold">Let&apos;s set up your restaurant</h1>
+          <h1 className="mb-2 text-xl font-semibold">Let&apos;s set up your shop</h1>
           <p className="mb-4 text-muted">
-            We will do it together, one small step at a time. You will need: your shop&apos;s name, a phone number customers can call,
-            and to choose your plan — your shop needs a plan before it can open.
+            One small step at a time. You will need your shop&apos;s name, a phone number
+            customers can call, and to choose your plan — your shop needs a plan before it
+            can open.
           </p>
-          <Field label="Your business name" htmlFor="obBusiness" helper="The name of your company or family business." error={errors.obBusiness}>
+          <Field
+            label="Shop name"
+            htmlFor="obStore"
+            helper="The name customers will see on your menu."
+            error={errors.obStore}
+          >
+            <Input
+              id="obStore"
+              maxLength={160}
+              value={storeName}
+              onChange={(e) => {
+                storeNameTouched.current = true;
+                setStoreName(e.target.value);
+                clearError("obStore");
+                if (!store.data && !slugTouched.current) {
+                  setSlug(slugify(e.target.value));
+                  clearError("obSlug");
+                }
+              }}
+              placeholder="e.g. Karahi House"
+            />
+          </Field>
+          <Field
+            label="Business name (for bills)"
+            htmlFor="obBusiness"
+            optional
+            helper="Your company or family business name. Most shops use the same name — we filled it in for you."
+            error={errors.obBusiness}
+          >
             <Input
               id="obBusiness"
               maxLength={200}
@@ -875,61 +1134,123 @@ function OnboardingWizard() {
               onChange={(e) => {
                 setBusinessName(e.target.value);
                 clearError("obBusiness");
+                // Shop name follows until the owner edits it directly.
+                if (!storeNameTouched.current && !store.data) {
+                  setStoreName(e.target.value);
+                  if (!slugTouched.current) setSlug(slugify(e.target.value));
+                }
               }}
               placeholder="e.g. Khan Foods"
             />
           </Field>
+          {/* D4b: approve a suggested menu address; typing one is the
+              exception, behind Change. */}
+          <div className="mb-3">
+            <p className="mb-1 text-sm font-medium text-ink">Your online menu address</p>
+            {slugEditing ? (
+              <Field
+                label="Menu address"
+                htmlFor="obSlug"
+                helper="English letters, numbers and dashes only, like karahi-house. Customers open this address to see your menu and order. You can change it later — old printed links keep working."
+                error={errors.obSlug}
+              >
+                <div className="flex items-center gap-1">
+                  <span className="text-muted">/s/</span>
+                  <Input
+                    id="obSlug"
+                    maxLength={80}
+                    value={slug}
+                    onChange={(e) => {
+                      slugTouched.current = true;
+                      setSlug(e.target.value);
+                      setSlugSuggestion(null);
+                      clearError("obSlug");
+                    }}
+                  />
+                </div>
+              </Field>
+            ) : (
+              <>
+                <p className="rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+                  {slugify(slug || storeName) ? (
+                    <>
+                      Your menu address will be{" "}
+                      <span className="font-bold">/s/{slugify(slug || storeName)}</span>.
+                      Customers open it to see your menu and order. You can change it later — old
+                      printed links keep working.{" "}
+                    </>
+                  ) : storeName.trim() ? (
+                    <>
+                      Your shop name cannot make a menu address by itself — menu addresses use
+                      English letters and numbers. Tap Change and write one in English letters,
+                      like <span className="font-bold">/s/karahi-house</span>.{" "}
+                    </>
+                  ) : (
+                    <>Your menu address will be made from your shop name.{" "}</>
+                  )}
+                  <button
+                    type="button"
+                    className="font-semibold text-brand underline"
+                    onClick={() => setSlugEditing(true)}
+                  >
+                    Change
+                  </button>
+                </p>
+                {errors.obSlug ? (
+                  <p className="mt-1 text-sm font-medium text-danger" role="alert">{errors.obSlug}</p>
+                ) : null}
+              </>
+            )}
+            {slugSuggestion ? (
+              <Button
+                size="lg"
+                variant="outline"
+                className="mt-2 w-full"
+                disabled={busy}
+                onClick={() => {
+                  slugTouched.current = true;
+                  setSlug(slugSuggestion);
+                  clearError("obSlug");
+                  void saveShopStep(slugSuggestion);
+                }}
+              >
+                Use /s/{slugSuggestion} and continue
+              </Button>
+            ) : null}
+          </div>
+          {/* D4b: kind of business is quiet and optional — it never
+              blocks setup. */}
+          <details className="mb-4">
+            <summary className="min-h-touch cursor-pointer py-2 text-sm font-semibold text-brand lg:min-h-control">
+              More (optional)
+            </summary>
+            <Field
+              label="Kind of business"
+              htmlFor="obType"
+              optional
+              helper="You can leave this blank and add it later in Shop details. It never stops your shop opening."
+              error={errors.obType}
+            >
+              <Select
+                id="obType"
+                value={businessType}
+                onChange={(e) => {
+                  setBusinessType(e.target.value);
+                  clearError("obType");
+                }}
+              >
+                <option value="">Choose…</option>
+                {BUSINESS_TYPES.map((b) => (
+                  <option key={b} value={b}>{BUSINESS_LABELS[b]}</option>
+                ))}
+              </Select>
+            </Field>
+          </details>
           <Button
             size="lg"
             className="w-full"
             disabled={busy}
-            onClick={() => {
-              // Validate first, then advance. Re-entering this step with a
-              // business already created just continues — the create call is
-              // never repeated (the backend returns the existing business
-              // anyway, but there is nothing new to save).
-              if (!businessName.trim()) {
-                setErrors((p) => ({ ...p, obBusiness: "Please write your business name." }));
-                return;
-              }
-              if (businessName.trim().length > 200) {
-                setErrors((p) => ({ ...p, obBusiness: "Your business name can be at most 200 characters." }));
-                return;
-              }
-              if (existingBusiness) {
-                // MVP-03: a name edit here is SAVED (tenant rename),
-                // never silently discarded; a refusal is shown plainly
-                // and the wizard stays on this step.
-                if (businessName.trim() === existingBusiness.name) {
-                  setStep(2);
-                  return;
-                }
-                void next(async () => {
-                  await tenantApi.updateTenant(existingBusiness.id, businessName.trim());
-                  baseline.current.businessName = businessName.trim();
-                  await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
-                }, 2);
-                return;
-              }
-              void next(async () => {
-                const res = await onboardingApi.createBusiness(businessName.trim());
-                if (res.accessToken) {
-                  // The response carries NO user object: keep the signed-in
-                  // user (wiping it blanked Settings and the account
-                  // number) and store the token expiry.
-                  const current = getTenantSession();
-                  if (current) {
-                    setTenantSession({
-                      accessToken: res.accessToken,
-                      accessTokenExpiresAt: res.accessTokenExpiresAt,
-                      user: current.user,
-                    });
-                  }
-                  void queryClient.resetQueries(); // scope changed: refetch active, clear() strands observers (REV-E-01)
-                }
-                await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
-              }, 2);
-            }}
+            onClick={() => void saveShopStep()}
           >
             {busy ? "Please wait…" : "Continue"}
           </Button>
@@ -937,153 +1258,6 @@ function OnboardingWizard() {
       ) : null}
 
       {step === 2 ? (
-        <section>
-          <h1 className="mb-2 text-xl font-semibold">Your restaurant</h1>
-          <p className="mb-4 text-muted">
-            This is the name customers will see. It can be the same as your business name — many shops use one name
-            for both.
-          </p>
-          {businessName.trim() && storeName.trim() !== businessName.trim() ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="mb-3"
-              onClick={() => {
-                setStoreName(businessName.trim());
-                if (!store.data) setSlug(slugify(businessName.trim()));
-                clearError("obStore");
-              }}
-            >
-              Use my business name: {businessName.trim()}
-            </Button>
-          ) : null}
-          <Field label="Restaurant name" htmlFor="obStore" error={errors.obStore}>
-            <Input
-              id="obStore"
-              maxLength={160}
-              value={storeName}
-              onChange={(e) => {
-                setStoreName(e.target.value);
-                clearError("obStore");
-                // Keep the menu address following the name until the user
-                // edits the address itself (or a store already exists).
-                if (!store.data) {
-                  setSlug(slugify(e.target.value));
-                  clearError("obSlug");
-                }
-              }}
-              placeholder="e.g. Ahmed's Kitchen"
-            />
-          </Field>
-          <Field
-            label="Kind of business"
-            htmlFor="obType"
-            optional
-            helper="You can leave this blank and add it later in Shop details."
-            error={errors.obType}
-          >
-            <Select
-              id="obType"
-              value={businessType}
-              onChange={(e) => {
-                setBusinessType(e.target.value);
-                clearError("obType");
-              }}
-            >
-              <option value="">Choose…</option>
-              {BUSINESS_TYPES.map((b) => (
-                <option key={b} value={b}>{BUSINESS_LABELS[b]}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Your restaurant's online menu address" htmlFor="obSlug" helper="Customers open this address to see your menu and order. You can change it later — old printed links keep working." error={errors.obSlug}>
-            <div className="flex items-center gap-1">
-              <span className="text-muted">/s/</span>
-              <Input
-                id="obSlug"
-                maxLength={80}
-                value={slug}
-                onChange={(e) => {
-                  setSlug(e.target.value);
-                  clearError("obSlug");
-                }}
-              />
-            </div>
-          </Field>
-          <div className="flex gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(1)}>Back</Button>
-            <Button
-              size="lg"
-              className="flex-1"
-              disabled={busy}
-              onClick={() => {
-                // Validate first, then advance.
-                const name = storeName.trim();
-                const wantedSlug = slugify(slug || name);
-                const errs: Record<string, string> = {};
-                if (!name) errs.obStore = "Please write your restaurant's name.";
-                else if (name.length > 160) errs.obStore = "Your restaurant's name can be at most 160 characters.";
-                if (wantedSlug.length < 3) {
-                  errs.obSlug = "Your menu address needs at least 3 letters or numbers. Add a word, like your city.";
-                } else if (isReservedSlug(wantedSlug)) {
-                  errs.obSlug = "That menu address is kept for the platform. Please add a word, like your city.";
-                }
-                setErrors((p) => ({ ...p, ...errs }));
-                if (Object.keys(errs).length > 0) return;
-                void next(async () => {
-                  const existing = store.data;
-                  if (existing) {
-                    // Re-entering the step (Back → Continue, or a refresh):
-                    // a tenant owns exactly one store, so UPDATE the saved
-                    // store instead of creating a second one.
-                    await storeApi.updateProfile({
-                      name,
-                      descriptionShort: existing.descriptionShort ?? null,
-                      descriptionFull: existing.descriptionFull ?? null,
-                      phone: existing.phone ?? null,
-                      whatsAppNumber: existing.whatsAppNumber ?? null,
-                      email: existing.email ?? null,
-                      websiteUrl: existing.websiteUrl ?? null,
-                      defaultCurrency: existing.defaultCurrency ?? "PKR",
-                      defaultLocale: existing.defaultLocale ?? "en-PK",
-                      isPublic: existing.isPublic,
-                      // Optional: blank (incl. clearing) saves as null.
-                      businessType: businessType
-                        ? enumIndex(BUSINESS_TYPES, businessType)
-                        : null,
-                    });
-                    if (wantedSlug !== existing.slug) {
-                      await storeApi.changeSlug(wantedSlug);
-                    }
-                  } else {
-                    const created = await storeApi.createStore({ name, slug: wantedSlug || null });
-                    if (businessType) {
-                      await storeApi.updateProfile({
-                        name: created.name,
-                        descriptionShort: null,
-                        descriptionFull: null,
-                        phone: null,
-                        whatsAppNumber: null,
-                        email: null,
-                        websiteUrl: null,
-                        defaultCurrency: created.defaultCurrency ?? "PKR",
-                        defaultLocale: created.defaultLocale ?? "en-PK",
-                        isPublic: created.isPublic,
-                        businessType: enumIndex(BUSINESS_TYPES, businessType),
-                      });
-                    }
-                  }
-                  await queryClient.invalidateQueries({ queryKey: ["store"] });
-                }, 3);
-              }}
-            >
-              {busy ? "Please wait…" : "Continue"}
-            </Button>
-          </div>
-        </section>
-      ) : null}
-
-      {step === 3 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">How can customers reach you?</h1>
           <p className="mb-4 text-muted">These numbers are shown to customers on your menu page. They are your shop&apos;s own numbers.</p>
@@ -1116,7 +1290,7 @@ function OnboardingWizard() {
             />
           </Field>
           <div className="flex gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(2)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(1)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -1153,7 +1327,7 @@ function OnboardingWizard() {
                     businessType: s.businessType == null ? null : enumIndex(BUSINESS_TYPES, enumName(s.businessType, BUSINESS_TYPES)),
                   });
                   await queryClient.invalidateQueries({ queryKey: ["store"] });
-                }, 4);
+                }, 3);
               }}
             >
               {busy ? "Please wait…" : "Continue"}
@@ -1162,21 +1336,21 @@ function OnboardingWizard() {
         </section>
       ) : null}
 
-      {step === 4 ? (
+      {step === 3 ? (
         <PlanStep
-          onBack={() => setStep(3)}
+          onBack={() => setStep(2)}
           onDone={() => {
             // Continue at the first unfinished step, from the same
             // derivation as resume — delivery settings included, so an
             // entitled owner re-entering here is never looped back to
-            // step 7 when everything is already complete (UX-038).
+            // step 6 when everything is already complete (UX-038).
             const result = deriveResumeStep(resumeFacts(true));
-            setStep(result.kind === "step" ? result.step : 9);
+            setStep(result.kind === "step" ? result.step : 8);
           }}
         />
       ) : null}
 
-      {step === 5 ? (
+      {step === 4 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">Your main branch</h1>
           <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one. Your branch needs its full address and its place on the map before it can open for customers.</p>
@@ -1190,12 +1364,50 @@ function OnboardingWizard() {
               }}
             />
           </Field>
+          {/* D4c: city first; district/province are confirm-prefilled
+              for known cities. Country, postal code, timezone and
+              map numbers stay collapsed — Pakistan / Asia/Karachi
+              defaults, editable later in branch settings. */}
+          <Field
+            label="City"
+            htmlFor="obCity"
+            helper="Start with your city — we will fill the district and province for you to check."
+            error={errors.obCity}
+          >
+            <Input
+              id="obCity"
+              value={city}
+              list="obCityList"
+              autoComplete="off"
+              onChange={(e) => onCityChange(e.target.value)}
+              placeholder="e.g. Mirpur"
+            />
+            <datalist id="obCityList">
+              {CITY_NAMES.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </Field>
+          {lookupCity(city) ? (
+            <p className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+              We filled the district and province for {lookupCity(city)!.city}. Please check
+              them below — change either one if it is not right.
+            </p>
+          ) : city.trim().length >= 3 ? (
+            <p className="mb-3 text-sm text-muted" role="note">
+              We do not know that city yet, so nothing is filled for you — please write the
+              district and province yourself.
+            </p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="City" htmlFor="obCity" error={errors.obCity}><Input id="obCity" value={city} onChange={(e) => { setCity(e.target.value); clearError("obCity"); }} /></Field>
-            <Field label="District" htmlFor="obDistrict" error={errors.obDistrict}><Input id="obDistrict" value={district} onChange={(e) => { setDistrict(e.target.value); clearError("obDistrict"); }} /></Field>
-            <Field label="Province / Region" htmlFor="obProvince" error={errors.obProvince}><Input id="obProvince" value={province} onChange={(e) => { setProvince(e.target.value); clearError("obProvince"); }} placeholder="e.g. Punjab, AJK" /></Field>
-            <Field label="Street" htmlFor="obStreet" error={errors.obStreet}><Input id="obStreet" value={street} onChange={(e) => { setStreet(e.target.value); clearError("obStreet"); }} /></Field>
+            <Field label="District" htmlFor="obDistrict" error={errors.obDistrict}><Input id="obDistrict" value={district} onChange={(e) => { autoAddress.current.district = null; setDistrict(e.target.value); clearError("obDistrict"); }} /></Field>
+            <Field label="Province / Region" htmlFor="obProvince" error={errors.obProvince}><Input id="obProvince" value={province} onChange={(e) => { autoAddress.current.province = null; setProvince(e.target.value); clearError("obProvince"); }} placeholder="e.g. Punjab, AJK" /></Field>
           </div>
+          <Field label="Street" htmlFor="obStreet" helper="Street and area, like Kotli Road near Chowk Shaheedan." error={errors.obStreet}><Input id="obStreet" value={street} onChange={(e) => { setStreet(e.target.value); clearError("obStreet"); }} /></Field>
+          <p className="mb-2 text-sm text-muted">
+            Country (Pakistan), postal code and time zone are set for you — you can change them
+            later in branch settings.
+          </p>
           <p className="mb-1 mt-2 font-medium">Where is your branch on the map?</p>
           <p className="mb-2 text-sm text-muted">
             Put the pin where your branch is. The pin is needed before your branch can open, and
@@ -1256,7 +1468,7 @@ function OnboardingWizard() {
             <p className="mb-2 mt-2 text-sm font-medium text-danger" role="alert">{errors.obPin}</p>
           ) : null}
           <div className="flex gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(3)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -1349,7 +1561,7 @@ function OnboardingWizard() {
                     });
                   }
                   await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
-                }, 6);
+                }, 5);
               }}
             >
               {busy ? "Please wait…" : "Continue"}
@@ -1358,10 +1570,10 @@ function OnboardingWizard() {
         </section>
       ) : null}
 
-      {step === 6 ? (
+      {step === 5 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">Opening hours</h1>
-          <p className="mb-4 text-muted">When are you open? We will set the same hours for every day — you can change single days later in branch settings.</p>
+          <p className="mb-4 text-muted">When are you open? Pick a time below, or set your own. Same time every day for now — you can change Friday or single days later in branch settings.</p>
           {branch && hours.isError ? (
             <div className="mb-4">
               <ErrorState
@@ -1372,12 +1584,40 @@ function OnboardingWizard() {
           ) : branch && !hours.isFetched ? (
             <p className="mb-4 text-muted" role="status">Loading your saved opening hours…</p>
           ) : null}
+          {/* D4f preset chips: one tap fills both times. Picking the
+              saved times keeps per-day hours untouched (save guard
+              below); picking different times sets every day alike. */}
+          <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Opening hours choices">
+            {HOURS_PRESETS.map((preset) => {
+              const active = matchingPreset(openTime, closeTime)?.label === preset.label;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setOpenTime(preset.openTime);
+                    setCloseTime(preset.closeTime);
+                    clearError("obOpen");
+                    clearError("obClose");
+                  }}
+                  className={`min-h-touch rounded-control border px-3 py-2 text-sm font-semibold lg:min-h-control ${
+                    active
+                      ? "border-brand bg-brand-soft text-brand-deep"
+                      : "border-line bg-surface text-ink"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="You open at" htmlFor="obOpen" error={errors.obOpen}><Input id="obOpen" type="time" value={openTime} onChange={(e) => { setOpenTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
             <Field label="You close at" htmlFor="obClose" error={errors.obClose}><Input id="obClose" type="time" value={closeTime} onChange={(e) => { setCloseTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -1414,7 +1654,7 @@ function OnboardingWizard() {
                   await queryClient.invalidateQueries({
                     queryKey: ["store", "branches", branch.id, "hours"],
                   });
-                }, 7);
+                }, 6);
               }}
             >
               {busy ? "Please wait…" : "Save and continue"}
@@ -1431,108 +1671,182 @@ function OnboardingWizard() {
         </section>
       ) : null}
 
-      {step === 7 ? (
+      {step === 6 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">How can customers order?</h1>
-          <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, it says so here — before you save, not after.</p>
+          <p className="mb-4 text-muted">
+            Tap the ways that suit your shop. If a way is not in your plan, it says so on its
+            card — before you save, not after.
+          </p>
           {channelsUnknown ? (
             <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
               We could not check what your plan includes, so every way is shown. If a way is not in
               your plan, saving will tell you which one.
             </p>
           ) : null}
-          {CHANNELS.map((channel) => {
-            const availability = channelPlan[channel.id];
-            const checked = channels[channel.id];
-            // Not in plan + off: cannot turn on (the backend refuses
-            // the enable). Not in plan + on: turning OFF is always
-            // allowed, so the switch stays usable with the warning.
-            const blocked = availability === "not-included" && !checked;
-            return (
-              <div key={channel.id}>
-                <Switch
-                  checked={checked}
+          {/* D4d picture cards: one tap per way, consequence in plain
+              words, cash implied by the choice (sentence below). */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {CHANNELS.map((channel) => {
+              const availability = channelPlan[channel.id];
+              const checked = channels[channel.id];
+              // Not in plan + off: cannot turn on (the backend
+              // refuses the enable). Not in plan + on: turning OFF
+              // is always allowed, so the card stays tappable.
+              const blocked = availability === "not-included" && !checked;
+              const Icon = CHANNEL_ICONS[channel.id];
+              return (
+                <button
+                  key={channel.id}
+                  type="button"
+                  aria-pressed={checked}
+                  aria-label={`${channel.cardTitle}${checked ? " — on" : " — off"}${blocked ? " — not in your plan" : ""}`}
                   disabled={blocked}
-                  onChange={(v) => {
-                    setChannels((c) => ({ ...c, [channel.id]: v }));
+                  onClick={() => {
+                    setChannels((c) => ({ ...c, [channel.id]: !c[channel.id] }));
                     clearError("obChannels");
+                    clearError("obPayment");
                   }}
-                  label={channel.label}
-                />
-                {availability === "not-included" ? (
-                  <p className="mb-1 text-sm font-medium text-warning" role="note">
-                    {checked
-                      ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan. Go back to “Choose your plan” (step 4) to pick a plan that includes it."
-                      : "Not in your plan — you cannot turn this on with your plan. Go back to “Choose your plan” (step 4) to pick a plan that includes it."}
-                  </p>
-                ) : null}
-              </div>
-            );
-          })}
+                  className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 ${
+                    checked ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 font-semibold text-ink">
+                      <Icon className="h-6 w-6 text-brand" aria-hidden />
+                      {channel.cardTitle}
+                    </span>
+                    <span
+                      className={`rounded-badge px-2 py-0.5 text-xs font-bold ${
+                        checked ? "bg-brand text-on-brand" : "bg-line/70 text-muted"
+                      }`}
+                    >
+                      {checked ? "On" : "Off"}
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-sm text-muted">{channel.cardBody}</span>
+                  {availability === "not-included" ? (
+                    <span className="mt-1 block text-sm font-medium text-warning">
+                      {checked
+                        ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan. Go back to “Choose your plan” (step 3) to pick a plan that includes it."
+                        : "Not in your plan — you cannot turn this on with your plan. Go back to “Choose your plan” (step 3) to pick a plan that includes it."}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
           {!channelsUnknown &&
           CHANNELS.every((c) => channelPlan[c.id] === "not-included" && !channels[c.id]) ? (
             <p className="mb-2 mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
               None of these ways is in your plan, so your branch cannot open yet. Go back to
-              “Choose your plan” (step 4) and pick a plan that includes a way for customers to
+              “Choose your plan” (step 3) and pick a plan that includes a way for customers to
               order.
             </p>
           ) : null}
+          {cashSentence(channels) ? (
+            <p className="mt-3 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="note">
+              {cashSentence(channels)} You can change how customers pay later in branch
+              settings.
+            </p>
+          ) : null}
+          {errors.obPayment ? (
+            <p className="mt-2 text-sm font-medium text-danger" role="alert">{errors.obPayment}</p>
+          ) : null}
           {channels.delivery ? (
-            <Field
-              label={`Delivery fee (${store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency})`}
-              htmlFor="obDeliveryFee"
-              helper="What customers pay for delivery. Write 0 for free delivery."
-              error={errors.obDeliveryFee}
-            >
-              <Input id="obDeliveryFee" type="number" inputMode="decimal" min={0} step="1" value={deliveryFee} onChange={(e) => { setDeliveryFee(e.target.value); clearError("obDeliveryFee"); }} placeholder="e.g. 150" />
-            </Field>
+            <div className="mt-4 rounded-card border border-line bg-surface p-3">
+              <p className="mb-2 text-sm font-semibold text-ink">Delivery details</p>
+              <Field
+                label={`Delivery fee (${store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency})`}
+                htmlFor="obDeliveryFee"
+                helper="What customers pay for delivery. Write 0 for free delivery."
+                error={errors.obDeliveryFee}
+              >
+                <Input id="obDeliveryFee" type="number" inputMode="decimal" min={0} step="1" value={deliveryFee} onChange={(e) => { setDeliveryFee(e.target.value); clearError("obDeliveryFee"); }} placeholder="e.g. 150" />
+              </Field>
+              {/* D4e radius-first: a circle around the branch pin is
+                  the starter area. Drawn areas, when they exist, are
+                  shown as they are and never replaced by a radius. */}
+              {hasDrawnZones ? (
+                <div className="rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
+                  <p className="font-medium">You already have delivery areas:</p>
+                  <ul className="mt-1 list-inside list-disc">
+                    {existingZones.map((zone) => (
+                      <li key={zone.id}>
+                        {zone.name} —{" "}
+                        {zone.shapeType === "polygon"
+                          ? "drawn area"
+                          : `within ${zone.radiusKm} km of the branch`}
+                        {zone.isActive ? " (on)" : " (off)"}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1">
+                    Saving here will not change them. Drawn areas are the advanced way — change
+                    them later in Shop → Delivery settings.
+                  </p>
+                  {!existingZones.some((z) => z.isActive) ? (
+                    <p className="mt-1 font-medium text-warning">
+                      All your areas are off, so delivery orders would be refused. Turn one on
+                      in Delivery settings, or turn Delivery off here.
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <Field
+                    label="How far do you deliver? (km)"
+                    htmlFor="obRadius"
+                    helper="A circle around your branch pin. Customers farther than this cannot order delivery. You can draw exact areas later in Delivery settings."
+                    error={errors.obRadius}
+                  >
+                    <Input
+                      id="obRadius"
+                      type="number"
+                      inputMode="decimal"
+                      min={0.1}
+                      step="0.5"
+                      value={deliveryRadius}
+                      onChange={(e) => {
+                        setDeliveryRadius(e.target.value);
+                        clearError("obRadius");
+                      }}
+                      placeholder="e.g. 5"
+                    />
+                  </Field>
+                  {branchPinMissing ? (
+                    <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+                      Your branch has no pin on the map yet, and delivery distance is measured
+                      from the pin. Go back to “Your main branch” (step 4) and put the pin
+                      first.
+                    </p>
+                  ) : null}
+                  {zoneAllowance && existingZones.length === 0 && !firstAreaBlocked ? (
+                    <p className="text-sm text-muted" role="note">
+                      {zoneAllowance.unlimited
+                        ? "Your plan has no limit on delivery areas."
+                        : zoneAllowance.configured
+                          ? `Your plan includes ${zoneAllowance.limit} delivery area${zoneAllowance.limit === 1 ? "" : "s"} per branch (${zoneAllowance.used} used). This circle will be the first.`
+                          : "Your plan does not include delivery areas yet."}
+                    </p>
+                  ) : null}
+                  {firstAreaBlocked ? (
+                    <p className="mt-1 text-sm font-medium text-warning" role="note">
+                      {zoneAllowance?.configured
+                        ? "You have used all the delivery areas in your plan, so this circle cannot be added."
+                        : "Your plan does not include delivery areas yet, so this circle cannot be added."}{" "}
+                      <Link className="font-semibold text-brand underline" to="/app/subscription">
+                        See plans in Plan &amp; bills
+                      </Link>
+                      , or turn Delivery off here and open with another way.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
           ) : null}
-          {channels.delivery && deliverySettings.data?.deliveryAreaType !== "polygon" ? (
-            <Field
-              label="How far do you deliver? (km)"
-              htmlFor="obRadius"
-              helper="Delivery orders farther than this from your branch pin are refused. Needed before your branch can open with delivery on."
-              error={errors.obRadius}
-            >
-              <Input
-                id="obRadius"
-                type="number"
-                inputMode="decimal"
-                min={0.1}
-                step="0.5"
-                value={deliveryRadius}
-                onChange={(e) => {
-                  setDeliveryRadius(e.target.value);
-                  clearError("obRadius");
-                }}
-                placeholder="e.g. 5"
-              />
-            </Field>
-          ) : null}
-          <div className="mt-4 rounded-card border border-line bg-surface p-3">
-            <p className="mb-2 text-sm font-semibold text-ink">How customers pay (required to open)</p>
-            <Switch
-              checked={cashAtCounter}
-              onChange={(v) => {
-                setCashAtCounter(v);
-                clearError("obPayment");
-              }}
-              label="Cash at the counter (takeaway & dine-in)"
-            />
-            <Switch
-              checked={cashOnDelivery}
-              onChange={(v) => {
-                setCashOnDelivery(v);
-                clearError("obPayment");
-              }}
-              label="Cash on delivery (when food arrives)"
-            />
-            {errors.obPayment ? (
-              <p className="mt-2 text-sm font-medium text-danger" role="alert">{errors.obPayment}</p>
-            ) : null}
-          </div>
           {deliverySettings.isError ? (
-            <div className="mb-3">
+            <div className="mb-3 mt-3">
               <ErrorState
                 message="Your delivery settings could not be loaded, so this step cannot be saved yet."
                 onRetry={() => void deliverySettings.refetch()}
@@ -1540,33 +1854,45 @@ function OnboardingWizard() {
             </div>
           ) : null}
           {errors.obChannels ? (
-            <p className="mb-2 text-sm font-medium text-danger" role="alert">{errors.obChannels}</p>
+            <p className="mb-2 mt-2 text-sm font-medium text-danger" role="alert">{errors.obChannels}</p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(6)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
               disabled={busy || !branch || deliverySettings.isLoading || deliverySettings.isError}
               onClick={() => {
-                // Validate first: at least one way to order, and delivery
-                // needs its distance — both are completeness-gate
-                // requirements for opening, so they are settled here.
+                // Validate first: at least one way to order; cash is
+                // implied by the ways (same guards the backend
+                // enforces); delivery needs its circle unless drawn
+                // areas already own the geometry.
                 const errs: Record<string, string> = {};
                 if (!channels.takeaway && !channels.delivery && !channels.dineIn && !channels.whatsApp)
                   errs.obChannels =
                     "Please turn on at least one way for customers to order — your branch cannot open without one.";
-                if (!cashAtCounter && !cashOnDelivery)
+                const cash = impliedCash(channels);
+                if (
+                  (channels.takeaway || channels.dineIn || channels.delivery || channels.whatsApp) &&
+                  !cash.cashAtCounter &&
+                  !cash.cashOnDelivery
+                )
                   errs.obPayment = "Turn on at least one way for customers to pay.";
-                else if (channels.delivery && !cashOnDelivery)
-                  errs.obPayment = "Delivery needs Cash on delivery turned on.";
-                else if ((channels.takeaway || channels.dineIn) && !cashAtCounter)
-                  errs.obPayment = "Takeaway and dine-in need Cash at the counter turned on.";
                 const radius = Number(deliveryRadius);
                 if (channels.delivery && (deliveryFee.trim() === "" || !Number.isFinite(Number(deliveryFee)) || Number(deliveryFee) < 0))
                   errs.obDeliveryFee = "Please write the delivery fee, like 150 — or 0 for free delivery.";
-                if (channels.delivery && deliverySettings.data?.deliveryAreaType !== "polygon") {
-                  if (!deliveryRadius.trim() || !Number.isFinite(radius) || radius <= 0)
+                if (channels.delivery && hasDrawnZones && !existingZones.some((z) => z.isActive))
+                  errs.obChannels =
+                    "All your delivery areas are off, so delivery cannot be taken. Turn one on in Shop → Delivery settings, or turn Delivery off here.";
+                if (channels.delivery && !hasDrawnZones && deliverySettings.data?.deliveryAreaType !== "polygon") {
+                  if (branchPinMissing)
+                    errs.obRadius =
+                      "Put the pin on your branch first — go back to “Your main branch” (step 4). Delivery distance is measured from the pin.";
+                  else if (firstAreaBlocked)
+                    errs.obRadius = zoneAllowance?.configured
+                      ? "You have used all the delivery areas in your plan. See plans in Plan & bills, or turn Delivery off here."
+                      : "Your plan does not include delivery areas yet. See plans in Plan & bills, or turn Delivery off here.";
+                  else if (!deliveryRadius.trim() || !Number.isFinite(radius) || radius <= 0)
                     errs.obRadius = "Please write how far you deliver, like 5 km.";
                   // MVP-10: same cap the backend enforces
                   // (Delivery:MaxZoneRadiusMeters, default 100 km);
@@ -1578,45 +1904,103 @@ function OnboardingWizard() {
                 }
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
-                // Two saves, not one transaction: channels first, then
-                // delivery settings. If delivery fails, say the ways
-                // to order WERE saved (pressing Save again is safe).
+                // Several saves, not one transaction, ordered by
+                // direction so an OPEN (Active) branch never trips
+                // the backend keep-complete guards mid-save:
+                //  - cash on delivery may not turn off while delivery
+                //    is still on, and delivery may not turn on
+                //    before cash on delivery is on;
+                //  - cash at the counter may not turn off while
+                //    takeaway/dine-in is still on, and those ways
+                //    may not turn on before counter cash is on;
+                //  - the last way to order may not turn off.
+                // So: first a cash save that only ever turns legs ON
+                // (saved legs ∪ implied legs — turning a leg off is
+                // deferred), then the way legs in direction order
+                // (delivery turning ON goes before the other ways,
+                // so they may all turn off; delivery turning OFF
+                // goes after them, so another way is already on —
+                // and crucially the delivery-settings save lands
+                // before the final payment save turns cash on
+                // delivery off), then the final implied-cash save
+                // if it differs from the union. If a later leg
+                // fails, say what WAS saved (pressing Save again
+                // re-runs the same ordered legs safely).
                 let channelsSaved = false;
                 void next(async () => {
                   if (!branch) return;
-                  await storeApi.updateChannels(branch.id, {
-                    dineInEnabled: channels.dineIn,
-                    takeawayEnabled: channels.takeaway,
-                    whatsAppOrderingEnabled: channels.whatsApp,
-                  });
-                  await storeApi.updatePaymentMethods(branch.id, {
-                    cashAtCounterEnabled: cashAtCounter,
-                    cashOnDeliveryEnabled: cashOnDelivery,
-                    manualTransferEnabled: branch.manualTransferEnabled,
-                  });
-                  channelsSaved = true;
-                  // Delivery lives in the Delivery module. Keep the
-                  // saved fee and drawn area; only on/off and (in
-                  // distance mode) the distance are set here.
                   const savedDelivery = deliverySettings.data;
+                  const unionCash = {
+                    cashAtCounter:
+                      branch.cashAtCounterEnabled || cash.cashAtCounter ||
+                      branch.takeawayEnabled || branch.dineInEnabled,
+                    cashOnDelivery:
+                      branch.cashOnDeliveryEnabled || cash.cashOnDelivery ||
+                      savedDelivery?.enabled === true,
+                  };
+                  const saveCash = (legs: typeof cash) =>
+                    storeApi.updatePaymentMethods(branch.id, {
+                      cashAtCounterEnabled: legs.cashAtCounter,
+                      cashOnDeliveryEnabled: legs.cashOnDelivery,
+                      manualTransferEnabled: branch.manualTransferEnabled,
+                    });
+                  const saveChannels = () =>
+                    storeApi.updateChannels(branch.id, {
+                      dineInEnabled: channels.dineIn,
+                      takeawayEnabled: channels.takeaway,
+                      whatsAppOrderingEnabled: channels.whatsApp,
+                    });
+                  // Delivery lives in the Delivery module. Drawn
+                  // areas keep their geometry untouched; only
+                  // on/off, fee and (radius-first) the circle are
+                  // set here.
                   const polygonMode = savedDelivery?.deliveryAreaType === "polygon";
-                  await deliveryApi.updateSettings(branch.id, {
-                    enabled: channels.delivery,
-                    deliveryFeeAmount: channels.delivery ? Number(deliveryFee) : (savedDelivery?.deliveryFeeAmount ?? 0),
-                    deliveryRadiusKm:
-                      channels.delivery && !polygonMode
-                        ? radius
-                        : (savedDelivery?.deliveryRadiusKm ?? null),
-                    deliveryAreaType: polygonMode ? "polygon" : "radius",
-                    deliveryPolygon: polygonMode ? (savedDelivery?.deliveryPolygon ?? null) : null,
-                  });
+                  const saveDelivery = () =>
+                    deliveryApi.updateSettings(branch.id, {
+                      enabled: channels.delivery,
+                      deliveryFeeAmount: channels.delivery ? Number(deliveryFee) : (savedDelivery?.deliveryFeeAmount ?? 0),
+                      // Drawn areas own geometry: echo the saved legs
+                      // exactly so this save can never replace them.
+                      deliveryRadiusKm:
+                        channels.delivery && !polygonMode && !hasDrawnZones
+                          ? radius
+                          : (savedDelivery?.deliveryRadiusKm ?? null),
+                      deliveryAreaType: polygonMode ? "polygon" : "radius",
+                      deliveryPolygon: polygonMode ? (savedDelivery?.deliveryPolygon ?? null) : null,
+                    });
+                  await saveCash(unionCash);
+                  if (channels.delivery) {
+                    // Delivery ON: payment (union, above) → delivery
+                    // settings → other ways.
+                    await saveDelivery();
+                    await saveChannels();
+                  } else {
+                    // Delivery OFF: other ways → delivery settings →
+                    // final payment (below) may now turn cash on
+                    // delivery off.
+                    await saveChannels();
+                    await saveDelivery();
+                  }
+                  channelsSaved = true;
+                  if (
+                    unionCash.cashAtCounter !== cash.cashAtCounter ||
+                    unionCash.cashOnDelivery !== cash.cashOnDelivery
+                  )
+                    await saveCash(cash);
                   await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
                   await queryClient.invalidateQueries({
                     queryKey: qk.deliverySettings(branch.id),
                   });
-                }, 8, () =>
+                  await queryClient.invalidateQueries({
+                    queryKey: qk.deliveryZones(branch.id),
+                  });
+                }, 7, () =>
                   channelsSaved
                     ? "Your ways to order were saved, but payment ways or delivery settings were not. Press Save and continue again to finish:"
+                    : undefined,
+                (e) =>
+                  e instanceof ApiProblem && e.code === "delivery.zone_limit_reached"
+                    ? "Your plan does not include another delivery area, so the delivery circle was not added. See plans in Plan & bills, or turn Delivery off here and open with another way."
                     : undefined,
                 );
               }}
@@ -1627,13 +2011,16 @@ function OnboardingWizard() {
         </section>
       ) : null}
 
-      {step === 8 ? (
+      {step === 7 ? (
         <FirstItemStep
           currencyLabel={store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency}
           busy={busy}
           itemName={itemName}
           itemPrice={itemPrice}
           itemGroup={itemGroup}
+          itemHasSizes={itemHasSizes}
+          itemHalfPrice={itemHalfPrice}
+          itemFullPrice={itemFullPrice}
           foundItem={foundItem}
           adoptionState={
             menuDetail.isError || unplacedProducts.isError
@@ -1664,7 +2051,23 @@ function OnboardingWizard() {
             setItemGroup(v);
             clearError("obGroup");
           }}
-          onBack={() => setStep(7)}
+          onItemHasSizes={(v) => {
+            setItemHasSizes(v);
+            // Seed Half from the single price already typed.
+            if (v && !itemHalfPrice && itemPrice) setItemHalfPrice(itemPrice);
+            clearError("obPrice");
+            clearError("obHalfPrice");
+            clearError("obFullPrice");
+          }}
+          onItemHalfPrice={(v) => {
+            setItemHalfPrice(v);
+            clearError("obHalfPrice");
+          }}
+          onItemFullPrice={(v) => {
+            setItemFullPrice(v);
+            clearError("obFullPrice");
+          }}
+          onBack={() => setStep(6)}
           onDone={(skip) => {
             // Validate first, then advance. The group is required at
             // this step: the backend refuses a food with no group
@@ -1681,16 +2084,26 @@ function OnboardingWizard() {
                 errs.obGroup = "The group name can be at most 120 characters.";
               // Price is required: an unpriced item can never publish, so
               // empty used to dead-end this step with only Skip as escape.
-              const priceError = firstItemPriceError(itemPrice);
-              if (priceError) errs.obPrice = priceError;
+              // With sizes, Half and Full each need their one price.
+              if (itemHasSizes) {
+                const halfError = firstItemPriceError(itemHalfPrice);
+                if (halfError)
+                  errs.obHalfPrice = halfError.replace("the price", "the Half price");
+                const fullError = firstItemPriceError(itemFullPrice);
+                if (fullError)
+                  errs.obFullPrice = fullError.replace("the price", "the Full price");
+              } else {
+                const priceError = firstItemPriceError(itemPrice);
+                if (priceError) errs.obPrice = priceError;
+              }
               setErrors((p) => ({ ...p, ...errs }));
               if (Object.keys(errs).length > 0) return;
             }
             // Channel flags come from fresh branch + delivery reads
             // at save time, never wizard state (MF2): arriving here
-            // before Step 7 was ever saved must not publish a food
+            // before Step 6 was ever saved must not publish a food
             // orderable on no channel. No way on = plain direction
-            // back to Step 7, nothing created.
+            // back to Step 6, nothing created.
             void (async () => {
               let flags = {
                 dineIn: false,
@@ -1707,7 +2120,7 @@ function OnboardingWizard() {
                   if (!main) {
                     setBusy(false);
                     setErr(
-                      "Add your main branch first, then add your food. Go back to Your main branch (step 5).",
+                      "Add your main branch first, then add your food. Go back to Your main branch (step 4).",
                     );
                     return;
                   }
@@ -1729,7 +2142,7 @@ function OnboardingWizard() {
                   if (!Object.values(flags).some(Boolean)) {
                     setBusy(false);
                     setErr(
-                      "Turn on at least one way for customers to order first — go back to Ways to order (step 7), save, then add your food. A food with no way to order cannot be ordered.",
+                      "Turn on at least one way for customers to order first — go back to Ways to order (step 6), save, then add your food. A food with no way to order cannot be ordered.",
                     );
                     return;
                   }
@@ -1745,7 +2158,36 @@ function OnboardingWizard() {
             // Partial-save truth: each stage that already saved is named
             // if a later call fails, and pressing Add again is safe —
             // the food, group and placement are all reused, not remade.
-            let stage: "none" | "food" | "placed" = "none";
+            let stage: "none" | "food" | "placed" | "sizes" = "none";
+            // D3d: Half/Full sizes on the saved food, before publish.
+            // Existing sizes with those names are updated in place;
+            // other sizes are never deleted from here.
+            const ensureSizes = async (productId: string) => {
+              if (!itemHasSizes) return;
+              const detail = await catalogApi.getProductDetail(productId);
+              const wanted = [
+                { name: "Half", price: Number(itemHalfPrice), displayOrder: 0 },
+                { name: "Full", price: Number(itemFullPrice), displayOrder: 1 },
+              ];
+              for (const size of wanted) {
+                const existing = detail.variants.find(
+                  (v) => v.name.trim().toLowerCase() === size.name.toLowerCase(),
+                );
+                if (!existing) {
+                  await catalogApi.createVariant(productId, size);
+                } else if (existing.price !== size.price || !existing.isActive) {
+                  await catalogApi.updateVariant(productId, existing.id, {
+                    name: existing.name,
+                    price: size.price,
+                    displayOrder: existing.displayOrder,
+                    concurrencyStamp: existing.concurrencyStamp ?? null,
+                  });
+                  if (!existing.isActive)
+                    await catalogApi.toggleVariant(productId, existing.id, true);
+                }
+              }
+            };
+            const effectivePrice = itemHasSizes ? Number(itemHalfPrice) : Number(itemPrice);
             void next(
               async () => {
                 if (skip || !itemName.trim()) return;
@@ -1761,7 +2203,10 @@ function OnboardingWizard() {
                   const fingerprint = JSON.stringify({
                     sectionName: itemGroup.trim(),
                     productName: itemName.trim(),
-                    price: Number(itemPrice),
+                    price: effectivePrice,
+                    sizes: itemHasSizes
+                      ? [Number(itemHalfPrice), Number(itemFullPrice)]
+                      : null,
                     ...flags,
                   });
                   const key = firstFoodKeyFor(
@@ -1783,7 +2228,7 @@ function OnboardingWizard() {
                     idempotencyKey: key,
                     sectionName: itemGroup.trim(),
                     productName: itemName.trim(),
-                    price: Number(itemPrice),
+                    price: effectivePrice,
                     dineIn: flags.dineIn,
                     takeaway: flags.takeaway,
                     whatsAppOrdering: flags.whatsAppOrdering,
@@ -1792,6 +2237,8 @@ function OnboardingWizard() {
                   setCreatedItemId(created.product.id);
                   setAdoptedProduct(created.product);
                   stage = "placed";
+                  await ensureSizes(created.product.id);
+                  stage = "sizes";
                   await catalogApi.publishMenu(created.menuId);
                   await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
                   return;
@@ -1845,7 +2292,7 @@ function OnboardingWizard() {
                   name: itemName.trim(),
                   description: adoptedProduct?.description ?? null,
                   imageUrl: adoptedProduct?.imageUrl ?? null,
-                  basePrice: Number(itemPrice),
+                  basePrice: effectivePrice,
                   prepNotes: adoptedProduct?.prepNotes ?? null,
                   discountEnabled: adoptedProduct?.discountEnabled ?? false,
                   discountType: adoptedProduct?.discountType ?? null,
@@ -1863,7 +2310,7 @@ function OnboardingWizard() {
                   setCreatedItemId(product.id);
                   setAdoptedProduct(product);
                   // The create placed it; re-read so the placed-check
-                  // below applies the Step 7 channel flags to that
+                  // below applies the Step 6 channel flags to that
                   // placement instead of adding it a second time.
                   detail = await catalogApi.getMenu(menu.id);
                 } else {
@@ -1877,7 +2324,7 @@ function OnboardingWizard() {
                   setAdoptedProduct(updated);
                 }
                 stage = "food";
-                // Channel flags are the fresh Step 7 facts read above.
+                // Channel flags are the fresh Step 6 facts read above.
                 const placed = detail.items.find((i) => i.productId === productId);
                 if (!placed) {
                   // Append after the foods already in this group. A
@@ -1905,7 +2352,7 @@ function OnboardingWizard() {
                   placed.delivery !== flags.delivery
                 ) {
                   // Already placed by an earlier attempt: move it into
-                  // the chosen group with the Step 7 ways, in place.
+                  // the chosen group with the Step 6 ways, in place.
                   await catalogApi.updateItem(menu.id, placed.id, {
                     sectionId: section.id,
                     price: placed.price ?? null,
@@ -1917,13 +2364,17 @@ function OnboardingWizard() {
                   });
                 }
                 stage = "placed";
+                await ensureSizes(productId);
+                stage = "sizes";
                 await catalogApi.publishMenu(menu.id);
                 await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
               },
-              9,
+              8,
               () =>
-                stage === "placed"
-                  ? "Your food is on the menu, but putting the menu live did not finish. Press Add and continue again:"
+                stage === "sizes"
+                  ? "Your food and its sizes are saved, but putting the menu live did not finish. Press Add and continue again:"
+                  : stage === "placed"
+                    ? "Your food is on the menu, but its sizes or putting the menu live did not finish. Press Add and continue again — it will not be added twice:"
                   : stage === "food"
                     ? "Your food was saved, but putting it on the menu did not finish. Press Add and continue again — it will not be added twice:"
                     : undefined,
@@ -1933,7 +2384,7 @@ function OnboardingWizard() {
         />
       ) : null}
 
-      {step === 9 ? (
+      {step === 8 ? (
         <FinishStep
           slug={store.data?.slug ?? slug}
           onStep={(n) => setStep(n)}
@@ -1948,12 +2399,17 @@ function OnboardingWizard() {
   );
 }
 
+const EXAMPLE_GROUPS = ["Karahi", "BBQ", "Breads", "Burgers", "Drinks"] as const;
+
 function FirstItemStep({
   currencyLabel,
   busy,
   itemName,
   itemPrice,
   itemGroup,
+  itemHasSizes,
+  itemHalfPrice,
+  itemFullPrice,
   foundItem,
   adoptionState,
   onRetryAdoption,
@@ -1961,6 +2417,9 @@ function FirstItemStep({
   onItemName,
   onItemPrice,
   onItemGroup,
+  onItemHasSizes,
+  onItemHalfPrice,
+  onItemFullPrice,
   onBack,
   onDone,
 }: {
@@ -1969,6 +2428,9 @@ function FirstItemStep({
   itemName: string;
   itemPrice: string;
   itemGroup: string;
+  itemHasSizes: boolean;
+  itemHalfPrice: string;
+  itemFullPrice: string;
   foundItem: boolean;
   /** Add stays disabled until the unplaced-food read settles, so a
    *  fast tap can never duplicate a food from an earlier attempt. */
@@ -1978,6 +2440,9 @@ function FirstItemStep({
   onItemName: (v: string) => void;
   onItemPrice: (v: string) => void;
   onItemGroup: (v: string) => void;
+  onItemHasSizes: (v: boolean) => void;
+  onItemHalfPrice: (v: string) => void;
+  onItemFullPrice: (v: string) => void;
   onBack: () => void;
   onDone: (skip: boolean) => void;
 }) {
@@ -2014,9 +2479,43 @@ function FirstItemStep({
       >
         <Input id="obGroup" maxLength={120} value={itemGroup} onChange={(e) => onItemGroup(e.target.value)} placeholder="e.g. Burgers" />
       </Field>
-      <Field label={`Price (${currencyLabel})`} htmlFor="obPrice" error={errors.obPrice}>
-        <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
-      </Field>
+      {/* Example group chips: tap instead of typing (D3d). */}
+      <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Example groups">
+        {EXAMPLE_GROUPS.map((group) => (
+          <button
+            key={group}
+            type="button"
+            aria-pressed={itemGroup.trim().toLowerCase() === group.toLowerCase()}
+            onClick={() => onItemGroup(group)}
+            className={`min-h-touch rounded-control border px-3 py-2 text-sm font-semibold lg:min-h-control ${
+              itemGroup.trim().toLowerCase() === group.toLowerCase()
+                ? "border-brand bg-brand-soft text-brand-deep"
+                : "border-line bg-surface text-ink"
+            }`}
+          >
+            {group}
+          </button>
+        ))}
+      </div>
+      <Switch
+        checked={itemHasSizes}
+        onChange={onItemHasSizes}
+        label="This food has sizes, like Half and Full"
+      />
+      {itemHasSizes ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={`Half price (${currencyLabel})`} htmlFor="obHalfPrice" error={errors.obHalfPrice}>
+            <Input id="obHalfPrice" type="number" inputMode="decimal" min={0} value={itemHalfPrice} onChange={(e) => onItemHalfPrice(e.target.value)} placeholder="e.g. 1450" />
+          </Field>
+          <Field label={`Full price (${currencyLabel})`} htmlFor="obFullPrice" error={errors.obFullPrice}>
+            <Input id="obFullPrice" type="number" inputMode="decimal" min={0} value={itemFullPrice} onChange={(e) => onItemFullPrice(e.target.value)} placeholder="e.g. 2750" />
+          </Field>
+        </div>
+      ) : (
+        <Field label={`Price (${currencyLabel})`} htmlFor="obPrice" error={errors.obPrice}>
+          <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
+        </Field>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button size="lg" variant="outline" onClick={onBack}>Back</Button>
         <Button size="lg" variant="ghost" disabled={busy} onClick={() => onDone(true)}>Skip for now</Button>
@@ -2046,7 +2545,7 @@ function subscriptionState(status: string | number | undefined): "trial" | "acti
 }
 
 /**
- * Step 9 — truthful ready + explicit open (UX-002/008, owner default
+ * Step 8 — truthful ready + explicit open (UX-002/008, owner default
  * 2026-12-17). Arriving here never opens the shop by itself, and
  * "ready" is said only when every leg passes: plan on, contacts,
  * main branch complete, menu live with food, shop + main branch open
@@ -2098,6 +2597,33 @@ function FinishStep({
   });
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // D4h printer test (the guided test ORDER needs backend design —
+  // CONTRACT-VERIFICATION §4 — and is never faked with a real order).
+  const [printBusy, setPrintBusy] = useState(false);
+  const [printNote, setPrintNote] = useState<string | null>(null);
+  const testPrinter = async () => {
+    setPrintBusy(true);
+    setPrintNote(null);
+    try {
+      const [{ printTestReceipt }, { loadPrinterPrefs }] = await Promise.all([
+        import("@/features/printing/testPrint"),
+        import("@/features/printing/printerPrefs"),
+      ]);
+      await printTestReceipt(loadPrinterPrefs().receiptWidthMm, {
+        storeName: store.data?.name,
+        branchName: branch?.name,
+      });
+      setPrintNote(
+        "A test receipt was sent to your printer. If nothing printed, check the printer is on and connected — you can also set printing up later in Settings. This was only a test: no order was made.",
+      );
+    } catch {
+      setPrintNote(
+        "The test print could not start on this device. You can set printing up later in Settings — your shop can open without it.",
+      );
+    } finally {
+      setPrintBusy(false);
+    }
+  };
 
   const facts: ResumeFacts = {
     hasBusiness: true,
@@ -2166,7 +2692,7 @@ function FinishStep({
       const freshBranches = await storeApi.listBranches();
       const main = mainBranch(freshBranches.items);
       // MVP-02: a paused (suspended) branch/store turns back on from
-      // here — Step 9 is an exit, never a loop.
+      // here — Step 8 is an exit, never a loop.
       if (main && lifecycleState(main.status) === "draft") {
         await storeApi.branchLifecycle(main.id, "activate");
       } else if (main && isSuspended(main.status)) {
@@ -2294,6 +2820,12 @@ function FinishStep({
       {/* D2b/D2c: shared Checklist is the one readiness truth here;
           once ready (shop open + menu live) it retires and only the
           post-open next actions below remain. */}
+      {!ready && otherLegsOk ? (
+        <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+          Everything is ready. Opening makes your menu visible so customers can order and pay
+          cash — nothing is charged online. You can close online ordering any time later.
+        </p>
+      ) : null}
       {!ready ? (
         <div className="mb-4 rounded-card border border-line bg-surface px-3.5 py-2">
           <ChecklistSummary
@@ -2364,6 +2896,25 @@ function FinishStep({
           </p>
         </div>
       ) : null}
+      <div className="mb-4 rounded-card border border-line bg-surface p-4">
+        <p className="font-semibold">Try your printer (optional)</p>
+        <p className="mt-1 text-sm text-muted">
+          Print a test receipt to check your printer works. It is only a test — no order is
+          made and nothing is charged.
+        </p>
+        {printNote ? (
+          <p className="mt-2 text-sm font-medium text-ink" role="status">{printNote}</p>
+        ) : null}
+        <Button
+          size="lg"
+          variant="outline"
+          className="mt-3 w-full sm:w-auto"
+          disabled={printBusy}
+          onClick={() => void testPrinter()}
+        >
+          {printBusy ? "Please wait…" : "Print a test receipt"}
+        </Button>
+      </div>
       <div className="mt-4 flex flex-col gap-2">
         {ready ? (
           <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", className: "w-full" })}>
@@ -2683,7 +3234,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                   {/* Ways to order, stated plainly on the card
                       (UX-007) — the owner must never first learn a
                       channel is missing from a refused save at
-                      Step 7. Absent from the plan's list = not in
+                      Step 6. Absent from the plan's list = not in
                       the plan, exactly like the backend gate. */}
                   {(() => {
                     const summary = planChannelSummary(plan.entitlements);

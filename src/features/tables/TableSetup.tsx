@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, Field, JourneyBar, SuccessNote, problemMessage } from "@/components/shared";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import {
   tablesApi,
@@ -254,6 +254,14 @@ export function TableSetup({
           ? "Your tables and areas. They cannot be changed here."
           : "Add your tables once, print a QR code for each one, and put it on the table. Guests scan it to see the menu and order for that table."}
       </p>
+      {!readOnly ? (
+        <JourneyBar
+          label="Table QR setup steps"
+          steps={["Add tables", "Make QR codes", "Print and put on tables"]}
+          current={tables.length === 0 ? 0 : issued.length > 0 ? 2 : 1}
+          done={tables.length > 0 && tables.every((tb) => tb.hasActiveQr) && issued.length === 0}
+        />
+      ) : null}
       {!readOnly ? (
         <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm text-ink">
           A photo of a table QR code works like the printed code. If a code

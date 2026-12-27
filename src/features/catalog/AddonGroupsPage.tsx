@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Plus, Search, Trash2 } from "lucide-react";
 import { PERM } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ConfirmDialog, EmptyState, ErrorState, Field, InlineField, PageHeader, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -30,6 +31,16 @@ import {
   type AddonGroupFilter,
 } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import {
+  PickRuleFields,
+  groupStateSuffix,
+  isUnfinishedGroup,
+  minVsActiveProblem,
+  pickRuleProblem,
+  pickRuleSummary,
+  usedInText,
+  type PickRule,
+} from "./extraChoices";
 import { invalidateCatalogAndStorefront, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 
 /**
@@ -54,6 +65,22 @@ export default function AddonGroupsPage() {
   const busyRef = useRef(false);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // "Finish it" links land here with ?group=<id>: open that group ready
+  // to add the choice it is missing.
+  const [searchParams] = useSearchParams();
+  const resumeGroupId = searchParams.get("group");
+  // First load only: once the named group has been opened (or the
+  // list has answered without it), later refetches — e.g. after
+  // saving and closing it — must never reopen it.
+  const resumeConsumed = useRef(false);
+  useEffect(() => {
+    if (resumeConsumed.current || !groups.data) return;
+    resumeConsumed.current = true;
+    if (resumeGroupId && groups.data.some((g) => g.id === resumeGroupId)) {
+      setEditingId(resumeGroupId);
+      setCreating(false);
+    }
+  }, [resumeGroupId, groups.data]);
   const [deleteTarget, setDeleteTarget] = useState<ModifierGroupDto | null>(null);
 
   const foods = useMemo(
@@ -157,7 +184,8 @@ export default function AddonGroupsPage() {
       {creating && canManage ? (
         <CreateGroupPanel
           foods={foods}
-          existingNames={(groups.data ?? []).map((g) => g.name)}
+          existingGroups={groups.data ?? []}
+          onUseExisting={(existing) => { setCreating(false); setEditingId(existing.id); }}
           nextOrder={nextDisplayOrder(groups.data ?? [])}
           busy={busy}
           act={act}
@@ -239,12 +267,16 @@ export default function AddonGroupsPage() {
                 <span className="min-w-0 flex-1 basis-48">
                   <span className="text-sm font-bold">{g.name}</span>{" "}
                   {!g.isActive ? <Badge tone="neutral">Off</Badge> : null}{" "}
-                  {problem ? <Badge tone="danger">Needs fixing</Badge> : null}
-                  <span className="block text-sm text-muted">
-                    {g.isRequired || g.minSelections > 0
-                      ? `Customer must pick at least ${g.minSelections}, at most ${g.maxSelections}`
-                      : `Optional, pick up to ${g.maxSelections}`}
-                  </span>
+                  {isUnfinishedGroup(g) ? <Badge tone="warning">Not finished</Badge> : null}{" "}
+                  {problem && !isUnfinishedGroup(g) ? <Badge tone="danger">Needs fixing</Badge> : null}
+                  <span className="block text-sm text-muted">{pickRuleSummary(g)}</span>
+                  {isUnfinishedGroup(g) ? (
+                    <span className="block text-sm font-medium text-warning" role="status">
+                      {g.isActive
+                        ? "Not finished — no choice customers can pick yet. Until a choice is added, a selling food using it cannot go live on the menu."
+                        : "Off and not finished — customers will not see it until it is turned on and a choice is added."}
+                    </span>
+                  ) : null}
                   <span className="block text-sm text-muted">
                     {sortByDisplayOrder(g.modifiers).length === 0
                       ? "No choices yet"
@@ -253,11 +285,9 @@ export default function AddonGroupsPage() {
                           .join(" · ")}
                   </span>
                   <span className="block text-sm font-medium text-brand-deep">
-                    {usedBy.length === 0
-                      ? "Not used by any food yet"
-                      : `Used by ${usedBy.length} food${usedBy.length === 1 ? "" : "s"}: ${usedBy.join(", ")}`}
+                    {usedBy.length === 0 ? "Not used by any food yet" : `${usedInText(g)}: ${usedBy.join(", ")}`}
                   </span>
-                  {problem ? <span className="block text-sm font-medium text-danger" role="alert">{problem}</span> : null}
+                  {problem && !isUnfinishedGroup(g) ? <span className="block text-sm font-medium text-danger" role="alert">{problem}</span> : null}
                   {modifierGroupMaxWarning(g) ? (
                     <span className="block text-sm font-medium text-warning" role="status">{modifierGroupMaxWarning(g)}</span>
                   ) : null}
@@ -281,7 +311,7 @@ export default function AddonGroupsPage() {
                       aria-expanded={editingId === g.id}
                       onClick={() => { setEditingId(editingId === g.id ? null : g.id); setCreating(false); }}
                     >
-                      Change
+                      {isUnfinishedGroup(g) ? `Finish “${g.name}”` : "Change"}
                     </Button>
                     <Button
                       size="compact"
@@ -453,22 +483,14 @@ function RulesFields({
   idPrefix,
   name,
   setName,
-  required,
-  setRequired,
-  min,
-  setMin,
-  max,
-  setMax,
+  rule,
+  setRule,
 }: {
   idPrefix: string;
   name: string;
   setName: (v: string) => void;
-  required: boolean;
-  setRequired: (v: boolean) => void;
-  min: string;
-  setMin: (v: string) => void;
-  max: string;
-  setMax: (v: string) => void;
+  rule: PickRule;
+  setRule: (rule: PickRule) => void;
 }) {
   return (
     <>
@@ -482,59 +504,36 @@ function RulesFields({
           className="max-w-[320px]"
         />
       </Field>
-      <div className="mb-3 max-w-[320px]">
-        <Switch
-          checked={required}
-          onChange={(v) => {
-            setRequired(v);
-            if (v && min === "0") setMin("1");
-            if (!v) setMin("0");
-          }}
-          label="Customer must choose"
-        />
-      </div>
-      <div className="mb-4 flex flex-wrap gap-3">
-        <Field label="Fewest choices" htmlFor={`${idPrefix}-min`} helper="0 means the customer may skip.">
-          <Input id={`${idPrefix}-min`} type="number" inputMode="numeric" min={0} step={1} value={min} onChange={(e) => setMin(e.target.value)} className="max-w-[130px]" />
-        </Field>
-        <Field label="Most choices" htmlFor={`${idPrefix}-max`} helper="The most a customer can pick.">
-          <Input id={`${idPrefix}-max`} type="number" inputMode="numeric" min={1} step={1} value={max} onChange={(e) => setMax(e.target.value)} className="max-w-[130px]" />
-        </Field>
-      </div>
+      <PickRuleFields idPrefix={idPrefix} rule={rule} onChange={setRule} />
     </>
   );
 }
 
-function rulesProblem(name: string, required: boolean, minText: string, maxText: string): string | null {
+function rulesProblem(name: string, rule: PickRule): string | null {
   if (!name.trim()) return "Please write a name, like Drink choice.";
-  if (!/^\d+$/.test(minText.trim()) || !/^\d+$/.test(maxText.trim()))
-    return "Fewest and most choices must be whole numbers, like 1 or 2.";
-  const min = Number(minText.trim());
-  const max = Number(maxText.trim());
-  if (max < 1 || min > max || (required && min < 1))
-    return "Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.";
-  return null;
+  return pickRuleProblem(rule);
 }
 
 function CreateGroupPanel({
   foods,
-  existingNames,
+  existingGroups,
+  onUseExisting,
   nextOrder,
   busy,
   act,
   onClose,
 }: {
   foods: ProductDto[];
-  existingNames: string[];
+  existingGroups: ModifierGroupDto[];
+  onUseExisting: (group: ModifierGroupDto) => void;
   nextOrder: number;
   busy: boolean;
   act: ActFn;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const [required, setRequired] = useState(false);
-  const [min, setMin] = useState("0");
-  const [max, setMax] = useState("1");
+  const [rule, setRule] = useState<PickRule>({ isRequired: false, minSelections: 0, maxSelections: 1 });
+  const [duplicate, setDuplicate] = useState<ModifierGroupDto | null>(null);
   const [choices, setChoices] = useState<{ name: string; price: string }[]>([{ name: "", price: "" }]);
   const [selectedFoods, setSelectedFoods] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -545,21 +544,26 @@ function CreateGroupPanel({
   // of hitting the duplicate-name refusal on a second create.
   const createdGroupId = useRef<string | null>(null);
   const dirty =
-    name.trim() !== "" || required || min !== "0" || max !== "1" ||
+    name.trim() !== "" || rule.isRequired || rule.minSelections !== 0 || rule.maxSelections !== 1 ||
     selectedFoods.length > 0 ||
     choices.some((c) => c.name.trim() !== "" || c.price.trim() !== "");
   const unsavedDialog = useUnsavedGuard(dirty);
   const maxWarning = modifierGroupMaxWarning({
     name: name.trim() || "These choices",
-    maxSelections: Number(max) || 0,
+    maxSelections: rule.maxSelections,
     modifiers: choices.filter((c) => c.name.trim() !== "").map(() => ({ isActive: true })),
   });
 
   const save = () => {
-    const problem = rulesProblem(name, required, min, max);
+    const problem = rulesProblem(name, rule);
     if (problem) { setError(problem); return; }
-    if (!createdGroupId.current && existingNames.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) {
-      setError(`You already have extra choices called “${name.trim()}”. Use those, or pick a different name.`);
+    setDuplicate(null);
+    const knownDuplicate = existingGroups.find(
+      (g) => g.name.trim().toLowerCase() === name.trim().toLowerCase(),
+    );
+    if (!createdGroupId.current && knownDuplicate) {
+      setDuplicate(knownDuplicate);
+      setError(`You already have extra choices called “${knownDuplicate.name}”.`);
       return;
     }
     const cleanChoices: { name: string; priceDelta: number; displayOrder: number }[] = [];
@@ -580,6 +584,12 @@ function CreateGroupPanel({
       setError("Add at least one choice customers can pick, like Coke.");
       return;
     }
+    if (cleanChoices.length < rule.minSelections) {
+      setError(
+        `Customers must pick at least ${rule.minSelections}, so add at least ${rule.minSelections} choices — or change how many they must pick.`,
+      );
+      return;
+    }
     setError(null);
     const doSave = () =>
       void act(
@@ -587,9 +597,9 @@ function CreateGroupPanel({
           if (!createdGroupId.current) {
             const created = await catalogApi.createModifierGroupStore({
               name: name.trim(),
-              isRequired: required,
-              minSelections: Number(min),
-              maxSelections: Number(max),
+              isRequired: rule.isRequired,
+              minSelections: rule.minSelections,
+              maxSelections: rule.maxSelections,
               displayOrder: nextOrder,
               choices: cleanChoices,
             });
@@ -622,13 +632,17 @@ function CreateGroupPanel({
   return (
     <div className="mb-5 rounded-card border-2 border-brand/40 bg-surface p-4">
       <h2 className="mb-3 text-base font-semibold">Add extra choices</h2>
-      {error ? <div className="mb-3"><ErrorState message={error} /></div> : null}
-      <RulesFields
-        idPrefix="new-group"
-        name={name} setName={setName}
-        required={required} setRequired={setRequired}
-        min={min} setMin={setMin} max={max} setMax={setMax}
-      />
+      {error ? (
+        <div className="mb-3">
+          <ErrorState message={error} />
+          {duplicate ? (
+            <Button variant="outline" className="mt-2" onClick={() => onUseExisting(duplicate)}>
+              Use the existing “{duplicate.name}”{groupStateSuffix(duplicate)}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <RulesFields idPrefix="new-group" name={name} setName={setName} rule={rule} setRule={setRule} />
       <p className="mb-2 text-sm font-semibold text-ink">Choices</p>
       <ul className="mb-2 space-y-2">
         {choices.map((choice, index) => (
@@ -718,9 +732,11 @@ function EditGroupPanel({
   onClose: () => void;
 }) {
   const [name, setName] = useState(group.name);
-  const [required, setRequired] = useState(group.isRequired);
-  const [min, setMin] = useState(String(group.minSelections));
-  const [max, setMax] = useState(String(group.maxSelections));
+  const [rule, setRule] = useState<PickRule>({
+    isRequired: group.isRequired,
+    minSelections: group.minSelections,
+    maxSelections: group.maxSelections,
+  });
   const [selectedFoods, setSelectedFoods] = useState<string[]>(
     (group.assignedProducts ?? []).map((p) => p.productId),
   );
@@ -733,9 +749,9 @@ function EditGroupPanel({
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const dirty =
     name !== group.name ||
-    required !== group.isRequired ||
-    min !== String(group.minSelections) ||
-    max !== String(group.maxSelections) ||
+    rule.isRequired !== group.isRequired ||
+    rule.minSelections !== group.minSelections ||
+    rule.maxSelections !== group.maxSelections ||
     [...selectedFoods].sort().join(",") !==
       (group.assignedProducts ?? []).map((p) => p.productId).sort().join(",") ||
     newChoice.name.trim() !== "" ||
@@ -744,7 +760,7 @@ function EditGroupPanel({
   const unsavedDialog = useUnsavedGuard(dirty);
   const maxWarning = modifierGroupMaxWarning({
     name: name.trim() || group.name,
-    maxSelections: Number(max) || 0,
+    maxSelections: rule.maxSelections,
     modifiers: group.modifiers,
   });
   const warning = sharedGroupWarning(group);
@@ -761,7 +777,7 @@ function EditGroupPanel({
   const choices = sortByDisplayOrder(group.modifiers);
 
   const saveGroup = () => {
-    const problem = rulesProblem(name, required, min, max);
+    const problem = rulesProblem(name, rule) ?? minVsActiveProblem(rule, group.modifiers);
     if (problem) { setError(problem); return; }
     if (existingNames.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) {
       setError(`You already have extra choices called “${name.trim()}”. Pick a different name.`);
@@ -772,9 +788,9 @@ function EditGroupPanel({
       async () => {
         await catalogApi.updateModifierGroupStore(group.id, {
           name: name.trim(),
-          isRequired: required,
-          minSelections: Number(min),
-          maxSelections: Number(max),
+          isRequired: rule.isRequired,
+          minSelections: rule.minSelections,
+          maxSelections: rule.maxSelections,
           displayOrder: group.displayOrder,
           concurrencyStamp: group.concurrencyStamp ?? null,
         });
@@ -820,12 +836,8 @@ function EditGroupPanel({
         <p className="mb-3 text-sm text-muted">No food uses these choices yet, so changing them affects no food.</p>
       )}
       {error ? <div className="mb-3"><ErrorState message={error} /></div> : null}
-      <RulesFields
-        idPrefix={`group-${group.id}`}
-        name={name} setName={setName}
-        required={required} setRequired={setRequired}
-        min={min} setMin={setMin} max={max} setMax={setMax}
-      />
+      <p className="mb-2 text-sm font-medium">{usedInText(group)}</p>
+      <RulesFields idPrefix={`group-${group.id}`} name={name} setName={setName} rule={rule} setRule={setRule} />
       {maxWarning ? (
         <p className="mb-3 text-sm font-medium text-warning" role="status">{maxWarning}</p>
       ) : null}
@@ -849,6 +861,13 @@ function EditGroupPanel({
       />
 
       <p className="mb-2 text-sm font-semibold text-ink">Choices customers pick</p>
+      {isUnfinishedGroup(group) ? (
+        <p className="mb-3 rounded-card border border-warning/50 bg-warning/10 p-3" role="alert">
+          {group.isActive
+            ? "Not finished — no choice customers can pick yet. Add a choice below to finish it. Until then, a selling food using it cannot go live on the menu."
+            : "Off and not finished — customers will not see it until it is turned on and a choice is added below."}
+        </p>
+      ) : null}
       <ul className="mb-3 space-y-2">
         {choices.map((choice) => (
           <li key={choice.id} className="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2">

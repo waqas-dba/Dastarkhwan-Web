@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { PrintingSection } from "./PrintingSection";
 import type { PrintingFlagState } from "@/features/printing/printingFlag";
 
@@ -45,7 +46,7 @@ beforeEach(() => {
 
 describe("PrintingSection printing flag", () => {
   it("flag on: no off note, width + test print work", async () => {
-    render(<PrintingSection />);
+    render(<MemoryRouter><PrintingSection /></MemoryRouter>);
     expect(
       screen.queryByText(/Printing is turned off for this business/),
     ).not.toBeInTheDocument();
@@ -56,7 +57,7 @@ describe("PrintingSection printing flag", () => {
 
   it("flag off: plain note, width choice and test print still work and are labelled", async () => {
     state.flagState = "off";
-    render(<PrintingSection />);
+    render(<MemoryRouter><PrintingSection /></MemoryRouter>);
     expect(
       screen.getByText(/Printing is turned off for this business/),
     ).toBeInTheDocument();
@@ -74,7 +75,7 @@ describe("PrintingSection printing flag", () => {
 
   it("flag error: unchecked wording, test print still works", async () => {
     state.flagState = "error";
-    render(<PrintingSection />);
+    render(<MemoryRouter><PrintingSection /></MemoryRouter>);
     expect(screen.getByText(/Printing could not be checked just now/)).toBeInTheDocument();
     expect(
       screen.queryByText(/Printing is turned off for this business/),

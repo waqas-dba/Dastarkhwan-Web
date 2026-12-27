@@ -10,6 +10,8 @@ import {
   previewCardPrice,
   previewFoodPrice,
   previewGroupProblem,
+  draftAgeWords,
+  publishChangeSummary,
   publishCheckSummary,
   publishWarningTexts,
   sortBuilderItems,
@@ -254,5 +256,72 @@ describe("publish check summary", () => {
 
   it("warnings read the same as strings or problem objects", () => {
     expect(publishWarningTexts(check)).toEqual(["Chips is priced at 0", "Soda group is hidden"]);
+  });
+});
+
+describe("publish change-summary + draft age (D5d)", () => {
+  const fmt = (n: number) => `Rs ${n}`;
+  const base = { hasUnpublishedChanges: true, isPublished: true };
+
+  it("words added/removed/changed with price legs, from-prices and details", () => {
+    const s = publishChangeSummary(
+      {
+        ...base,
+        totalChangeCount: 6,
+        changes: [
+          { kind: "Added", name: "Chicken Karahi", sectionName: "Mains", newPrice: 1450 },
+          { kind: "Removed", name: "Roti", oldPrice: 30 },
+          {
+            kind: "Changed", name: "Mint Raita", oldPrice: 100, newPrice: 120,
+            details: ["moved group"],
+          },
+          { kind: "Added", name: "Family Deal", isDeal: true, newPrice: 3199, newPriceIsFrom: true },
+          { kind: "Added", name: "Mains", isSection: true },
+          { kind: "Added", name: "Mystery", newPrice: null },
+        ],
+      },
+      fmt,
+    );
+    expect(s.lines).toEqual([
+      "New: Chicken Karahi in Mains — Rs 1450",
+      "Removed: Roti — was Rs 30",
+      "Changed: Mint Raita — Rs 100 → Rs 120 (moved group)",
+      "New: Family Deal (deal) — from Rs 3199",
+      "New: Mains (group)",
+      "New: Mystery — no price yet",
+    ]);
+    expect(s.headline).toBe("6 changes will go live for customers:");
+  });
+
+  it("bounded list states the exact total and how many more", () => {
+    const s = publishChangeSummary(
+      { ...base, totalChangeCount: 105, changes: [{ kind: "Added", name: "A", newPrice: 1 }] },
+      fmt,
+    );
+    expect(s.total).toBe(105);
+    expect(s.moreCount).toBe(104);
+  });
+
+  it("older backend (no changes field) is unknown, never 'nothing changed'", () => {
+    const s = publishChangeSummary({ ...base }, fmt);
+    expect(s.known).toBe(false);
+    expect(s.headline).toBeNull();
+  });
+
+  it("empty list with unpublished changes says menu details changed", () => {
+    const s = publishChangeSummary({ ...base, changes: [], totalChangeCount: 0 }, fmt);
+    expect(s.headline).toContain("Menu details changed");
+  });
+
+  it("draft age is honest: null/invalid/future = no age claimed", () => {
+    const now = Date.parse("2026-12-27T12:00:00Z");
+    expect(draftAgeWords(null, true, now)).toBeNull();
+    expect(draftAgeWords(undefined, false, now)).toBeNull();
+    expect(draftAgeWords("not-a-date", true, now)).toBeNull();
+    expect(draftAgeWords("2026-12-28T12:00:00Z", true, now)).toBeNull();
+    expect(draftAgeWords("2026-12-27T11:59:30Z", true, now)).toContain("just now");
+    expect(draftAgeWords("2026-12-27T11:30:00Z", true, now)).toContain("30 minutes ago");
+    expect(draftAgeWords("2026-12-26T12:00:00Z", false, now)).toContain("yesterday");
+    expect(draftAgeWords("2026-12-20T12:00:00Z", true, now)).toContain("7 days ago");
   });
 });

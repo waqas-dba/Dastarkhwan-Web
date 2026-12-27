@@ -1101,7 +1101,7 @@ export function b11World(over: Partial<B11World> = {}): B11World {
   };
 }
 
-/** Brand-new owner: nothing exists yet — the 9-step onboarding journey. */
+/** Brand-new owner: nothing exists yet — the 8-step onboarding journey. */
 export function b11OnboardingWorld(): B11World {
   return b11World({
     businessName: null,
@@ -1262,6 +1262,13 @@ function b11Handle(
   if (/^\/delivery\/branches\/[^/]+\/settings$/.test(path)) {
     if (method === "PUT") { record(); w.delivery = { ...w.delivery, ...body }; }
     return done(w.delivery);
+  }
+  if (/^\/delivery\/branches\/[^/]+\/zones$/.test(path) && method === "GET") {
+    return done({
+      branchId: "b1", zones: [],
+      allowance: { configured: true, unlimited: false, limit: 3, used: 0, overLimit: false },
+      maxPolygonPoints: 100, maxZoneRadiusMeters: 100000,
+    });
   }
 
   // --- subscription / plan & bills ----------------------------------

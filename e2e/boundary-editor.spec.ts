@@ -113,18 +113,18 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await signIn(page);
 
   // Entry point is obvious at the top of Address & place.
-  const entry = page.getByRole("link", { name: "Open building boundary" });
+  const entry = page.getByRole("link", { name: "Open building area" });
   await expect(entry).toBeVisible();
   await entry.click();
   await expect(
-    page.getByRole("heading", { name: "Draw your building boundary" }),
+    page.getByRole("heading", { name: "Draw your building area" }),
   ).toBeVisible();
   await expect(
     page.getByText(/server is running|check your connection/),
   ).toBeVisible();
-  await expect(page.getByText(/All branches share this boundary/)).toBeVisible();
+  await expect(page.getByText(/All branches share this area/)).toBeVisible();
   await page
-    .getByRole("heading", { name: "Draw your building boundary" })
+    .getByRole("heading", { name: "Draw your building area" })
     .scrollIntoViewIfNeeded();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
@@ -135,9 +135,9 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await shot(page, "boundary-load-error");
 
   // Draw the building as a polygon on the real map editor.
-  await page.getByRole("radio", { name: /Draw the building boundary/ }).click();
+  await page.getByRole("radio", { name: /Draw the building area/ }).click();
   await page
-    .getByRole("button", { name: "Draw your building boundary on map" })
+    .getByRole("button", { name: "Draw your building area on map" })
     .click();
   const map = page.getByLabel("Map", { exact: true });
   await expect(map).toBeVisible();
@@ -158,15 +158,15 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
     await shot(page, "boundary-circle-map");
     await page.getByRole("button", { name: "Cancel" }).click();
     await page
-      .getByRole("heading", { name: "Draw your building boundary" })
+      .getByRole("heading", { name: "Draw your building area" })
       .scrollIntoViewIfNeeded();
     await shot(page, "boundary-polygon");
-    await page.getByLabel(/Boundary circle width/).fill("0.2");
-    const save = page.getByRole("button", { name: "Save building boundary" });
+    await page.getByLabel(/Circle width/).fill("0.2");
+    const save = page.getByRole("button", { name: "Save building area" });
     await save.scrollIntoViewIfNeeded();
     await save.click();
     await expect(
-      page.getByText(/Boundary was not saved\. We could not reach the server/),
+      page.getByText(/Building area was not saved\. We could not reach the server properly/),
     ).toBeVisible();
     return;
   }
@@ -209,9 +209,9 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await page.getByRole("button", { name: /Finish Drawing/ }).click();
   await shot(page, "boundary-polygon-map");
   await page.getByRole("button", { name: "Use this area" }).click();
-  await expect(page.getByText(/Boundary has 4 corners/).first()).toBeVisible();
+  await expect(page.getByText(/Building area has 4 corners/).first()).toBeVisible();
   await page
-    .getByRole("heading", { name: "Draw your building boundary" })
+    .getByRole("heading", { name: "Draw your building area" })
     .scrollIntoViewIfNeeded();
   await shot(page, "boundary-polygon");
 
@@ -231,16 +231,16 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await page.getByRole("button", { name: "Use this circle" }).click();
   await expect(page.getByText(/Circle of .* km around your building/)).toBeVisible();
   await page
-    .getByRole("heading", { name: "Draw your building boundary" })
+    .getByRole("heading", { name: "Draw your building area" })
     .scrollIntoViewIfNeeded();
   await shot(page, "boundary-circle");
 
   // Saving still fails plainly, draft preserved.
-  const save = page.getByRole("button", { name: "Save building boundary" });
+  const save = page.getByRole("button", { name: "Save building area" });
   await save.scrollIntoViewIfNeeded();
   await save.click();
   await expect(
-    page.getByText(/Boundary was not saved\. We could not reach the server/),
+    page.getByText(/Building area was not saved\. We could not reach the server properly/),
   ).toBeVisible();
   await expect(page.getByText(/Circle of .* km around your building/)).toBeVisible();
 });

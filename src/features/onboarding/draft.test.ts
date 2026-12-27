@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ONBOARDING_DRAFT_TTL_MS,
   clearDraft,
   draftKey,
   draftedFields,
@@ -29,6 +30,14 @@ describe("onboarding draft (MVP-03)", () => {
       "itemPrice",
     ]);
     expect(draftedFields({}).size).toBe(0);
+  });
+
+  it("expires after the TTL and treats legacy unstamped drafts as expired (D4g)", () => {
+    const key = draftKey("user-1");
+    saveDraft(key, { businessName: "Old Foods" }, 1_000);
+    expect(loadDraft(key, 1_000 + ONBOARDING_DRAFT_TTL_MS + 1)).toEqual({});
+    localStorage.setItem(key, JSON.stringify({ businessName: "Legacy Foods" }));
+    expect(loadDraft(key)).toEqual({});
   });
 
   it("first-food key replays only for the identical payload (OB-08)", () => {

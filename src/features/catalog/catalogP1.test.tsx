@@ -10,6 +10,8 @@ import ImportPage from "./ImportPage";
 import { PutOnMenu } from "./PutOnMenu";
 import ProductEditorPage from "./ProductEditorPage";
 import { ApiProblem } from "@/lib/api/problem";
+import { setTenantSession } from "@/lib/auth/session";
+import { formDraftKey, saveFormDraft } from "@/features/onboarding/formDraft";
 
 const state = vi.hoisted(() => ({
   listAllMenus: vi.fn(),
@@ -29,6 +31,7 @@ const state = vi.hoisted(() => ({
   deleteVariant: vi.fn(),
   createProduct: vi.fn(),
   createSection: vi.fn(),
+  listModifierGroups: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -54,6 +57,7 @@ vi.mock("./api", async (importOriginal) => {
       deleteVariant: state.deleteVariant,
       createProduct: state.createProduct,
       createSection: state.createSection,
+      listModifierGroups: state.listModifierGroups,
     },
     publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
   };
@@ -123,13 +127,25 @@ function renderPage(ui: React.ReactNode) {
   );
 }
 
+function seedImportDraft(draft: Record<string, unknown>) {
+  const payload = btoa(JSON.stringify({ tenant_id: "t1" }));
+  setTenantSession({
+    accessToken: `x.${payload}.y`,
+    user: { id: "u1", email: "a@b.c", emailConfirmed: true },
+  });
+  saveFormDraft(formDraftKey("catalog-import"), draft);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
+  setTenantSession(null);
   state.listAllProducts.mockResolvedValue([]);
   state.updateItem.mockResolvedValue({});
   state.publishMenu.mockResolvedValue({ ...menu(true), warnings: [] });
   state.reorderMenu.mockResolvedValue({});
+  state.listModifierGroups.mockResolvedValue([]);
 });
 
 describe("busy guard (FE-02)", () => {
@@ -221,7 +237,7 @@ describe("publication rule (FE-01)", () => {
 
 describe("import discard failure (QA-09)", () => {
   it("says the list is still there instead of claiming it was thrown away", async () => {
-    sessionStorage.setItem("catalog-import-session", "sess1");
+    seedImportDraft({ sessionId: "sess1", order: [], rowDrafts: {}, result: null, preSend: null });
     state.listAllMenus.mockResolvedValue([menu(false)]);
     state.getImportSession.mockResolvedValue({
       session: { id: "sess1", fileName: "menu.csv", status: 0, rowCount: 0, appliedCount: 0 },
@@ -233,7 +249,7 @@ describe("import discard failure (QA-09)", () => {
     fireEvent.click(button);
     expect(await screen.findByText(/could not be thrown away, so it is still here/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Throw this list away" })).toBeInTheDocument();
-    expect(sessionStorage.getItem("catalog-import-session")).toBe("sess1");
+    expect(localStorage.getItem(formDraftKey("catalog-import")!)).toContain("sess1");
   });
 });
 
@@ -319,7 +335,7 @@ describe("reorder full permutation (C-1)", () => {
 
 describe("import bulk-apply busy state (no lost edits / half-applied confirm)", () => {
   it("during bulk apply row edits, bulk controls, confirm and discard are all disabled", async () => {
-    sessionStorage.setItem("catalog-import-session", "sess1");
+    seedImportDraft({ sessionId: "sess1", order: [], rowDrafts: {}, result: null, preSend: null });
     state.listAllMenus.mockResolvedValue([menu(false)]);
     const row = (id: string, productName: string) => ({
       id, sectionName: "Burgers", productName, description: null, price: 450,
@@ -566,5 +582,36 @@ describe("new food/deal never reads saved before save", () => {
     renderEditor("/app/menu/products/p1");
     await screen.findByRole("heading", { name: "Change food" });
     expect(await screen.findByText("Food details saved.")).toBeInTheDocument();
+  });
+});
+
+describe("import device draft (D4g)", () => {
+  it("restores staged list + unsaved row edits; legacy unkeyed keys removed unread", async () => {
+    sessionStorage.setItem("catalog-import-session", "other-account-session");
+    seedImportDraft({
+      sessionId: "sess1",
+      order: ["r1"],
+      rowDrafts: { r1: { productName: "Kept Burger", price: "500" } },
+      result: null,
+      preSend: null,
+    });
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getImportSession.mockResolvedValue({
+      session: { id: "sess1", fileName: "menu.csv", status: 0, rowCount: 1, appliedCount: 0 },
+      rows: [{
+        id: "r1", sectionName: "Burgers", productName: "Burger", description: null, price: 450,
+        resolution: 0, acceptVariants: false, imageUrl: null, modifierGroups: null,
+        prepNotes: null, error: null, warnings: [], variantCandidates: [],
+        matchedProductId: null, priceIsFormula: false,
+      }],
+    });
+    renderPage(<ImportPage />);
+    expect(await screen.findByText(/kept your import list on this device/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Food name")).toHaveValue("Kept Burger");
+    expect(state.getImportSession).toHaveBeenCalledWith("sess1");
+    expect(sessionStorage.getItem("catalog-import-session")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Discard kept list" }));
+    expect(screen.queryByText(/kept your import list/)).not.toBeInTheDocument();
+    expect(localStorage.getItem(formDraftKey("catalog-import")!)).toBeNull();
   });
 });

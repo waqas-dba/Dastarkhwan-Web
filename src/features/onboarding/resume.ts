@@ -3,10 +3,11 @@ import type { DeliverySettings } from "@/features/delivery/api";
 import type { OnboardingReadiness } from "./api";
 
 /** Plain step names, shared by the wizard progress bar and the dashboard
- *  "Continue setup — Step N of 9" card so both always say the same thing. */
+ *  "Continue setup — Step N of 8" card so both always say the same thing.
+ *  D4a: business name + shop name are one screen ("Your shop"), so the
+ *  wizard is 8 steps; the two records stay separate underneath. */
 export const ONBOARDING_STEP_NAMES = [
-  "Your business",
-  "Your restaurant",
+  "Your shop",
   "Contact numbers",
   "Choose your plan",
   "Your main branch",
@@ -15,6 +16,8 @@ export const ONBOARDING_STEP_NAMES = [
   "Your first food",
   "Open your shop",
 ] as const;
+
+export const ONBOARDING_TOTAL_STEPS = ONBOARDING_STEP_NAMES.length;
 
 /** The branch setup is about: the one flagged main, never blindly the
  *  first row the list happened to return. Falls back to the first branch
@@ -27,22 +30,22 @@ export function mainBranch<T extends { isMain?: boolean }>(
 }
 
 /**
- * Which branch-setup step (5 branch, 6 hours, 7 ordering ways) is the
+ * Which branch-setup step (4 branch, 5 hours, 6 ordering ways) is the
  * first one the saved records do not yet satisfy — the same completeness
  * legs the backend's store.incomplete gate checks before a branch may
  * open (full address + map pin, opening hours, at least one ordering
  * way, and a delivery distance/area when delivery is on).
  *
  * Resume must land here, not jump straight to the first-item step just
- * because a branch row exists: leaving the wizard at step 7 with the
- * channels never saved used to resume at step 8 and the finish step was
+ * because a branch row exists: leaving the wizard at the ways step with the
+ * channels never saved used to resume at the first-food step and the finish step was
  * then refused store.incomplete for pieces the wizard never re-asked.
  *
  * `weekly` is null while the hours answer is still unknown; callers wait
  * for it (or its error) before deciding, exactly like the menu queries.
  * Returns null when every branch leg is complete.
  */
-/** Full address set + map pin — the step-5 completeness leg. */
+/** Full address set + map pin — the step-4 completeness leg. */
 export function branchAddressComplete(branch: BranchDto): boolean {
   const a = branch.address ?? {};
   return (
@@ -56,24 +59,24 @@ export function firstIncompleteBranchStep(
   branch: BranchDto,
   weekly: DayHours[] | null,
   // Delivery facts from the Delivery module; null = could not read
-  // (treated as unknown, landing on step 7 where Save re-asks).
+  // (treated as unknown, landing on step 6 where Save re-asks).
   delivery: DeliverySettings | null = null,
-): 5 | 6 | 7 | null {
-  if (!branchAddressComplete(branch)) return 5;
-  if (weekly !== null && !weekly.some((d) => d.intervals.length > 0)) return 6;
+): 4 | 5 | 6 | null {
+  if (!branchAddressComplete(branch)) return 4;
+  if (weekly !== null && !weekly.some((d) => d.intervals.length > 0)) return 5;
   const anyChannel =
     branch.takeawayEnabled ||
     delivery?.enabled === true ||
     branch.dineInEnabled ||
     branch.whatsAppOrderingEnabled;
-  if (!anyChannel) return 7;
-  if (delivery === null) return 7;
+  if (!anyChannel) return 6;
+  if (delivery === null) return 6;
   if (
     delivery.enabled &&
     delivery.deliveryAreaType !== "polygon" &&
     !(delivery.deliveryRadiusKm != null && delivery.deliveryRadiusKm > 0)
   )
-    return 7;
+    return 6;
   return null;
 }
 
@@ -99,7 +102,7 @@ export interface MenuFacts {
  *  - store: undefined = not known yet, null = known to not exist
  *  - branches: null = not known yet
  *  - weekly / delivery / menu: undefined = not known yet;
- *    delivery null = read failed (step 7 re-asks, as before);
+ *    delivery null = read failed (step 6 re-asks, as before);
  *    menu null = known to not exist / unreadable in the wizard
  */
 export interface ResumeFacts {
@@ -120,38 +123,38 @@ const UNKNOWN: ResumeResult = { kind: "unknown" };
 /**
  * The one resume derivation (UX-003/004): wizard entry, the dashboard
  * Continue-setup card and PlanStep's Continue all land on the first
- * step the saved records do not yet satisfy. Contacts (3) come before
- * plan (4) so leaving after step 2 never skips them. "Ready" is the
+ * step the saved records do not yet satisfy. Contacts (2) come before
+ * plan (3) so leaving after step 1 never skips them. "Ready" is the
  * truthful finish test (UX-002/008): entitled plan + contacts + main
  * branch complete + menu live with food on it + shop and main branch
  * open and public. Anything short of that resumes at its fixing step;
- * step 9 is where the remaining legs are named with their actions.
+ * step 8 is where the remaining legs are named with their actions.
  */
 export function deriveResumeStep(facts: ResumeFacts): ResumeResult {
   if (facts.hasBusiness === null) return UNKNOWN;
   if (!facts.hasBusiness) return step(1);
   if (facts.store === undefined) return UNKNOWN;
-  if (facts.store === null) return step(2);
+  if (facts.store === null) return step(1);
   // Backend store completeness: a public phone OR WhatsApp number.
-  if (!facts.store.phone?.trim() && !facts.store.whatsAppNumber?.trim()) return step(3);
+  if (!facts.store.phone?.trim() && !facts.store.whatsAppNumber?.trim()) return step(2);
   if (facts.entitled === null) return UNKNOWN;
-  if (!facts.entitled) return step(4);
+  if (!facts.entitled) return step(3);
   if (facts.branches === null) return UNKNOWN;
   const branch = mainBranch(facts.branches);
-  if (!branch) return step(5);
-  // A known-broken address/pin is step 5 even while hours/delivery load.
-  if (!branchAddressComplete(branch)) return step(5);
+  if (!branch) return step(4);
+  // A known-broken address/pin is step 4 even while hours/delivery load.
+  if (!branchAddressComplete(branch)) return step(4);
   if (facts.weekly === undefined || facts.delivery === undefined) return UNKNOWN;
   const branchStep = firstIncompleteBranchStep(branch, facts.weekly, facts.delivery);
   if (branchStep !== null) return step(branchStep);
   if (facts.menu === undefined) return UNKNOWN;
-  if (facts.menu === null || facts.menu.itemCount === 0) return step(8);
+  if (facts.menu === null || facts.menu.itemCount === 0) return step(7);
   const ready =
     facts.menu.isPublished &&
     lifecycleState(facts.store.status) === "active" &&
     facts.store.isPublic === true &&
     lifecycleState(branch.status) === "active";
-  return ready ? { kind: "ready" } : step(9);
+  return ready ? { kind: "ready" } : step(8);
 }
 
 export type FinishLegId = "plan" | "contacts" | "branch" | "menu" | "open";
@@ -171,9 +174,9 @@ export interface FinishLeg {
 }
 
 /**
- * Step 9's per-leg truth (UX-002/008): every leg that must pass before
+ * Step 8's per-leg truth (UX-002/008): every leg that must pass before
  * "ready" may be said, each missing leg naming its fixing step. The
- * menu leg distinguishes empty (add food, step 8) from unpublished
+ * menu leg distinguishes empty (add food, step 7) from unpublished
  * (put it live — no wizard step publishes an existing menu, so the
  * finish step offers that tap itself; fixStep stays null).
  * Callers pass settled facts; unknown weekly/delivery/menu read as
@@ -184,9 +187,9 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
   const branch = mainBranch(facts.branches ?? []);
   const branchSettled = facts.weekly !== undefined && facts.delivery !== undefined;
   const branchStep = !branch
-    ? 5
+    ? 4
     : !branchAddressComplete(branch)
-      ? 5
+      ? 4
       : branchSettled
         ? firstIncompleteBranchStep(branch, facts.weekly!, facts.delivery!)
         : null;
@@ -207,7 +210,7 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
         facts.entitled === true
           ? "Your plan is on."
           : "Your shop needs a plan that is on before it can open and take orders.",
-      fixStep: 4,
+      fixStep: 3,
       actionLabel: "Choose a plan",
     },
     {
@@ -218,7 +221,7 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
         store && (store.phone?.trim() || store.whatsAppNumber?.trim())
           ? "Customers can reach you."
           : "Customers need a phone or WhatsApp number they can reach.",
-      fixStep: 3,
+      fixStep: 2,
       actionLabel: "Add contact numbers",
     },
     {
@@ -227,11 +230,11 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
       title: "Your main branch",
       detail: !branch
         ? "Add your main branch — its address and its place on the map."
-        : branchStep === 5
+        : branchStep === 4
           ? "Your main branch still needs its full address and its place on the map."
-          : branchStep === 6
+          : branchStep === 5
             ? "Your main branch still needs opening hours."
-            : branchStep === 7
+            : branchStep === 6
               ? "Your main branch still needs a way for customers to order."
               : branchSettled
                 ? "Address, map pin, hours and ordering ways are set."
@@ -240,9 +243,9 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
       actionLabel:
         branch && branchAddressComplete(branch) && !branchSettled
           ? "Try again"
-          : branchStep === 6
+          : branchStep === 5
             ? "Set opening hours"
-            : branchStep === 7
+            : branchStep === 6
               ? "Set ways to order"
               : "Finish branch details",
       unknown: !!branch && branchAddressComplete(branch) && !branchSettled,
@@ -258,7 +261,7 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
           : !menu || menu.itemCount === 0
             ? "Your menu has no food on it yet — customers would see an empty menu."
             : "Your menu has food on it, but it is not live yet — customers cannot see it.",
-      fixStep: facts.menu === undefined ? null : !menu || menu.itemCount === 0 ? 8 : null,
+      fixStep: facts.menu === undefined ? null : !menu || menu.itemCount === 0 ? 7 : null,
       actionLabel:
         facts.menu === undefined
           ? "Try again"
@@ -282,7 +285,7 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
   ];
 }
 
-/** Ready means every leg passes — the only state Step 9 may call ready
+/** Ready means every leg passes — the only state Step 8 may call ready
  *  and the dashboard may stop showing Continue setup for. */
 export function isReady(facts: ResumeFacts): boolean {
   return deriveResumeStep(facts).kind === "ready";
@@ -298,23 +301,23 @@ export function isReady(facts: ResumeFacts): boolean {
  */
 const READINESS_STEP: Record<string, number> = {
   "business.created": 1,
-  "store.created": 2,
-  "store.contact": 3,
-  "plan.entitled": 4,
-  "branch.exists": 5,
-  "branch.address": 5,
-  "branch.pin": 5,
-  "branch.contact": 5,
-  "branch.hours": 6,
-  "branch.channel": 7,
-  "branch.delivery_coverage": 7,
-  "branch.payment_method": 7,
-  "menu.category": 8,
-  "menu.sellable_item": 8,
-  "menu.published": 9,
-  "store.active": 9,
-  "branch.active": 9,
-  "storefront.visible": 9,
+  "store.created": 1,
+  "store.contact": 2,
+  "plan.entitled": 3,
+  "branch.exists": 4,
+  "branch.address": 4,
+  "branch.pin": 4,
+  "branch.contact": 4,
+  "branch.hours": 5,
+  "branch.channel": 6,
+  "branch.delivery_coverage": 6,
+  "branch.payment_method": 6,
+  "menu.category": 7,
+  "menu.sellable_item": 7,
+  "menu.published": 8,
+  "store.active": 8,
+  "branch.active": 8,
+  "storefront.visible": 8,
 };
 
 export function readinessResumeStep(
@@ -337,7 +340,7 @@ export function readinessResumeStep(
 }
 
 /** Suspended lifecycle (store/branch status 2): paused by the owner or
- *  platform — Step 9 must offer reactivation, never loop (MVP-02). */
+ *  platform — Step 8 must offer reactivation, never loop (MVP-02). */
 export function isSuspended(status: string | number | undefined): boolean {
   return status === 2 || status === "Suspended";
 }
@@ -354,29 +357,29 @@ export interface SetupProgress {
 
 const REQUIREMENT_STEP: Record<string, number> = {
   "business.created": 1,
-  "store.created": 2,
-  "store.contact": 3,
-  "plan.entitled": 4,
-  "branch.exists": 5,
-  "branch.address": 5,
-  "branch.pin": 5,
-  "branch.contact": 5,
-  "branch.hours": 6,
-  "branch.channel": 7,
-  "branch.delivery_coverage": 7,
-  "branch.payment_method": 7,
-  "menu.category": 8,
-  "menu.sellable_item": 8,
-  "menu.published": 9,
-  "store.active": 9,
-  "branch.active": 9,
-  "storefront.visible": 9,
+  "store.created": 1,
+  "store.contact": 2,
+  "plan.entitled": 3,
+  "branch.exists": 4,
+  "branch.address": 4,
+  "branch.pin": 4,
+  "branch.contact": 4,
+  "branch.hours": 5,
+  "branch.channel": 6,
+  "branch.delivery_coverage": 6,
+  "branch.payment_method": 6,
+  "menu.category": 7,
+  "menu.sellable_item": 7,
+  "menu.published": 8,
+  "store.active": 8,
+  "branch.active": 8,
+  "storefront.visible": 8,
 };
 
 /**
  * MVP-03: progress from completed legs, not step number — going Back
- * to step 2 of a nearly-finished shop must not claim "22% done", and
- * landing on step 9 with legs missing must not claim 100%. Backend
+ * to step 1 of a nearly-finished shop must not claim "13% done", and
+ * landing on step 8 with legs missing must not claim 100%. Backend
  * readiness (OB-03) is the authority when it answers for this
  * business; otherwise the same saved-record facts resume uses.
  * not_applicable legs (e.g. delivery coverage with delivery off) and
@@ -412,15 +415,14 @@ export function setupProgress(
       ? firstIncompleteBranchStep(branch, facts.weekly, facts.delivery)
       : undefined;
   const stepDone: Record<number, boolean> = {
-    1: facts.hasBusiness === true,
-    2: !!facts.store,
-    3: !!facts.store && (!!facts.store.phone?.trim() || !!facts.store.whatsAppNumber?.trim()),
-    4: facts.entitled === true,
-    5: !!branch && branchAddressComplete(branch),
-    6: !!branch && branchStep !== undefined && branchStep !== 5 && branchStep !== 6,
-    7: !!branch && branchStep === null,
-    8: !!facts.menu && facts.menu.itemCount > 0,
-    9:
+    1: facts.hasBusiness === true && !!facts.store,
+    2: !!facts.store && (!!facts.store.phone?.trim() || !!facts.store.whatsAppNumber?.trim()),
+    3: facts.entitled === true,
+    4: !!branch && branchAddressComplete(branch),
+    5: !!branch && branchStep !== undefined && branchStep !== 4 && branchStep !== 5,
+    6: !!branch && branchStep === null,
+    7: !!facts.menu && facts.menu.itemCount > 0,
+    8:
       !!facts.menu?.isPublished &&
       !!facts.store &&
       lifecycleState(facts.store.status) === "active" &&
@@ -433,8 +435,8 @@ export function setupProgress(
   );
   return {
     doneSteps,
-    percent: Math.round((doneSteps.size / 9) * 100),
+    percent: Math.round((doneSteps.size / ONBOARDING_TOTAL_STEPS) * 100),
     doneCount: doneSteps.size,
-    totalCount: 9,
+    totalCount: ONBOARDING_TOTAL_STEPS,
   };
 }

@@ -62,7 +62,7 @@ test("new Google user: mobile completion lands in onboarding", async ({ page }) 
   await shot(page, "mobile-completion");
   await page.getByLabel(/Mobile number/).fill("0300 1234567");
   await page.getByRole("button", { name: /Finish creating/ }).click();
-  await expect(page.getByLabel(/Your business name/)).toBeVisible();
+  await expect(page.getByLabel(/Shop name/)).toBeVisible();
   expect(s.google?.completeBodies).toEqual([{ mobile: "0300 1234567" }]);
 });
 

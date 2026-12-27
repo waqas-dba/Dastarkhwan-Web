@@ -22,11 +22,72 @@ import { deliveryApi } from "@/features/delivery/api";
 import { customersApi } from "@/features/customers/api";
 import { canReadDeliverySettings, deliveryAreaUnavailable, deliveryCheckReason, deliveryPinRequired } from "@/features/delivery/model";
 import { qk } from "@/lib/api/queryKeys";
+import {
+  FORM_DRAFT_TTL,
+  clearFormDraft,
+  formDraftKey,
+  loadFormDraft,
+  saveFormDraft,
+} from "@/features/onboarding/formDraft";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
 const MapPicker = lazy(() =>
   import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
 );
+
+/** D4g staff-order draft: picked food only. Customer name, phone,
+ *  address, pin, notes and discount are NEVER kept on the device
+ *  (shared counter phone) — they are re-typed on return. */
+interface StaffOrderDraft {
+  branchId: string;
+  channel: string;
+  orderType: string;
+  paymentIntent: string;
+  lines: StaffLine[];
+}
+
+function sanitizeStaffOrderDraft(raw: unknown): StaffOrderDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const source = raw as Record<string, unknown>;
+  if (!Array.isArray(source.lines)) return null;
+  const lines: StaffLine[] = [];
+  for (const entry of source.lines.slice(0, 100)) {
+    if (!entry || typeof entry !== "object") continue;
+    const l = entry as Record<string, unknown>;
+    if (typeof l.menuItemId !== "string" || typeof l.name !== "string") continue;
+    const quantity =
+      typeof l.quantity === "number" && Number.isFinite(l.quantity)
+        ? Math.min(1000, Math.max(1, Math.floor(l.quantity)))
+        : 1;
+    lines.push({
+      menuItemId: l.menuItemId,
+      name: l.name,
+      variantId: typeof l.variantId === "string" ? l.variantId : null,
+      variantName: typeof l.variantName === "string" ? l.variantName : null,
+      modifierIds: Array.isArray(l.modifierIds)
+        ? l.modifierIds.filter((m): m is string => typeof m === "string")
+        : [],
+      modifierNames: Array.isArray(l.modifierNames)
+        ? l.modifierNames.filter((m): m is string => typeof m === "string")
+        : [],
+      quantity,
+      notes: null,
+      unitPrice: typeof l.unitPrice === "number" ? l.unitPrice : null,
+      dineIn: l.dineIn === true,
+      takeaway: l.takeaway === true,
+      whatsAppOrdering: l.whatsAppOrdering === true,
+      delivery: l.delivery === true,
+    });
+  }
+  if (lines.length === 0) return null;
+  return {
+    branchId: typeof source.branchId === "string" ? source.branchId : "",
+    channel: typeof source.channel === "string" ? source.channel : "1",
+    orderType: typeof source.orderType === "string" ? source.orderType : "0",
+    paymentIntent: typeof source.paymentIntent === "string" ? source.paymentIntent : "",
+    lines,
+  };
+}
 
 /**
  * Staff order entry (counter / phone / WhatsApp). Saving needs
@@ -55,9 +116,18 @@ export default function NewOrderPage() {
     queryFn: storeApi.getStore,
     enabled: canCreate && canReadStore,
   });
-  const [branchId, setBranchId] = useState("");
-  const [channel, setChannel] = useState("1"); // Staff
-  const [orderType, setOrderType] = useState("0"); // Takeaway
+  const draftKeyRef = useRef(formDraftKey("staff-order"));
+  const restoredRef = useRef<StaffOrderDraft | null | undefined>(undefined);
+  if (restoredRef.current === undefined) {
+    restoredRef.current =
+      loadFormDraft(draftKeyRef.current, FORM_DRAFT_TTL.staffOrder, sanitizeStaffOrderDraft)
+        ?.data ?? null;
+  }
+  const restored = restoredRef.current;
+  const [restoredDraft, setRestoredDraft] = useState(!!restored);
+  const [branchId, setBranchId] = useState(restored?.branchId ?? "");
+  const [channel, setChannel] = useState(restored?.channel ?? "1"); // Staff
+  const [orderType, setOrderType] = useState(restored?.orderType ?? "0"); // Takeaway
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -67,9 +137,9 @@ export default function NewOrderPage() {
   const [discountType, setDiscountType] = useState("0");
   const [discountValue, setDiscountValue] = useState("");
   const [discountReason, setDiscountReason] = useState("");
-  const [paymentIntent, setPaymentIntent] = useState("");
+  const [paymentIntent, setPaymentIntent] = useState(restored?.paymentIntent ?? "");
   const [search, setSearch] = useState("");
-  const [lines, setLines] = useState<StaffLine[]>([]);
+  const [lines, setLines] = useState<StaffLine[]>(restored?.lines ?? []);
   const [picking, setPicking] = useState<MenuItemDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // Q-05 (L3-10): a switch that would remove chosen food, or a
@@ -296,6 +366,7 @@ export default function NewOrderPage() {
     setBusy(true);
     try {
       const created = await ordersApi.create({ ...payload, idempotencyKey: idemKey.current });
+      clearFormDraft(draftKeyRef.current);
       setSubmitted(true);
       idemKey.current = newIdempotencyKey();
       failedPayload.current = null;
@@ -307,6 +378,22 @@ export default function NewOrderPage() {
       setBusy(false);
     }
   };
+
+  // D4g: keep picked food on this device for the same account
+  // (24h). Customer fields are excluded by construction above.
+  useEffect(() => {
+    if (submitted || lines.length === 0) {
+      if (submitted) clearFormDraft(draftKeyRef.current);
+      return;
+    }
+    saveFormDraft<StaffOrderDraft>(draftKeyRef.current, {
+      branchId: branch?.id ?? branchId,
+      channel,
+      orderType,
+      paymentIntent,
+      lines: lines.map((l) => ({ ...l, notes: null })),
+    });
+  }, [submitted, lines, branch?.id, branchId, channel, orderType, paymentIntent]);
 
   // MVP-21 (L8-18): leaving mid-order loses the typed order — warn first.
   // Hook must run before the early returns below (rules of hooks).
@@ -342,6 +429,34 @@ export default function NewOrderPage() {
     <div>
       <PageHeader title="New order" scope={branch ? `Working branch: ${branch.name}` : "Working branch: none found yet"} subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
       {unsavedDialog}
+      {restoredDraft && lines.length > 0 ? (
+        <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+          <p className="font-medium">
+            Welcome back — the food you picked is kept on this device. Customer name, phone and
+            address are never kept, so please write those again. Check the food and prices —
+            the menu may have changed since.
+          </p>
+          {menu.data &&
+          lines.some((l) => !allItems.some((i) => i.id === l.menuItemId && i.isAvailable)) ? (
+            <p className="mt-1 font-medium text-warning">
+              Some picked food is no longer on the live menu for this branch. Remove it below
+              before saving, or saving will be refused.
+            </p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={() => {
+              setLines([]);
+              setRestoredDraft(false);
+              clearFormDraft(draftKeyRef.current);
+            }}
+          >
+            Discard picked food
+          </Button>
+        </div>
+      ) : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {menuNotPublished ? (

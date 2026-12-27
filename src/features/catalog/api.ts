@@ -101,6 +101,24 @@ export interface PublishCheckProblem {
   menuItemId?: string | null;
   groupId?: string | null;
 }
+/** One entry of the publish change-summary (Phase 4 D5d, additive BE
+ *  contract 2026-12-27): a food/group publishing would add, remove or
+ *  change for customers. Price legs are the customer-facing display
+ *  price (from-price when old/newPriceIsFrom); a null leg means no
+ *  price resolves on that side — never read it as zero. */
+export interface PublishChange {
+  kind: "Added" | "Removed" | "Changed" | string;
+  name: string;
+  sectionName?: string | null;
+  isSection?: boolean;
+  isDeal?: boolean;
+  oldPrice?: number | null;
+  newPrice?: number | null;
+  oldPriceIsFrom?: boolean;
+  newPriceIsFrom?: boolean;
+  currency?: string;
+  details?: string[] | null;
+}
 export interface PublishCheckResult {
   problems: PublishCheckProblem[];
   warnings: (string | PublishCheckProblem)[];
@@ -109,6 +127,14 @@ export interface PublishCheckResult {
   dealCount: number;
   hasUnpublishedChanges: boolean;
   isPublished: boolean;
+  /** Additive (D5d): bounded change list (first 100) + exact total.
+   *  Absent/null on an older backend = summary unknown, never "no
+   *  changes". */
+  changes?: PublishChange[] | null;
+  totalChangeCount?: number;
+  /** When the draft first diverged from live. Null/absent = matches
+   *  live OR age unknown (pre-stamp changes) — never invent an age. */
+  draftChangedAtUtc?: string | null;
 }
 export interface ProductDetail {
   product: ProductDto;
@@ -132,6 +158,9 @@ export interface MenuDto {
   /** Additive backend warning when a published menu will not be the one
    *  customers mainly see (BE-01). Absent on older backends. */
   servingWarning?: string | null;
+  /** Additive (D5d): when unpublished changes first appeared; null =
+   *  none, or age unknown. Absent on older backends. */
+  draftChangedAtUtc?: string | null;
 }
 export interface MenuSectionDto {
   id: string;

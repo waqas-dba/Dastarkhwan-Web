@@ -82,6 +82,10 @@ export function DeliverySettings({
 
   return (
     <div>
+      <p className="mb-3 text-sm text-muted">
+        This is the one home for delivery on/off, fee and areas, one branch at a time.
+        A branch page links here instead of keeping its own copy.
+      </p>
       {!fixedBranchId && items.length > 1 ? (
         <Field label="Editing branch" htmlFor="deliveryBranch">
           <Select
@@ -277,7 +281,8 @@ function BranchDeliverySettings({
 
       {enabled && !hasActiveZone ? (
         <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          Delivery is on but no delivery area is on —{" "}
+          Delivery is on but no delivery area is on yet. Start with a circle — how far you
+          deliver from your branch pin —{" "}
           {mode === "all" ? (
             "add an area below"
           ) : branchId ? (

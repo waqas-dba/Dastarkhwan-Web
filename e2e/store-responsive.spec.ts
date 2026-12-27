@@ -76,8 +76,12 @@ test("Shop branches and add-branch wizard fit all supported viewports", async ({
     await expect(dialog.getByText(/Step 3 of 3/)).toBeVisible();
     if ([320, 768, 1280].includes(width)) await saveShot(page, "add-branch-review-mock-api");
 
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    // Sheet footer Close (the header X is also named Close, so take the footer one).
+    await dialog.getByRole("button", { name: "Close" }).last().click();
     await expect(dialog).toHaveCount(0);
+    // Closing keeps the typed branch on this device (resume banner);
+    // discard it explicitly so the next width starts a fresh wizard.
+    await page.getByRole("button", { name: "Discard it" }).click();
     await noPageOverflow(page);
   }
 });

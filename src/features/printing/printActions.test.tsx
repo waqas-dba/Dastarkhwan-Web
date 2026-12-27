@@ -95,8 +95,11 @@ describe("OrderPrintButtons", () => {
     render(<OrderPrintButtons orderId="o1" branchId="b1" />);
     fireEvent.click(screen.getByRole("button", { name: /Print receipt/ }));
     await waitFor(() => expect(state.printed).toEqual(["receipt"]));
+    // Success claims only the print window, never paper printed.
+    expect(await screen.findByText(/Receipt sent to the print window/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Print kitchen ticket/ }));
     await waitFor(() => expect(state.printed).toEqual(["receipt", "kitchen"]));
+    expect(await screen.findByText(/Kitchen ticket sent to the print window/)).toBeInTheDocument();
     // Only the document reads happened — printing creates/changes nothing.
     expect(state.receiptCalls).toEqual(["o1", "o1"]);
   });

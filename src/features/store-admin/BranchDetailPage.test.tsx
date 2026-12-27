@@ -177,7 +177,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     );
     // The old branch tab links back to the canonical workspace.
     fireEvent.click(screen.getByRole("tab", { name: /^Delivery areas/ }));
-    expect(await screen.findByRole("link", { name: /Shop delivery settings/i }, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Managed in Shop → Delivery settings/i }, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     expect(screen.queryByLabelText(/Delivery fee/i)).toBeNull();
   });

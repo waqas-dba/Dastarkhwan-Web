@@ -14,12 +14,13 @@ import { isArchivedMenu } from "./menuLogic";
 import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
+import { extraChoiceNamesByProduct } from "./extraChoices";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 
 /** Sizes/add-ons summary from the list read + direct link into the
  *  editor sections, so functionality is visible from All foods. */
-function SizesAddonsSummary({ p }: { p: ProductDto }) {
+function SizesAddonsSummary({ p, extraChoiceNames }: { p: ProductDto; extraChoiceNames?: string[] }) {
   if (p.isDeal) {
     return (
       <span className="mt-1 block">
@@ -36,7 +37,13 @@ function SizesAddonsSummary({ p }: { p: ProductDto }) {
           {sizes} {sizes === 1 ? "size" : "sizes"}{p.variantFromPrice != null ? ` from ${money(p.variantFromPrice, p.currency)}` : ""}
         </span>
       ) : null}
-      {groups > 0 ? <span className="rounded-badge bg-brand-soft px-2 py-0.5">{groups} extra choices</span> : null}
+      {extraChoiceNames && extraChoiceNames.length > 0 ? (
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">
+          Extra choices: {extraChoiceNames.join(", ")}
+        </span>
+      ) : groups > 0 ? (
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">{groups} extra choices</span>
+      ) : null}
       <Link to={`/app/menu/products/${p.id}#sizes`} className="inline-flex min-h-touch items-center font-bold text-brand underline">
         Sizes &amp; extra choices
       </Link>
@@ -113,6 +120,14 @@ export default function ProductsPage() {
     placeholderData: keepPreviousData,
   });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
+  // Extra-choices names under each food (reuse made visible). If this
+  // read is refused, the count from the food list still shows.
+  const modifierGroups = useQuery({
+    queryKey: ["catalog", "modifier-groups"],
+    queryFn: catalogApi.listModifierGroups,
+    retry: false,
+  });
+  const extraNamesByProduct = extraChoiceNamesByProduct(modifierGroups.data ?? []);
   const [exportMenuId, setExportMenuId] = useState<string>("");
 
   const run = async (
@@ -405,7 +420,7 @@ export default function ProductsPage() {
                 <p className="text-sm text-muted">
                   {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "Priced by sizes"}
                 </p>
-                <SizesAddonsSummary p={p} />
+                <SizesAddonsSummary p={p} extraChoiceNames={extraNamesByProduct.get(p.id)} />
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
                   <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "min-h-touch" })}>
@@ -422,6 +437,29 @@ export default function ProductsPage() {
           ))}
         </ul>
       ) : view === "table" ? (
+        <>
+        {/* Tables→cards ≤1023px: table view becomes cards on a phone,
+            never sideways scrolling. */}
+        <ul className="space-y-2 lg:hidden">
+          {(products.data?.items ?? []).map((p) => (
+            <li key={p.id} className={`rounded-card border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
+                  {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
+                </Link>
+                {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
+              </div>
+              <p className="text-sm text-muted">
+                {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
+              </p>
+              <SizesAddonsSummary p={p} extraChoiceNames={extraNamesByProduct.get(p.id)} />
+              <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "mt-1 min-h-touch" })}>
+                {canManage ? "Change" : "View"}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden lg:block">
         <TableShell caption="Your foods">
             <thead>
               <tr className="border-b border-line">
@@ -445,7 +483,7 @@ export default function ProductsPage() {
                   </td>
                   <td className={`${tdCls} text-muted`}>
                     {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
-                    <SizesAddonsSummary p={p} />
+                    <SizesAddonsSummary p={p} extraChoiceNames={extraNamesByProduct.get(p.id)} />
                   </td>
                   <td className={tdCls}>{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
                   <td className={tdCls}>
@@ -464,6 +502,8 @@ export default function ProductsPage() {
               ))}
             </tbody>
         </TableShell>
+        </div>
+        </>
       ) : (
       <ul className="space-y-3">
         {(products.data?.items ?? []).map((p) => (
@@ -486,7 +526,7 @@ export default function ProductsPage() {
               </div>
               {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
               <p className="text-sm text-muted">{p.basePrice != null ? `${p.isDeal ? "Deal price" : "Price"} ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No price yet — priced by sizes"}</p>
-              <SizesAddonsSummary p={p} />
+              <SizesAddonsSummary p={p} extraChoiceNames={extraNamesByProduct.get(p.id)} />
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline" })}>
                   {canManage ? "Change" : "View"}

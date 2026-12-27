@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import NewOrderPage from "./NewOrderPage";
+import { setTenantSession } from "@/lib/auth/session";
 
 /** Q-05 review: the shell-global BranchSelector must not silently
  *  move a half-built staff order to another branch. Once food is
@@ -123,6 +124,8 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
+  setTenantSession(null);
   state.shellBranchId = "b1";
   state.menuCalls = [];
   state.created = [];
@@ -171,5 +174,49 @@ describe("NewOrderPage branch pinning (Q-05)", () => {
     expect(await screen.findByText("Pizza")).toBeTruthy();
     const branchSelect = document.querySelector("#noBranch") as HTMLSelectElement;
     expect(branchSelect.value).toBe("b2");
+  });
+});
+
+describe("NewOrderPage resumability (D4g)", () => {
+  it("restores picked food for the same account; customer fields stay blank", async () => {
+    const payload = btoa(JSON.stringify({ tenant_id: "t1" }));
+    setTenantSession({
+      accessToken: `x.${payload}.y`,
+      user: { id: "u1", email: "a@b.c", emailConfirmed: true },
+    });
+    localStorage.setItem(
+      "dastarkhwan.form-draft.v1:staff-order:u1:t1",
+      JSON.stringify({
+        v: 1,
+        savedAt: Date.now(),
+        data: {
+          branchId: "b1",
+          channel: "1",
+          orderType: "0",
+          paymentIntent: "",
+          // Sensitive fields a draft must never carry — sanitizer drops them.
+          customerName: "Ali",
+          customerPhone: "03001234567",
+          lines: [
+            {
+              menuItemId: "item-b1", name: "Burger", variantId: null, variantName: null,
+              modifierIds: [], modifierNames: [], quantity: 2, notes: "secret note",
+              unitPrice: 500, dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true,
+            },
+          ],
+        },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText(/food you picked is kept on this device/)).toBeTruthy();
+    expect(screen.getByText(/Customer name, phone and/)).toBeTruthy();
+    expect((document.querySelector("#noName") as HTMLInputElement).value).toBe("");
+    expect((document.querySelector("#noPhone") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText(/secret note/)).toBeNull();
+    // Discard clears lines and the stored draft.
+    fireEvent.click(screen.getByRole("button", { name: "Discard picked food" }));
+    await waitFor(() =>
+      expect(localStorage.getItem("dastarkhwan.form-draft.v1:staff-order:u1:t1")).toBeNull(),
+    );
   });
 });

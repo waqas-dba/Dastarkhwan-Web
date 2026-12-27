@@ -36,6 +36,11 @@ const state = vi.hoisted(() => ({
   productsError: false,
   cityCoords: null as null | { lat: number; lng: number },
   citySearches: [] as string[],
+  zones: [] as Record<string, unknown>[],
+  zoneAllowance: { configured: true, unlimited: false, limit: 3, used: 0, overLimit: false } as Record<string, unknown>,
+  slugTaken: false,
+  storeCreateError: null as Error | null,
+  variants: [] as Record<string, unknown>[],
   calls: [] as { path: string; method?: string; body?: Record<string, unknown> }[],
 }));
 
@@ -75,8 +80,11 @@ vi.mock("@/lib/api/client", () => ({
       return { tenantId: "t1", name: body.name, subscriptionStarted: false };
     }
     if (path === "/store" && opts?.method === "POST") {
+      if (state.storeCreateError) throw state.storeCreateError;
+      if (state.slugTaken && body.slug !== "khan-kitchen-2")
+        throw new ApiProblem(409, "store.slug_taken", "That menu address is already taken. Try 'khan-kitchen-2'.");
       state.storeExists = true;
-      return { id: "s1", name: "Shop", slug: "shop", isPublic: true, businessType: null };
+      return { id: "s1", name: body.name ?? "Shop", slug: body.slug ?? "shop", isPublic: true, businessType: null };
     }
     if (path === "/store/profile") {
       if (typeof body.phone === "string") state.storePhone = body.phone;
@@ -125,12 +133,22 @@ vi.mock("@/lib/api/client", () => ({
       return { timezone: "Asia/Karachi", weekly: state.hoursWeekly, specialDates: [] };
     }
     if (path.startsWith("/store/branches")) return { items: state.branches, totalCount: state.branches.length };
-    if (path.startsWith("/delivery/branches/") && path.endsWith("/settings"))
+    if (path.startsWith("/delivery/branches/") && path.endsWith("/zones"))
+      return {
+        branchId: "b1", zones: state.zones, allowance: state.zoneAllowance,
+        maxPolygonPoints: 100, maxZoneRadiusMeters: 100000,
+      };
+    if (path.startsWith("/delivery/branches/") && path.endsWith("/settings")) {
+      if (opts?.method === "PUT") {
+        state.delivery = { branchId: "b1", branchLatitude: 31.5, branchLongitude: 74.3, ...body };
+        return state.delivery;
+      }
       return state.delivery ?? {
         branchId: "b1", enabled: false, deliveryFeeAmount: 0, deliveryRadiusKm: null,
         deliveryAreaType: "radius", deliveryPolygon: null,
         branchLatitude: 31.5, branchLongitude: 74.3,
       };
+    }
     if (path === "/catalog/menus/default") {
       if (state.menuError) throw new ApiProblem(500, "server.error", "Menu read failed.");
       if (!state.menu) throw new ApiProblem(404, "catalog.not_found", "No menu yet.");
@@ -207,6 +225,25 @@ vi.mock("@/lib/api/client", () => ({
       };
       state.menu.items.push(item);
       return { menuId: "menu1", section, product, item, replayed: false };
+    }
+    if (/^\/catalog\/products\/[^/]+\/detail$/.test(path)) {
+      const id = path.split("/")[3];
+      return {
+        product: state.products.find((prod) => prod.id === id) ?? { id },
+        variants: state.variants.filter((v) => v.productId === id),
+        modifierGroups: [],
+      };
+    }
+    if (/^\/catalog\/products\/[^/]+\/variants$/.test(path) && opts?.method === "POST") {
+      const variant = { id: `v${state.variants.length + 1}`, productId: path.split("/")[3], isActive: true, ...body };
+      state.variants.push(variant);
+      return variant;
+    }
+    if (/^\/catalog\/products\/[^/]+\/variants\/[^/]+$/.test(path) && opts?.method === "PUT") {
+      const id = path.split("/")[5];
+      const variant = state.variants.find((v) => v.id === id);
+      if (variant) Object.assign(variant, body);
+      return variant ?? { id, ...body };
     }
     if (path.startsWith("/catalog/products") && opts?.method === "POST") {
       // F-01 backend contract: no group, no create; placement atomic.
@@ -365,6 +402,11 @@ function resetWizardState() {
     state.productsError = false;
     state.cityCoords = null;
     state.citySearches = [];
+    state.zones = [];
+    state.zoneAllowance = { configured: true, unlimited: false, limit: 3, used: 0, overLimit: false };
+    state.slugTaken = false;
+    state.storeCreateError = null;
+    state.variants = [];
     state.calls = [];
     // The wizard runs signed-in; tenant-scoped reads wait for a scoped
     // token (tenant_id claim), so the harness signs in scoped.
@@ -378,30 +420,33 @@ function resetWizardState() {
 describe("onboarding wizard resume", () => {
   beforeEach(resetWizardState);
 
-  it("starts at step 1 (business) when the user has no business yet", async () => {
+  it("starts at step 1 (your shop, merged) when the user has no business yet", async () => {
     renderWizard();
-    expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
-    expect(screen.getByText(/Step 1 of 9/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Your business name/)).toBeInTheDocument();
+    expect(await screen.findByText("Let's set up your shop")).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 8/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Shop name/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Business name/)).toBeInTheDocument();
   });
 
 
-  it("resumes at step 2 (restaurant) when the business exists but no store does", async () => {
+  it("resumes at step 1 (your shop) when the business exists but no store does", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
-    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText(/Step 2 of 9/)).toBeInTheDocument();
-    // The plain-language label for the slug field, never the word "slug".
-    expect(screen.getByLabelText(/online menu address/)).toBeInTheDocument();
+    expect(await screen.findByText("Let's set up your shop", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 8/)).toBeInTheDocument();
+    // Shop name prefilled from the saved business name (D4a), and the
+    // menu address is an approve-a-suggestion sentence (D4b).
+    await waitFor(() => expect(screen.getByLabelText(/Shop name/)).toHaveValue("Khan Foods"));
+    expect(screen.getByText(/Your menu address will be/)).toBeInTheDocument();
+    expect(screen.getByText(/\/s\/khan-foods/)).toBeInTheDocument();
   });
 
   it("kind of business is optional: Continue works blank, nothing invented (2026-12-13)", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
-    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    expect(await screen.findByText("Let's set up your shop", { selector: "h1" })).toBeInTheDocument();
     expect(screen.getByLabelText(/Kind of business/)).toBeInTheDocument();
-    expect(screen.getByText("(optional)")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Restaurant name/), {
+    fireEvent.change(screen.getByLabelText(/Shop name/), {
       target: { value: "Khan Kitchen" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -413,12 +458,12 @@ describe("onboarding wizard resume", () => {
     expect(state.calls.some((c) => c.path === "/store/profile")).toBe(false);
   });
 
-  it("resumes at the plan step (4) when the store exists but no plan is chosen (D-146F)", async () => {
+  it("resumes at the plan step (3) when the store exists but no plan is chosen (D-146F)", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     renderWizard();
     expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText(/Step 4 of 9/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 3 of 8/)).toBeInTheDocument();
     expect(await screen.findByText(/Starter/)).toBeInTheDocument();
     expect(screen.getByText(/start free for 14 days/)).toBeInTheDocument();
     // Continue stays disabled until a plan is chosen and entitled.
@@ -516,14 +561,14 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText("Please confirm your email first")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send the email again" })).toBeInTheDocument();
-    expect(screen.queryByText(/Step 1 of 9/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 1 of 8/)).not.toBeInTheDocument();
   });
 
   it("does not push a staff member (non-owner) into owner setup steps", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: false }];
     renderWizard();
     expect(await screen.findByText(/You are part of Khan Foods/)).toBeInTheDocument();
-    expect(screen.queryByText(/Step 2 of 9/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 1 of 8/)).not.toBeInTheDocument();
   });
 
   it("treats a non-404 store error as an error, not as 'no store yet'", async () => {
@@ -531,11 +576,11 @@ describe("onboarding wizard resume", () => {
     state.storeError = new ApiProblem(403, "access.scope_required", "A tenant scope is required.");
     renderWizard();
     expect(await screen.findByText("We could not load your shop. Please try again.")).toBeInTheDocument();
-    expect(screen.queryByText(/Step 2 of 9/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 1 of 8/)).not.toBeInTheDocument();
   });
 
-  // Live-found: leaving at step 7 with channels never saved resumed at
-  // step 8 (branch row exists) and finish was refused store.incomplete.
+  // Live-found: leaving at the ways step with channels never saved resumed at
+  // the first-food step (branch row exists) and finish was refused store.incomplete.
   function savedBranch(extra: Record<string, unknown> = {}) {
     return {
       id: "b1", name: "Main Branch", code: "main", isMain: true,
@@ -557,21 +602,21 @@ describe("onboarding wizard resume", () => {
     }));
   }
 
-  it("re-entry with channels never saved resumes at step 7 (ordering ways)", async () => {
+  it("re-entry with channels never saved resumes at step 6 (ordering ways)", async () => {
     entitledSetup();
     state.branches = [savedBranch()];
     renderWizard();
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText(/Step 7 of 9/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 6 of 8/)).toBeInTheDocument();
   });
 
-  it("re-entry with hours never saved resumes at step 6 (opening hours)", async () => {
+  it("re-entry with hours never saved resumes at step 5 (opening hours)", async () => {
     entitledSetup();
     state.branches = [savedBranch({ takeawayEnabled: true })];
     state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
     renderWizard();
     expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText(/Step 6 of 9/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 5 of 8/)).toBeInTheDocument();
   });
 
   // --- A1/A2/A3 round (UX-001..005, UX-008, UX-038 partial) ---
@@ -588,24 +633,27 @@ describe("onboarding wizard resume", () => {
     state.menu = { isPublished: false, sections: [], items: [] };
   }
 
-  it("scenario 1/2: new owner creates the business and lands on step 2", async () => {
+  it("scenario 1/2: new owner saves business + shop on one screen, lands on contacts", async () => {
     renderWizard();
-    fireEvent.change(await screen.findByLabelText(/Your business name/), {
+    fireEvent.change(await screen.findByLabelText(/Business name/), {
       target: { value: "Khan Foods" },
     });
+    // Shop name followed the business name (D4a prefill).
+    expect(screen.getByLabelText(/Shop name/)).toHaveValue("Khan Foods");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/onboarding/business" && c.method === "POST")).toBe(true);
+    expect(state.calls.some((c) => c.path === "/store" && c.method === "POST")).toBe(true);
   });
 
-  it("scenario 3: contacts resume before plan — leaving after step 2 never skips step 3 (UX-004)", async () => {
+  it("scenario 3: contacts resume before plan — leaving after step 1 never skips step 2 (UX-004)", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     state.storePhone = null;
     // No plan either: contacts still come first.
     renderWizard();
     expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText(/Step 3 of 9/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 2 of 8/)).toBeInTheDocument();
   });
 
   it("scenario 6: submitted payment is never described as unpaid (UX-005)", async () => {
@@ -628,7 +676,7 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 
-  it("A1: step 8 first try — group prefilled, section created, sectionId + Step 7 flags sent, menu live", async () => {
+  it("A1: step 7 first try — group prefilled, section created, sectionId + Step 6 flags sent, menu live", async () => {
     completeBranchSetup();
     renderWizard();
     expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
@@ -636,7 +684,7 @@ describe("onboarding wizard resume", () => {
     fireEvent.change(screen.getByLabelText(/Item name/), { target: { value: "Chicken Burger" } });
     fireEvent.change(screen.getByLabelText(/Price/), { target: { value: "450" } });
     await addAndFinish();
-    // Lands on step 9, honestly not ready and NOT auto-opened.
+    // Lands on step 8, honestly not ready and NOT auto-opened.
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
     expect(screen.queryByText("Your restaurant is ready!")).not.toBeInTheDocument();
     expect(state.calls.some((c) => c.path.endsWith("/activate"))).toBe(false);
@@ -857,7 +905,7 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByText(/No pin yet/)).toBeInTheDocument();
   });
 
-  it("UX-007: step 7 disables ways not in the plan and says so before Save", async () => {
+  it("UX-007/D4d: step 6 cards disable ways not in the plan and says so before Save", async () => {
     entitledSetup();
     state.subscription = {
       id: "sub1", planId: "plan1", planName: "Starter", status: 1,
@@ -869,11 +917,11 @@ describe("onboarding wizard resume", () => {
     state.branches = [savedBranch()];
     renderWizard();
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: /Takeaway/ })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /Takeaway/ })).not.toBeDisabled();
     // Delivery false, dine-in + WhatsApp absent: all refused by the
     // backend gate, so all disabled + annotated here.
     for (const name of [/Delivery/, /Dine-in/, /WhatsApp/]) {
-      expect(screen.getByRole("switch", { name })).toBeDisabled();
+      expect(screen.getByRole("button", { name })).toBeDisabled();
     }
     expect(screen.getAllByText(/Not in your plan — you cannot turn this on/)).toHaveLength(3);
   });
@@ -885,23 +933,23 @@ describe("onboarding wizard resume", () => {
       entitlements: [{ featureKey: "ordering.takeaway", booleanValue: true }],
     };
     state.branches = [savedBranch({ takeawayEnabled: true, dineInEnabled: true })];
-    // Hours unsaved so resume lands on step 6; saving walks to step 7
+    // Hours unsaved so resume lands on step 5; saving walks to step 6
     // (with channels already on, resume would skip straight past it).
     state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
     renderWizard();
     expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
-    const dineIn = screen.getByRole("switch", { name: /Dine-in/ });
+    const dineIn = screen.getByRole("button", { name: /Dine-in/ });
     expect(dineIn).not.toBeDisabled();
-    expect(dineIn).toHaveAttribute("aria-checked", "true");
+    expect(dineIn).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/It is on now — you can turn it off/)).toBeInTheDocument();
     fireEvent.click(dineIn);
     // Once off it cannot be turned back on with this plan.
-    expect(screen.getByRole("switch", { name: /Dine-in/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Dine-in/ })).toBeDisabled();
   });
 
-  it("UX-007: unreadable entitlements keep every switch usable, with an honest note", async () => {
+  it("UX-007: unreadable entitlements keep every card usable, with an honest note", async () => {
     entitledSetup();
     // Entitled trial, but the API sent no entitlement list at all.
     state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 1 };
@@ -910,12 +958,12 @@ describe("onboarding wizard resume", () => {
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
     expect(screen.getByText(/could not check what your plan includes/)).toBeInTheDocument();
     for (const name of [/Takeaway/, /Delivery/, /Dine-in/, /WhatsApp/]) {
-      expect(screen.getByRole("switch", { name })).not.toBeDisabled();
+      expect(screen.getByRole("button", { name })).not.toBeDisabled();
     }
     expect(screen.queryByText(/Not in your plan/)).not.toBeInTheDocument();
   });
 
-  it("UX-007: step 4 plan card states channel inclusions plainly", async () => {
+  it("UX-007: step 3 plan card states channel inclusions plainly", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     renderWizard();
@@ -1137,13 +1185,13 @@ describe("MVP-02/MVP-03 wizard truth", () => {
   beforeEach(resetWizardState);
   it("unsaved typing survives a reload via the device draft", async () => {
     renderWizard();
-    fireEvent.change(await screen.findByLabelText(/Your business name/), {
+    fireEvent.change(await screen.findByLabelText(/Business name/), {
       target: { value: "Half Typed Foods" },
     });
     // Simulate reload: unmount is implicit in a fresh render tree.
     document.body.innerHTML = "";
     renderWizard();
-    expect(await screen.findByLabelText(/Your business name/)).toHaveValue(
+    expect(await screen.findByLabelText(/Business name/)).toHaveValue(
       "Half Typed Foods",
     );
   });
@@ -1151,18 +1199,17 @@ describe("MVP-02/MVP-03 wizard truth", () => {
   it("business-name edit on re-entry is saved, never silently discarded", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
-    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    const nameInput = await screen.findByLabelText(/Your business name/);
-    expect(nameInput).toHaveValue("Khan Foods");
+    expect(await screen.findByText("Let's set up your shop", { selector: "h1" })).toBeInTheDocument();
+    const nameInput = await screen.findByLabelText(/Business name/);
+    await waitFor(() => expect(nameInput).toHaveValue("Khan Foods"));
     fireEvent.change(nameInput, { target: { value: "Khan Foods Ltd" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
     const rename = state.calls.find((c) => c.path === "/tenants/t1" && c.method === "PUT");
     expect(rename?.body).toMatchObject({ name: "Khan Foods Ltd" });
   });
 
-  it("suspended shop reactivates from Step 9 instead of looping", async () => {
+  it("suspended shop reactivates from Step 8 instead of looping", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     state.storeStatus = 2; // Suspended
@@ -1190,5 +1237,315 @@ describe("MVP-02/MVP-03 wizard truth", () => {
     expect(await screen.findByText("Your restaurant is ready!")).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/store/branches/b1/reactivate")).toBe(true);
     expect(state.calls.some((c) => c.path === "/store/reactivate")).toBe(true);
+  });
+});
+
+describe("Phase 3 onboarding simplification (D4)", () => {
+  beforeEach(resetWizardState);
+
+  function entitled() {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    state.subscription = {
+      id: "sub1", planId: "plan1", planName: "Starter", status: 1,
+      entitlements: [
+        { featureKey: "ordering.takeaway", booleanValue: true },
+        { featureKey: "ordering.delivery", booleanValue: true },
+        { featureKey: "ordering.dine_in", booleanValue: true },
+        { featureKey: "ordering.whatsapp", booleanValue: true },
+      ],
+    };
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+    }));
+  }
+  function branch(extra: Record<string, unknown> = {}) {
+    return {
+      id: "b1", name: "Main Branch", code: "main", isMain: true,
+      address: { province: "AJK", district: "Mirpur", city: "Mirpur", street: "Kotli Road" },
+      latitude: 33.15, longitude: 73.75, timezone: "Asia/Karachi",
+      dineInEnabled: false, takeawayEnabled: false, whatsAppOrderingEnabled: false,
+      cashAtCounterEnabled: true, cashOnDeliveryEnabled: true, manualTransferEnabled: false,
+      status: "Draft",
+      ...extra,
+    };
+  }
+
+  it("D4b: taken menu address offers the free suggestion and retries with it", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.slugTaken = true;
+    renderWizard();
+    fireEvent.change(await screen.findByLabelText(/Shop name/), {
+      target: { value: "Khan Kitchen" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/already taken/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Use \/s\/khan-kitchen-2/ }));
+    expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
+    const creates = state.calls.filter((c) => c.path === "/store" && c.method === "POST");
+    expect(creates[creates.length - 1]?.body).toMatchObject({ slug: "khan-kitchen-2" });
+  });
+
+  it("D4a: shop-leg failure after business save retries only the shop leg", async () => {
+    state.storeCreateError = new ApiProblem(500, "server.error", "Store create failed.");
+    renderWizard();
+    fireEvent.change(await screen.findByLabelText(/Shop name/), {
+      target: { value: "Karahi House" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/business name was saved, but your shop was not/)).toBeInTheDocument();
+    state.storeCreateError = null;
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
+    // Business created exactly once across both attempts.
+    expect(
+      state.calls.filter((c) => c.path === "/onboarding/business" && c.method === "POST"),
+    ).toHaveLength(1);
+  });
+
+  it("D4c: known city confirm-fills district/province; unknown city fills nothing", async () => {
+    entitled();
+    state.branches = [];
+    renderWizard();
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Mirpur" } });
+    expect(screen.getByLabelText(/District/)).toHaveValue("Mirpur");
+    expect(screen.getByLabelText(/Province/)).toHaveValue("AJK");
+    expect(screen.getByText(/We filled the district and province for Mirpur/)).toBeInTheDocument();
+    // Unknown city clears exactly the auto-filled values.
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Nowhereville" } });
+    expect(screen.getByLabelText(/District/)).toHaveValue("");
+    expect(screen.getByLabelText(/Province/)).toHaveValue("");
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Mirpur" } });
+    expect(screen.getByLabelText(/District/)).toHaveValue("Mirpur");
+    // Owner corrects district by hand; a later city change must not
+    // overwrite the manual value.
+    fireEvent.change(screen.getByLabelText(/District/), { target: { value: "My District" } });
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Kotli" } });
+    expect(screen.getByLabelText(/District/)).toHaveValue("My District");
+    expect(screen.getByLabelText(/Province/)).toHaveValue("AJK");
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Nowhereville" } });
+    expect(screen.getByText(/do not know that city yet/)).toBeInTheDocument();
+    // Manual district survives; the still-auto-filled province clears.
+    expect(screen.getByLabelText(/District/)).toHaveValue("My District");
+    expect(screen.getByLabelText(/Province/)).toHaveValue("");
+  });
+
+  it("D4d/D4e: cards imply cash; radius-first save writes channels, cash, delivery", async () => {
+    entitled();
+    state.branches = [branch()];
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Takeaway/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    expect(screen.getByText(/cash at the counter, and cash on delivery/)).toBeInTheDocument();
+    expect(screen.getByText(/plan includes 3 delivery areas per branch \(0 used\)/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Delivery fee/), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText(/How far do you deliver/), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    const channels = state.calls.find((c) => c.path.endsWith("/channels"));
+    expect(channels?.body).toMatchObject({ takeawayEnabled: true, dineInEnabled: false });
+    const payment = state.calls.find((c) => c.path.endsWith("/payment-methods"));
+    expect(payment?.body).toMatchObject({ cashAtCounterEnabled: true, cashOnDeliveryEnabled: true });
+    const delivery = state.calls.find(
+      (c) => c.path.startsWith("/delivery/branches/") && c.method === "PUT",
+    );
+    expect(delivery?.body).toMatchObject({
+      enabled: true, deliveryFeeAmount: 150, deliveryRadiusKm: 5, deliveryAreaType: "radius",
+    });
+  });
+
+  it("D4e: drawn areas are shown and never replaced by a radius", async () => {
+    entitled();
+    state.branches = [branch({ takeawayEnabled: true })];
+    state.zones = [
+      {
+        id: "z1", branchId: "b1", name: "City centre", shapeType: "polygon",
+        polygon: [[33.1, 73.7], [33.2, 73.7], [33.2, 73.8]], radiusKm: null,
+        isActive: true, isLegacyOrigin: false, concurrencyStamp: "x",
+      },
+    ];
+    state.delivery = {
+      branchId: "b1", enabled: true, deliveryFeeAmount: 100, deliveryRadiusKm: null,
+      deliveryAreaType: "polygon",
+      deliveryPolygon: [[33.1, 73.7], [33.2, 73.7], [33.2, 73.8]],
+      branchLatitude: 33.15, branchLongitude: 73.75,
+    };
+    state.menu = { isPublished: false, sections: [], items: [] };
+    renderWizard();
+    // Resume goes past ways (complete); walk back to it.
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText(/You already have delivery areas/)).toBeInTheDocument();
+    expect(screen.getByText(/City centre — drawn area \(on\)/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/How far do you deliver/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    const delivery = state.calls.find(
+      (c) => c.path.startsWith("/delivery/branches/") && c.method === "PUT",
+    );
+    expect(delivery?.body).toMatchObject({ deliveryAreaType: "polygon" });
+    expect((delivery?.body as { deliveryPolygon: unknown[] }).deliveryPolygon).toHaveLength(3);
+  });
+
+  it("D4e: plan without delivery areas blocks the circle before Save, with plan route", async () => {
+    entitled();
+    state.branches = [branch()];
+    state.zoneAllowance = { configured: false, unlimited: false, limit: 0, used: 0, overLimit: false };
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    expect(screen.getByText(/plan does not include delivery areas yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /See plans in Plan & bills/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Delivery fee/), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText(/How far do you deliver/), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText(/does not include delivery areas yet\. See plans/)).toBeInTheDocument();
+    expect(
+      state.calls.some((c) => c.path.startsWith("/delivery/branches/") && c.method === "PUT"),
+    ).toBe(false);
+  });
+
+  it("D4f: hours preset fills both times in one tap", async () => {
+    entitled();
+    state.branches = [branch({ takeawayEnabled: true })];
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
+    renderWizard();
+    expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "12pm – 12am" }));
+    expect(screen.getByLabelText(/You open at/)).toHaveValue("12:00");
+    expect(screen.getByLabelText(/You close at/)).toHaveValue("00:00");
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    const hours = state.calls.find((c) => c.path.endsWith("/hours") && c.method === "PUT");
+    const days = (hours?.body as { days: { intervals: { opensAt: string; closesAt: string }[] }[] }).days;
+    expect(days).toHaveLength(7);
+    expect(days[0]?.intervals[0]).toMatchObject({ opensAt: "12:00", closesAt: "00:00" });
+  });
+
+  it("D3d: first food with Half/Full sizes and example group chip", async () => {
+    entitled();
+    state.branches = [branch({ takeawayEnabled: true })];
+    state.menu = { isPublished: false, sections: [], items: [] };
+    renderWizard();
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Item name/), { target: { value: "Chicken Karahi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Karahi" }));
+    expect(screen.getByLabelText(/^Group/)).toHaveValue("Karahi");
+    fireEvent.click(screen.getByRole("switch", { name: /sizes, like Half and Full/ }));
+    fireEvent.change(screen.getByLabelText(/Half price/), { target: { value: "1450" } });
+    fireEvent.change(screen.getByLabelText(/Full price/), { target: { value: "2750" } });
+    const add = screen.getByRole("button", { name: "Add and continue" });
+    await waitFor(() => expect(add).not.toBeDisabled());
+    fireEvent.click(add);
+    expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
+    expect(state.variants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Half", price: 1450 }),
+        expect.objectContaining({ name: "Full", price: 2750 }),
+      ]),
+    );
+    const firstFood = state.calls.find((c) => c.path === "/catalog/first-food");
+    expect(firstFood?.body).toMatchObject({ sectionName: "Karahi", price: 1450 });
+  });
+
+
+  it("non-Latin shop name: slug display is truthful and prompts English letters", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    renderWizard();
+    fireEvent.change(await screen.findByLabelText(/Shop name/), {
+      target: { value: "کراہی ہاؤس" },
+    });
+    expect(screen.getByText(/cannot make a menu address by itself/)).toBeInTheDocument();
+    expect(screen.queryByText(/\/s\/your-shop/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/write one in English letters, like karahi-house/)).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/store" && c.method === "POST")).toBe(false);
+  });
+
+  it("Active branch delivery ON: payment leg lands before delivery settings", async () => {
+    entitled();
+    state.branches = [branch({
+      status: "Active", takeawayEnabled: true,
+      cashAtCounterEnabled: true, cashOnDeliveryEnabled: false,
+    })];
+    state.menu = { isPublished: false, sections: [], items: [] };
+    renderWizard();
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    fireEvent.change(screen.getByLabelText(/Delivery fee/), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText(/How far do you deliver/), { target: { value: "5" } });
+    state.calls = [];
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    const order = state.calls
+      .filter((c) => c.method === "PUT")
+      .map((c) => c.path);
+    const paymentAt = order.findIndex((path) => path.endsWith("/payment-methods"));
+    const deliveryAt = order.findIndex((path) => path.startsWith("/delivery/branches/"));
+    const channelsAt = order.findIndex((path) => path.endsWith("/channels"));
+    expect(paymentAt).toBeGreaterThanOrEqual(0);
+    expect(paymentAt).toBeLessThan(deliveryAt);
+    expect(deliveryAt).toBeLessThan(channelsAt);
+    const payment = state.calls.find((c) => c.path.endsWith("/payment-methods"));
+    expect(payment?.body).toMatchObject({ cashAtCounterEnabled: true, cashOnDeliveryEnabled: true });
+  });
+
+  it("Active branch delivery OFF: delivery settings land before cash-on-delivery turns off", async () => {
+    entitled();
+    state.branches = [branch({
+      status: "Active", takeawayEnabled: false,
+      cashAtCounterEnabled: false, cashOnDeliveryEnabled: true,
+    })];
+    state.delivery = {
+      branchId: "b1", enabled: true, deliveryFeeAmount: 100, deliveryRadiusKm: 5,
+      deliveryAreaType: "radius", deliveryPolygon: null,
+      branchLatitude: 33.15, branchLongitude: 73.75,
+    };
+    state.menu = { isPublished: false, sections: [], items: [] };
+    renderWizard();
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Takeaway/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    state.calls = [];
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    const puts = state.calls.filter((c) => c.method === "PUT");
+    const paths = puts.map((c) => c.path);
+    const channelsAt = paths.findIndex((path) => path.endsWith("/channels"));
+    const deliveryAt = paths.findIndex((path) => path.startsWith("/delivery/branches/"));
+    const paymentIndexes = paths
+      .map((path, i) => (path.endsWith("/payment-methods") ? i : -1))
+      .filter((i) => i >= 0);
+    // Union cash (both on) first, ways, delivery off, final cash last.
+    expect(paymentIndexes).toHaveLength(2);
+    expect(paymentIndexes[0]).toBeLessThan(channelsAt);
+    expect(channelsAt).toBeLessThan(deliveryAt);
+    expect(deliveryAt).toBeLessThan(paymentIndexes[1]!);
+    expect(puts[paymentIndexes[0]!]?.body).toMatchObject({
+      cashAtCounterEnabled: true, cashOnDeliveryEnabled: true,
+    });
+    expect(puts[deliveryAt]?.body).toMatchObject({ enabled: false });
+    expect(puts[paymentIndexes[1]!]?.body).toMatchObject({
+      cashAtCounterEnabled: true, cashOnDeliveryEnabled: false,
+    });
+  });
+
+  it("D4h: finish step offers printer test, never a fake test order", async () => {
+    entitled();
+    state.branches = [branch({ takeawayEnabled: true })];
+    state.menu = { isPublished: false, sections: [], items: [] };
+    renderWizard();
+    expect(await screen.findByText("Add your first food item", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    expect(await screen.findByText(/Try your printer/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Print a test receipt" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /test order/i })).not.toBeInTheDocument();
   });
 });

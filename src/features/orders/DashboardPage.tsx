@@ -38,6 +38,7 @@ import { qk } from "@/lib/api/queryKeys";
 import { getSessionTenantId } from "@/lib/auth/session";
 import {
   ONBOARDING_STEP_NAMES,
+  ONBOARDING_TOTAL_STEPS,
   deriveResumeStep,
   firstIncompleteBranchStep,
   mainBranch,
@@ -138,7 +139,7 @@ export default function DashboardPage() {
     retry: false,
   });
   // Continue-setup derivation facts (UX-003): the same resume
-  // derivation the wizard uses, so stopping at any step 1-9 shows the
+  // derivation the wizard uses, so stopping at any step shows the
   // correct next step here instead of the card vanishing after step 2.
   // Each read fires only when every earlier leg already passes, and a
   // failed read is "unknown" (no card), never a false nag.
@@ -427,7 +428,7 @@ export default function DashboardPage() {
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete && setupStep !== null ? (
               <li>
-                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]}.
+                Step {setupStep} of {ONBOARDING_TOTAL_STEPS} — {ONBOARDING_STEP_NAMES[setupStep - 1]}.
                 {readinessNextLabel && readinessNextLabel !== ONBOARDING_STEP_NAMES[setupStep - 1]
                   ? ` Next task: ${readinessNextLabel}.`
                   : ""}{" "}

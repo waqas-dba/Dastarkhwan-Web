@@ -82,11 +82,11 @@ const foods = [
   { id: "p3", name: "Fries", basePrice: 200, currency: "PKR", isActive: true, concurrencyStamp: "x" },
 ];
 
-function renderPage() {
+function renderPage(entry = "/app/menu/addons") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <AddonGroupsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -154,7 +154,7 @@ describe("Extra choices screen", () => {
   it("lists groups with choices, used-by foods and plain actions", async () => {
     renderPage();
     expect(await screen.findByText("Drink choice")).toBeInTheDocument();
-    expect(screen.getByText(/Used by 2 foods: Burger, Zinger/)).toBeInTheDocument();
+    expect(screen.getByText(/Used in 2 foods — changing it changes all 2: Burger, Zinger/)).toBeInTheDocument();
     expect(screen.getByText(/Coke free/)).toBeInTheDocument();
     expect(screen.getByText("Extra cheese")).toBeInTheDocument();
     expect(screen.getByText("Not used by any food yet")).toBeInTheDocument();
@@ -195,6 +195,45 @@ describe("Extra choices screen", () => {
     expect(screen.getByText(/Deleting removes it and all its choices from every one of those foods/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await waitFor(() => expect(state.deleteModifierGroupStore).toHaveBeenCalledWith("g1"));
+  });
+
+  it("?group= opens that group on first load only, never reopens after close + refetch", async () => {
+    renderPage("/app/menu/addons?group=g1");
+    expect(await screen.findByRole("heading", { name: /Change “Drink choice”/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: /Change “Drink choice”/ })).not.toBeInTheDocument(),
+    );
+    // Save the other group: the refetch that follows must not
+    // reopen the ?group= panel.
+    fireEvent.click(screen.getAllByRole("button", { name: "Change" })[1] as HTMLElement);
+    expect(await screen.findByRole("heading", { name: /Change “Extra cheese”/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save extra choices" }));
+    await waitFor(() => expect(state.updateModifierGroupStore).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: /Change “Extra cheese”/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("heading", { name: /Change “Drink choice”/ })).not.toBeInTheDocument();
+  });
+
+  it("edit group: must-pick more than the choices that are on is refused plainly", async () => {
+    state.listModifierGroups.mockResolvedValue([
+      group({
+        modifiers: [
+          { id: "m1", groupId: "g1", name: "Coke", priceDelta: 0, displayOrder: 0, isActive: true },
+          { id: "m2", groupId: "g1", name: "Sprite", priceDelta: 0, displayOrder: 1, isActive: false },
+        ],
+      }),
+    ]);
+    renderPage();
+    await screen.findByText("Drink choice");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByLabelText(/Pick exactly/));
+    fireEvent.click(screen.getByRole("button", { name: "Save extra choices" }));
+    expect(
+      await screen.findByText(/must pick at least 2, but only 1 choice is on/),
+    ).toBeInTheDocument();
+    expect(state.updateModifierGroupStore).not.toHaveBeenCalled();
   });
 
   it("search narrows the list", async () => {

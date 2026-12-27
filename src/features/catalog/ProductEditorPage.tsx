@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,14 +19,13 @@ import {
   publishAffectedMenusForProduct,
   publishOutcomeNote,
   type MenuItemDto,
+  type ModifierGroupDto,
   type VariantDto,
 } from "./api";
 import {
-  buildOverridePayload,
   CATALOG_LIMITS,
   discountDraftOf,
   discountWriteFields,
-  isRedundantOverride,
   NO_DISCOUNT,
   overrideDiffers,
   parseMoney,
@@ -39,8 +38,22 @@ import { DealBadge, DealComponentsEditor, DeleteProductDialog, DescriptionField,
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, OptionalDisclosure, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
-import { BranchSizePriceRows } from "./BranchSizePrices";
 import { ModifierGroupsEditor, VariantsEditor, type OnChanged } from "./VariantsExtrasEditor";
+import {
+  FORM_DRAFT_TTL,
+  clearFormDraft,
+  formDraftKey,
+  loadFormDraft,
+  saveFormDraft,
+} from "@/features/onboarding/formDraft";
+import { sanitizeProductEditorDraft, type ProductEditorDraft } from "./productDraft";
+import {
+  NewExtraChoicesForm,
+  ReuseExtraChoicesPicker,
+  isUnfinishedGroup,
+  pickRuleSummary,
+  usedInText,
+} from "./extraChoices";
 
 /**
  * One food: name/photo/usual price, sizes, extras.
@@ -59,6 +72,8 @@ export default function ProductEditorPage() {
   // whatever the backend says. Same editor either way — no second flow.
   const newIsDeal = isNew && searchParams.get("deal") === "1";
   const navigate = useNavigate();
+  const location = useLocation();
+  const savedNote = (location.state as { savedNote?: string } | null)?.savedNote ?? null;
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
@@ -75,12 +90,38 @@ export default function ProductEditorPage() {
     queryFn: () => catalogApi.getProductDetail(id as string),
     enabled: !isNew,
   });
-  const [form, setForm] = useState({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
-  const [discount, setDiscount] = useState<DiscountDraft>({ ...NO_DISCOUNT });
+  // D4g device draft (account + business keyed, TTL, allowlist —
+  // productDraft.ts). A new food and each existing food have their
+  // own draft; no signed-in account means no draft at all.
+  const draftKeyRef = useRef(
+    formDraftKey(`product-editor:${isNew ? (newIsDeal ? "new-deal" : "new") : id}`),
+  );
+  const restoredRef = useRef<ProductEditorDraft | null | undefined>(undefined);
+  if (restoredRef.current === undefined) {
+    restoredRef.current =
+      loadFormDraft(draftKeyRef.current, FORM_DRAFT_TTL.productEditor, sanitizeProductEditorDraft)
+        ?.data ?? null;
+  }
+  const restoredDraftData = restoredRef.current;
+  const [restoredDraft, setRestoredDraft] = useState(isNew && !!restoredDraftData);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  const draftReadyRef = useRef(isNew);
+  const [form, setForm] = useState(
+    isNew && restoredDraftData
+      ? restoredDraftData.form
+      : { name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" },
+  );
+  const [discount, setDiscount] = useState<DiscountDraft>(
+    isNew && restoredDraftData ? restoredDraftData.discount : { ...NO_DISCOUNT },
+  );
   const loadedDiscount = useRef<string>(JSON.stringify(NO_DISCOUNT));
-  const [dealComponents, setDealComponents] = useState<DealComponentDraft[]>([]);
+  const [dealComponents, setDealComponents] = useState<DealComponentDraft[]>(
+    isNew && restoredDraftData ? restoredDraftData.dealComponents : [],
+  );
   const loadedComponents = useRef<string>("[]");
-  const [selling, setSelling] = useState(true);
+  const [selling, setSelling] = useState(
+    isNew && restoredDraftData ? restoredDraftData.selling : true,
+  );
   const loadedSelling = useRef<boolean>(true);
   const isDeal = newIsDeal || !!detail.data?.product.isDeal;
   const allProducts = useQuery({
@@ -91,8 +132,12 @@ export default function ProductEditorPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Owner rule 2026-12-16: without a group, do not create/add a food.
   // A new food here picks (or makes) its group on the main menu first.
-  const [newGroupId, setNewGroupId] = useState("");
-  const [newGroupName, setNewGroupName] = useState<string | null>(null);
+  const [newGroupId, setNewGroupId] = useState(
+    isNew && restoredDraftData ? restoredDraftData.newGroupId : "",
+  );
+  const [newGroupName, setNewGroupName] = useState<string | null>(
+    isNew && restoredDraftData ? restoredDraftData.newGroupName : null,
+  );
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menu", "default"],
     queryFn: () => catalogApi.getDefaultMenu(),
@@ -104,7 +149,12 @@ export default function ProductEditorPage() {
     enabled: isNew && !!defaultMenu.data,
   });
   const newFoodGroups = (defaultMenuDetail.data?.sections ?? []).filter((sec) => sec.isActive);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(savedNote);
+  // Arriving here from the new-food save (same component, new route):
+  // show the saved note that travelled with the navigation.
+  useEffect(() => {
+    if (savedNote) setMsg(savedNote);
+  }, [savedNote]);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -117,10 +167,22 @@ export default function ProductEditorPage() {
   // create then fails, so a retry reuses it instead of remaking it.
   const createdSectionIdRef = useRef<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
+  // Extra choices built/picked before this new food is first saved.
+  // Each group is already saved in the shop (reusable); its id is carried
+  // here and attached immediately after the food is created.
+  const [pendingGroups, setPendingGroups] = useState<ModifierGroupDto[]>([]);
+  const [extrasFormDirty, setExtrasFormDirty] = useState(false);
+  const [attachFailed, setAttachFailed] = useState(false);
+  const attachPendingRef = useRef(false);
+  // "Continue without the extra choices" still saves the current
+  // form first — it never snapshots unsaved edits as the baseline.
+  const continueWithoutRef = useRef(false);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const loadedForm = useRef<string | null>(null);
   const dirty =
+    pendingGroups.length > 0 ||
+    extrasFormDirty ||
     (loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current) ||
     JSON.stringify(discount) !== loadedDiscount.current ||
     (isDeal &&
@@ -155,6 +217,28 @@ export default function ProductEditorPage() {
       setDealComponents(loadedComps);
       loadedSelling.current = p.isActive;
       setSelling(p.isActive);
+      // D4g: a kept draft that differs from the saved food is
+      // restored over it (baseline stays the saved food, so it
+      // reads unsaved); an identical draft is just cleared.
+      const draft = restoredRef.current;
+      draftReadyRef.current = true;
+      if (draft) {
+        const differs =
+          JSON.stringify(draft.form) !== JSON.stringify(loaded) ||
+          JSON.stringify(draft.discount) !== JSON.stringify(loadedDisc) ||
+          JSON.stringify(draft.dealComponents) !== JSON.stringify(loadedComps) ||
+          draft.selling !== p.isActive;
+        if (differs) {
+          setForm(draft.form);
+          setDiscount(draft.discount);
+          setDealComponents(draft.dealComponents);
+          setSelling(draft.selling);
+          setRestoredDraft(true);
+        } else {
+          clearFormDraft(draftKeyRef.current);
+          restoredRef.current = null;
+        }
+      }
     }
   }, [detail.data, id]);
 
@@ -165,9 +249,90 @@ export default function ProductEditorPage() {
   }, [detail.data]);
 
   useEffect(() => {
-    if (isNew && loadedForm.current === null) loadedForm.current = JSON.stringify(form);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot once for a new food
+    // Baseline for a new food is blank — a restored draft must read
+    // unsaved, never snapshot itself as the baseline.
+    if (isNew && loadedForm.current === null)
+      loadedForm.current = JSON.stringify({
+        name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "",
+      });
   }, [isNew]);
+
+  // D4g: keep unsaved basics on this device; clear when they match
+  // the saved food (or are blank), so a saved food never resurrects.
+  useEffect(() => {
+    if (!draftReadyRef.current) return;
+    const draft: ProductEditorDraft = {
+      form,
+      discount,
+      dealComponents,
+      selling,
+      newGroupId: isNew ? newGroupId : "",
+      newGroupName: isNew ? newGroupName : null,
+      pendingGroupIds: pendingGroups.map((g) => g.id),
+    };
+    const matchesSaved =
+      loadedForm.current !== null &&
+      JSON.stringify(form) === loadedForm.current &&
+      JSON.stringify(discount) === loadedDiscount.current &&
+      JSON.stringify(dealComponents) === loadedComponents.current &&
+      selling === loadedSelling.current &&
+      pendingGroups.length === 0 &&
+      (!isNew || (newGroupId === "" && !(newGroupName ?? "").trim()));
+    if (matchesSaved || sanitizeProductEditorDraft(draft) === null)
+      clearFormDraft(draftKeyRef.current);
+    else saveFormDraft(draftKeyRef.current, draft);
+  }, [form, discount, dealComponents, selling, newGroupId, newGroupName, pendingGroups, isNew]);
+
+  // D4g: rehydrate picked extra choices from the shop's current
+  // groups — a group deleted since is named, never silently kept.
+  const pendingRestoreTried = useRef(false);
+  useEffect(() => {
+    if (pendingRestoreTried.current) return;
+    pendingRestoreTried.current = true;
+    const ids = isNew ? (restoredRef.current?.pendingGroupIds ?? []) : [];
+    if (ids.length === 0) return;
+    void catalogApi
+      .listModifierGroups()
+      .then((all) => {
+        const found = ids
+          .map((gid) => all.find((g) => g.id === gid))
+          .filter((g): g is ModifierGroupDto => !!g);
+        setPendingGroups((current) =>
+          current.length > 0 ? current : found,
+        );
+        if (found.length < ids.length)
+          setDraftNote(
+            "Some extra choices you had picked are no longer in your shop, so they were not put back. Pick extra choices again below if you still want them.",
+          );
+      })
+      .catch(() =>
+        setDraftNote(
+          "Your picked extra choices could not be checked just now, so they were not put back. Pick them again below if you still want them.",
+        ),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only restore
+  }, []);
+
+  const discardDraft = () => {
+    clearFormDraft(draftKeyRef.current);
+    restoredRef.current = null;
+    setRestoredDraft(false);
+    setDraftNote(null);
+    setPendingGroups([]);
+    if (isNew) {
+      setForm({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
+      setDiscount({ ...NO_DISCOUNT });
+      setDealComponents([]);
+      setSelling(true);
+      setNewGroupId("");
+      setNewGroupName(null);
+    } else if (loadedForm.current) {
+      setForm(JSON.parse(loadedForm.current) as typeof form);
+      setDiscount(JSON.parse(loadedDiscount.current) as DiscountDraft);
+      setDealComponents(JSON.parse(loadedComponents.current) as DealComponentDraft[]);
+      setSelling(loadedSelling.current);
+    }
+  };
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -203,6 +368,16 @@ export default function ProductEditorPage() {
     setMsg(null);
     if (photoUploading) {
       setErr("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
+      return;
+    }
+    if (isNew && !isDeal && extrasFormDirty) {
+      // Typed-but-unsaved extra choices would be lost when Save food
+      // navigates away — block plainly instead of discarding them.
+      const message =
+        "You have typed extra choices below that are not saved yet. Tap “Save these extra choices” to keep them, or clear what you typed there — then tap Save food. Nothing was saved yet.";
+      setFieldErrors((prev) => ({ ...prev, extras: message }));
+      setErr(message);
+      document.getElementById("add-ons")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       return;
     }
     const validated = validateProductFields({
@@ -241,6 +416,7 @@ export default function ProductEditorPage() {
     };
     setFieldErrors(nextFieldErrors);
     if (Object.keys(nextFieldErrors).length > 0) {
+      continueWithoutRef.current = false;
       setErr("Please fix the marked fields below, then save again.");
       const firstId = ["pname", "pdesc", "pprice", "pgroup", "p-deal-search", "p-discount-value", "pprep"].find((fid) =>
         fid === "pname" ? nextFieldErrors.name
@@ -284,8 +460,86 @@ export default function ProductEditorPage() {
         ? dealComponents.map((c) => ({ componentProductId: c.componentProductId, quantity: c.quantity }))
         : [],
     });
+    const skipAttach = continueWithoutRef.current;
+    continueWithoutRef.current = false;
     try {
-      if (isNew) {
+      if (isNew && attachPendingRef.current && createdRef.current) {
+        // The food is already saved and only the extra-choices
+        // attach is outstanding — but edits typed since the failure
+        // must land first, never be snapshot as if saved. Push the
+        // current form (and any group move), then retry the attach.
+        const createdId = createdRef.current.productId;
+        await catalogApi.updateProduct(createdId, body);
+        const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
+        let sectionId: string;
+        if (newGroupName !== null) {
+          if (!createdSectionIdRef.current) {
+            const section = await catalogApi.createSection(menuId, {
+              name: newGroupName.trim(),
+              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
+            });
+            createdSectionIdRef.current = section.id;
+          }
+          sectionId = createdSectionIdRef.current;
+        } else {
+          sectionId = newGroupId;
+        }
+        const progress = createdRef.current;
+        if (progress.sectionId !== sectionId || !progress.placed) {
+          const fresh = await catalogApi.getMenu(menuId);
+          const placed = fresh.items.find((i) => i.productId === createdId);
+          if (!placed) {
+            await catalogApi.addItem(menuId, {
+              productId: createdId,
+              sectionId,
+              price: null,
+              description: null,
+              displayOrder: fresh.items.filter((i) => i.sectionId === sectionId).length,
+              isAvailable: true,
+              dineIn: true,
+              takeaway: true,
+              whatsAppOrdering: true,
+              delivery: true,
+            });
+          } else if ((placed.sectionId ?? null) !== sectionId) {
+            await catalogApi.updateItem(menuId, placed.id, {
+              sectionId,
+              price: placed.price ?? null,
+              description: placed.description ?? null,
+              displayOrder: fresh.items.filter((i) => i.sectionId === sectionId && i.id !== placed.id).length,
+              isAvailable: placed.isAvailable,
+              dineIn: placed.dineIn,
+              takeaway: placed.takeaway,
+              whatsAppOrdering: placed.whatsAppOrdering,
+              delivery: placed.delivery,
+              concurrencyStamp: placed.concurrencyStamp ?? null,
+            });
+          }
+          progress.sectionId = sectionId;
+          progress.placed = true;
+        }
+        if (!skipAttach && pendingGroups.length > 0)
+          await catalogApi.setProductModifierGroups(
+            createdId,
+            pendingGroups.map((g) => g.id),
+          );
+        attachPendingRef.current = false;
+        setAttachFailed(false);
+        loadedForm.current = JSON.stringify(form);
+        loadedDiscount.current = JSON.stringify(discount);
+        loadedComponents.current = JSON.stringify(dealComponents);
+        loadedSelling.current = selling;
+        const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
+        setPendingGroups([]);
+        navigate(`/app/menu/products/${createdId}#add-ons`, {
+          replace: true,
+          state: {
+            savedNote: skipAttach
+              ? "Food saved and put on your menu in its group. Its extra choices are saved in your shop but not on this food yet — add them below when you are ready."
+              : `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below.`,
+          },
+        });
+      } else if (isNew) {
         // F-01: resolve the main menu and the group first — the
         // group rides the create and placement is atomic, so there
         // is no addItem after (re-adding the same group 409s).
@@ -353,17 +607,35 @@ export default function ProductEditorPage() {
           progress.sectionId = sectionId;
           progress.placed = true;
         }
+        // Attach the extra choices built/picked before this first save.
+        // The food is saved either way; an attach failure retries only
+        // the attach (see save()), never remakes the food or the groups.
+        if (!isDeal && pendingGroups.length > 0) {
+          attachPendingRef.current = true;
+          await catalogApi.setProductModifierGroups(
+            createdId,
+            pendingGroups.map((g) => g.id),
+          );
+          attachPendingRef.current = false;
+          setAttachFailed(false);
+        }
         const created = { id: createdId };
         loadedForm.current = JSON.stringify(form);
         loadedDiscount.current = JSON.stringify(discount);
         loadedComponents.current = JSON.stringify(dealComponents);
         loadedSelling.current = selling;
-        setMsg(
-          isDeal
-            ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
-            : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
-        );
-        navigate(`/app/menu/products/${created.id}`, { replace: true });
+        const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
+        setPendingGroups([]);
+        navigate(`/app/menu/products/${created.id}${pendingGroups.length > 0 ? "#add-ons" : ""}`, {
+          replace: true,
+          state: {
+            savedNote: isDeal
+              ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
+              : pendingGroups.length > 0
+                ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below. Add sizes below if you need them.`
+                : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
+          },
+        });
       } else {
         await catalogApi.updateProduct(id as string, body);
         if (isDeal && selling !== loadedSelling.current) {
@@ -373,13 +645,20 @@ export default function ProductEditorPage() {
         await afterChange(isDeal ? "Deal saved." : "Food saved.", true);
       }
     } catch (e) {
-      setErr(
-        createdRef.current && isNew
-          ? `${problemMessage(e)} Your ${isDeal ? "deal" : "food"} was already made — tap Save again to finish putting it on the menu. It will not be made twice.`
-          : isConcurrencyConflict(e)
-            ? CONFLICT_MESSAGE
-            : problemMessage(e),
-      );
+      if (attachPendingRef.current && createdRef.current) {
+        setAttachFailed(true);
+        setErr(
+          `Your food is saved and on your menu, but its extra choices are not on it yet: ${problemMessage(e)} Tap “Try adding the extra choices again” — only that step is retried. The food and the extra choices will not be made twice.`,
+        );
+      } else {
+        setErr(
+          createdRef.current && isNew
+            ? `${problemMessage(e)} Your ${isDeal ? "deal" : "food"} was already made — tap Save again to finish putting it on the menu. It will not be made twice.`
+            : isConcurrencyConflict(e)
+              ? CONFLICT_MESSAGE
+              : problemMessage(e),
+        );
+      }
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -403,7 +682,11 @@ export default function ProductEditorPage() {
       <ConfirmDialog
         open={leaveConfirm}
         title="Leave without saving?"
-        body="You have changes that are not saved yet. If you leave now, they will be lost."
+        body={
+          pendingGroups.length > 0
+            ? "This food is not saved yet. If you leave now, the food will be lost — but the extra choices you made are saved in your shop and stay ready to reuse on another food. They are not used by any food yet, and on their own they do not stop your menu going live."
+            : "You have changes that are not saved yet. If you leave now, they will be lost."
+        }
         confirmLabel="Yes, leave"
         destructive
         onClose={() => setLeaveConfirm(false)}
@@ -425,11 +708,47 @@ export default function ProductEditorPage() {
       ) : null}
       <PlanMenuNote />
       {newIsDeal ? <DealsPlanNote /> : null}
+      {restoredDraft ? (
+        <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+          <p className="font-medium">
+            Welcome back — we kept what you typed on this device for this account. It is not
+            saved to your shop yet, and the shop may have changed since, so please check it
+            before saving. Extra choices you had only typed (not saved with their own button)
+            are not kept.
+          </p>
+          {draftNote ? <p className="mt-1 font-medium text-warning">{draftNote}</p> : null}
+          <Button size="sm" variant="outline" className="mt-2" onClick={discardDraft}>
+            Discard kept typing
+          </Button>
+        </div>
+      ) : draftNote ? (
+        <p className="mb-4 text-sm font-medium text-warning" role="note">{draftNote}</p>
+      ) : null}
       <div className="mb-2"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? (
         <div className="mb-4">
           <ErrorState message={err} />
+          {attachFailed && createdRef.current ? (
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => void save()}>
+                Try adding the extra choices again
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  // Save the current form first (save() pushes it
+                  // before skipping the attach) — unsaved edits are
+                  // never discarded or snapshot as saved.
+                  continueWithoutRef.current = true;
+                  void save();
+                }}
+              >
+                Continue without the extra choices for now
+              </Button>
+            </span>
+          ) : null}
           {err === CONFLICT_MESSAGE ? (
             <Button
               variant="outline"
@@ -584,9 +903,110 @@ export default function ProductEditorPage() {
       ) : isNew && isDeal ? (
         <p className="mb-4 text-sm text-muted">Save the deal, then put it on your menu below.</p>
       ) : isNew ? (
-        <>
-          <p className="mb-4 text-sm text-muted">Save the food first — then add sizes and extra choices here.</p>
-        </>
+        <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Extra choices">
+          <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
+          <p className="mb-2.5 text-sm text-muted">
+            You can make extra choices now, before saving this food — like “Drink choice” with Coke and
+            Sprite. They save straight away with their own button and go on this food when you tap Save
+            food. Sizes are added after the food is saved. If you leave without saving this food, extra
+            choices you made stay saved in your shop, ready to reuse on another food — they are not used
+            by any food yet, and on their own they do not stop your menu going live.
+          </p>
+          {pendingGroups.length > 0 ? (
+            <ul className="mb-3 space-y-2">
+              {pendingGroups.map((g) => (
+                <li key={g.id} className="rounded-control border border-line p-2.5">
+                  <span className="font-semibold">{g.name}</span>{" "}
+                  <Badge tone="success">Will go on this food</Badge>{" "}
+                  {!g.isActive ? <Badge tone="neutral">Off</Badge> : null}{" "}
+                  {isUnfinishedGroup(g) ? <Badge tone="warning">Not finished</Badge> : null}
+                  <span className="block text-sm text-muted">
+                    {pickRuleSummary(g)} ·{" "}
+                    {g.modifiers
+                      .map((m) => `${m.name}${m.priceDelta > 0 ? ` +${money(m.priceDelta)}` : " free"}${m.isActive ? "" : " (off)"}`)
+                      .join(" · ") || "No choices yet"}
+                  </span>
+                  {!g.isActive && !isUnfinishedGroup(g) ? (
+                    <span className="block text-sm font-medium text-warning" role="status">
+                      Turned off — customers will not see these choices on this food until they are turned on again.
+                    </span>
+                  ) : null}
+                  <span className="block text-sm text-muted">{usedInText(g)}</span>
+                  {isUnfinishedGroup(g) ? (
+                    <span className="block text-sm font-medium text-warning" role="alert">
+                      {g.isActive
+                        ? "Not finished — no choice customers can pick yet. Until a choice is added, this food cannot go live on the menu while it is selling."
+                        : "Turned off, and not finished — customers will not see these choices until they are turned on and a choice is added."}
+                    </span>
+                  ) : null}
+                  {canManage ? (
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      className="mt-1"
+                      aria-label={`Take ${g.name} off this food`}
+                      onClick={() => setPendingGroups((gs) => gs.filter((x) => x.id !== g.id))}
+                    >
+                      Take off this food
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {fieldErrors.extras ? (
+            <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/5 px-3 py-2 text-sm font-medium text-danger">
+              {fieldErrors.extras}
+            </p>
+          ) : null}
+          {canManage ? (
+            <>
+              <ReuseExtraChoicesPicker
+                excludeIds={pendingGroups.map((g) => g.id)}
+                actionLabel="Use ticked choices on this food"
+                onConfirm={async (picked) => {
+                  setPendingGroups((gs) => [...gs, ...picked.filter((g) => !gs.some((x) => x.id === g.id))]);
+                  setMsg(
+                    picked.length === 1
+                      ? `“${picked[0]?.name}” will go on this food when you tap Save food.`
+                      : `${picked.length} sets of extra choices will go on this food when you tap Save food.`,
+                  );
+                  return true;
+                }}
+              />
+              <div className="rounded-control bg-brand-soft/60 p-3">
+                <p className="mb-2 font-semibold">Make new extra choices</p>
+                <NewExtraChoicesForm
+                  idPrefix="new-food-group"
+                  submitLabel="Save these extra choices"
+                  onDirtyChange={(dirty) => {
+                    setExtrasFormDirty(dirty);
+                    if (!dirty)
+                      setFieldErrors((prev) => {
+                        const rest = { ...prev };
+                        delete rest.extras;
+                        return rest;
+                      });
+                  }}
+                  onDone={(group) => {
+                    setPendingGroups((gs) => (gs.some((x) => x.id === group.id) ? gs : [...gs, group]));
+                    setMsg(
+                      `“${group.name}” is saved and will go on this food when you tap Save food. Your food details above are untouched.`,
+                    );
+                    setErr(null);
+                  }}
+                  onUseExisting={(existing) => {
+                    setPendingGroups((gs) => (gs.some((x) => x.id === existing.id) ? gs : [...gs, existing]));
+                    setMsg(`“${existing.name}” will go on this food when you tap Save food.`);
+                    setErr(null);
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
+          )}
+        </section>
       ) : null}
 
       {!isNew && canManage && detail.data ? (
@@ -601,6 +1021,7 @@ export default function ProductEditorPage() {
         product={deleteOpen && detail.data ? detail.data.product : null}
         onClose={() => setDeleteOpen(false)}
         onDone={() => {
+          clearFormDraft(draftKeyRef.current);
           loadedForm.current = JSON.stringify(form);
           loadedDiscount.current = JSON.stringify(discount);
           void invalidateCatalogAndStorefront(queryClient);
@@ -627,7 +1048,11 @@ export default function ProductEditorPage() {
                   />
                 ) : null}
                 {!isDeal ? (
-                  <span className="block text-sm text-muted">Sizes and extras save with their own buttons.</span>
+                  <span className="block text-sm text-muted">
+                    {isNew
+                      ? "Extra choices below save with their own button; Save food puts them on this food. Sizes come after the food is saved."
+                      : "Sizes and extras save with their own buttons."}
+                  </span>
                 ) : null}
               </>
             )}
@@ -662,7 +1087,6 @@ export function WhereSold({
   foodPrice = null,
   saveFirst = false,
   hasSizes = false,
-  sizes = [],
   canManage,
   onChanged,
 }: {
@@ -722,10 +1146,8 @@ export function WhereSold({
     })),
   });
   const [err, setErr] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { price: string; isAvailable: boolean }>>({});
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const branchList = branches.data ?? [];
 
   const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
@@ -813,7 +1235,6 @@ export function WhereSold({
       ) : null}
       {placements.map(({ menuName, isPublished, groupName, branchIds, item }, placementIdx) => {
         const overrides = overrideQueries[placementIdx]?.data ?? [];
-        const overridesReady = !overrideQueries[placementIdx]?.isLoading && !overrideQueries[placementIdx]?.isError;
         // Only branches this menu serves (empty branchIds = every branch,
         // as in the Menu builder) — a branch price/sold-here row for a
         // branch the menu never shows at would change nothing.
@@ -909,8 +1330,8 @@ export function WhereSold({
               ))}
             </div>
             {servedBranches.length > 1 || servedOverrides.length > 0 ? (
-              <details className="mt-4 border-t border-line pt-3">
-                <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-base font-semibold">
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
                   Different price at a branch
                   {servedOverrides.filter((o) => overrideDiffers(o)).length > 0 ? (
                     <Badge tone="info">
@@ -918,149 +1339,23 @@ export function WhereSold({
                       {servedOverrides.filter((o) => overrideDiffers(o)).length === 1 ? "" : "es"} different
                     </Badge>
                   ) : null}
-                </summary>
-                <p className="mb-3 mt-2 text-sm text-muted">
-                  Only open this if one branch charges a different price, or does not sell this food.
-                  Leave a branch price empty to use the one price. Clearing it returns that branch to
-                  the one price
-                  {item.isAvailable
-                    ? " and sold like everywhere else."
-                    : " — this food is sold out on the menu, so it stays not sold everywhere until it is turned back on there."}
-                  {branchIds.length > 0
-                    ? " Branches this menu does not show at are not listed."
-                    : ""}
-                  {hasSizes
-                    ? " This food has sizes: customer pays the size price. Set a different price for a size at a branch below; sold-here can differ too."
-                    : ""}
                 </p>
-                {!overridesReady ? <p className="text-sm text-muted">Loading branch prices…</p> : null}
-                <ul className="space-y-3">
-                  {servedBranches.map((branch) => {
-                    const existing = overrides.find((o) => o.branchId === branch.id);
-                    const draftKey = `${item.id}:${branch.id}`;
-                    const draft = drafts[draftKey] ?? {
-                      price: existing?.price == null ? "" : String(existing.price),
-                      isAvailable: existing?.isAvailable ?? true,
-                    };
-                    const setDraft = (patch: Partial<{ price: string; isAvailable: boolean }>) =>
-                      setDrafts((d) => ({ ...d, [draftKey]: { ...draft, ...patch } }));
-                    const saveBranch = () => {
-                      // Sized food: the size price wins, so never send a
-                      // branch price (saving also clears an old one).
-                      const shaped = buildOverridePayload(hasSizes ? "" : draft.price, draft.isAvailable);
-                      if ("error" in shaped) {
-                        setErr(shaped.error);
-                        return;
-                      }
-                      const doSave = () =>
-                        void act(async () => {
-                          if (isRedundantOverride(shaped.payload)) {
-                            if (existing)
-                              await catalogApi.clearBranchOverride(item.menuId, item.id, branch.id, existing.concurrencyStamp);
-                          } else {
-                            await catalogApi.setBranchOverride(item.menuId, item.id, branch.id, {
-                              ...shaped.payload,
-                              ...(existing?.concurrencyStamp ? { concurrencyStamp: existing.concurrencyStamp } : {}),
-                            });
-                          }
-                        }, `${productName} at ${branch.name} saved.`);
-                      if (shaped.payload.price === 0) {
-                        confirmZero(`${productName} will be free at ${branch.name}. Is that right?`, doSave);
-                        return;
-                      }
-                      doSave();
-                    };
-                    return (
-                      <li key={branch.id} className="rounded-card border border-line p-3">
-                        <p className="mb-2 text-base font-semibold">
-                          {branch.name}
-                          {overrideDiffers(existing) ? <Badge tone="info" className="ms-2">Different here</Badge> : null}
-                        </p>
-                        {canManage ? (
-                          <div className="flex flex-wrap items-end gap-2">
-                            <label className="block">
-                              <span className="mb-1 block text-sm font-medium">Price at {branch.name} (optional)</span>
-                              <Input
-                                aria-label={`Price for ${productName} at ${branch.name}`}
-                                type="number"
-                                inputMode="decimal"
-                                min={0}
-                                step="0.01"
-                                value={hasSizes ? "" : draft.price}
-                                placeholder={hasSizes ? "Size price applies" : "One price"}
-                                disabled={!overridesReady || busy || hasSizes}
-                                onChange={(e) => setDraft({ price: e.target.value })}
-                                className="max-w-[180px]"
-                              />
-                            </label>
-                            <AvailabilitySwitch
-                              checked={draft.isAvailable}
-                              subject={`${productName} at ${branch.name}`}
-                              onLabel="Sold here"
-                              offLabel="Not sold here"
-                              disabled={!overridesReady}
-                              busy={busy}
-                              onToggle={() => setDraft({ isAvailable: !draft.isAvailable })}
-                            />
-                            <Button disabled={!overridesReady || busy} onClick={saveBranch}>
-                              Save for {branch.name}
-                            </Button>
-                            {existing && overrideDiffers(existing) ? (
-                              <Button
-                                variant="ghost"
-                                disabled={!overridesReady || busy}
-                                aria-label={`Use the one price for ${productName} at ${branch.name}`}
-                                onClick={() =>
-                                  void act(
-                                    () =>
-                                      catalogApi.clearBranchOverride(
-                                        item.menuId,
-                                        item.id,
-                                        branch.id,
-                                        existing.concurrencyStamp,
-                                      ),
-                                    item.isAvailable
-                                      ? `${productName} at ${branch.name} is back to the one price and sold like everywhere else.`
-                                      : `${productName} at ${branch.name} is back to the one price. It is sold out on the menu, so it is not sold at any branch until it is turned back on there.`,
-                                  ).then((ok) => {
-                                    if (ok) setDraft({ price: "", isAvailable: true });
-                                  })
-                                }
-                              >
-                                Use one price here
-                              </Button>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <p className="text-sm text-muted">
-                            {existing && overrideDiffers(existing)
-                              ? `${existing.price != null ? `Price here ${money(existing.price, item.currency ?? currency)}` : "One price"} · ${existing.isAvailable ? "Sold here" : "Not sold here"}`
-                              : "Same one price here."}
-                          </p>
-                        )}
-                        {hasSizes && sizes.length > 0 ? (
-                          <div className="mt-3">
-                            <BranchSizePriceRows
-                              productName={productName}
-                              sizes={sizes}
-                              branches={[branch]}
-                              currency={item.currency ?? currency}
-                              canManage={canManage}
-                              ready={overridesReady && !busy}
-                              act={(fn, ok) => act(fn, ok)}
-                            />
-                          </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </details>
+                <p className="mb-2 mt-1 text-sm text-muted">
+                  Sold-here and different branch prices{hasSizes ? " (including each size's price)" : ""} are
+                  managed in Branch prices — one row per food at each branch, so price and
+                  sold-here are changed together.
+                </p>
+                <Link
+                  to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`}
+                  className="font-semibold text-brand underline"
+                >
+                  Managed in Menu → Branch prices
+                </Link>
+              </div>
             ) : null}
           </section>
         );
       })}
-      {zeroDialog}
     </div>
   );
 }

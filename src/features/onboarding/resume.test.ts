@@ -50,28 +50,28 @@ describe("firstIncompleteBranchStep (onboarding resume)", () => {
     expect(firstIncompleteBranchStep(branch(), hours, delivery())).toBeNull();
   });
 
-  it("channels never saved resumes at step 7, not the first-item step", () => {
+  it("channels never saved resumes at step 6, not the first-item step", () => {
     expect(
       firstIncompleteBranchStep(branch({ takeawayEnabled: false }), hours, delivery()),
-    ).toBe(7);
+    ).toBe(6);
   });
 
-  it("hours never saved resumes at step 6", () => {
-    expect(firstIncompleteBranchStep(branch(), noHours, delivery())).toBe(6);
-    expect(firstIncompleteBranchStep(branch(), [], delivery())).toBe(6);
+  it("hours never saved resumes at step 5", () => {
+    expect(firstIncompleteBranchStep(branch(), noHours, delivery())).toBe(5);
+    expect(firstIncompleteBranchStep(branch(), [], delivery())).toBe(5);
   });
 
-  it("missing pin or address resumes at step 5 before hours/channels", () => {
-    expect(firstIncompleteBranchStep(branch({ latitude: null }), noHours, delivery())).toBe(5);
+  it("missing pin or address resumes at step 4 before hours/channels", () => {
+    expect(firstIncompleteBranchStep(branch({ latitude: null }), noHours, delivery())).toBe(4);
     expect(
       firstIncompleteBranchStep(branch({ address: { city: "Lahore" } }), hours, delivery()),
-    ).toBe(5);
+    ).toBe(4);
   });
 
-  it("delivery on without a distance resumes at step 7; polygon area satisfies it", () => {
+  it("delivery on without a distance resumes at step 6; polygon area satisfies it", () => {
     expect(
       firstIncompleteBranchStep(branch(), hours, delivery({ enabled: true })),
-    ).toBe(7);
+    ).toBe(6);
     expect(
       firstIncompleteBranchStep(
         branch(),
@@ -88,11 +88,11 @@ describe("firstIncompleteBranchStep (onboarding resume)", () => {
     ).toBeNull();
   });
 
-  it("unknown delivery settings (null) resume at step 7, never silently past it", () => {
-    expect(firstIncompleteBranchStep(branch(), hours, null)).toBe(7);
+  it("unknown delivery settings (null) resume at step 6, never silently past it", () => {
+    expect(firstIncompleteBranchStep(branch(), hours, null)).toBe(6);
   });
 
-  it("unknown hours (null) does not block on step 6 — caller waits for the answer", () => {
+  it("unknown hours (null) does not block on step 5 — caller waits for the answer", () => {
     expect(firstIncompleteBranchStep(branch(), null, delivery())).toBeNull();
   });
 });
@@ -123,8 +123,8 @@ describe("deriveResumeStep (one derivation for wizard + dashboard, UX-003/004)",
 
   it("stopping at each step resumes at that step", () => {
     expect(deriveResumeStep(readyFacts({ hasBusiness: false }))).toEqual({ kind: "step", step: 1 });
-    expect(deriveResumeStep(readyFacts({ store: null }))).toEqual({ kind: "step", step: 2 });
-    // Contacts before plan: leaving after step 2 never skips step 3,
+    expect(deriveResumeStep(readyFacts({ store: null }))).toEqual({ kind: "step", step: 1 });
+    // Contacts before plan: leaving after step 1 never skips step 2,
     // even when no plan is chosen yet.
     expect(
       deriveResumeStep(
@@ -133,22 +133,22 @@ describe("deriveResumeStep (one derivation for wizard + dashboard, UX-003/004)",
           entitled: false,
         }),
       ),
-    ).toEqual({ kind: "step", step: 3 });
-    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 4 });
-    expect(deriveResumeStep(readyFacts({ branches: [] }))).toEqual({ kind: "step", step: 5 });
-    expect(deriveResumeStep(readyFacts({ weekly: noHours }))).toEqual({ kind: "step", step: 6 });
+    ).toEqual({ kind: "step", step: 2 });
+    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 3 });
+    expect(deriveResumeStep(readyFacts({ branches: [] }))).toEqual({ kind: "step", step: 4 });
+    expect(deriveResumeStep(readyFacts({ weekly: noHours }))).toEqual({ kind: "step", step: 5 });
     expect(
       deriveResumeStep(readyFacts({ branches: [branch({ takeawayEnabled: false })] })),
-    ).toEqual({ kind: "step", step: 7 });
+    ).toEqual({ kind: "step", step: 6 });
     expect(deriveResumeStep(readyFacts({ menu: { itemCount: 0, isPublished: false } }))).toEqual({
       kind: "step",
-      step: 8,
+      step: 7,
     });
-    expect(deriveResumeStep(readyFacts({ menu: null }))).toEqual({ kind: "step", step: 8 });
+    expect(deriveResumeStep(readyFacts({ menu: null }))).toEqual({ kind: "step", step: 7 });
     // Food on the menu but not live, or shop not open yet: finish step.
     expect(deriveResumeStep(readyFacts({ menu: { itemCount: 1, isPublished: false } }))).toEqual({
       kind: "step",
-      step: 9,
+      step: 8,
     });
     expect(
       deriveResumeStep(
@@ -156,11 +156,11 @@ describe("deriveResumeStep (one derivation for wizard + dashboard, UX-003/004)",
           store: { phone: "0300 1234567", whatsAppNumber: null, status: "Draft", isPublic: true },
         }),
       ),
-    ).toEqual({ kind: "step", step: 9 });
+    ).toEqual({ kind: "step", step: 8 });
   });
 
   it("an ended plan is never ready, even with an open shop and live menu", () => {
-    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 4 });
+    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 3 });
   });
 
   it("unknown reads wait instead of guessing a step", () => {
@@ -178,24 +178,24 @@ describe("deriveResumeStep (one derivation for wizard + dashboard, UX-003/004)",
     // And when the main branch is the incomplete one, it decides.
     expect(
       deriveResumeStep(readyFacts({ branches: [branch({ id: "b2", isMain: false }), branch({ latitude: null })] })),
-    ).toEqual({ kind: "step", step: 5 });
+    ).toEqual({ kind: "step", step: 4 });
   });
 
-  it("PlanStep Continue with delivery known does not loop to step 7 (UX-038)", () => {
+  it("PlanStep Continue with delivery known does not loop to step 6 (UX-038)", () => {
     const facts = readyFacts({
       delivery: delivery({ enabled: true, deliveryRadiusKm: 5 }),
       menu: { itemCount: 0, isPublished: false },
     });
-    expect(deriveResumeStep(facts)).toEqual({ kind: "step", step: 8 });
+    expect(deriveResumeStep(facts)).toEqual({ kind: "step", step: 7 });
   });
 });
 
-describe("finishLegs (truthful Step 9, UX-002/008)", () => {
-  it("empty menu: menu leg fails with the step-8 action, open leg not ready", () => {
+describe("finishLegs (truthful Step 8, UX-002/008)", () => {
+  it("empty menu: menu leg fails with the step-7 action, open leg not ready", () => {
     const legs = finishLegs(readyFacts({ menu: { itemCount: 0, isPublished: false } }));
     const menu = legs.find((l) => l.id === "menu")!;
     expect(menu.ok).toBe(false);
-    expect(menu.fixStep).toBe(8);
+    expect(menu.fixStep).toBe(7);
     expect(menu.actionLabel).toBe("Add your first food");
     expect(legs.every((l) => l.ok)).toBe(false);
   });
@@ -227,8 +227,8 @@ describe("finishLegs (truthful Step 9, UX-002/008)", () => {
         store: { phone: null, whatsAppNumber: null, status: "Active", isPublic: true },
       }),
     );
-    expect(legs.find((l) => l.id === "plan")).toMatchObject({ ok: false, fixStep: 4 });
-    expect(legs.find((l) => l.id === "contacts")).toMatchObject({ ok: false, fixStep: 3 });
+    expect(legs.find((l) => l.id === "plan")).toMatchObject({ ok: false, fixStep: 3 });
+    expect(legs.find((l) => l.id === "contacts")).toMatchObject({ ok: false, fixStep: 2 });
   });
 });
 
@@ -275,13 +275,13 @@ describe("readinessResumeStep (OB-03 backend-derived resume)", () => {
   });
 
   it("maps nextStep to the wizard step", () => {
-    expect(readinessResumeStep(readiness(), "t1")).toEqual({ kind: "step", step: 2 });
+    expect(readinessResumeStep(readiness(), "t1")).toEqual({ kind: "step", step: 1 });
     expect(readinessResumeStep(readiness({ nextStep: "plan.entitled" }), "t1"))
-      .toEqual({ kind: "step", step: 4 });
+      .toEqual({ kind: "step", step: 3 });
     expect(readinessResumeStep(readiness({ nextStep: "branch.hours" }), "t1"))
-      .toEqual({ kind: "step", step: 6 });
+      .toEqual({ kind: "step", step: 5 });
     expect(readinessResumeStep(readiness({ nextStep: "menu.published" }), "t1"))
-      .toEqual({ kind: "step", step: 9 });
+      .toEqual({ kind: "step", step: 8 });
   });
 
   it("setup complete with no next step is ready", () => {
@@ -347,13 +347,13 @@ describe("setupProgress (MVP-03: completed legs, not step number)", () => {
     expect(p.doneCount).toBe(4);
     expect(p.totalCount).toBe(5);
     expect(p.percent).toBe(80);
-    expect([...p.doneSteps].sort()).toEqual([1, 2, 3, 4]);
+    expect([...p.doneSteps].sort()).toEqual([1, 2, 3]);
   });
 
   it("falls back to saved-record facts without readiness", () => {
     const p = setupProgress(null, "t1", facts());
-    expect([...p.doneSteps].sort()).toEqual([1, 2, 3, 4]);
-    expect(p.percent).toBe(44);
+    expect([...p.doneSteps].sort()).toEqual([1, 2, 3]);
+    expect(p.percent).toBe(38);
   });
 
   it("foreign-tenant readiness never drives progress", () => {
@@ -366,7 +366,7 @@ describe("setupProgress (MVP-03: completed legs, not step number)", () => {
   });
 });
 
-describe("isSuspended (MVP-02 Step 9 exit)", () => {
+describe("isSuspended (MVP-02 Step 8 exit)", () => {
   it("recognizes suspended store/branch in both enum forms", () => {
     expect(isSuspended(2)).toBe(true);
     expect(isSuspended("Suspended")).toBe(true);

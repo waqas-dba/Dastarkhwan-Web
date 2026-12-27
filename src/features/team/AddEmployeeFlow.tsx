@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Copy, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { ErrorState, Field, problemMessage } from "@/components/shared";
+import { ErrorState, Field, JourneyBar, problemMessage } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -222,26 +222,7 @@ export function AddEmployeeDialog({
           </div>
       )}
       >
-      <ol className="mb-4 flex flex-wrap gap-1" aria-label="Add employee steps">
-        {STEPS.map((label, i) => (
-          <li
-            key={label}
-            aria-current={i === step ? "step" : undefined}
-            className={`flex items-center gap-1 rounded-control px-2.5 py-1 text-xs font-semibold ${
-              i === step
-                ? "bg-brand text-on-brand"
-                : i < step
-                  ? "bg-success/10 text-success"
-                  : "bg-line/60 text-muted"
-            }`}
-          >
-            <span aria-hidden>{i + 1}</span> {label}
-          </li>
-        ))}
-      </ol>
-      <p className="mb-3 text-sm text-muted">
-        Step {step + 1} of {STEPS.length}: {STEPS[step]}
-      </p>
+      <JourneyBar label="Add employee steps" steps={STEPS} current={step} />
       {err ? (
         <div className="mb-3">
           <ErrorState message={err} />
@@ -277,6 +258,19 @@ export function AddEmployeeDialog({
               ))}
             </ul>
           )}
+          {branch && usage.isSuccess && !usageBlocked ? (
+            <p className="mb-3 text-sm text-muted" role="status">
+              {usageState === "unlimited"
+                ? `No employee limit on your plan for ${branch.name}.`
+                : `${usage.data.used} of ${usage.data.limit} employee places used at ${branch.name} — ${usage.data.remaining ?? Math.max(0, (usage.data.limit ?? 0) - usage.data.used)} still free.`}
+            </p>
+          ) : null}
+          {branch && usage.isError ? (
+            <p className="mb-3 text-sm text-muted" role="status">
+              The employee limit could not load. You can still try — if the limit is reached,
+              we will tell you before anyone is added.
+            </p>
+          ) : null}
           {usageBlocked && branch ? (
             <div
               className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm"

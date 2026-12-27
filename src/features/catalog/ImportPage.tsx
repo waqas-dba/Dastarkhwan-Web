@@ -13,6 +13,19 @@ import { ExportMenuButton } from "./catalogUi";
 import { isArchivedMenu, normalizeResolution } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
+  FORM_DRAFT_TTL,
+  clearFormDraft,
+  formDraftKey,
+  loadFormDraft,
+  saveFormDraft,
+} from "@/features/onboarding/formDraft";
+import {
+  EMPTY_IMPORT_DRAFT,
+  sanitizeImportDraft,
+  type ImportDraft,
+  type ImportRowDraft,
+} from "./importDraft";
+import {
   applyReviewOrder,
   bulkResolutionTargets,
   guessImportMapping,
@@ -54,8 +67,6 @@ const FIELDS: { key: ImportFieldKey; label: string }[] = [
   { key: "prepNotes", label: "Kitchen note" },
 ];
 
-const SESSION_KEY = "catalog-import-session";
-const RESULT_KEY = "catalog-import-result";
 const REVIEW_PAGE_SIZE = 100;
 const MAX_IMPORT_SHEETS = 10;
 const MAX_IMPORT_COLUMNS = 100;
@@ -87,21 +98,53 @@ export default function ImportPage() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
-  const [targetMenuId, setTargetMenuId] = useState<string>(searchParams.get("menuId") ?? "");
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [sourceRows, setSourceRows] = useState<ImportSourceRow[]>([]);
-  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  // D4g: per-account + business device draft with expiry
+  // (importDraft.ts). The old unkeyed sessionStorage keys could
+  // leak a list to another account on a shared device — they are
+  // removed unread, never resumed.
+  const draftKeyRef = useRef(formDraftKey("catalog-import"));
+  const restoredRef = useRef<ImportDraft | null | undefined>(undefined);
+  if (restoredRef.current === undefined) {
+    try {
+      const legacy = Object.keys(sessionStorage).filter((k) =>
+        k.startsWith("catalog-import-"),
+      );
+      legacy.forEach((k) => sessionStorage.removeItem(k));
+    } catch { /* storage may be unavailable */ }
+    restoredRef.current =
+      loadFormDraft(draftKeyRef.current, FORM_DRAFT_TTL.catalogImport, sanitizeImportDraft)
+        ?.data ?? null;
+  }
+  const restored = restoredRef.current;
+  const draftRef = useRef<ImportDraft>(restored ?? { ...EMPTY_IMPORT_DRAFT });
+  const persistDraft = (patch: Partial<ImportDraft>) => {
+    draftRef.current = { ...draftRef.current, ...patch };
+    if (sanitizeImportDraft(draftRef.current) === null)
+      clearFormDraft(draftKeyRef.current);
+    else saveFormDraft(draftKeyRef.current, draftRef.current);
+  };
+  const [restoredBanner, setRestoredBanner] = useState(
+    !!restored && (!!restored.preSend || !!restored.sessionId || Object.keys(restored.rowDrafts).length > 0),
+  );
+  const [targetMenuId, setTargetMenuId] = useState<string>(
+    searchParams.get("menuId") ?? restored?.preSend?.targetMenuId ?? "",
+  );
+  const [headers, setHeaders] = useState<string[]>(restored?.preSend?.headers ?? []);
+  const [sourceRows, setSourceRows] = useState<ImportSourceRow[]>(restored?.preSend?.sourceRows ?? []);
+  const [sheetNames, setSheetNames] = useState<string[]>(restored?.preSend?.sheetNames ?? []);
   // MVP-11: sheets chosen (in order) by the owner; default = file order.
-  const [chosenSheets, setChosenSheets] = useState<string[]>([]);
-  const [fileName, setFileName] = useState("");
-  const [mapping, setMapping] = useState<ImportMapping>({
-    productName: "",
-    price: "",
-    sectionName: "",
-    description: "",
-    imageUrl: "",
-    prepNotes: "",
-  });
+  const [chosenSheets, setChosenSheets] = useState<string[]>(restored?.preSend?.chosenSheets ?? []);
+  const [fileName, setFileName] = useState(restored?.preSend?.fileName ?? "");
+  const [mapping, setMapping] = useState<ImportMapping>(
+    restored?.preSend?.mapping ?? {
+      productName: "",
+      price: "",
+      sectionName: "",
+      description: "",
+      imageUrl: "",
+      prepNotes: "",
+    },
+  );
   const [session, setSession] = useState<ImportSessionDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -112,33 +155,24 @@ export default function ImportPage() {
   const busyRef = useRef(false);
   const [imported, setImported] = useState(false);
   // Import outcome stays on the page (not a passing note) until the
-  // owner hides it or starts another import. It is kept in
-  // sessionStorage like the staged list, so navigating away or
-  // refreshing does not lose it.
+  // owner hides it or starts another import. It is kept in the
+  // per-account device draft, so navigating away does not lose it.
   const [importResult, setImportResultState] = useState<{
     result: ImportConfirmResult;
     publicationNote: string;
-  } | null>(() => {
-    try {
-      const saved = sessionStorage.getItem(RESULT_KEY);
-      return saved ? (JSON.parse(saved) as { result: ImportConfirmResult; publicationNote: string }) : null;
-    } catch {
-      return null;
-    }
-  });
+  } | null>(restored?.result ?? null);
   const setImportResult = (value: { result: ImportConfirmResult; publicationNote: string } | null) => {
     setImportResultState(value);
-    try {
-      if (value) sessionStorage.setItem(RESULT_KEY, JSON.stringify(value));
-      else sessionStorage.removeItem(RESULT_KEY);
-    } catch { /* storage is a convenience; the card still shows */ }
+    persistDraft({ result: value });
   };
   const clearImportOutcome = () => {
     setImportResult(null);
     setImported(false);
   };
   const [exportMenuId, setExportMenuId] = useState<string>("");
-  const [rowDrafts, setRowDrafts] = useState<Record<string, { productName?: string; price?: string; sectionName?: string; description?: string; imageUrl?: string; prepNotes?: string }>>({});
+  const [rowDrafts, setRowDrafts] = useState<Record<string, ImportRowDraft>>(
+    restored?.rowDrafts ?? {},
+  );
   // Existing groups on the main menu, for pick-from-existing in review.
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
   const defaultMenuDetail = useQuery({
@@ -154,30 +188,55 @@ export default function ImportPage() {
   const [deletedRow, setDeletedRow] = useState<{ row: ImportSessionDetail["rows"][number]; index: number } | null>(null);
   const resumeTried = useRef(false);
 
-  // A staged list survives a refresh: pick it back up where it was left.
+  // A staged list survives leaving: pick it back up where it was
+  // left, with its review order and unsaved row edits.
   useEffect(() => {
     if (resumeTried.current) return;
     resumeTried.current = true;
-    const saved = sessionStorage.getItem(SESSION_KEY);
+    const saved = restoredRef.current?.sessionId;
     if (!saved) return;
     catalogApi
       .getImportSession(saved)
       .then((s) => {
         const status = s.session.status;
         if (status === 0 || (typeof status === "string" && status.toLowerCase() === "staged")) {
-          try {
-            const savedOrder = JSON.parse(sessionStorage.getItem(`${SESSION_KEY}-order-${s.session.id}`) ?? "[]") as string[];
-            if (Array.isArray(savedOrder) && savedOrder.length > 0)
-              s = { ...s, rows: applyReviewOrder(s.rows, savedOrder) };
-          } catch { /* saved order is a convenience only */ }
+          const savedOrder = draftRef.current.order;
+          if (savedOrder.length > 0)
+            s = { ...s, rows: applyReviewOrder(s.rows, savedOrder) };
           setSession(s);
           setMsg("Your earlier list is still here to check. Nothing is on your menu yet.");
         } else {
-          sessionStorage.removeItem(SESSION_KEY);
+          persistDraft({ sessionId: null, order: [], rowDrafts: {} });
+          setRowDrafts({});
         }
       })
-      .catch(() => sessionStorage.removeItem(SESSION_KEY));
+      .catch(() => {
+        persistDraft({ sessionId: null, order: [], rowDrafts: {} });
+        setRowDrafts({});
+      });
   }, []);
+
+  // D4g: keep pre-send parsed rows + mapping on this device until
+  // they are sent for checking (then the staged session is the
+  // truth) — the original file itself is never stored.
+  useEffect(() => {
+    if (session) {
+      if (draftRef.current.preSend) persistDraft({ preSend: null });
+      return;
+    }
+    if (headers.length === 0 || sourceRows.length === 0) {
+      if (draftRef.current.preSend) persistDraft({ preSend: null });
+      return;
+    }
+    persistDraft({
+      preSend: { headers, sourceRows, sheetNames, chosenSheets, fileName, mapping, targetMenuId },
+    });
+  }, [session, headers, sourceRows, sheetNames, chosenSheets, fileName, mapping, targetMenuId]);
+
+  // D4g: unsaved row edits survive leaving, per account.
+  useEffect(() => {
+    persistDraft({ rowDrafts });
+  }, [rowDrafts]);
 
   // ?menuId= must name a real, open, non-main menu; anything else falls
   // back to the main menu instead of failing at confirm time (FE-10).
@@ -192,8 +251,26 @@ export default function ImportPage() {
 
   const rememberSession = (s: ImportSessionDetail | null) => {
     setSession(s);
-    if (s) sessionStorage.setItem(SESSION_KEY, s.session.id);
-    else sessionStorage.removeItem(SESSION_KEY);
+    if (s) persistDraft({ sessionId: s.session.id, preSend: null });
+    else {
+      persistDraft({ sessionId: null, order: [], rowDrafts: {}, preSend: null });
+      setRowDrafts({});
+    }
+  };
+
+  const discardKeptImport = () => {
+    draftRef.current = { ...EMPTY_IMPORT_DRAFT };
+    clearFormDraft(draftKeyRef.current);
+    setRestoredBanner(false);
+    setSession(null);
+    setRowDrafts({});
+    setHeaders([]);
+    setSourceRows([]);
+    setSheetNames([]);
+    setChosenSheets([]);
+    setFileName("");
+    setImportResultState(null);
+    setMsg("The kept list on this device was thrown away. Nothing was added to your menu.");
   };
 
   const onFile = async (file: File) => {
@@ -201,6 +278,11 @@ export default function ImportPage() {
     setErr(null);
     clearImportOutcome();
     rememberSession(null);
+    setRestoredBanner(false);
+    setHeaders([]);
+    setSourceRows([]);
+    setSheetNames([]);
+    setChosenSheets([]);
     setFileName(file.name);
     if (file.size > MAX_IMPORT_FILE_BYTES) {
       setErr("That file is too big to read here. Please use a file smaller than 10 MB.");
@@ -378,9 +460,7 @@ export default function ImportPage() {
 
   const persistOrder = (rows: ImportSessionDetail["rows"]) => {
     if (!session) return;
-    try {
-      sessionStorage.setItem(`${SESSION_KEY}-order-${session.session.id}`, JSON.stringify(rows.map((r) => r.id)));
-    } catch { /* convenience only */ }
+    persistDraft({ order: rows.map((r) => r.id) });
   };
 
   const moveRow = (rowId: string, dir: -1 | 1) => {
@@ -554,6 +634,19 @@ export default function ImportPage() {
         current={session ? 2 : headers.length > 0 ? 1 : 0}
         done={!!importResult && !session}
       />
+      {restoredBanner ? (
+        <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
+          <p className="font-medium">
+            Welcome back — we kept your import list on this device for this account, including
+            row changes you had not saved yet. Nothing is on your menu yet, and your menu may
+            have changed since, so please check the list before adding it. Your original file
+            was never stored or uploaded.
+          </p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={discardKeptImport}>
+            Discard kept list
+          </Button>
+        </div>
+      ) : null}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -795,6 +888,21 @@ export default function ImportPage() {
                     ? ` This preview shows only the first 20 — all ${mapped.rows.length} are sent, and you check every row on the next screen before anything is added to your menu.`
                     : " You check every row on the next screen before anything is added to your menu."}
                 </p>
+              <ul className="max-h-64 space-y-2 overflow-y-auto lg:hidden">
+                {mapped.rows.slice(0, 20).map((r, i) => (
+                  <li key={i} className="rounded-card border border-line bg-surface p-3">
+                    <p className="font-semibold">{r.productName ?? <span className="text-warning">No name</span>}</p>
+                    <p className="text-sm text-muted">
+                      {r.sectionName ?? "No group"} · {r.price != null ? money(r.price) : "No price"}
+                      {r.priceIsFormula ? " (from a formula — please check)" : ""}
+                      {r.variantCandidates.length > 0
+                        ? ` · Sizes: ${r.variantCandidates.map((v) => `${v.columnName} ${v.price != null ? money(v.price) : ""}`).join(", ")}`
+                        : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden lg:block">
               <TableShell caption="First rows in your file" maxHeightClassName="max-h-64 overflow-y-auto">
                   <thead>
                     <tr>
@@ -822,6 +930,7 @@ export default function ImportPage() {
                     ))}
                   </tbody>
               </TableShell>
+              </div>
               <div className="mt-4">{targetMenuSelect}</div>
               <Button size="lg" className="mt-2" disabled={busy || planBlocked || allMappedRows.length === 0 || (mapped.rows.length > 0 && !mapping.productName) || (sheetNames.length > 1 && chosenSheets.length === 0)} onClick={() => void sendRows()}>
                 <Upload className="h-5 w-5" aria-hidden />{" "}

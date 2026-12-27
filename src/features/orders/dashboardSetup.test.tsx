@@ -252,37 +252,37 @@ describe("dashboard Continue setup (UX-003)", () => {
     expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 
-  it("stopped before contacts: card names step 3", async () => {
+  it("stopped before contacts: card names step 2 of 8", async () => {
     state.store = readyStore({ phone: null, status: 0 });
     renderDashboard();
-    expect(await screen.findByText(/Step 3 of 9 — Contact numbers\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 2 of 8 — Contact numbers\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Continue setup" })).toBeInTheDocument();
   });
 
-  it("stopped before plan: card names step 4", async () => {
+  it("stopped before plan: card names step 3 of 8", async () => {
     state.subscription = null;
     renderDashboard();
-    expect(await screen.findByText(/Step 4 of 9 — Choose your plan\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 3 of 8 — Choose your plan\./)).toBeInTheDocument();
   });
 
-  it("stopped before first food: card names step 8", async () => {
+  it("stopped before first food: card names step 7 of 8", async () => {
     state.menu = { id: "menu1", name: "Main", isPublished: false, status: 1 };
     state.menuItems = [];
     renderDashboard();
-    expect(await screen.findByText(/Step 8 of 9 — Your first food\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 7 of 8 — Your first food\./)).toBeInTheDocument();
   });
 
-  it("everything done but shop not open: card names step 9", async () => {
+  it("everything done but shop not open: card names step 8 of 8", async () => {
     state.store = readyStore({ status: 0 });
     state.branches = [completeBranch({ status: 0 })];
     renderDashboard();
-    expect(await screen.findByText(/Step 9 of 9 — Open your shop\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 8 of 8 — Open your shop\./)).toBeInTheDocument();
   });
 
-  it("no store yet: card names step 2", async () => {
+  it("no store yet: card names step 1 of 8", async () => {
     state.store = null;
     renderDashboard();
-    expect(await screen.findByText(/Step 2 of 9 — Your restaurant\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 1 of 8 — Your shop\./)).toBeInTheDocument();
   });
 
   it("staff member is never sent into owner setup", async () => {
@@ -325,7 +325,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     };
     renderDashboard();
     expect(
-      await screen.findByText(/Step 8 of 9 — Your first food\./),
+      await screen.findByText(/Step 7 of 8 — Your first food\./),
     ).toBeInTheDocument();
     expect(screen.getByText(/Next task: Add a food customers can order\./)).toBeInTheDocument();
   });

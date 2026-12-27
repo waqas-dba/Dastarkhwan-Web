@@ -19,6 +19,13 @@ const state = vi.hoisted(() => ({
   setBranchOverride: vi.fn(),
   bulkAvailability: vi.fn(),
   publishCheck: vi.fn(),
+  listModifierGroups: vi.fn(),
+  createProduct: vi.fn(),
+  updateProduct: vi.fn(),
+  getProductDetail: vi.fn(),
+  createModifierGroupStore: vi.fn(),
+  setProductModifierGroups: vi.fn(),
+  addItem: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -39,6 +46,13 @@ vi.mock("./api", async (importOriginal) => {
       setBranchOverride: state.setBranchOverride,
       bulkAvailability: state.bulkAvailability,
       publishCheck: state.publishCheck,
+      listModifierGroups: state.listModifierGroups,
+      createProduct: state.createProduct,
+      updateProduct: state.updateProduct,
+      getProductDetail: state.getProductDetail,
+      createModifierGroupStore: state.createModifierGroupStore,
+      setProductModifierGroups: state.setProductModifierGroups,
+      addItem: state.addItem,
     },
   };
 });
@@ -128,6 +142,7 @@ beforeEach(() => {
   state.clearBranchOverride.mockResolvedValue({});
   state.setBranchOverride.mockResolvedValue({});
   state.bulkAvailability.mockResolvedValue({ changed: 2 });
+  state.listModifierGroups.mockResolvedValue([]);
   state.publishCheck.mockResolvedValue({
     problems: [],
     warnings: [],
@@ -203,6 +218,35 @@ describe("sold-out switch + publish bar", () => {
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1", "stamp"));
   });
 
+  it("publish dialog shows change-summary, draft age and bounded total (D5d)", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true, true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true, true));
+    state.getMenu.mockResolvedValue(detail(true, true));
+    state.publishCheck.mockResolvedValue({
+      problems: [],
+      warnings: [],
+      sectionCount: 1,
+      itemCount: 2,
+      dealCount: 0,
+      hasUnpublishedChanges: true,
+      isPublished: true,
+      changes: [
+        { kind: "Added", name: "Chicken Karahi", sectionName: "Mains", newPrice: 1450, currency: "PKR" },
+        { kind: "Changed", name: "Burger", oldPrice: 450, newPrice: 500, currency: "PKR" },
+      ],
+      totalChangeCount: 5,
+      draftChangedAtUtc: new Date(Date.now() - 3 * 24 * 3600_000).toISOString(),
+    });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Put changes live" }));
+    const dialog = await screen.findByRole("dialog", { name: "Put this menu live?" });
+    expect(await within(dialog).findByText(/5 changes will go live/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/New: Chicken Karahi in Mains/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Changed: Burger/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/and 3 more changes/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/first changed 3 days ago/)).toBeInTheDocument();
+  });
+
   it("category collapses and expands", async () => {
     state.listAllMenus.mockResolvedValue([menu(false)]);
     state.getDefaultMenu.mockResolvedValue(menu(false));
@@ -216,30 +260,25 @@ describe("sold-out switch + publish bar", () => {
   });
 });
 
-describe("where it's sold: branch override removal", () => {
-  it("removing a branch difference calls the DELETE override endpoint with its stamp", async () => {
+describe("where it's sold: branch differences home", () => {
+  it("removing a branch difference happens in Branch prices, linked from here", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     state.getMenu.mockResolvedValue(detail(true));
     state.listBranchOverrides.mockResolvedValue([
       { id: "o1", menuItemId: "i1", branchId: "b2", price: 500, isAvailable: true, concurrencyStamp: "ostamp" },
     ]);
-    const onChanged = vi.fn(async () => undefined);
     renderPage(
-      <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={onChanged} />,
+      <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={vi.fn(async () => undefined)} />,
     );
-    const remove = await screen.findByRole("button", {
-      name: "Use the one price for Burger at Second branch",
-    });
-    fireEvent.click(remove);
-    await waitFor(() =>
-      expect(state.clearBranchOverride).toHaveBeenCalledWith("m1", "i1", "b2", "ostamp"),
-    );
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    const home = await screen.findByRole("link", { name: /Managed in Menu → Branch prices/ });
+    expect(home.getAttribute("href")).toContain("q=Burger");
+    expect(screen.queryByRole("button", { name: /Use the one price for Burger/ })).not.toBeInTheDocument();
+    expect(state.clearBranchOverride).not.toHaveBeenCalled();
   });
 });
 
-describe("one price + branch expander (owner directive)", () => {
-  it("branch prices sit behind a collapsed expander; different menu price can be cleared to one price", async () => {
+describe("one price + branch prices home (Phase 4 D5a)", () => {
+  it("branch differences link to the one Branch prices home; different menu price can be cleared to one price", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     state.getMenu.mockResolvedValue(detail(true)); // item price 450 on this menu
     state.listBranchOverrides.mockResolvedValue([
@@ -249,11 +288,13 @@ describe("one price + branch expander (owner directive)", () => {
     const { container } = renderPage(
       <WhereSold productId="p1" productName="Burger" currency="PKR" foodPrice={400} canManage onChanged={onChanged} />,
     );
-    const summary = await screen.findByText("Different price at a branch");
-    const details = summary.closest("details");
-    expect(details).toBeTruthy();
-    expect(details?.open).toBe(false);
+    expect(await screen.findByText("Different price at a branch")).toBeInTheDocument();
     expect(screen.getByText(/1 branch different/)).toBeInTheDocument();
+    const home = screen.getByRole("link", { name: /Managed in Menu → Branch prices/ });
+    expect(home.getAttribute("href")).toContain("/app/menu/branch-prices?menuId=m1");
+    expect(home.getAttribute("href")).toContain("q=Burger");
+    // No second branch-price editor here.
+    expect(screen.queryByLabelText(/Price for Burger at/)).not.toBeInTheDocument();
     // Plain warning + one-price button for the old different menu price.
     expect(screen.getByText(/This menu had a different price/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use one price everywhere" }));
@@ -280,7 +321,7 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     expect(screen.queryByText(/not on any menu yet/)).not.toBeInTheDocument();
   });
 
-  it("lists only branches the menu serves and disables branch price for sized foods", async () => {
+  it("sized food branch prices are managed in Branch prices, not edited here", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     const d = detail(true);
     d.branchIds = ["b1", "b2"];
@@ -291,13 +332,12 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     renderPage(
       <WhereSold productId="p1" productName="Burger" currency="PKR" hasSizes canManage onChanged={vi.fn(async () => undefined)} />,
     );
-    const price = await screen.findByLabelText("Price for Burger at Second branch");
-    expect(price).toBeDisabled();
-    expect(screen.getByText(/customer pays the size price/)).toBeInTheDocument();
-    expect(screen.getByText(/Branches this menu does not show at are not listed/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Managed in Menu → Branch prices/ })).toBeInTheDocument();
+    expect(screen.getByText(/including each size's price/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Price for Burger at/)).not.toBeInTheDocument();
   });
 
-  it("removal copy does not claim selling when the shared item is sold out", async () => {
+  it("sold-out food still links to Branch prices with the different count", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     const d = detail(true);
     d.items[0]!.isAvailable = false;
@@ -305,16 +345,11 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     state.listBranchOverrides.mockResolvedValue([
       { id: "o1", menuItemId: "i1", branchId: "b2", price: 500, isAvailable: true, concurrencyStamp: "ostamp" },
     ]);
-    const onChanged = vi.fn(async (_msg: string) => undefined);
     renderPage(
-      <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={onChanged} />,
+      <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={vi.fn(async () => undefined)} />,
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Use the one price for Burger at Second branch" }),
-    );
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(onChanged.mock.calls[0]?.[0]).toMatch(/sold out on the menu, so it is not sold at any branch/);
-    expect(onChanged.mock.calls[0]?.[0]).not.toMatch(/sold like everywhere else/);
+    expect(await screen.findByText(/1 branch different/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Managed in Menu → Branch prices/ })).toBeInTheDocument();
   });
 });
 
@@ -442,5 +477,89 @@ describe("publish check dialog (2026-12-16)", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sold out" })).toBeInTheDocument();
     expect(screen.getByLabelText("Sort foods")).toBeInTheDocument();
+  });
+});
+
+describe("add-food panel extra choices (P1 attach retry / typed extras)", () => {
+  const drinkGroup = {
+    id: "g1", productId: null, name: "Drink choice", isRequired: true,
+    minSelections: 1, maxSelections: 1, displayOrder: 0, isActive: true,
+    concurrencyStamp: "stamp",
+    modifiers: [{ id: "m1", groupId: "g1", name: "Coke", priceDelta: 100, displayOrder: 0, isActive: true }],
+    assignedProducts: [],
+  };
+
+  async function openPanelWithExtras() {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Karahi" });
+    state.updateProduct.mockResolvedValue({ id: "p9", name: "Chicken Karahi" });
+    state.getProductDetail.mockResolvedValue({
+      product: { id: "p9", name: "Karahi", basePrice: 1650, isActive: true, isDeal: false },
+      variants: [], modifierGroups: [],
+    });
+    state.createModifierGroupStore.mockResolvedValue(drinkGroup);
+    state.addItem.mockResolvedValue({ id: "i9" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    fireEvent.change(await screen.findByLabelText("Food name"), { target: { value: "Karahi" } });
+    fireEvent.change(screen.getByLabelText(/Price \(Rs\)/), { target: { value: "1650" } });
+    fireEvent.click(
+      [...document.querySelectorAll("summary")].find((el) =>
+        el.textContent?.includes("can be made now"),
+      )!,
+    );
+    fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Drink choice" } });
+    fireEvent.change(screen.getByLabelText("Choice 1 name"), { target: { value: "Coke" } });
+    fireEvent.change(screen.getByLabelText(/Extra price for choice 1/), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
+    expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
+  }
+
+  it("attach failure: edits typed since are pushed before the attach retry", async () => {
+    state.setProductModifierGroups
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({});
+    await openPanelWithExtras();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(
+      await screen.findByText(/extra choices are not on it yet/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Chicken Karahi" } });
+    fireEvent.change(screen.getByLabelText(/Price \(Rs\)/), { target: { value: "1750" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
+    expect(state.createProduct).toHaveBeenCalledTimes(1);
+    expect(state.updateProduct).toHaveBeenCalledWith(
+      "p9",
+      expect.objectContaining({ name: "Chicken Karahi", basePrice: 1750 }),
+    );
+    expect(state.updateProduct.mock.invocationCallOrder[0]).toBeLessThan(
+      state.setProductModifierGroups.mock.invocationCallOrder[1]!,
+    );
+  });
+
+  it("typed-but-unsaved extra choices block Save food", async () => {
+    state.setProductModifierGroups.mockResolvedValue({});
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Karahi" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    fireEvent.change(await screen.findByLabelText("Food name"), { target: { value: "Karahi" } });
+    fireEvent.change(screen.getByLabelText(/Price \(Rs\)/), { target: { value: "1650" } });
+    fireEvent.click(
+      [...document.querySelectorAll("summary")].find((el) =>
+        el.textContent?.includes("can be made now"),
+      )!,
+    );
+    fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Sauce" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(
+      (await screen.findAllByText(/typed extra choices below that are not saved yet/)).length,
+    ).toBeGreaterThan(0);
+    expect(state.createProduct).not.toHaveBeenCalled();
   });
 });

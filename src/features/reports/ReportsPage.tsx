@@ -311,7 +311,13 @@ export default function ReportsPage() {
             ) : null}
           </div>
           <SectionCard ariaLabel="Orders breakdown" className="mb-6">
-            <h2 className="mb-3 text-base font-semibold">Orders in this period</h2>
+            <h2 className="mb-1 text-base font-semibold">Orders in this period</h2>
+            <p className="mb-3 text-sm text-muted">
+              Every order placed in this period is counted once in each list below — including
+              cancelled and refused orders — so each list adds up to the Orders total above.
+              Sales and money collected count finished orders only, which is why they do not
+              match the order count.
+            </p>
             <div className="grid gap-4 sm:grid-cols-3">
               {(
                 [
@@ -377,7 +383,10 @@ export default function ReportsPage() {
         <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
         <p className="mb-3 text-sm text-muted">
-          Days in this table are Pakistan days, like the totals above.
+          Days in this table are Pakistan days, like the totals above. “Orders” counts every
+          order placed that day, including cancelled and refused; “Finished” and “Sales”
+          count completed orders only. “Collected” is money taken for orders placed that
+          day, whenever it was taken; “Still to collect” is what those orders still owe.
         </p>
         <SectionState query={daily} empty={false} emptyText="" />
         {!daily.isError ? (
@@ -389,7 +398,23 @@ export default function ReportsPage() {
               Showing all {dailyRows.length} day{dailyRows.length === 1 ? "" : "s"} in this
               period, newest first. Scroll inside the table for older days.
             </p>
-            <div className="mt-2">
+            {/* Tables→cards ≤1023px: no sideways scrolling on a phone. */}
+            <ul className="mt-2 space-y-2 lg:hidden">
+              {[...dailyRows].reverse().map((r) => (
+                <li key={r.date} className="rounded-card border border-line bg-surface p-3">
+                  <p className="font-semibold">{formatDate(r.date)}</p>
+                  <p className="text-sm text-muted">
+                    {r.totalOrders} orders · {r.completedOrders} finished
+                  </p>
+                  <p className="text-sm">
+                    Sales <bdi className="font-semibold">{pkr(r.salesTotal)}</bdi> · Collected{" "}
+                    <bdi className="font-semibold">{pkr(r.collectedAmount)}</bdi> · Still to
+                    collect <bdi className="font-semibold">{pkr(r.outstandingAmount)}</bdi>
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 hidden lg:block">
               <TableShell caption="Sales for each day in the chosen period" maxHeightClassName="max-h-56 overflow-y-auto">
                 <thead>
                   <tr>
@@ -422,7 +447,7 @@ export default function ReportsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard ariaLabel="Best selling items" className="mb-0">
           <h2 className="mb-1 text-base font-semibold">Best-selling food (top 10)</h2>
-          <p className="mb-3 text-sm text-muted">Finished orders only. Money is the food total before order discounts.</p>
+          <p className="mb-3 text-sm text-muted">Finished orders only. Money is the food total before order discounts, so it can be more than Sales. Each size counts as its own line; a deal counts as the deal, not its foods.</p>
           <SectionState
             query={topProducts}
             empty={(topProducts.data ?? []).length === 0}
@@ -477,7 +502,12 @@ export default function ReportsPage() {
         </SectionCard>
         {!branch ? (
           <SectionCard ariaLabel="Branches compared" className="mb-0">
-            <h2 className="mb-3 text-base font-semibold">Branches compared</h2>
+            <h2 className="mb-1 text-base font-semibold">Branches compared</h2>
+            <p className="mb-3 text-sm text-muted">
+              Orders count every order placed at the branch in this period, including
+              cancelled and refused. Sales count finished orders only; collected is money
+              taken for those orders. Branch sales add up to the Sales total above.
+            </p>
             <SectionState
               query={branchReport}
               empty={(branchReport.data ?? []).length === 0}
@@ -504,7 +534,13 @@ export default function ReportsPage() {
           </SectionCard>
         ) : null}
         <SectionCard ariaLabel="Team activity" className="mb-0">
-          <h2 className="mb-3 text-base font-semibold">Team activity</h2>
+          <h2 className="mb-1 text-base font-semibold">Team activity</h2>
+          <p className="mb-3 text-sm text-muted">
+            Who did what in this period: orders each person made or finished, and money each
+            person recorded taking or giving back. One order can appear under two people —
+            for example made by one and finished by another — so these do not add up to the
+            shop totals.
+          </p>
           <SectionState
             query={staff}
             empty={(staff.data ?? []).length === 0}

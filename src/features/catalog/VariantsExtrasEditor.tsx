@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge, Switch } from "@/components/ui/misc";
+import { Badge } from "@/components/ui/misc";
 import { ConfirmDialog, ErrorState, InlineField, problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import {
@@ -18,7 +17,6 @@ import {
 import {
   CATALOG_LIMITS,
   addonGroupUsedByNames,
-  filterAddonGroups,
   modifierGroupProblem,
   nextDisplayOrder,
   parseMoney,
@@ -27,6 +25,17 @@ import {
   sortByDisplayOrder,
 } from "./menuLogic";
 import { useZeroPriceConfirm } from "./catalogUi";
+import {
+  NewExtraChoicesForm,
+  PickRuleFields,
+  ReuseExtraChoicesPicker,
+  isUnfinishedGroup,
+  minVsActiveProblem,
+  pickRuleProblem,
+  pickRuleSummary,
+  usedInText,
+  type PickRule,
+} from "./extraChoices";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 
 /**
@@ -97,7 +106,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   return (
     <section id="sizes" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
       <h2 className="mb-1 text-base font-bold sm:text-base">Sizes</h2>
-      <p className="mb-2.5 text-sm text-muted">Customer pays the size price.</p>
+      <p className="mb-2.5 text-sm text-muted">Customer pays the size price. Sizes save with their own buttons here — saving the food above does not save a size you have only typed.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (
@@ -232,17 +241,17 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
 
 export function ModifierGroupsEditor({ productId, groups, currency, canManage, onChanged }: { productId: string; groups: ModifierGroupDto[]; currency?: string; canManage: boolean; onChanged: OnChanged }) {
   const [err, setErr] = useState<string | null>(null);
-  const [gName, setGName] = useState("");
-  const [gRequired, setGRequired] = useState(false);
-  // Must-choose starts OFF, so fewest starts at 0: defaulting it to 1 made
-  // an "optional" group behave as must-pick-1 (backend enforces min).
-  const [gMin, setGMin] = useState("0");
-  const [gMax, setGMax] = useState("1");
+  // Groups already in the shop, for the duplicate-name "use existing" offer.
+  const allGroups = useQuery({
+    queryKey: ["catalog", "modifier-groups"],
+    queryFn: catalogApi.listModifierGroups,
+    enabled: canManage,
+  });
   const [modInputs, setModInputs] = useState<Record<string, { name: string; price: string }>>({});
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [deleteGroupId, setDeleteGroupId] = useState<string | null>(null);
   const [deleteMod, setDeleteMod] = useState<{ groupId: string; modId: string; name: string } | null>(null);
-  const [groupDraft, setGroupDraft] = useState({ name: "", required: false, min: "0", max: "1" });
+  const [groupDraft, setGroupDraft] = useState<{ name: string; rule: PickRule }>({ name: "", rule: { isRequired: false, minSelections: 0, maxSelections: 1 } });
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modDraft, setModDraft] = useState({ name: "", price: "" });
   // Assignment order is this food's customer order. The DTO
@@ -296,14 +305,6 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
     }
   };
 
-  const parseCount = (text: string, label: string): number | null => {
-    if (!/^\d+$/.test(text.trim())) {
-      setErr(`${label} must be a whole number, like 1 or 2.`);
-      return null;
-    }
-    return Number(text.trim());
-  };
-
   const moveGroup = (group: ModifierGroupDto, dir: -1 | 1) => {
     // Order is per food (assignment order): moving a shared group here
     // must not reorder it on every other food that uses it.
@@ -337,7 +338,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   return (
     <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
       <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
-      <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them.</p>
+      <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them. Extra choices save with their own buttons here — saving the food above does not save choices you have only typed.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
@@ -347,9 +348,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               <span className="font-semibold">
                 {g.name}{" "}
                 <span className="text-sm font-normal text-muted">
-                  {g.isRequired || g.minSelections > 0
-                    ? `· customer must pick at least ${g.minSelections}, at most ${g.maxSelections}`
-                    : `· optional, pick up to ${g.maxSelections}`}
+                  · {pickRuleSummary(g).charAt(0).toLowerCase() + pickRuleSummary(g).slice(1)}
                   {!g.isActive ? " · off" : ""}
                 </span>
               </span>
@@ -365,7 +364,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                     variant="ghost"
                     disabled={busy}
                     onClick={() => {
-                      setGroupDraft({ name: g.name, required: g.isRequired, min: String(g.minSelections), max: String(g.maxSelections) });
+                      setGroupDraft({ name: g.name, rule: { isRequired: g.isRequired, minSelections: g.minSelections, maxSelections: g.maxSelections } });
                       setEditingGroupId(editingGroupId === g.id ? null : g.id);
                     }}
                   >
@@ -380,11 +379,21 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                 </span>
               ) : null}
             </div>
-            {problem ? (
+            {isUnfinishedGroup(g) ? (
+              <p className="mb-2" role="alert">
+                <Badge tone="warning">Not finished</Badge>{" "}
+                <span className="text-sm font-medium">
+                  {g.isActive
+                    ? "No choice customers can pick yet — add a choice below to finish it. Until then, this food cannot go live on the menu while it is selling."
+                    : "Turned off, and no choice customers can pick yet — customers will not see it until it is turned on and a choice is added."}
+                </span>
+              </p>
+            ) : problem ? (
               <p className="mb-2" role="alert">
                 <Badge tone="danger">Needs fixing</Badge> <span className="text-sm font-medium text-danger">{problem}</span>
               </p>
             ) : null}
+            <p className="mb-2 text-sm font-medium text-brand-deep">{usedInText(g)}</p>
             {addonGroupUsedByNames(g).length > 0 ? (
               <p className="mb-2 text-sm font-medium text-brand-deep">
                 Used by: {addonGroupUsedByNames(g).join(", ")}
@@ -396,25 +405,22 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               </p>
             ) : null}
             {editingGroupId === g.id && canManage ? (
-              <div className="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-brand-soft/50 p-3">
+              <div className="mb-3 rounded-control bg-brand-soft/50 p-3">
+                <p className="mb-2 text-sm font-medium">{usedInText(g)}{addonGroupUsedByNames(g).length > 0 ? `: ${addonGroupUsedByNames(g).join(", ")}` : ""}</p>
                 <InlineField label="Extra choices name" htmlFor={`group-edit-name-${g.id}`}><Input id={`group-edit-name-${g.id}`} maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" /></InlineField>
-                <InlineField label="Fewest choices" htmlFor={`group-edit-min-${g.id}`}>
-                  <Input id={`group-edit-min-${g.id}`} type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[120px]" />
-                </InlineField>
-                <InlineField label="Most choices" htmlFor={`group-edit-max-${g.id}`}>
-                  <Input id={`group-edit-max-${g.id}`} type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[120px]" />
-                </InlineField>
-                <div className="min-w-[200px]">
-                  <Switch checked={groupDraft.required} onChange={(v) => setGroupDraft((d) => ({ ...d, required: v, min: v ? (d.min === "0" ? "1" : d.min) : "0" }))} label="Customer must choose" />
-                </div>
+                <PickRuleFields
+                  idPrefix={`group-edit-${g.id}`}
+                  rule={groupDraft.rule}
+                  onChange={(rule) => setGroupDraft((d) => ({ ...d, rule }))}
+                />
                 <Button
                   disabled={!groupDraft.name.trim() || busy}
                   onClick={() => {
-                    const min = parseCount(groupDraft.min, "Fewest choices");
-                    const max = parseCount(groupDraft.max, "Most choices");
-                    if (min == null || max == null) return;
-                    if (max < 1 || min > max || (groupDraft.required && min < 1)) {
-                      setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.");
+                    const problem =
+                      pickRuleProblem(groupDraft.rule) ??
+                      minVsActiveProblem(groupDraft.rule, g.modifiers);
+                    if (problem) {
+                      setErr(problem);
                       return;
                     }
                     if (groups.some((x) => x.id !== g.id && x.name.trim().toLowerCase() === groupDraft.name.trim().toLowerCase())) {
@@ -425,9 +431,9 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                       () =>
                         catalogApi.updateModifierGroup(productId, g.id, {
                           name: groupDraft.name.trim(),
-                          isRequired: groupDraft.required,
-                          minSelections: min,
-                          maxSelections: max,
+                          isRequired: groupDraft.rule.isRequired,
+                          minSelections: groupDraft.rule.minSelections,
+                          maxSelections: groupDraft.rule.maxSelections,
                           displayOrder: g.displayOrder,
                           concurrencyStamp: g.concurrencyStamp ?? null,
                         }),
@@ -588,78 +594,59 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
         );
       })}
       {canManage ? (
-        <ExistingGroupPicker
-          productId={productId}
-          currentGroupIds={orderedGroups.map((g) => g.id)}
+        <ReuseExtraChoicesPicker
+          excludeIds={orderedGroups.map((g) => g.id)}
+          actionLabel="Add ticked choices to this food"
           busy={busy}
-          act={act}
+          onConfirm={(picked) =>
+            act(
+              () =>
+                catalogApi.setProductModifierGroups(productId, [
+                  ...orderedGroups.map((g) => g.id),
+                  ...picked.map((g) => g.id),
+                ]),
+              picked.length === 1
+                ? "Extra choices added to this food."
+                : `${picked.length} sets of extra choices added to this food.`,
+            )
+          }
         />
       ) : null}
       {canManage ? (
         <div className="rounded-control bg-brand-soft/60 p-3">
           <p className="mb-2 font-semibold">Make new extra choices</p>
-          
-          <div className="flex flex-wrap items-end gap-2">
-            <InlineField label="Extra choices name" htmlFor="group-new-name" example="Drink choice"><Input id="group-new-name" maxLength={CATALOG_LIMITS.groupName} value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[240px]" /></InlineField>
-            <InlineField label="Fewest choices" htmlFor="group-new-min">
-              <Input id="group-new-min" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[120px]" />
-            </InlineField>
-            <InlineField label="Most choices" htmlFor="group-new-max">
-              <Input id="group-new-max" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[120px]" />
-            </InlineField>
-            <div className="min-w-[220px]">
-              <Switch
-                checked={gRequired}
-                onChange={(v) => {
-                  setGRequired(v);
-                  // Backend: must-choose needs fewest >= 1; optional with
-                  // fewest >= 1 still forces a pick, so turning must-choose
-                  // off resets fewest to 0 (owner can raise it again).
-                  if (v && gMin === "0") setGMin("1");
-                  if (!v) setGMin("0");
-                }}
-                label="Customer must choose"
-              />
-            </div>
-            <Button
-              disabled={!gName.trim() || busy}
-              onClick={() => {
-                if (groups.some((g) => g.name.trim().toLowerCase() === gName.trim().toLowerCase())) {
-                  setErr(`This food already has extra choices called “${gName.trim()}”. Use a different name.`);
-                  return;
-                }
-                const min = parseCount(gMin, "Fewest choices");
-                const max = parseCount(gMax, "Most choices");
-                if (min == null || max == null) return;
-                if (max < 1 || min > max || (gRequired && min < 1)) {
-                  setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.");
-                  return;
-                }
-                void act(
-                  () =>
-                    catalogApi.createModifierGroup(productId, {
-                      name: gName.trim(),
-                      isRequired: gRequired,
-                      minSelections: min,
-                      maxSelections: max,
-                      // Global group order starts at 0 for a new
-                      // group; assignment order is what customers see
-                      // on this food, and it is appended there.
-                      displayOrder: 0,
-                    }),
-                  `“${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
-                ).then((ok) => {
-                  if (!ok) return;
-                  setGName("");
-                  setGRequired(false);
-                  setGMin("0");
-                  setGMax("1");
-                });
-              }}
-            >
-              <Plus className="h-5 w-5" aria-hidden /> Add extra choices
-            </Button>
-          </div>
+          <p className="mb-3 text-sm text-muted">
+            The name, pick rule and choices save together in one go, then go on this food.
+          </p>
+          <NewExtraChoicesForm
+            idPrefix="group-new"
+            submitLabel="Add extra choices to this food"
+            displayOrder={nextDisplayOrder(allGroups.data ?? [])}
+            existingGroups={allGroups.data ?? []}
+            onAttach={async (group) => {
+              await catalogApi.setProductModifierGroups(productId, [
+                ...orderedGroups.map((g) => g.id),
+                group.id,
+              ]);
+            }}
+            onDone={(group) => {
+              void act(async () => undefined, `“${group.name}” added to this food.`);
+            }}
+            onUseExisting={(existing) => {
+              if (orderedGroups.some((g) => g.id === existing.id)) {
+                setErr(`“${existing.name}” is already on this food.`);
+                return;
+              }
+              void act(
+                () =>
+                  catalogApi.setProductModifierGroups(productId, [
+                    ...orderedGroups.map((g) => g.id),
+                    existing.id,
+                  ]),
+                `“${existing.name}” added to this food.`,
+              );
+            }}
+          />
         </div>
       ) : null}
       <ConfirmDialog
@@ -693,125 +680,3 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   );
 }
 
-
-/**
- * Use a group you already made on this food (food → groups entry point).
- * Collapsed until opened, so the editor stays short on a phone and the
- * group list is only loaded when the owner asks for it.
- */
-function ExistingGroupPicker({
-  productId,
-  currentGroupIds,
-  busy,
-  act,
-}: {
-  productId: string;
-  currentGroupIds: string[];
-  busy: boolean;
-  act: (fn: () => Promise<unknown>, ok: string) => Promise<boolean>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const allGroups = useQuery({
-    queryKey: ["catalog", "modifier-groups"],
-    queryFn: catalogApi.listModifierGroups,
-    enabled: open,
-  });
-  const available = filterAddonGroups(
-    sortByDisplayOrder(allGroups.data ?? []).filter((g) => !currentGroupIds.includes(g.id)),
-    search,
-    "all",
-  );
-  return (
-    <div className="mb-2.5 rounded-control border border-line p-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 basis-48 font-semibold">Use extra choices you already made</p>
-        <Button
-          size="compact"
-          variant="outline"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? "Hide choices" : "Pick choices"}
-        </Button>
-        <Link to="/app/menu/addons" className="text-sm font-semibold text-brand underline">
-          All extra choices
-        </Link>
-      </div>
-      {open ? (
-        <div className="mt-3">
-          <div className="relative mb-2">
-            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-            <Input
-              aria-label="Find extra choices"
-              placeholder="Find extra choices, a choice or a food…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="max-w-[360px] ps-10"
-            />
-          </div>
-          {allGroups.isLoading ? <p className="text-sm text-muted">Loading your extra choices…</p> : null}
-          {allGroups.isError ? (
-            <ErrorState message="Your extra choices could not be loaded." onRetry={() => void allGroups.refetch()} />
-          ) : null}
-          {allGroups.data && available.length === 0 ? (
-            <p className="text-sm text-muted">
-              {search.trim()
-                ? "Nothing with that name that is not already on this food."
-                : "All your extra choices are already on this food. Make new ones below."}
-            </p>
-          ) : null}
-          <ul className="max-h-64 space-y-1 overflow-auto">
-            {available.map((g) => (
-              <li key={g.id}>
-                <label className="flex min-h-touch items-center gap-2 rounded-control px-2">
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 shrink-0"
-                    checked={selected.includes(g.id)}
-                    onChange={(e) =>
-                      setSelected((s) => (e.target.checked ? [...s, g.id] : s.filter((x) => x !== g.id)))
-                    }
-                  />
-                  <span className="min-w-0 break-words">
-                    <span className="font-semibold">{g.name}</span>
-                    {!g.isActive ? <span className="text-sm text-muted"> (off)</span> : null}
-                    <span className="block text-sm text-muted">
-                      {sortByDisplayOrder(g.modifiers)
-                        .map((m) => `${m.name}${m.priceDelta > 0 ? ` +${money(m.priceDelta)}` : " free"}`)
-                        .join(" · ") || "No choices yet"}
-                      {addonGroupUsedByNames(g).length > 0
-                        ? ` · used by ${addonGroupUsedByNames(g).join(", ")}`
-                        : " · not used yet"}
-                    </span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <Button
-            size="compact"
-            className="mt-2"
-            disabled={busy || selected.length === 0}
-            onClick={() =>
-              void act(
-                () => catalogApi.setProductModifierGroups(productId, [...currentGroupIds, ...selected]),
-                selected.length === 1
-                  ? "Extra choices added to this food."
-                  : `${selected.length} sets of extra choices added to this food.`,
-              ).then((ok) => {
-                if (ok) {
-                  setSelected([]);
-                  setOpen(false);
-                }
-              })
-            }
-          >
-            Add ticked choices to this food
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}

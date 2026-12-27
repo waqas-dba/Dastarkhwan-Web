@@ -38,7 +38,7 @@ test("onboarding smoke: signed-in new owner reaches step 1", async ({ page }) =>
   await mockApi(page, state([]));
   await page.goto("/login?returnTo=%2Fonboarding");
   await signIn(page);
-  await expect(page.getByLabel(/Your business name/)).toBeVisible();
+  await expect(page.getByLabel(/Shop name/)).toBeVisible();
 });
 
 test("storefront + checkout smoke: location popup, add, place pickup order", async ({ page }) => {
