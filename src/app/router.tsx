@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
-import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
+import { LoadingFallback, NotFoundPage, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
 import { storeTabRedirect } from "@/features/store-admin/storeTabRedirect";
 import { platformLegacyRedirect } from "@/features/platform/platformLegacyRedirect";
@@ -13,7 +13,12 @@ const lazyDefault = <T extends Record<string, unknown>>(
 ) => lazy(() => loader().then((m) => ({ default: m[key] as React.ComponentType<any> })));
 
 
-// Marketing (public shell)
+// Marketing (public shell) — shell lazy too (2026-12-26 bundle trim):
+// marketing/auth framing must not ride in the entry chunk every
+// storefront guest downloads. StorefrontShell stays eager: it is a
+// 15-line wrapper on the customer path itself.
+const PublicShell = lazyDefault(() => import("./PublicShell"), "PublicShell");
+const AuthShell = lazyDefault(() => import("./AuthShell"), "AuthShell");
 const HomePage = lazyDefault(() => import("@/features/marketing/pages"), "HomePage");
 const FeaturesPage = lazyDefault(() => import("@/features/marketing/pages"), "FeaturesPage");
 const HowItWorksPage = lazyDefault(() => import("@/features/marketing/pages"), "HowItWorksPage");
@@ -123,7 +128,7 @@ function StoreTabRedirect() {
 
 export const router = createBrowserRouter([
   {
-    element: <PublicShell />,
+    element: wrap(<PublicShell />),
     errorElement: <RouteErrorPage />,
     children: [
       { index: true, element: <CustomDomainRoot>{wrap(<HomePage />)}</CustomDomainRoot> },
@@ -138,7 +143,7 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    element: <AuthShell />,
+    element: wrap(<AuthShell />),
     errorElement: <RouteErrorPage />,
     children: [
       { path: "/register", element: wrap(<RegisterPage />) },
