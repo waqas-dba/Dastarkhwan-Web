@@ -394,12 +394,12 @@ describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => 
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
     expect(await screen.findByText("Sizes")).toBeInTheDocument();
-    expect(screen.getByText("Add-ons (extras)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Extra choices" })).toBeInTheDocument();
     expect(screen.getAllByText(/Large/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Extra cheese/).length).toBeGreaterThan(0);
     // Add a size with its price.
     fireEvent.change(screen.getByLabelText("Size name"), { target: { value: "Small" } });
-    fireEvent.change(screen.getByLabelText("Size price"), { target: { value: "350" } });
+    fireEvent.change(screen.getByLabelText("Price (Rs)"), { target: { value: "350" } });
     fireEvent.click(screen.getByRole("button", { name: /Add size/ }));
     await waitFor(() => expect(state.createVariant).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Small", price: 350 })));
     // Live menu republishes straight away so customers see the new size.
@@ -510,6 +510,10 @@ describe("new food/deal never reads saved before save", () => {
     // Pristine, not yet persisted: no false "Food details saved." claim.
     expect(screen.queryByText("Food details saved.")).toBeNull();
     expect(screen.queryByText(/Unsaved Food details changes/)).toBeNull();
+    // Array children ([input, error]) still get example/helper wiring.
+    expect(document.getElementById("pname")!.getAttribute("aria-describedby")).toContain("pname-example");
+    expect(document.getElementById("pprice")!.getAttribute("aria-describedby")).toContain("pprice-example");
+    expect(document.getElementById("pprice")!.getAttribute("aria-describedby")).toContain("pprice-help");
     fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Fries" } });
     expect(screen.getByText(/Unsaved Food details changes/)).toBeInTheDocument();
     expect(screen.queryByText("Food details saved.")).toBeNull();

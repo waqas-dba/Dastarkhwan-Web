@@ -71,7 +71,7 @@ export function HomePage() {
 
 export function FeaturesPage() {
   const features = [
-    { icon: UtensilsCrossed, title: "Your own online menu", body: "Add your food with prices and photos. Change anything any time — press Publish and customers see the new menu." },
+    { icon: UtensilsCrossed, title: "Your own online menu", body: "Add your food with prices and photos. Change anything any time — put the menu live and customers see it." },
     { icon: ClipboardList, title: "Orders in one place", body: "Website, table QR and counter orders together. A red badge on your screen tells you when a new order comes." },
     { icon: QrCode, title: "Table QR codes", body: "One QR code per table. Guests order from their seat; the bill collects everything they ordered." },
     { icon: Bike, title: "Delivery with your fee and area", body: "Choose your delivery charge and how far you go. Assign orders to your riders." },
@@ -106,7 +106,7 @@ export function HowItWorksPage() {
   const steps = [
     { n: 1, title: "Create your account", body: "Your name, email and mobile number. We email you a link to confirm your email — you can sign in with your email or your mobile number." },
     { n: 2, title: "Choose your plan", body: "You choose a plan when you set up your shop. Some plans start with a free trial or have no plan price; on other plans your shop opens after your first payment is confirmed. See Prices for what each plan includes." },
-    { n: 3, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
+    { n: 3, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, put the menu live, and make your shop public — then customers can see your menu and order." },
     { n: 4, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
     { n: 5, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
   ];

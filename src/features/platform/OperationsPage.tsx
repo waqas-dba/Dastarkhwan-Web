@@ -42,7 +42,7 @@ export default function OperationsPage() {
           </Card>
           <Card title="Background messages (outboxes)">
             {(data.outboxes ?? []).length === 0 ? (
-              <EmptyState title="No background message queues reported" />
+              <EmptyState kind="waiting" title="No background message queues reported" body="When a part of the system reports a message queue, it will appear here with its waiting and failed counts." />
             ) : (
             <TableShell>
               <thead><tr className="border-b border-line">
@@ -99,7 +99,7 @@ function ModuleInventory() {
       ) : modules.isError ? (
         <ErrorState message="The module list could not be loaded." onRetry={() => void modules.refetch()} />
       ) : (modules.data ?? []).length === 0 ? (
-        <EmptyState title="No modules reported" />
+        <EmptyState kind="waiting" title="No modules reported" body="When the running system reports its parts, they will be listed here." />
       ) : (
         <TableShell>
           <thead><tr className="border-b border-line">

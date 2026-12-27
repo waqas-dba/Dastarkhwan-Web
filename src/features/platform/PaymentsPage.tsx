@@ -68,7 +68,7 @@ export default function PaymentsPage() {
       ) : query.isError ? (
         <ErrorState message="Pending payments could not be loaded." onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState title="Nothing waiting" body="No payments are waiting for review." />
+        <EmptyState kind="waiting" title="Nothing waiting" body="No payments are waiting for review." />
       ) : (
         <>
         {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}

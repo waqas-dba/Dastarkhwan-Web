@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, HelpCircle, PartyPopper, Store as StoreIcon } from "lucide-react";
+import { Check, CheckCircle2, PartyPopper, Store as StoreIcon } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Checklist, ChecklistSummary, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { ApiProblem } from "@/lib/api/problem";
 import { sendVerification, switchTenant } from "@/features/auth/api";
@@ -1461,8 +1462,8 @@ function OnboardingWizard() {
                 {availability === "not-included" ? (
                   <p className="mb-1 text-sm font-medium text-warning" role="note">
                     {checked
-                      ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan."
-                      : "Not in your plan — you cannot turn this on with your plan."}
+                      ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan. Go back to “Choose your plan” (step 4) to pick a plan that includes it."
+                      : "Not in your plan — you cannot turn this on with your plan. Go back to “Choose your plan” (step 4) to pick a plan that includes it."}
                   </p>
                 ) : null}
               </div>
@@ -2290,70 +2291,55 @@ function FinishStep({
           <ErrorState message={actionError} />
         </div>
       ) : null}
-      <ul className="mb-4 divide-y divide-line/60 rounded-card border border-line bg-surface" aria-label="What your shop still needs">
-        {legs.map((leg, idx) => (
-          <li
-            key={leg.id}
-            className={`px-3.5 py-3 ${leg.ok ? "" : "bg-warning/5"}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex min-w-0 flex-1 items-center gap-2.5 text-sm font-semibold text-ink">
-                <span
-                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-xs font-bold ${
-                    leg.ok
-                      ? "bg-success/10 text-success"
-                      : leg.unknown
-                        ? "bg-line/60 text-muted"
-                        : "bg-warning/10 text-warning"
-                  }`}
-                  aria-hidden
-                >
-                  {leg.ok ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : leg.unknown ? (
-                    <HelpCircle className="h-3.5 w-3.5" />
-                  ) : (
-                    idx + 1
-                  )}
-                </span>
-                <span className="min-w-0">
-                  {leg.title}
-                  <span className="sr-only">
-                    {leg.ok ? "(done)" : leg.unknown ? "(could not check)" : "(still needed)"}
-                  </span>
-                </span>
-              </p>
-              {leg.ok ? <span className="text-xs font-semibold text-success">Done</span> : null}
-            </div>
-            <p className="mt-1 ps-8 text-xs text-muted">{leg.detail}</p>
-            {!leg.ok && leg.actionLabel ? (
-              leg.unknown ? (
-                <Button size="sm" variant="outline" className="mt-2.5 w-full sm:ms-8 sm:w-auto" onClick={retryChecks}>
-                  Try again
-                </Button>
-              ) : leg.id === "open" ? (
-                otherLegsOk ? (
-                  <Button size="sm" className="mt-2.5 w-full sm:ms-8 sm:w-auto" disabled={busy} onClick={() => void openShop()}>
-                    {busy ? "Please wait…" : "Open my shop"}
-                  </Button>
-                ) : (
-                  <p className="mt-1.5 ps-8 text-xs font-medium text-ink">
-                    The Open button appears here when every step above is done.
-                  </p>
-                )
-              ) : leg.id === "menu" && leg.fixStep === null ? (
-                <Button size="sm" className="mt-2.5 w-full sm:ms-8 sm:w-auto" disabled={busy} onClick={() => void putMenuLive()}>
-                  {busy ? "Please wait…" : leg.actionLabel}
-                </Button>
-              ) : leg.fixStep !== null ? (
-                <Button size="sm" variant="outline" className="mt-2.5 w-full sm:ms-8 sm:w-auto" onClick={() => onStep(leg.fixStep!)}>
-                  {leg.actionLabel}
-                </Button>
-              ) : null
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      {/* D2b/D2c: shared Checklist is the one readiness truth here;
+          once ready (shop open + menu live) it retires and only the
+          post-open next actions below remain. */}
+      {!ready ? (
+        <div className="mb-4 rounded-card border border-line bg-surface px-3.5 py-2">
+          <ChecklistSummary
+            items={legs.map((leg) => ({
+              id: leg.id,
+              label: leg.title,
+              state: leg.ok ? "done" : leg.unknown ? "unknown" : "blocked",
+            }))}
+            className="pt-1.5"
+          />
+          <Checklist
+            label="What your shop still needs"
+            items={legs.map((leg): GuidanceItem => ({
+              id: leg.id,
+              label: leg.title,
+              state: leg.ok ? "done" : leg.unknown ? "unknown" : "blocked",
+              consequence:
+                !leg.ok && leg.id === "open" && !otherLegsOk
+                  ? `${leg.detail} The Open button appears here when every step above is done.`
+                  : leg.detail,
+              action:
+                !leg.ok && leg.actionLabel ? (
+                  leg.unknown ? (
+                    <Button size="sm" variant="outline" onClick={retryChecks}>
+                      Try again
+                    </Button>
+                  ) : leg.id === "open" ? (
+                    otherLegsOk ? (
+                      <Button size="sm" disabled={busy} onClick={() => void openShop()}>
+                        {busy ? "Please wait…" : "Open my shop"}
+                      </Button>
+                    ) : undefined
+                  ) : leg.id === "menu" && leg.fixStep === null ? (
+                    <Button size="sm" disabled={busy} onClick={() => void putMenuLive()}>
+                      {busy ? "Please wait…" : leg.actionLabel}
+                    </Button>
+                  ) : leg.fixStep !== null ? (
+                    <Button size="sm" variant="outline" onClick={() => onStep(leg.fixStep!)}>
+                      {leg.actionLabel}
+                    </Button>
+                  ) : undefined
+                ) : undefined,
+            }))}
+          />
+        </div>
+      ) : null}
       {s && subState === "trial" ? (
         <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="flex items-center gap-2 font-semibold">

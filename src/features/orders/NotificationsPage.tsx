@@ -82,7 +82,7 @@ export default function NotificationsPage() {
         </p>
       ) : null}
       {items.length === 0 ? (
-        <EmptyState title="Nothing new" body="When a new order arrives, it will show here." />
+        <EmptyState kind="waiting" title="Nothing new" body="When a new order arrives, it will show here." />
       ) : (
         <ul className="space-y-2">
           {items.map((n) => {

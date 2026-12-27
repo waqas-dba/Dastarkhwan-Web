@@ -874,7 +874,7 @@ export function modifierGroupProblem(group: {
   if (!group.isActive) return null;
   const active = group.modifiers.filter((m) => m.isActive).length;
   if (active === 0) {
-    return `“${group.name}” has no choices customers can pick, so this food's menu cannot go live until you add a choice or turn the group off.`;
+    return `“${group.name}” has no choices customers can pick, so this food's menu cannot go live until you add a choice or turn these choices off.`;
   }
   if (group.minSelections > active) {
     return `“${group.name}” asks customers to pick at least ${group.minSelections}, but only ${active} choice${active === 1 ? " is" : "s are"} on — the menu cannot go live until that is fixed.`;
@@ -943,7 +943,7 @@ export function publishBarState(
     return {
       show: true,
       headline: count ?? "This menu is not live yet",
-      detail: "Customers cannot see it. Nothing here goes live until you publish.",
+      detail: "Customers cannot see it. Nothing here goes live until you put it live.",
       actionLabel: "Put live now",
     };
   }
@@ -951,7 +951,7 @@ export function publishBarState(
     show: true,
     headline: count ?? "Changes not live yet",
     detail: "Customers still see the previous menu exactly as it was.",
-    actionLabel: "Publish changes",
+    actionLabel: "Put changes live",
   };
 }
 

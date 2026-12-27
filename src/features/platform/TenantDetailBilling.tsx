@@ -77,7 +77,7 @@ export function TenantInvoicesCard({
       ) : isError ? (
         <ErrorState message="Invoices could not be loaded." onRetry={onRetry} />
       ) : items.length === 0 ? (
-        <EmptyState title="No invoices yet" />
+        <EmptyState kind="waiting" title="No invoices yet" body="Bills for this business will appear here when they are issued." />
       ) : (
         <>
           <TableShell>

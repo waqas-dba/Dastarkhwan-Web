@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Copy, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
@@ -134,7 +134,7 @@ export function AddEmployeeDialog({
   if (result) {
     const name = result.employee.displayName?.trim() || displayName.trim();
     return (
-      <Dialog open onClose={onClose} title="Employee added" wide
+      <Sheet open onClose={onClose} title="Employee added" size="lg"
 
       footer={result.activationToken ? undefined : (
             <Button
@@ -153,7 +153,7 @@ export function AddEmployeeDialog({
             expiresAt={result.activationExpiresAt}
             onDone={() =>
               onFinished(
-                `${name} was added at ${branch?.name ?? "the branch"}. Share the activation link so they can set their password.`,
+                `${name} was added at ${branch?.name ?? "the branch"}. Share the set-password link so they can set their password.`,
               )
             }
           />
@@ -163,18 +163,18 @@ export function AddEmployeeDialog({
             <p className="mb-2 font-semibold">{name} already has an account.</p>
             <p className="mb-4 text-sm text-muted">
               They were added at {branch?.name ?? "the branch"} as{" "}
-              {chosenRole ? roleLabel(chosenRole.name) : "an employee"}. No activation link is
+              {chosenRole ? roleLabel(chosenRole.name) : "an employee"}. No set-password link is
               needed — they sign in with the email or mobile and password they already have. Please
               tell them they can start.
             </p>
           </div>
         )}
-      </Dialog>
+      </Sheet>
     );
   }
 
   return (
-    <Dialog open onClose={onClose} title="Add employee" wide mobileSheet
+    <Sheet open onClose={onClose} title="Add employee" size="lg"
 
       footer={step === 0 ? (
           <Button
@@ -305,17 +305,16 @@ export function AddEmployeeDialog({
             They will work at <strong>{branch?.name}</strong>. Write their real name, email and
             mobile — they will use the email or mobile to sign in.
           </p>
-          <Field label="Their full name" htmlFor="employee-name" error={fieldErrors.displayName}>
+          <Field label="Their full name" htmlFor="employee-name" example="Ali Raza" error={fieldErrors.displayName}>
             <Input
               id="employee-name"
               value={displayName}
               maxLength={200}
               autoComplete="off"
-              placeholder="e.g. Ali Raza"
               onChange={(e) => setDisplayName(e.target.value)}
             />
           </Field>
-          <Field label="Their email address" htmlFor="employee-email" error={fieldErrors.email}>
+          <Field label="Their email address" htmlFor="employee-email" example="ali@example.com" helper="They sign in with this email or their mobile." error={fieldErrors.email}>
             <Input
               id="employee-email"
               type="email"
@@ -323,14 +322,14 @@ export function AddEmployeeDialog({
               value={email}
               maxLength={320}
               autoComplete="off"
-              placeholder="e.g. ali@example.com"
               onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
           <Field
             label="Their mobile number"
             htmlFor="employee-mobile"
-            helper="Pakistani mobile, like 0300 1234567. The activation link can be sent to this number on WhatsApp."
+            example="0300 1234567"
+            helper="The set-password link can be sent to this number on WhatsApp."
             error={fieldErrors.mobile}
           >
             <Input
@@ -340,7 +339,6 @@ export function AddEmployeeDialog({
               value={mobile}
               maxLength={50}
               autoComplete="off"
-              placeholder="0300 1234567"
               onChange={(e) => setMobile(e.target.value)}
             />
           </Field>
@@ -409,7 +407,7 @@ export function AddEmployeeDialog({
                 Works at {branch?.name} as {chosenRole ? roleLabel(chosenRole.name) : "—"}
               </li>
               <li>
-                You will get a one-time activation link to share with them. They open it and set
+                You will get a one-time set-password link to share with them. They open it and set
                 their own password — nobody else should know it.
               </li>
             </ul>
@@ -422,7 +420,7 @@ export function AddEmployeeDialog({
           ) : null}
         </div>
       ) : null}
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -474,7 +472,7 @@ export function ActivationShareStep({
           {name}&rsquo;s card — the old link will stop working.
         </span>
       </div>
-      <Field label="Activation link" htmlFor="activation-link">
+      <Field label="Set-password link" htmlFor="activation-link" helper="Share only with this employee — whoever opens it sets the password.">
         <Input
           id="activation-link"
           readOnly

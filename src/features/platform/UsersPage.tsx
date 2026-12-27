@@ -190,7 +190,7 @@ export default function UsersPage() {
       ) : query.isError ? (
         <ErrorState message="Users could not be loaded." onRetry={() => void query.refetch()} />
       ) : (query.data?.items ?? []).length === 0 ? (
-        <EmptyState title="No users found" body="Try a different search or filter." />
+        <EmptyState kind="filtered" title="No users found" body="Clear the search and filter to see every user." action={<Button variant="outline" onClick={() => { setSearch(""); setStatusFilter("all"); setPage(1); }}>Clear filters</Button>} />
       ) : (
         <>
         {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}

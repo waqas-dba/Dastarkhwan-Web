@@ -125,7 +125,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     for (const tab of STORE_TABS) {
       await act(async () => { await router.navigate(`/app/store?tab=${tab.key}`); });
       if (["online", "look", "domain", "policies"].includes(tab.key)) {
-        expect(await screen.findByRole("heading", { name: "Online storefront" })).toBeTruthy();
+        expect(await screen.findByRole("heading", { name: "Online shop" })).toBeTruthy();
       } else if (["tables-qr", "boundary"].includes(tab.key)) {
         expect(await screen.findByRole("heading", { name: "Tables & QR" })).toBeTruthy();
       } else if (tab.key !== "branches") {

@@ -124,7 +124,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     // visible copy of the warning on Ways to order.
     const warnings = await screen.findAllByText(/Customers will not get a WhatsApp message for their orders/i);
     expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
-    expect(screen.getByRole("button", { name: /^Save$/i })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /Save branch details/i, hidden: true })).not.toBeDisabled();
   });
 
   it("shop number does not cover the branch — warning stays", async () => {
@@ -180,5 +180,20 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     expect(await screen.findByRole("link", { name: /Shop delivery settings/i }, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     expect(screen.queryByLabelText(/Delivery fee/i)).toBeNull();
+  });
+});
+
+describe("sticky save bar compensation + City helper wiring (Phase 0+1 review)", () => {
+  it("Basics section carries phone/desktop bottom padding while the bar shows; City helper is describedby", async () => {
+    renderPage();
+    const bar = await screen.findByRole("group", { name: "Save branch details" });
+    const section = bar.closest("section")!;
+    // stickyActionBarContentClass: pb-52 phone, md:pb-36 desktop.
+    expect(section.className).toContain("pb-52");
+    expect(section.className).toContain("md:pb-36");
+    fireEvent.click(screen.getByRole("tab", { name: /Address & map/i }));
+    const city = await screen.findByLabelText("City");
+    expect(city.getAttribute("aria-describedby")).toBe("city-help");
+    expect(document.getElementById("known-cities")!.getAttribute("aria-describedby")).toBeNull();
   });
 });

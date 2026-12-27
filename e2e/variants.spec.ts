@@ -98,7 +98,7 @@ test("menu builder Edit: Sizes and Add-ons editors with prices", async ({ page }
   await page.goto("/app/menu/builder");
   await page.getByRole("button", { name: /Edit/ }).first().click();
   await expect(page.getByRole("heading", { name: "Sizes", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Add-ons (extras)", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Extra choices", exact: true })).toBeVisible();
   // Both size rows with their own prices, and the add-on choice.
   await expect(page.getByText(/Small — .*350/).first()).toBeVisible();
   await expect(page.getByText(/Large — .*550/).first()).toBeVisible();

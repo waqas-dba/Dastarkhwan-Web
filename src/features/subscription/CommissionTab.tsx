@@ -582,7 +582,7 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
         />
       ) : items.length === 0 ? (
         <EmptyState
-          title="No commission bills yet"
+          kind="waiting" title="No commission bills yet"
           body="When a commission bill is made for your shop, it will show here with the orders it covers."
         />
       ) : (

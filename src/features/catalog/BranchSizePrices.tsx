@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
+import { InlineField } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type VariantDto } from "./api";
 import { parseMoney, sortByDisplayOrder } from "./menuLogic";
@@ -42,6 +43,7 @@ export function BranchSizePriceRows({
     })),
   });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const idPrefix = useId().replace(/:/g, "");
   const [err, setErr] = useState<string | null>(null);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
 
@@ -124,12 +126,13 @@ export function BranchSizePriceRows({
                     </span>
                     {canManage ? (
                       <>
-                        <label className="block">
-                          <span className="mb-1 block text-sm font-medium">
-                            Price at {branch.name} (optional)
-                          </span>
+                        <InlineField
+                          label={`${size.name} price at ${branch.name}`}
+                          htmlFor={`${idPrefix}-size-price-${branch.id}-${size.id}`}
+                          optional
+                        >
                           <Input
-                            aria-label={`Price for ${productName} ${size.name} at ${branch.name}`}
+                            id={`${idPrefix}-size-price-${branch.id}-${size.id}`}
                             type="number"
                             inputMode="decimal"
                             min={0}
@@ -142,7 +145,7 @@ export function BranchSizePriceRows({
                             }
                             className="max-w-[180px]"
                           />
-                        </label>
+                        </InlineField>
                         <Button size="compact" disabled={!ready || !loaded} onClick={save}>
                           Save {size.name} here
                         </Button>

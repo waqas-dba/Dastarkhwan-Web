@@ -81,8 +81,13 @@ beforeEach(() => {
 
 describe("one picture save model (UX-027)", () => {
   it("no Save pictures button; auto-save copy and cover switch with the picture", async () => {
-    wrap(<StorePage embedded />);
+    const { container } = wrap(<StorePage embedded />);
     expect(await screen.findByText(/Adding or removing a picture saves it immediately/)).toBeTruthy();
+    // Sticky save bar compensation: pb-52 phone, md:pb-36 desktop,
+    // so the last cards scroll clear of the bar.
+    expect(screen.getByRole("group", { name: "Save shop details" })).toBeInTheDocument();
+    expect(container.firstElementChild?.className).toContain("pb-52");
+    expect(container.firstElementChild?.className).toContain("md:pb-36");
     expect(screen.queryByRole("button", { name: /^Save pictures$/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Try saving pictures again/ })).toBeNull();
     // Cover visibility lives here, beside the cover picture.

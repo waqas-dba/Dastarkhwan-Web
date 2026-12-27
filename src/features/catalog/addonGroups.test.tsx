@@ -150,7 +150,7 @@ describe("shared group logic", () => {
   });
 });
 
-describe("Add-on groups screen", () => {
+describe("Extra choices screen", () => {
   it("lists groups with choices, used-by foods and plain actions", async () => {
     renderPage();
     expect(await screen.findByText("Drink choice")).toBeInTheDocument();
@@ -159,20 +159,20 @@ describe("Add-on groups screen", () => {
     expect(screen.getByText("Extra cheese")).toBeInTheDocument();
     expect(screen.getByText("Not used by any food yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Change" }).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Add group" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add extra choices" })).toBeInTheDocument();
   });
 
   it("new group never reads saved before it is actually saved", async () => {
     renderPage();
     await screen.findByText("Drink choice");
-    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
-    expect(await screen.findByText("Add an add-on group")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add extra choices" }));
+    expect(await screen.findByRole("heading", { name: "Add extra choices" })).toBeInTheDocument();
     // Pristine, not yet persisted: no false "Group saved." claim.
-    expect(screen.queryByText("Group saved.")).toBeNull();
-    expect(screen.queryByText(/Unsaved Group changes/)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Sauce" } });
-    expect(screen.getByText(/Unsaved Group changes/)).toBeInTheDocument();
-    expect(screen.queryByText("Group saved.")).toBeNull();
+    expect(screen.queryByText("Extra choices saved.")).toBeNull();
+    expect(screen.queryByText(/Unsaved Extra choices changes/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Sauce" } });
+    expect(screen.getByText(/Unsaved Extra choices changes/)).toBeInTheDocument();
+    expect(screen.queryByText("Extra choices saved.")).toBeNull();
   });
 
   it("Change shows the shared-edit warning listing the foods before saving", async () => {
@@ -182,25 +182,25 @@ describe("Add-on groups screen", () => {
     expect(
       await screen.findByText(/is used by: Burger, Zinger\. Changing it changes it for all of those foods/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Which foods use this group/)).toBeInTheDocument();
+    expect(screen.getByText(/Which foods use these choices/)).toBeInTheDocument();
     // A persisted group with no edits truthfully reads saved.
-    expect(screen.getByText("Group saved.")).toBeInTheDocument();
+    expect(screen.getByText("Extra choices saved.")).toBeInTheDocument();
   });
 
   it("delete asks first and lists every food that would lose the group", async () => {
     renderPage();
     await screen.findByText("Drink choice");
-    fireEvent.click(screen.getByRole("button", { name: "Delete group Drink choice" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Drink choice" }));
     expect(await screen.findByText(/used by: Burger, Zinger/)).toBeInTheDocument();
-    expect(screen.getByText(/removes it and all its choices from every one of those foods/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, delete group" }));
+    expect(screen.getByText(/Deleting removes it and all its choices from every one of those foods/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     await waitFor(() => expect(state.deleteModifierGroupStore).toHaveBeenCalledWith("g1"));
   });
 
   it("search narrows the list", async () => {
     renderPage();
     await screen.findByText("Drink choice");
-    fireEvent.change(screen.getByLabelText("Find an add-on group"), { target: { value: "cheese" } });
+    fireEvent.change(screen.getByLabelText("Find extra choices"), { target: { value: "cheese" } });
     await waitFor(() => expect(screen.queryByText("Drink choice")).toBeNull());
     expect(screen.getByText("Extra cheese")).toBeInTheDocument();
   });

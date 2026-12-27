@@ -123,14 +123,16 @@ describe("allowance words", () => {
 });
 
 describe("DeliveryZones list", () => {
-  it("lists areas with allowance and disables add at the limit", async () => {
+  it("lists areas with allowance; at the limit add is absent and the plan route is explained", async () => {
     state.allowance = { configured: true, unlimited: false, limit: 1, used: 1, overLimit: false };
     renderZones();
     expect(await screen.findByText("City centre")).toBeTruthy();
     expect(screen.getByText(/1 of 1 delivery areas used/)).toBeTruthy();
-    const add = screen.getByRole("button", { name: /Add delivery area/ }) as HTMLButtonElement;
-    expect(add.disabled).toBe(true);
-    expect(screen.getByText(/used all the delivery areas in your plan/)).toBeTruthy();
+    // Three-gate plan refusal: no disabled tease — the action is
+    // absent and the note names the limit and the route.
+    expect(screen.queryByRole("button", { name: /Add delivery area/ })).toBeNull();
+    expect(screen.getByText(/used all 1 delivery areas in your plan \(1 of 1 used\)/)).toBeTruthy();
+    expect(screen.getByText(/Ask the owner about the plan/)).toBeTruthy();
   });
 
   it("switches an area off through the API", async () => {

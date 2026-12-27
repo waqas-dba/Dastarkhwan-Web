@@ -26,23 +26,23 @@ const MapEditorDialog = lazy(() =>
 export function boundaryFailureMessage(err: unknown, action: "load" | "save"): string {
   const lead =
     action === "load"
-      ? "Saved boundary could not be loaded."
-      : "Boundary was not saved.";
+      ? "Saved building area could not be loaded."
+      : "Building area was not saved.";
   const drawNow =
     action === "load"
-      ? " You can draw your building boundary now; your drawing stays on this screen."
+      ? " You can draw your building area now; your drawing stays on this screen."
       : " Your drawing stays on this screen — nothing was lost.";
   if (err instanceof ApiProblem && (err.status === 403 || err.status === 401))
-    return `${lead} Your job does not include the shop boundary, so the shop cannot ${action === "load" ? "show" : "save"} it for you. Ask the shop owner or a shop manager.${drawNow}`;
+    return `${lead} Your job does not include the building area, so the shop cannot ${action === "load" ? "show" : "save"} it for you. Ask the shop owner or a shop manager.${drawNow}`;
   if (
     err instanceof ApiProblem &&
     (err.status === 0 || err.code.startsWith("network."))
   )
-    return `${lead} We could not reach the server — please check the backend is running and your connection, then try again.${drawNow} Saving needs the server back.`;
+    return `${lead} We could not reach the server — please check your connection, then try again.${drawNow} Saving needs the server back.`;
   if (err instanceof ApiProblem && err.status === 404)
-    return `${lead} The shop-boundary update may not be on the backend yet.${drawNow} Saving needs the backend updated and restarted, then press ${action === "load" ? "Try again" : "Save building boundary"} again.`;
+    return `${lead} The building-area update may not be on the server yet.${drawNow} Saving needs the server updated and restarted, then press ${action === "load" ? "Try again" : "Save building area"} again.`;
   if (err instanceof ApiProblem && err.status >= 500)
-    return `${lead} We could not reach the server properly — please make sure the backend is running (and its database updates are applied), then press ${action === "load" ? "Try again" : "Save building boundary"} again.${drawNow} Saving needs the backend running.`;
+    return `${lead} We could not reach the server properly — please make sure the server is running (and its database updates are applied), then press ${action === "load" ? "Try again" : "Save building area"} again.${drawNow} Saving needs the server running.`;
   return `${lead} ${problemMessage(err)}${drawNow}`;
 }
 
@@ -113,8 +113,8 @@ export function BoundaryEditor({
   if (boundary.isLoading)
     return (
       <div className="mt-3 scroll-mt-28 sm:scroll-mt-4">
-        <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
-        <p className="text-muted" role="status">Loading shop boundary…</p>
+        <h3 className="mb-1 text-base font-semibold">Draw your building area</h3>
+        <p className="text-muted" role="status">Loading building area…</p>
       </div>
     );
   // Load failure NEVER hides the editor (owner live bug): the owner
@@ -132,14 +132,14 @@ export function BoundaryEditor({
     if (shape === "polygon") {
       const problem = polygonProblem(polygon, 100, grandfathered);
       if (problem) {
-        setErr(problem.replace("delivery area", "shop boundary"));
+        setErr(problem.replace("delivery area", "building area"));
         return;
       }
     } else if (center.latitude == null || center.longitude == null) {
       setErr("Put the circle centre on the map first — tap where your building is.");
       return;
     } else if (center.radiusKm == null || center.radiusKm <= 0 || center.radiusKm > 50) {
-      setErr("Write how wide the boundary circle is, in kilometres — for example 0.2 for a building.");
+      setErr("Write how wide the circle is, in kilometres — for example 0.2 for a building.");
       return;
     }
     setBusy(true);
@@ -159,7 +159,7 @@ export function BoundaryEditor({
         expectedConcurrencyStamp: saved?.concurrencyStamp ?? null,
       });
       setTouched(false);
-      setMsg("Building boundary saved.");
+      setMsg("Building area saved.");
       await queryClient.invalidateQueries({ queryKey: qk.storeBoundary });
     } catch (e) {
       setErr(boundaryFailureMessage(e, "save"));
@@ -170,14 +170,14 @@ export function BoundaryEditor({
 
   return (
     <div className="mt-3 scroll-mt-28 pb-24 sm:scroll-mt-4 sm:pb-0">
-      <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
+      <h3 className="mb-1 text-base font-semibold">Draw your building area</h3>
       <p className="mb-3 text-sm text-muted">
-        Mark the shop building with a circle or a drawn shape. All branches share this boundary. Delivery areas and branch pins stay separate.
+        Mark the shop building with a circle or a drawn shape. All branches share this area. Delivery areas and branch pins stay separate.
         {saved
           ? ""
           : loadError
-            ? " We could not check whether a boundary is already saved."
-            : " No boundary saved yet — it is optional."}
+            ? " We could not check whether a building area is already saved."
+            : " No building area saved yet — it is optional."}
       </p>
       {loadError ? (
         <div
@@ -206,7 +206,7 @@ export function BoundaryEditor({
           <ErrorState message={err} />
         </div>
       ) : null}
-      <div className="mb-3 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Shop boundary kind">
+      <div className="mb-3 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Building area kind">
         <button
           type="button"
           role="radio"
@@ -229,14 +229,14 @@ export function BoundaryEditor({
           className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
-            <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the building boundary
+            <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the building area
           </span>
           <span className="mt-0.5 block text-sm text-muted">Draw around your building or site.</span>
         </button>
       </div>
       {shape === "circle" ? (
         <div className="max-w-sm">
-          <Field label="Boundary circle width (km)" htmlFor="boundaryRadius" helper="For one building, 0.1–0.5 km is usually enough.">
+          <Field label="Circle width (km)" htmlFor="boundaryRadius" helper="For one building, 0.1–0.5 km is usually enough.">
             <Input
               id="boundaryRadius"
               type="number"
@@ -258,8 +258,8 @@ export function BoundaryEditor({
         <p className="text-sm text-muted" role="status">
           {shape === "polygon"
             ? isValidPolygon(polygon, 100, grandfathered)
-              ? `Boundary has ${polygon?.length ?? 0} corners.`
-              : "No drawn boundary yet — open the map and draw around your building."
+              ? `Building area has ${polygon?.length ?? 0} corners.`
+              : "No drawn area yet — open the map and draw around your building."
             : center.latitude != null && center.radiusKm != null
               ? `Circle of ${center.radiusKm} km around your building.`
               : "Open the map, tap your building, and set how wide the circle is."}
@@ -267,11 +267,11 @@ export function BoundaryEditor({
         <Button variant="outline" className="mt-2" disabled={busy} onClick={() => setMapOpen(true)}>
           <MapIcon className="h-4 w-4" aria-hidden />
           {!canManage
-            ? "View building boundary on map"
+            ? "View building area on map"
             : shape === "polygon"
               ? polygon && polygon.length >= 3
-                ? "Edit building boundary on map"
-                : "Draw your building boundary on map"
+                ? "Edit building area on map"
+                : "Draw your building area on map"
               : "Select circle on map"}
         </Button>
       </div>
@@ -323,7 +323,7 @@ export function BoundaryEditor({
                     {
                       id: "boundary",
                       kind: "zone" as const,
-                      name: "Shop boundary",
+                      name: "Building area",
                       detail: shape === "polygon" ? "Drawn shape" : `Circle · ${center.radiusKm ?? "—"} km`,
                       polygon: shape === "polygon" ? polygon : null,
                       center:
@@ -342,7 +342,7 @@ export function BoundaryEditor({
             onClose={() => setMapOpen(false)}
             onSave={(result) => {
               markTouched();
-              // Geometry returns to this form; "Save building boundary"
+              // Geometry returns to this form; "Save building area"
               // below still does the existing API save.
               if (result.kind === "polygon") setPolygon(result.polygon);
               else if (result.kind === "circle")
@@ -367,7 +367,7 @@ export function BoundaryEditor({
           </Button>
           <span className="text-sm text-muted">
             {isValidPolygon(polygon, 100, grandfathered)
-              ? `Boundary has ${polygon?.length ?? 0} corners.`
+              ? `Building area has ${polygon?.length ?? 0} corners.`
               : "Open the map and tap points around your building."}
           </span>
         </div>
@@ -379,16 +379,16 @@ export function BoundaryEditor({
               checked={isActive}
               disabled={busy}
               onChange={(v) => { markTouched(); setIsActive(v); }}
-              label="Boundary is on"
+              label="Building area is on"
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => void save()}>
-              {busy ? "Please wait…" : "Save building boundary"}
+              {busy ? "Please wait…" : "Save building area"}
             </Button>
             {saved ? (
               <Button variant="ghost" disabled={busy} onClick={() => setConfirmRemove(true)}>
-                <Trash2 className="h-4 w-4" aria-hidden /> Remove boundary
+                <Trash2 className="h-4 w-4" aria-hidden /> Remove building area
               </Button>
             ) : null}
           </div>
@@ -396,9 +396,9 @@ export function BoundaryEditor({
       ) : null}
       <ConfirmDialog
         open={confirmRemove}
-        title="Remove the shop boundary?"
-        body="Delete the building boundary? Delivery areas and branch pins stay unchanged."
-        confirmLabel="Remove boundary"
+        title="Remove the building area?"
+        body="Delete the building area? Delivery areas and branch pins stay unchanged."
+        confirmLabel="Remove building area"
         destructive
         onClose={() => setConfirmRemove(false)}
         onConfirm={() => {
@@ -411,7 +411,7 @@ export function BoundaryEditor({
               setPolygon(null);
               setCenter({ latitude: branchLatitude, longitude: branchLongitude, radiusKm: null });
               setTouched(false);
-              setMsg("Building boundary removed.");
+              setMsg("Building area removed.");
               await queryClient.invalidateQueries({ queryKey: qk.storeBoundary });
             } catch (e) {
               setErr(boundaryFailureMessage(e, "save"));

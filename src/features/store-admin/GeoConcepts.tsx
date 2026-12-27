@@ -49,12 +49,12 @@ export function GeoConcepts({
     {
       key: "boundary",
       icon: Building2,
-      title: "Building boundary (whole shop)",
-      body: "One boundary around your shop building — the same for every branch, not set per branch.",
+      title: "Building area (whole shop)",
+      body: "One area around your shop building on the map — the same for every branch, not set per branch.",
       to: "/app/store?tab=boundary",
-      linkLabel: "Open building boundary",
+      linkLabel: "Open building area",
       canOpen: canOpenBoundary,
-      closedWords: "The shop owner or a shop manager sets it in Shop → Tables & QR → Building boundary.",
+      closedWords: "The shop owner or a shop manager sets it in Shop → Tables & QR → Building area.",
     },
     {
       key: "delivery",

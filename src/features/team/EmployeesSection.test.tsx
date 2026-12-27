@@ -233,7 +233,7 @@ describe("branch-manager staffing of existing members (UX-034)", () => {
     expect(screen.queryByRole("button", { name: /Add existing employee/ })).toBeNull();
   });
 
-  it("limit reached: plain wording up front and the button is disabled", async () => {
+  it("limit reached: plain wording up front and no disabled add tease", async () => {
     asBranchManager();
     fx.usage = {
       branchId: "b1",
@@ -245,11 +245,14 @@ describe("branch-manager staffing of existing members (UX-034)", () => {
       isOverLimit: false,
     };
     renderSection();
-    const button = await screen.findByRole("button", { name: /Add existing employee/ });
-    await waitFor(() => expect(button).toBeDisabled());
+    // Three-gate plan refusal: explanation + route, no grey button.
     expect(
-      screen.getByText(/Your employee limit for this branch has been reached/),
+      await screen.findByText(/The employee limit for this branch has been reached/),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Add existing employee/ })).toBeNull(),
+    );
+    expect(screen.getAllByText(/Ask the owner about the plan/).length).toBeGreaterThan(0);
   });
 
   it("limit refusal from the server is shown in plain words, dialog stays open", async () => {

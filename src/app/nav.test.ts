@@ -35,7 +35,7 @@ describe("permission-true task navigation", () => {
     expect(owner).toHaveLength(27);
     expect(owner.map((item) => item.label)).toEqual([
       "Today", "Orders", "New order", "Kitchen", "Delivery board", "Tables now", "Alerts",
-      "Menu builder", "Foods", "Add-ons", "Deals", "Branch prices", "Preview menu", "Import & export",
+      "Menu builder", "Foods", "Extra choices", "Deals", "Branch prices", "Preview menu", "Import & export",
       "Reports", "Customers", "Shop overview", "Shop profile", "Look & colours", "Own web address", "Branches", "Delivery settings", "Tables & QR",
       "Team", "Business account", "Plan & bills", "Settings",
     ]);
@@ -67,7 +67,7 @@ describe("permission-true task navigation", () => {
     expect(more.map((item) => item.label)).toContain("Plan & bills");
     expect(more.map((item) => item.label)).toContain("Shop overview");
     expect(more.map((item) => item.label)).toContain("Tables & QR");
-    expect(more.map((item) => item.label)).not.toContain("Online storefront");
+    expect(more.map((item) => item.label)).not.toContain("Online shop");
     expect(more.map((item) => item.to).filter((to) => bar.some((item) => item.to === to))).toEqual([]);
     expect([...bar.map((item) => item.to), ...more.map((item) => item.to)].sort()).toEqual(
       visibleNav(() => true).map((item) => item.to).sort(),
@@ -111,6 +111,10 @@ describe("permission-true task navigation", () => {
     expect(searchNav(owner, "riders").map((item) => item.label)).toEqual(["Delivery board"]);
     expect(searchNav(owner, "qr").map((item) => item.label)).toEqual(["Tables & QR"]);
     expect(searchNav(owner, "staff").map((item) => item.label)).toContain("Team");
+    // Phase 0 vocabulary: owner words on screen, old words still find it.
+    expect(searchNav(owner, "extra choices").map((item) => item.label)).toContain("Extra choices");
+    expect(searchNav(owner, "add-ons").map((item) => item.label)).toContain("Extra choices");
+    expect(searchNav(owner, "building area").map((item) => item.label)).toContain("Building area");
     expect(searchNav(searchableNav(canFor(WAITER)), "tax")).toEqual([]);
     // Printer words find the branch Printers tab (via Branches) and
     // device printing (via Settings); ticket/receipt words find the

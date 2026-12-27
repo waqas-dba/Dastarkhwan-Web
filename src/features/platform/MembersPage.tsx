@@ -372,7 +372,7 @@ export default function MembersPage() {
         ) : members.isError ? (
           <ErrorState message="Staff could not be loaded." onRetry={() => void members.refetch()} />
         ) : (members.data?.items ?? []).length === 0 ? (
-          <EmptyState title="No platform staff found" />
+          <EmptyState kind={memberSearch.trim() ? "filtered" : "waiting"} title="No platform staff found" body={memberSearch.trim() ? "Clear the search to see every platform staff member." : "Platform staff will appear here when they are added."} action={memberSearch.trim() ? <Button variant="outline" onClick={() => { setMemberSearch(""); setMemberPage(1); }}>Clear search</Button> : undefined} />
         ) : (
           <TableShell>
             <thead>
@@ -541,7 +541,7 @@ export default function MembersPage() {
         ) : roles.isError ? (
           <ErrorState message="Roles could not be loaded." onRetry={() => void roles.refetch()} />
         ) : (roles.data?.items ?? []).length === 0 ? (
-          <EmptyState title="No roles yet" />
+          <EmptyState kind="first-run" title="No roles yet" body="Create the first role to group what platform staff can do." />
         ) : (
           <TableShell>
             <thead>
@@ -649,7 +649,7 @@ export default function MembersPage() {
             </Field>
             <div className="flex gap-2">
               <Button type="submit" disabled={updateMut.isPending || !!editRoleError}>
-                Save
+                {updateMut.isPending ? "Saving…" : "Save role"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setEditId("")}>
                 Cancel

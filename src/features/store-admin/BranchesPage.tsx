@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, JourneyBar, problemMessage } from "@/components/shared";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -248,8 +248,8 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             : `${data.branchCount} of ${data.branchLimit ?? 0} branches on your plan`
         }
         action={
-          canManage ? (
-            <Button onClick={() => setOpen(true)} disabled={atLimit}>
+          canManage && !atLimit ? (
+            <Button onClick={() => setOpen(true)}>
               <Plus className="h-5 w-5" aria-hidden /> Add a branch
             </Button>
           ) : undefined
@@ -259,7 +259,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
-          you cannot add more until you upgrade.{" "}
+          you cannot add more until you choose a bigger plan.{" "}
           <Link className="font-semibold underline" to="/app/subscription">
             See plans
           </Link>
@@ -275,11 +275,15 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       ) : null}
       {data.items.length === 0 ? (
         <EmptyState
-          title="No branches yet"
-          body="Add your first branch so customers can order."
+          kind={atLimit ? "blocked" : "first-run"} title="No branches yet"
+          body={atLimit ? "Your plan does not include a branch yet — see plans above." : "Add your first branch so customers can order."}
           action={
-            canManage ? (
-              <Button onClick={() => setOpen(true)} disabled={atLimit}>
+            atLimit ? (
+              <Link to="/app/subscription" className="font-semibold text-brand underline">
+                See plans in Plan &amp; bills
+              </Link>
+            ) : canManage ? (
+              <Button onClick={() => setOpen(true)}>
                 <Plus className="h-5 w-5" aria-hidden /> Add a branch
               </Button>
             ) : undefined
@@ -333,12 +337,11 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         </ul>
       )}
 
-      <Dialog
+      <Sheet
         open={open}
         onClose={closeWizard}
         title="Add a branch"
-        wide
-        mobileSheet
+        size="lg"
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
             <div className="flex gap-2">
@@ -376,10 +379,10 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             <Field label="Branch phone" htmlFor="branchPhone" optional helper="Required before opening.">
               <Input id="branchPhone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 1234567" />
             </Field>
-            <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional>
+            <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional helper="Customers send orders to this branch on WhatsApp.">
               <Input id="branchWhatsApp" type="tel" inputMode="tel" value={whatsAppNumber} onChange={(e) => setWhatsAppNumber(e.target.value)} placeholder="0300 1234567" />
             </Field>
-            <Field label="Branch email" htmlFor="branchEmail" optional>
+            <Field label="Branch email" htmlFor="branchEmail" optional helper="Customers can email this branch here.">
               <Input id="branchEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="branch@example.com" />
             </Field>
           </div>
@@ -393,12 +396,12 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
               </Field>
               <Field label="Province / Region" htmlFor="branchProvince" helper="Required."><Input id="branchProvince" value={address.province ?? ""} onChange={(e) => setAddress((current) => ({ ...current, province: e.target.value }))} placeholder="Punjab or AJK" required /></Field>
               <Field label="District" htmlFor="branchDistrict" helper="Required."><Input id="branchDistrict" value={address.district ?? ""} onChange={(e) => setAddress((current) => ({ ...current, district: e.target.value }))} required /></Field>
-              <Field label="City" htmlFor="branchCity" helper="Required."><Input id="branchCity" value={address.city ?? ""} onChange={(e) => setAddress((current) => ({ ...current, city: e.target.value }))} required /></Field>
+              <Field label="City" htmlFor="branchCity" helper="Required. Customers pick their city first, then your branch."><Input id="branchCity" value={address.city ?? ""} onChange={(e) => setAddress((current) => ({ ...current, city: e.target.value }))} required /></Field>
               <Field label="Street" htmlFor="branchStreet" helper="Required."><Input id="branchStreet" value={address.street ?? ""} onChange={(e) => setAddress((current) => ({ ...current, street: e.target.value }))} required /></Field>
-              <Field label="Area / Locality" htmlFor="branchLocality" optional><Input id="branchLocality" value={address.locality ?? ""} onChange={(e) => setAddress((current) => ({ ...current, locality: e.target.value }))} /></Field>
-              <Field label="Building" htmlFor="branchBuilding" optional><Input id="branchBuilding" value={address.building ?? ""} onChange={(e) => setAddress((current) => ({ ...current, building: e.target.value }))} /></Field>
+              <Field label="Area / Locality" htmlFor="branchLocality" optional><Input id="branchLocality" placeholder="e.g. DHA Phase 2" value={address.locality ?? ""} onChange={(e) => setAddress((current) => ({ ...current, locality: e.target.value }))} /></Field>
+              <Field label="Building" htmlFor="branchBuilding" optional><Input id="branchBuilding" placeholder="e.g. Plaza 12, Ground floor" value={address.building ?? ""} onChange={(e) => setAddress((current) => ({ ...current, building: e.target.value }))} /></Field>
               <Field label="Landmark" htmlFor="branchLandmark" optional helper="A nearby place riders can recognize."><Input id="branchLandmark" value={address.landmark ?? ""} onChange={(e) => setAddress((current) => ({ ...current, landmark: e.target.value }))} /></Field>
-              <Field label="Postal code" htmlFor="branchPostal" optional><Input id="branchPostal" inputMode="numeric" value={address.postalCode ?? ""} onChange={(e) => setAddress((current) => ({ ...current, postalCode: e.target.value }))} /></Field>
+              <Field label="Postal code" htmlFor="branchPostal" optional><Input id="branchPostal" inputMode="numeric" placeholder="e.g. 54000" value={address.postalCode ?? ""} onChange={(e) => setAddress((current) => ({ ...current, postalCode: e.target.value }))} /></Field>
             </div>
             <div className="rounded-card border border-line bg-surface p-3">
               <p className="text-sm text-muted">Required before opening. Delivery distance starts here.</p>
@@ -438,7 +441,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             <p className="mt-3 text-sm text-muted">The branch stays closed until setup is complete. Use its checklist after saving.</p>
           </>
         ) : null}
-      </Dialog>
+      </Sheet>
     </div>
   );
 }

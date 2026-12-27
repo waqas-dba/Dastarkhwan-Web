@@ -209,8 +209,8 @@ export function normalizeEmployeesResponse<T>(
 }
 
 export function employeeStatusLabel(status: EmployeeStatus): string {
-  if (status === "pending") return "Waiting to activate";
-  if (status === "suspended") return "Deactivated";
+  if (status === "pending") return "Waiting to set password";
+  if (status === "suspended") return "Login stopped";
   return "Active";
 }
 
@@ -306,7 +306,7 @@ export function employeeUsageSummary(
 export function employeeLimitNotSetUpMessage(place: string): string {
   return (
     `Employees per branch is not included in the plan your shop is on right now, ` +
-    `so nobody can be added at ${place}. Editing or publishing a plan does not ` +
+    `so nobody can be added at ${place}. Saving or publishing a new plan version does not ` +
     `change your shop straight away — shops move to new plan terms at renewal. ` +
     `To add employees now, the limit must be set for your shop: ask the owner ` +
     `to check Plan & bills, or contact Dastarkhwan.`

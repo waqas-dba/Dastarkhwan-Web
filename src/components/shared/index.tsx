@@ -1,66 +1,156 @@
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Info, PencilLine, ShieldAlert } from "lucide-react";
+import { Children, cloneElement, isValidElement, useEffect, useId, useState } from "react";
+import { AlertTriangle, Check, CheckCircle2, Clock, Filter, Info, Lock, PencilLine, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { cn } from "@/lib/utils";
 
-/** Form field wrapper: visible label + helper + error. The helper/error
- *  paragraphs carry ids (`{id}-help` / `{id}-error`) and Field injects
- *  `aria-describedby` + `aria-invalid` into the control itself, so screen
- *  readers actually announce them (the ids alone did nothing — Auth Forms
- *  Review 2026-12-10 F3). One pattern for every form in the app (DRY). */
+/** @internal Shared aria wiring for Field/InlineField: inject
+ *  aria-describedby / aria-invalid / aria-required into the control
+ *  itself (the ids alone announce nothing — Auth Forms Review
+ *  2026-12-10 F3), merging with any describedby the control already
+ *  carries instead of replacing it. When children is a layout
+ *  wrapper (e.g. a `/s/` prefix div around an input), forward to
+ *  the control with the matching `htmlFor` id. Array children
+ *  ([control, error], [input, datalist], [select, new-name input])
+ *  inject ONLY into the element whose id matches `htmlFor` —
+ *  siblings keep their own props untouched. A single child with
+ *  no id match anywhere keeps the legacy behaviour (inject into
+ *  the sole control/wrapper), so existing call sites are unchanged. */
+type FieldAriaProps = {
+  id?: string;
+  children?: ReactNode;
+  "aria-describedby"?: string;
+};
+
+export function attachFieldAria(
+  node: ReactNode,
+  htmlFor: string,
+  describedBy: string | undefined,
+  error?: string,
+  required?: boolean,
+): ReactNode {
+  const inject = (el: ReactElement<FieldAriaProps>) => {
+    const merged =
+      [...new Set([el.props["aria-describedby"], describedBy].filter(Boolean).join(" ").split(" ").filter(Boolean))].join(" ") ||
+      undefined;
+    return cloneElement(el, {
+      "aria-describedby": merged,
+      "aria-invalid": error ? true : undefined,
+      "aria-required": required ? true : undefined,
+    } as Record<string, unknown>);
+  };
+  const hasMatch = (child: ReactNode): boolean => {
+    if (Array.isArray(child)) return child.some(hasMatch);
+    if (!isValidElement(child)) return false;
+    const el = child as ReactElement<FieldAriaProps>;
+    return el.props.id === htmlFor || hasMatch(el.props.children);
+  };
+  // Strict walk: only the id-matching element is injected; its
+  // ancestors are cloned with the rewritten children, every other
+  // sibling is returned exactly as passed.
+  const strict = (child: ReactNode): { node: ReactNode; matched: boolean } => {
+    if (Array.isArray(child)) {
+      let matched = false;
+      const next = Children.map(child, (c) => {
+        const r = strict(c);
+        matched ||= r.matched;
+        return r.node;
+      });
+      return { node: next, matched };
+    }
+    if (!isValidElement(child)) return { node: child, matched: false };
+    const el = child as ReactElement<FieldAriaProps>;
+    if (el.props.id === htmlFor) return { node: inject(el), matched: true };
+    if (el.props.children != null) {
+      const r = strict(el.props.children);
+      if (r.matched) return { node: cloneElement(el, undefined, r.node), matched: true };
+    }
+    return { node: child, matched: false };
+  };
+  if (hasMatch(node)) return strict(node).node;
+  if (Array.isArray(node)) return node;
+  // Single child, no id match: legacy sole-control behaviour.
+  if (!isValidElement(node)) return node;
+  const el = node as ReactElement<FieldAriaProps>;
+  if (typeof el.type === "function" || typeof el.type === "object") return inject(el);
+  if (el.props.children) {
+    const nextChildren = Array.isArray(el.props.children)
+      ? el.props.children.map((c) => attachFieldAria(c, htmlFor, describedBy, error, required))
+      : attachFieldAria(el.props.children, htmlFor, describedBy, error, required);
+    return cloneElement(el, undefined, nextChildren);
+  }
+  return inject(el);
+}
+
+/** Form field wrapper: visible label + example + helper + error.
+ *  Guidance standard (research 05 §2–4, 10 §3.1):
+ *  - `example` = FORMAT, shown between label and field, before
+ *    typing ("Example: 0300 1234567"). Pass the bare example; the
+ *    "Example:" prefix is added here. Placeholder is never the
+ *    only guidance.
+ *  - `helper` = CONSEQUENCE/scope, under the field ("Customers
+ *    see this on your menu."). One job each; do not repeat the
+ *    example inside the helper.
+ *  - Required/optional semantics, standardised: default (neither
+ *    prop) = required with NO marker, as today — mark `optional`
+ *    when most fields are required. `required` shows "(needed)"
+ *    in words (never asterisk/colour alone) for forms where most
+ *    fields are optional, and sets aria-required. If both are
+ *    passed, `optional` wins (a field cannot be both).
+ *  Example/helper/error carry ids (`{id}-example` / `-help` /
+ *  `-error`) and are injected as aria-describedby in that order.
+ *  All new props are optional: existing call sites compile and
+ *  render unchanged. */
 export function Field({
   label,
   htmlFor,
+  example,
   helper,
   error,
   optional,
+  required,
   children,
 }: {
   label: string;
   htmlFor: string;
+  /** Format example, bare ("0300 1234567", "450"). Rendered as
+   *  "Example: …" above the field. */
+  example?: string;
+  /** Consequence/scope line under the field. */
   helper?: string;
   error?: string;
   optional?: boolean;
+  /** Show "(needed)" + aria-required. Default required is unmarked. */
+  required?: boolean;
   children: ReactNode;
 }) {
   const describedBy =
-    [helper ? `${htmlFor}-help` : null, error ? `${htmlFor}-error` : null]
+    [
+      example ? `${htmlFor}-example` : null,
+      helper ? `${htmlFor}-help` : null,
+      error ? `${htmlFor}-error` : null,
+    ]
       .filter(Boolean)
       .join(" ") || undefined;
-  const attachAria = (node: ReactNode): ReactNode => {
-    if (!isValidElement(node)) return node;
-    const el = node as ReactElement<{ id?: string; children?: ReactNode }>;
-    // When children is a layout wrapper (e.g. a `/s/` prefix div around an
-    // input), forward aria-describedby / aria-invalid to the control with the
-    // matching `htmlFor` id so screen readers actually announce helper/error.
-    if (el.props.id === htmlFor || typeof el.type === "function" || typeof el.type === "object") {
-      return cloneElement(el, {
-        "aria-describedby": describedBy,
-        "aria-invalid": error ? true : undefined,
-      } as Record<string, unknown>);
-    }
-    if (el.props.children) {
-      const nextChildren = Array.isArray(el.props.children)
-        ? el.props.children.map((c) => attachAria(c))
-        : attachAria(el.props.children);
-      return cloneElement(el, undefined, nextChildren);
-    }
-    return cloneElement(el, {
-      "aria-describedby": describedBy,
-      "aria-invalid": error ? true : undefined,
-    } as Record<string, unknown>);
-  };
-  const control = attachAria(children);
+  const control = attachFieldAria(children, htmlFor, describedBy, error, required && !optional);
   return (
-    <div className="mb-2">
+    <div className="mb-field">
       <label htmlFor={htmlFor} className="mb-1 block text-label text-ink">
         {label}
-        {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
+        {optional ? (
+          <span className="ms-1 font-normal text-muted">(optional)</span>
+        ) : required ? (
+          <span className="ms-1 font-normal text-muted">(needed)</span>
+        ) : null}
       </label>
+      {example ? (
+        <p id={`${htmlFor}-example`} className="mb-1 text-[13px] text-muted">
+          Example: {example}
+        </p>
+      ) : null}
       {control}
       {helper ? (
         <p id={`${htmlFor}-help`} className="mt-1 text-[13px] text-muted">
@@ -69,6 +159,76 @@ export function Field({
       ) : null}
       {error ? (
         <p id={`${htmlFor}-error`} role="alert" className="mt-1 text-[13px] font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** InlineField: Field's companion for row editors (sizes, choices,
+ *  group rows) where full Field height does not fit (research
+ *  10 §3.1). The label is VISIBLE — a mini-label above the control,
+ *  never aria-label-only (invisible labels are a direct low-literacy
+ *  risk) — with the same example/helper/error aria wiring and the
+ *  same required/optional words as Field. Compact: no bottom
+ *  margin (the row owns spacing), label at caption size. The
+ *  control itself keeps the >=44px phone touch floor from the
+ *  primitives/index.css; InlineField never shrinks it. */
+export function InlineField({
+  label,
+  htmlFor,
+  example,
+  helper,
+  error,
+  optional,
+  required,
+  className,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  example?: string;
+  helper?: string;
+  error?: string;
+  optional?: boolean;
+  required?: boolean;
+  /** Layout only (flex basis/width in the row). */
+  className?: string;
+  children: ReactNode;
+}) {
+  const describedBy =
+    [
+      example ? `${htmlFor}-example` : null,
+      helper ? `${htmlFor}-help` : null,
+      error ? `${htmlFor}-error` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const control = attachFieldAria(children, htmlFor, describedBy, error, required && !optional);
+  return (
+    <div className={cn("min-w-0", className)}>
+      <label htmlFor={htmlFor} className="mb-0.5 block text-caption text-ink">
+        {label}
+        {optional ? (
+          <span className="ms-1 font-normal text-muted">(optional)</span>
+        ) : required ? (
+          <span className="ms-1 font-normal text-muted">(needed)</span>
+        ) : null}
+      </label>
+      {example ? (
+        <p id={`${htmlFor}-example`} className="mb-0.5 text-caption font-normal text-muted">
+          Example: {example}
+        </p>
+      ) : null}
+      {control}
+      {helper ? (
+        <p id={`${htmlFor}-help`} className="mt-0.5 text-caption font-normal text-muted">
+          {helper}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={`${htmlFor}-error`} role="alert" className="mt-0.5 text-caption font-semibold text-danger">
           {error}
         </p>
       ) : null}
@@ -190,19 +350,57 @@ export function ErrorState({
 }
 
 
-export function EmptyState({
-  title,
-  body,
-  action,
-}: {
+/** Four kinds of empty (research 05 §8, 10 §3.2) — never reuse
+ *  copy across them:
+ *  - "first-run": never had any. What this place is + what good
+ *    looks like + ONE create action (permission-aware: no action
+ *    when the person may not create; prerequisite missing -> the
+ *    action goes to the prerequisite, "Add a group first").
+ *  - "filtered": search/filter matched nothing. Name the filter,
+ *    offer Clear. Never implies anything was deleted.
+ *  - "waiting": nothing to do yet. Say what will appear here.
+ *    No create button pretending the user can fill it.
+ *  - "blocked": plan gate explains + routes (three-gate rule:
+ *    permission hides instead of teasing, born-dark flags are
+ *    absent — neither belongs here; AccessDeniedState covers
+ *    direct-link permission landings).
+ *  Title-only is a review defect: `body` is required by type for
+ *  first-run/blocked, and expected everywhere except a waiting
+ *  state whose title already says what will appear. `kind` is
+ *  optional for backward compatibility — omitted, it defaults to
+ *  "first-run" when an action is present, else "waiting" — but
+ *  new and migrated call sites pass it explicitly. */
+export type EmptyStateKind = "first-run" | "filtered" | "waiting" | "blocked";
+
+export type EmptyStateProps = {
   title: string;
-  body?: string;
   action?: ReactNode;
-}) {
+  /** Heading level for the title when the empty state is the
+   *  page/section heading. Default "p" (unchanged rendering). */
+  as?: "p" | "h2" | "h3";
+} & (
+  | { kind: "first-run" | "blocked"; body: string }
+  | { kind?: "filtered" | "waiting"; body?: string }
+);
+
+export function EmptyState({ title, body, action, kind, as = "p" }: EmptyStateProps) {
+  const effectiveKind: EmptyStateKind = kind ?? (action ? "first-run" : "waiting");
+  const Icon =
+    effectiveKind === "filtered"
+      ? Filter
+      : effectiveKind === "waiting"
+        ? Clock
+        : effectiveKind === "blocked"
+          ? Lock
+          : Info;
+  const Title = as;
   return (
-    <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
-      <Info className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
-      <p className="text-sm font-semibold text-ink">{title}</p>
+    <div
+      data-empty-kind={effectiveKind}
+      className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center"
+    >
+      <Icon className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
+      <Title className="text-sm font-semibold text-ink">{title}</Title>
       {body ? <p className="mt-1 text-sm text-muted">{body}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>

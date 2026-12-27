@@ -88,6 +88,23 @@ export default {
         bar: "var(--shadow-bar)",
       },
       minWidth: { touch: "44px", touchlg: "48px", touchxl: "56px" },
+      // Named spacing steps (Phase 1 guidance primitives, research 10
+      // §2.2): the rhythm the app already copy-pastes, named so it
+      // stops drifting. field = gap under a Field (mb-field = mb-2),
+      // section = gap under a card/header (mb-section = mb-3),
+      // card = card padding (p-card = p-3.5; sm:p-4 stays the wide
+      // step), page = page gutter step. Additive aliases only — the
+      // numeric scale is untouched, existing classes keep working.
+      spacing: { field: "0.5rem", section: "0.75rem", card: "0.875rem", page: "1rem" },
+      // Stacking order, tokenised (research 10 §2.2 / 11 A4):
+      // action bar (20) < sticky topbar (30) < phone bottom nav (50)
+      // < dialog/sheet/drawer (60) < popover/map overlay (70) <
+      // toast/order alerts (90). Values match the literals already
+      // in use (sticky save z-20, topbar z-30, bottom bar z-50,
+      // dialog z-[60], map z-[70], order alerts z-[90]) so adopting
+      // a token never changes paint order. New fixed/sticky surfaces
+      // use these names, never a fresh literal.
+      zIndex: { bar: "20", sticky: "30", nav: "50", dialog: "60", popover: "70", toast: "90" },
     },
   },
   plugins: [],

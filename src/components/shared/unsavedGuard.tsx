@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useBlocker } from "react-router-dom";
 import { ConfirmDialog } from "./index";
+import { isModalBackPop } from "@/components/ui/dialog";
 
 /**
  * Unsaved-changes protection (FE-07): browser close/refresh warning plus a
@@ -26,7 +27,15 @@ export function useUnsavedGuard(dirty: boolean, enabled = true) {
   if (enabled) {
     try {
       // eslint-disable-next-line react-hooks/rules-of-hooks -- stable enabled; throws only outside a data router (tests)
-      blocker = useBlocker(dirty);
+      blocker = useBlocker(
+        // A POP that belongs to a closeOnBack modal (Back closing
+        // the top dialog, or its entry being removed after a
+        // programmatic close) is not leaving the page — never
+        // prompt for it, or a dirty page behind a dialog would ask
+        // "Leave without saving?" when the dialog merely closed.
+        // Every other navigation blocks exactly as before.
+        ({ historyAction }) => dirty && !(historyAction === "POP" && isModalBackPop()),
+      );
     } catch {
       blocker = null;
     }

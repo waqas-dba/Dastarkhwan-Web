@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Globe, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -33,11 +34,11 @@ export default function PlatformDomainsPage() {
   const items = filtered.slice((safePage - 1) * PAGE, safePage * PAGE);
   return (
     <div>
-      <PageHeader title="Domains" subtitle="Custom web addresses tenants have connected to their shops. Read-only — tenants manage these themselves." />
+      <PageHeader title="Domains" subtitle="Own web addresses businesses have connected to their shops. Read-only — businesses manage these themselves." />
       {all.length > 0 ? (
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input aria-label="Search domains" placeholder="Search by web address or shop slug" className="ps-9"
+          <Input aria-label="Search domains" placeholder="Search by web address or shop link name" className="ps-9"
             value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </div>
       ) : null}
@@ -51,7 +52,16 @@ export default function PlatformDomainsPage() {
         <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
           <Globe className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
           <p className="text-base text-ink">{all.length === 0 ? "No custom domains yet." : "No domains match your search."}</p>
-          <p className="mt-1 text-sm text-muted">When a tenant connects their own address, it will appear here.</p>
+          <p className="mt-1 text-sm text-muted">
+            {all.length === 0
+              ? "When a business connects its own address, it will appear here."
+              : `No web address matches “${search.trim()}”. Nothing was removed — clear the search to see every address.`}
+          </p>
+          {all.length > 0 ? (
+            <Button variant="outline" className="mt-3" onClick={() => { setSearch(""); setPage(1); }}>
+              Clear search
+            </Button>
+          ) : null}
         </div>
       ) : (
         <TableShell>

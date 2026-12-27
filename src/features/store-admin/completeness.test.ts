@@ -201,6 +201,15 @@ describe("storeChecklist", () => {
     expect(items.map((i) => i.id)).not.toContain("business-type");
     expect(checklistComplete(items)).toBe(true);
   });
+  it("plan/menu items use plain words and route to Plan & bills (Phase 0)", () => {
+    const items = storeChecklist(store, [branch], { menuReady: false, planActive: false });
+    const plan = items.find((i) => i.id === "plan");
+    expect(plan?.label).toBe("Your plan is on");
+    expect(plan?.fixHref).toBe("/app/subscription");
+    expect(plan?.fixLabel).toBe("Open Plan & bills");
+    expect(items.find((i) => i.id === "menu")?.label).toBe("Menu live with at least one food");
+    expect(items.map((i) => i.label).join(" ")).not.toMatch(/trial|published/i);
+  });
   it("unknown menu/plan are omitted, never claimed done", () => {
     const items = storeChecklist(store, [{ ...branch, status: 1 } as BranchDto]);
     expect(items.map((i) => i.id)).not.toContain("menu");

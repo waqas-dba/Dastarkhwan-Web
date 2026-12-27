@@ -4,6 +4,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { ChevronDown, Download, Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
+import { StickyActionBar } from "@/components/shared/guidance";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "./api";
 
@@ -170,16 +171,19 @@ export function PublishBar({
   onPublish: () => void;
 }) {
   return (
-    <div
-      role="region"
-      aria-label="Publish your menu"
-      className="sticky bottom-20 z-20 mt-4 flex flex-wrap items-center gap-2.5 rounded-card border border-warning/60 bg-surface p-2.5 shadow-pop md:bottom-4"
+    <StickyActionBar
+      label="Put your menu live"
+      className="mt-4 border-warning/60 p-2.5"
+      status={
+        <>
+          <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-warning" />
+          <span className="min-w-0 flex-1 basis-48">
+            <span className="block text-sm font-bold">{headline}</span>
+            <span className="block text-sm text-muted">{detail}</span>
+          </span>
+        </>
+      }
     >
-      <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-warning" />
-      <span className="min-w-0 flex-1 basis-48">
-        <span className="block text-sm font-bold">{headline}</span>
-        <span className="block text-sm text-muted">{detail}</span>
-      </span>
       {canManage ? (
         <Button size="lg" className="flex-1 sm:flex-none" disabled={busy} onClick={onPublish}>
           {busy ? "Putting live…" : actionLabel}
@@ -187,7 +191,7 @@ export function PublishBar({
       ) : (
         <span className="text-sm text-muted">Ask the owner to put it live.</span>
       )}
-    </div>
+    </StickyActionBar>
   );
 }
 
@@ -216,7 +220,7 @@ export function MenuScreenLinks({
 }) {
   const links = [
     { to: menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview", label: "Preview" },
-    { to: "/app/menu/addons", label: "Add-on groups" },
+    { to: "/app/menu/addons", label: "Extra choices" },
     { to: "/app/menu/deals", label: "Deals" },
     { to: "/app/menu/branch-prices", label: "Branch prices" },
     { to: "/app/menu/import", label: "Import / Export" },

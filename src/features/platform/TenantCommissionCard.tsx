@@ -647,7 +647,7 @@ export default function TenantCommissionCard({
             />
           ) : (accruals.data?.items.length ?? 0) === 0 ? (
             <EmptyState
-              title="No charged orders yet"
+              kind="waiting" title="No charged orders yet"
               body={
                 shadowOnly
                   ? "No shadow charges. Switch the shop to Shadow and completed orders will be worked out here for checking."

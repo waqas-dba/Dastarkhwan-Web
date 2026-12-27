@@ -118,13 +118,13 @@ describe("dine-in verification config", () => {
   it("four map places kept apart, QR-only default, nothing to save yet", async () => {
     renderSection();
     expect(await screen.findByText("Branch pin")).toBeTruthy();
-    expect(screen.getByText("Building boundary (whole shop)")).toBeTruthy();
+    expect(screen.getByText("Building area (whole shop)")).toBeTruthy();
     expect(screen.getByText("Delivery areas")).toBeTruthy();
     expect(screen.getByText("Dine-in check (table guests)")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open branch pin" }).getAttribute("href")).toBe(
       "/app/store/branches/b1/address",
     );
-    expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Open building area" }).getAttribute("href")).toBe(
       "/app/store?tab=boundary",
     );
     expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe(
@@ -133,7 +133,7 @@ describe("dine-in verification config", () => {
     expect(
       (screen.getByLabelText(/When a guest sends/) as HTMLSelectElement).value,
     ).toBe("qr_only");
-    expect((screen.getByLabelText("Verification area") as HTMLSelectElement).value).toBe(
+    expect((screen.getByLabelText("Check area") as HTMLSelectElement).value).toBe(
       "disabled",
     );
     expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
@@ -162,7 +162,7 @@ describe("dine-in verification config", () => {
     expect(await screen.findByText(/some real guests will not be able to order/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(
-      await screen.findByText(/Choose a verification area \(Radius or Polygon\)/),
+      await screen.findByText(/Choose a check area \(circle or drawn shape\)/),
     ).toBeTruthy();
     expect(fx.puts).toHaveLength(0);
   });
@@ -172,7 +172,7 @@ describe("dine-in verification config", () => {
     fireEvent.change(await screen.findByLabelText(/When a guest sends/), {
       target: { value: "check" },
     });
-    fireEvent.change(screen.getByLabelText("Verification area"), {
+    fireEvent.change(screen.getByLabelText("Check area"), {
       target: { value: "radius" },
     });
     // Seeded circle: branch pin centre, 150 m starting width.
@@ -200,7 +200,7 @@ describe("dine-in verification config", () => {
 
   it("polygon: must draw first, then saves points as latitude/longitude", async () => {
     renderSection();
-    fireEvent.change(await screen.findByLabelText("Verification area"), {
+    fireEvent.change(await screen.findByLabelText("Check area"), {
       target: { value: "polygon" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
@@ -208,7 +208,7 @@ describe("dine-in verification config", () => {
     expect(fx.puts).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Draw area on map" }));
     fireEvent.click(await screen.findByRole("button", { name: "Fake polygon result" }));
-    expect(await screen.findByText(/Verification area has 3 corners/)).toBeTruthy();
+    expect(await screen.findByText(/Check area has 3 corners/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts[0]).toMatchObject({
@@ -259,7 +259,7 @@ describe("dine-in verification config", () => {
     };
     expect(dineInVerificationProblem(base)).toBeNull();
     expect(dineInVerificationProblem({ ...base, policy: "check" })).toMatch(
-      /Choose a verification area/,
+      /Choose a check area/,
     );
     expect(
       dineInVerificationProblem({

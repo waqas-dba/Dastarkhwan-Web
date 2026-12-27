@@ -1411,7 +1411,7 @@ export function ActivateEmployeePage() {
       setServerError(
         authProblemMessage(e, "tenant", {
           fallback:
-            "This link did not work. It may have expired or already been used — please ask your manager for a new activation link.",
+            "This link did not work. It may have expired or already been used — please ask your manager for a new set-password link.",
         }).message,
       );
     }
@@ -1421,7 +1421,7 @@ export function ActivateEmployeePage() {
       <div className="text-center">
         <h1 className="mb-2 text-xl font-semibold">This link is not complete</h1>
         <p className="mb-6 text-muted">
-          Please open the full activation link your manager sent you, or ask them for a new one.
+          Please open the full set-password link your manager sent you, or ask them for a new one.
         </p>
         <Button size="lg" className={AUTH_PRIMARY_CLASS} onClick={() => navigate("/login")}>
           {"Sign in"}

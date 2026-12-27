@@ -81,7 +81,7 @@ export function dineInVerificationProblem(
   )
     return "Write how exact a guest's location must be, in whole metres from 10 to 1000 — for example 100.";
   if (form.policy !== "qr_only" && form.areaMode === "disabled")
-    return "Choose a verification area (Radius or Polygon) before turning on a location check — or keep QR only.";
+    return "Choose a check area (circle or drawn shape) before turning on a location check — or keep QR only.";
   if (form.areaMode === "radius") {
     if (!isValidLatLng(form.centerLatitude, form.centerLongitude))
       return "Put the middle of the circle on the map first — open the map and tap where this branch is.";
@@ -335,7 +335,7 @@ export function DineInVerificationSection({
           </Select>
         </Field>
         <Field
-          label="Verification area"
+          label="Check area"
           htmlFor="dineInAreaMode"
           helper={
             form.areaMode === "disabled"
@@ -351,9 +351,9 @@ export function DineInVerificationSection({
             disabled={!canManage || busy}
             onChange={(e) => changeAreaMode(e.target.value as DineInVerificationAreaMode)}
           >
-            <option value="disabled">Disabled</option>
-            <option value="radius">Radius</option>
-            <option value="polygon">Polygon</option>
+            <option value="disabled">No area check</option>
+            <option value="radius">Circle around branch</option>
+            <option value="polygon">Drawn shape</option>
           </Select>
         </Field>
       </div>
@@ -415,7 +415,7 @@ export function DineInVerificationSection({
         <div className="mb-3 rounded-card border border-line bg-surface p-3">
           <p className="text-sm text-muted" role="status">
             {isValidPolygon(form.polygon)
-              ? `Verification area has ${form.polygon?.length ?? 0} corners.`
+              ? `Check area has ${form.polygon?.length ?? 0} corners.`
               : "No drawn area yet — open the map and draw around this branch."}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -467,11 +467,7 @@ export function DineInVerificationSection({
           <Button variant="outline" disabled={busy || !dirty} onClick={cancel}>
             Cancel
           </Button>
-          {busy ? (
-            <SaveStatus state="saving" what="Table ordering" />
-          ) : dirty ? (
-            <SaveStatus state="unsaved" what="Table ordering" />
-          ) : null}
+          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Table ordering" />
         </div>
       ) : null}
 

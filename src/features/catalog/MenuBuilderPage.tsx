@@ -6,8 +6,9 @@ import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, Grip
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, Field, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar } from "@/components/shared";
+import { ErrorState, Field, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
+import { Checklist, stickyActionBarContentClass, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
@@ -295,7 +296,7 @@ export default function MenuBuilderPage() {
     // Bottom padding while the sticky publish bar is up, so the last
     // rows can scroll clear of the bar + mobile bottom nav instead of
     // ending underneath it.
-    <div className={bar?.show ? "pb-52 md:pb-36" : undefined}>
+    <div className={bar?.show ? stickyActionBarContentClass : undefined}>
       <PageHeader
         title="Your menu"
         scope="Whole shop — one menu, branch prices can differ"
@@ -521,54 +522,40 @@ export default function MenuBuilderPage() {
                 Fix the problem shown below, then tap “Put live now” again.
               </p>
             ) : null}
-            {publishCheck.problems.length > 0 ? (
-              <div className="mb-3">
-                <p className="mb-2 font-semibold text-danger">
-                  Fix {publishCheck.problems.length === 1 ? "this" : "these"} first — the menu cannot go live yet:
-                </p>
-                <ul className="space-y-2">
-                  {publishCheck.problems.map((problem, index) => (
-                    <li key={index} className="rounded-card border border-danger/40 px-3 py-2 text-sm">
-                      <span>
-                        {problem.productName && !problem.message.includes(problem.productName)
+            {/* D2b: publish check is a shared-Checklist consumer —
+                problems block (Needed, fix action to the exact
+                place), warnings are Optional and never block. */}
+            <Checklist
+              label="Check before putting live"
+              items={[
+                ...(publishCheck.problems.length === 0
+                  ? [{ id: "ready", label: "No problems found. This menu is ready to go live.", state: "done" as const }]
+                  : publishCheck.problems.map((problem, index): GuidanceItem => ({
+                      id: `problem-${index}`,
+                      label:
+                        problem.productName && !problem.message.includes(problem.productName)
                           ? `${problem.productName}: ${problem.message}`
-                          : problem.message}
-                      </span>
-                      {problem.productId ? (
-                        <Link
-                          to={`/app/menu/products/${problem.productId}`}
-                          className="ms-2 font-semibold text-brand underline"
-                        >
+                          : problem.message,
+                      state: "blocked",
+                      consequence: "Fix this first — the menu cannot go live yet.",
+                      action: problem.productId ? (
+                        <Link to={`/app/menu/products/${problem.productId}`} className="font-semibold text-brand underline">
                           Fix this food
                         </Link>
-                      ) : null}
-                      {problem.groupId ? (
-                        <Link
-                          to="/app/menu/addons"
-                          className="ms-2 font-semibold text-brand underline"
-                        >
-                          Go to add-on groups
+                      ) : problem.groupId ? (
+                        <Link to="/app/menu/addons" className="font-semibold text-brand underline">
+                          Go to extra choices
                         </Link>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="mb-2.5 rounded-card bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
-                No problems found. This menu is ready to go live.
-              </p>
-            )}
-            {publishWarningTexts(publishCheck).length > 0 ? (
-              <div className="mb-3">
-                <p className="mb-1 font-semibold">Please check:</p>
-                <ul className="list-disc ps-5 text-sm text-muted">
-                  {publishWarningTexts(publishCheck).map((warning, index) => (
-                    <li key={index}>{warning}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+                      ) : undefined,
+                    }))),
+                ...publishWarningTexts(publishCheck).map((warning, index): GuidanceItem => ({
+                  id: `warning-${index}`,
+                  label: warning,
+                  state: "optional",
+                  consequence: "Please check — this does not stop the menu going live.",
+                })),
+              ]}
+            />
           </div>
         ) : null}
       </Dialog>
@@ -1733,8 +1720,10 @@ function GroupHeader({
   const [name, setName] = useState(section.name);
   if (renaming) {
     return (
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-[260px]" autoFocus />
+      <div className="mb-2 flex flex-wrap items-end gap-2">
+        <InlineField label="Group name" htmlFor={`group-rename-${section.id}`}>
+          <Input id={`group-rename-${section.id}`} value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-[260px]" autoFocus />
+        </InlineField>
         <Button
           size="compact"
           disabled={!name.trim()}
@@ -2068,7 +2057,7 @@ function ItemRow({
               }}
             />
             <Button size="sm" onClick={savePrice}>
-              Save
+              Save price
             </Button>
             {priceError ? (
               <span role="alert" className="text-sm font-medium text-danger">
@@ -3014,7 +3003,7 @@ function ItemEditPanel({
           />
         </div>
       ) : productDetail.isLoading ? (
-        <p className="mt-4 text-sm text-muted">Loading sizes and add-ons…</p>
+        <p className="mt-4 text-sm text-muted">Loading sizes and extra choices…</p>
       ) : null}
 
       <button

@@ -745,27 +745,27 @@ export default function ImportPage() {
               ) : null}
               {mapped.modifierColumns.length > 0 ? (
                 <p className="mb-2 text-sm font-medium text-warning" role="alert">
-                  Columns that look like extras ({mapped.modifierColumns.join(", ")}) cannot be brought in from a
-                  file — extras and choices need setting up on each food afterwards. They will not be added.
+                  Columns that look like extra choices ({mapped.modifierColumns.join(", ")}) cannot be brought in from a
+                  file — extra choices need setting up on each food afterwards. They will not be added.
                 </p>
               ) : null}
               {mapped.modifierGroupRowCount > 0 ? (
                 <p className="mb-2 text-sm font-medium text-brand-deep" role="status">
-                  Extras found in this file for {mapped.modifierGroupRowCount} food
+                  Extra choices found in this file for {mapped.modifierGroupRowCount} food
                   {mapped.modifierGroupRowCount === 1 ? "" : "s"} — they will be added with those foods.
                 </p>
               ) : null}
               {mapped.unreadableModifierRowCount > 0 ? (
                 <p className="mb-2 text-sm font-medium text-warning" role="alert">
-                  The extras in {mapped.unreadableModifierRowCount} row
-                  {mapped.unreadableModifierRowCount === 1 ? "" : "s"} could not be read, so those extras will not
+                  The extra choices in {mapped.unreadableModifierRowCount} row
+                  {mapped.unreadableModifierRowCount === 1 ? "" : "s"} could not be read, so those extra choices will not
                   be added — set them up on each food afterwards.
                 </p>
               ) : null}
               {mapped.modifierGroupRowCount === 0 ? (
                 <p className="mb-2 text-sm text-muted">
-                  Please note: extras and choices (like “Extra cheese +Rs 50”) are only brought in when the file
-                  carries them in the extras column (headed “Modifiers”) of a menu copy saved from here — otherwise set them up on
+                  Please note: extra choices (like “Extra cheese +Rs 50”) are only brought in when the file
+                  carries them in the column headed “Modifiers” of a menu copy saved from here — otherwise set them up on
                   each food afterwards.
                 </p>
               ) : null}
@@ -1002,7 +1002,7 @@ export default function ImportPage() {
                   ))}
                   {r.priceIsFormula ? <Badge tone="warning">Price came from a formula — please check it</Badge> : null}
                   {r.modifierGroups && r.modifierGroups.length > 0 ? (
-                    <Badge tone="info">Extras included: {r.modifierGroups.map((g) => g.name).join(", ")}</Badge>
+                    <Badge tone="info">Extra choices included: {r.modifierGroups.map((g) => g.name).join(", ")}</Badge>
                   ) : null}
                   {r.variantCandidates.length > 0 ? (
                     <label className="flex items-center gap-1 text-sm">

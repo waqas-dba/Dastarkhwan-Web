@@ -335,11 +335,7 @@ export function PrinterSettings({
             >
               {busy ? "Saving…" : "Save printer settings"}
             </Button>
-            {busy ? (
-              <SaveStatus state="saving" what="Printer settings" />
-            ) : dirty ? (
-              <SaveStatus state="unsaved" what="Printer settings" />
-            ) : null}
+            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Printer settings" />
           </div>
         ) : null}
       </div>

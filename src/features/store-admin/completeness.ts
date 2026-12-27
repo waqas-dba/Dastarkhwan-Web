@@ -216,7 +216,7 @@ export function storeChecklist(
   if (extras.menuReady !== undefined) {
     items.push({
       id: "menu",
-      label: "Menu published with at least one food item",
+      label: "Menu live with at least one food",
       done: extras.menuReady === true,
       unknown: extras.menuReady === "unknown",
       fixHref: "/app/menu/builder",
@@ -226,11 +226,11 @@ export function storeChecklist(
   if (extras.planActive !== undefined) {
     items.push({
       id: "plan",
-      label: "Plan active (trial or paid)",
+      label: "Your plan is on",
       done: extras.planActive === true,
       unknown: extras.planActive === "unknown",
       fixHref: "/app/subscription",
-      fixLabel: "See plans",
+      fixLabel: "Open Plan & bills",
     });
   }
   items.push({

@@ -160,6 +160,7 @@ export default function DealsPage() {
       {deals.isError ? <ErrorState message={problemMessage(deals.error)} onRetry={() => void deals.refetch()} /> : null}
       {deals.data && deals.data.length === 0 ? (
         <EmptyState
+          kind={dealsNotEntitled ? "blocked" : "first-run"}
           title="No deals yet"
           body={
             dealsNotEntitled
@@ -167,7 +168,11 @@ export default function DealsPage() {
               : "Make your first deal from foods you already sell — pick the foods, then write one price for all of them together."
           }
           action={
-            canCreateDeal ? (
+            dealsNotEntitled ? (
+              <Link to="/app/subscription" className={buttonClasses({ variant: "outline", size: "compact" })}>
+                See plans in Plan &amp; bills
+              </Link>
+            ) : canCreateDeal ? (
               <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
                 <Plus className="h-4 w-4" aria-hidden /> Add deal
               </Link>

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ const MapPicker = lazy(() =>
  */
 export default function NewOrderPage() {
   const navigate = useNavigate();
-  const { can } = usePermissions();
+  const { can, canTenant } = usePermissions();
   const branchCtx = useBranch();
   const canCreate = can(PERM.ordersCreate);
   // Branch list enforces store.view; the published menu (B7) accepts
@@ -319,7 +319,7 @@ export default function NewOrderPage() {
       <div>
         <PageHeader title="New order" scope={branchCtx.selectedBranch ? `Working branch: ${branchCtx.selectedBranch.name}` : "Working branch: chosen when you can take orders"} />
         <EmptyState
-          title="You cannot take new orders with your current access"
+          kind="blocked" title="You cannot take new orders with your current access"
           body="Taking a counter, phone or WhatsApp order needs the “create orders” permission. Ask the owner or manager to add it to your role, or ask a team member who has it to enter the order."
         />
       </div>
@@ -329,7 +329,7 @@ export default function NewOrderPage() {
       <div>
         <PageHeader title="New order" scope={branchCtx.selectedBranch ? `Working branch: ${branchCtx.selectedBranch.name}` : "Working branch: chosen when you can take orders"} />
         <EmptyState
-          title="Your access is missing a piece needed for order entry"
+          kind="blocked" title="Your access is missing a piece needed for order entry"
           body="This page needs to read your branches to take an order, and your role does not include that yet. Ask the owner or manager to complete your access."
         />
       </div>
@@ -345,7 +345,16 @@ export default function NewOrderPage() {
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {menuNotPublished ? (
-        <div className="mb-4"><ErrorState message="The menu is not published yet for this branch, so orders cannot be taken. Publish the menu first." /></div>
+        <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
+          The menu is not live yet for this branch, so orders cannot be taken.{" "}
+          {canTenant(PERM.catalogManage) ? (
+            <Link className="font-semibold underline" to="/app/menu/builder">
+              Put the menu live
+            </Link>
+          ) : (
+            "Ask the owner to put the menu live."
+          )}
+        </div>
       ) : menu.isError ? (
         <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div>
       ) : null}
@@ -369,7 +378,7 @@ export default function NewOrderPage() {
             ))}
           </ul>
           {menu.isLoading ? (
-            <p role="status" className="text-sm text-muted">Loading the published menu…</p>
+            <p role="status" className="text-sm text-muted">Loading the live menu…</p>
           ) : visibleItems.length === 0 && !menuNotPublished ? (
             <p className="text-sm text-muted">
               No food is offered for this kind of order. Check the menu is set up and each item is
@@ -377,8 +386,8 @@ export default function NewOrderPage() {
             </p>
           ) : null}
           <p className="mt-3 text-sm text-muted">
-            Only food offered for the chosen kind of order is shown, at this branch&apos;s published
-            prices. The final total is set when saved. Tap Add to choose size, extras, quantity
+            Only food offered for the chosen kind of order is shown, at this branch&apos;s live menu
+            prices. The final total is set when saved. Tap Add to choose size, extra choices, quantity
             and a note.
           </p>
         </SectionCard>

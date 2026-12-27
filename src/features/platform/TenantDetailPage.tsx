@@ -735,7 +735,7 @@ export default function TenantDetailPage() {
             ) : orders.isError ? (
               <ErrorState message="Orders could not be loaded." onRetry={() => void orders.refetch()} />
             ) : (orders.data?.items ?? []).length === 0 ? (
-              <EmptyState title="No orders yet" />
+              <EmptyState kind="waiting" title="No orders yet" body="Orders from this business will appear here when customers order." />
             ) : (
               <>
                 <TableShell>
@@ -802,7 +802,7 @@ export default function TenantDetailPage() {
             ) : audit.isError ? (
               <ErrorState message="Activity could not be loaded." onRetry={() => void audit.refetch()} />
             ) : auditRows.length === 0 ? (
-              <EmptyState title="No activity recorded" body={auditFilter === "all" ? undefined : "No entries match this action — try All actions."} />
+              <EmptyState kind={auditFilter === "all" ? "waiting" : "filtered"} title="No activity recorded" body={auditFilter === "all" ? "Recorded actions for this business will appear here." : "No entries match this action — clear the filter to see all actions."} action={auditFilter === "all" ? undefined : <Button variant="outline" onClick={() => setAuditFilter("all")}>Show all actions</Button>} />
             ) : (
               <>
                 <TableShell>

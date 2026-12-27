@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { ErrorState, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
@@ -127,7 +127,7 @@ export function AddExistingMemberDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} title={`Add existing employee to ${branchName}`} wide
+    <Sheet open onClose={onClose} title={`Add existing employee to ${branchName}`} size="lg" initialFocusContainer
         footer={
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
@@ -270,11 +270,11 @@ export function AddExistingMemberDialog({
           <span>
             {usageState === "not-configured"
               ? employeeLimitNotSetUpMessage(branchName)
-              : `Your employee limit for ${branchName} has been reached, so nobody can be added here. Deactivate an employee at this branch, or ask the owner about a plan with more employees.`}
+              : `Your employee limit for ${branchName} has been reached, so nobody can be added here. Stop an employee's login at this branch, or ask the owner about a plan with more employees.`}
           </span>
         </p>
       ) : null}
 
-    </Dialog>
+    </Sheet>
   );
 }

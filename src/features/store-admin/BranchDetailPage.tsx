@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
 import { AccessDeniedState, Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
+import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { EditedBranchNote } from "@/lib/branch/branchPicker";
@@ -508,21 +509,23 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    // Bottom padding while the sticky save bar can show, so the last
+    // rows scroll clear of it instead of ending underneath it.
+    <section className={`rounded-card border border-line bg-surface p-4 ${canManage ? stickyActionBarContentClass : ""}`}>
       <Field label="Branch name" htmlFor="bname">
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" helper="Required before opening. Customers see this branch number.">
+        <Field label="Phone (this branch)" htmlFor="bphone" example="0300 1234567" helper="Required before opening. Customers see this branch number.">
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="Customers send orders to this branch's WhatsApp number.">
+        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional example="0300 1234567" helper="Customers send orders to this branch's WhatsApp number.">
           <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
         </Field>
-        <Field label="Email (this branch)" htmlFor="bemail" optional>
+        <Field label="Email (this branch)" htmlFor="bemail" optional example="branch@example.com" helper="Customers can email this branch here.">
           <Input id="bemail" type="email" inputMode="email" value={form.email} onChange={set("email")} disabled={!canManage} />
         </Field>
-        <Field label="Time zone" htmlFor="btz">
+        <Field label="Time zone" htmlFor="btz" helper="The branch clock for opening times.">
           <Select id="btz" value={form.timezone} onChange={set("timezone")} disabled={!canManage}>
             <option value="Asia/Karachi">Pakistan (Asia/Karachi)</option>
             {form.timezone !== "Asia/Karachi" ? (
@@ -549,7 +552,10 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       {canManage ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <StickyActionBar
+            label="Save branch details"
+            status={<SaveStatus state={dirty ? "unsaved" : "saved"} what="Branch details" />}
+          >
             <Button
               onClick={() => {
                 const problem =
@@ -585,10 +591,9 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
                 );
               }}
             >
-              Save
+              Save branch details
             </Button>
-            {dirty ? <SaveStatus state="unsaved" what="Branch details" /> : null}
-          </div>
+          </StickyActionBar>
 
           <div className="border-t border-line pt-3">
             <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">Branch status &amp; orders</h3>
@@ -811,13 +816,13 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
         <Field label="Province / Region" htmlFor="province"><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
-        <Field label="District" htmlFor="district"><Input id="district" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
-        <Field label="City" htmlFor="city"><Input id="city" list="known-cities" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
-        <Field label="Street" htmlFor="street"><Input id="street" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
-        <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
-        <Field label="Building" htmlFor="building" optional><Input id="building" value={form.building} onChange={set("building")} disabled={!canManage} /></Field>
+        <Field label="District" htmlFor="district"><Input id="district" placeholder="e.g. Lahore" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
+        <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch."><Input id="city" list="known-cities" placeholder="e.g. Lahore" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
+        <Field label="Street" htmlFor="street"><Input id="street" placeholder="e.g. Main Boulevard, Gulberg" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
+        <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" placeholder="e.g. DHA Phase 2" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
+        <Field label="Building" htmlFor="building" optional><Input id="building" placeholder="e.g. Plaza 12, Ground floor" value={form.building} onChange={set("building")} disabled={!canManage} /></Field>
         <Field label="Landmark" htmlFor="landmark" optional helper="Something people know nearby — helps riders find you."><Input id="landmark" value={form.landmark} onChange={set("landmark")} disabled={!canManage} /></Field>
-        <Field label="Postal code" htmlFor="postal" optional><Input id="postal" inputMode="numeric" value={form.postalCode} onChange={set("postalCode")} disabled={!canManage} /></Field>
+        <Field label="Postal code" htmlFor="postal" optional><Input id="postal" inputMode="numeric" placeholder="e.g. 54000" value={form.postalCode} onChange={set("postalCode")} disabled={!canManage} /></Field>
       </div>
       {canManage ? (
         <Button
@@ -991,7 +996,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
           <Field label="Latitude (map number)" htmlFor="pinLat" optional helper="Only if you know it — tapping the map is easier.">
             <Input id="pinLat" inputMode="decimal" value={pin.latitude ?? ""} onChange={(e) => setPin((p) => ({ ...p, latitude: e.target.value === "" ? null : Number(e.target.value) }))} />
           </Field>
-          <Field label="Longitude (map number)" htmlFor="pinLng" optional>
+          <Field label="Longitude (map number)" htmlFor="pinLng" optional helper="Only if you know it — tapping the map is easier.">
             <Input id="pinLng" inputMode="decimal" value={pin.longitude ?? ""} onChange={(e) => setPin((p) => ({ ...p, longitude: e.target.value === "" ? null : Number(e.target.value) }))} />
           </Field>
         </div>
@@ -1506,22 +1511,24 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         </p>
       ) : null}
       {canManage ? (
-        <Button
-          className="mt-3"
-          onClick={() =>
-            void run(
-              () =>
-                storeApi.updateChannels(b.id, {
-                  dineInEnabled: ch.dineIn,
-                  takeawayEnabled: ch.takeaway,
-                  whatsAppOrderingEnabled: ch.whatsApp,
-                }),
-              "Ways to order saved.",
-            )
-          }
-        >
-          Save
-        </Button>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button
+            onClick={() =>
+              void run(
+                () =>
+                  storeApi.updateChannels(b.id, {
+                    dineInEnabled: ch.dineIn,
+                    takeawayEnabled: ch.takeaway,
+                    whatsAppOrderingEnabled: ch.whatsApp,
+                  }),
+                "Ways to order saved.",
+              )
+            }
+          >
+            Save ways to order
+          </Button>
+          <SaveStatus state={chDirty ? "unsaved" : "saved"} what="Ways to order" />
+        </div>
       ) : null}
     </section>
   );

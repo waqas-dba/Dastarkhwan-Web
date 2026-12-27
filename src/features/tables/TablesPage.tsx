@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, CircleX, Clock, ConciergeBell, Plus, UtensilsCrossed } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -251,7 +251,7 @@ export function TablesPage() {
 
       {!activeBranch && !branches.isLoading ? (
         <EmptyState
-          title="Your access cannot show the table floor yet"
+          kind="blocked" title="Your access cannot show the table floor yet"
           body="No branch could be found for your access. Ask the owner or manager to check your branch job — table bills you already have a link to still open."
         />
       ) : (
@@ -297,7 +297,7 @@ export function TablesPage() {
             <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
           ) : null}
           {branches.data && branches.data.items.length === 0 ? (
-            <EmptyState title="No branch yet" body="Add a branch first, then its tables will show here." />
+            <EmptyState kind="first-run" title="No branch yet" body="Add a branch first, then its tables will show here." action={<Link to="/app/store?tab=branches" className={buttonClasses({ size: "compact" })}>Go to branches</Link>} />
           ) : null}
           {activeBranch && branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled === false ? (
             <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
@@ -316,7 +316,7 @@ export function TablesPage() {
 
           {tables.data && tables.data.length === 0 ? (
             <EmptyState
-              title="No tables yet"
+              kind="first-run" title="No tables yet"
               body={
                 canManageHere
                   ? "Add your tables in table setup — it takes one minute — then print a QR code for each table."
@@ -326,7 +326,7 @@ export function TablesPage() {
           ) : null}
           {tables.data && tables.data.length > 0 && visibleTables.length === 0 ? (
             <EmptyState
-              title="No tables to show"
+              kind="filtered" title="No tables to show"
               body="No free tables and none assigned to you right now. Switch to “All tables” to see the whole floor."
             />
           ) : null}
@@ -1144,7 +1144,7 @@ export function SessionDetailPage() {
                   </p>
                 ) : null}
                 {menuItems.length === 0 ? (
-                  <p className="text-sm text-muted">No dine-in food matches. Check the menu is published for dine-in.</p>
+                  <p className="text-sm text-muted">No dine-in food matches. Check the menu is live for dine-in.</p>
                 ) : null}
                 <p className="mt-3 text-xs text-muted">Tap Add to choose size, extras, quantity and a note.</p>
               </>

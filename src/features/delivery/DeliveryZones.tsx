@@ -1,4 +1,7 @@
 import { lazy, Suspense, useState } from "react";
+import { Link } from "react-router-dom";
+import { PERM } from "@/lib/permissions";
+import { usePermissions } from "@/lib/auth/useSession";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleDot, Map as MapIcon, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +32,7 @@ export function allowanceText(allowance: DeliveryZoneAllowance): string {
   if (!allowance.configured)
     return "Your plan does not include delivery areas yet — areas already saved keep working.";
   if (allowance.overLimit)
-    return `${allowance.used} of ${allowance.limit} delivery areas used — over your plan limit. Saved areas keep working; delete one or upgrade to add more.`;
+    return `${allowance.used} of ${allowance.limit} delivery areas used — over your plan limit. Saved areas keep working; delete one or choose a plan with more to add another.`;
   return `${allowance.used} of ${allowance.limit} delivery areas used.`;
 }
 
@@ -58,6 +61,7 @@ export function DeliveryZones({
   readOnly?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { canTenant } = usePermissions();
   const zonesQuery = useQuery({
     queryKey: qk.deliveryZones(branchId),
     queryFn: () => deliveryApi.listZones(branchId),
@@ -168,8 +172,8 @@ export function DeliveryZones({
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        {!readOnly ? (
-          <Button disabled={busy || !addAllowed} onClick={() => setEditing("new")}>
+        {!readOnly && addAllowed ? (
+          <Button disabled={busy} onClick={() => setEditing("new")}>
             <Plus className="h-4 w-4" aria-hidden /> Add delivery area
           </Button>
         ) : null}
@@ -177,6 +181,20 @@ export function DeliveryZones({
           <MapIcon className="h-4 w-4" aria-hidden /> View areas on map
         </Button>
       </div>
+      {!readOnly && !addAllowed ? (
+        <p className="mt-2 text-sm font-medium text-warning" role="note">
+          {allowance.configured
+            ? `You have used all ${allowance.limit} delivery areas in your plan (${allowance.used} of ${allowance.limit} used). Delete an area, or choose a plan with more.`
+            : "Your plan does not include delivery areas yet, so a new area cannot be added — areas already saved keep working."}{" "}
+          {canTenant(PERM.subscriptionView) ? (
+            <Link className="font-semibold text-brand underline" to="/app/subscription">
+              See plans
+            </Link>
+          ) : (
+            "Ask the owner about the plan."
+          )}
+        </p>
+      ) : null}
       {viewingMap ? (
         <Suspense fallback={null}>
           <MapEditorDialog
@@ -236,13 +254,6 @@ export function DeliveryZones({
             }}
           />
         </Suspense>
-      ) : null}
-      {!readOnly && !addAllowed ? (
-        <p className="mt-2 text-sm text-muted">
-          {allowance.configured
-            ? "You have used all the delivery areas in your plan. Delete an area or upgrade your plan to add more."
-            : "Your plan does not include delivery areas yet. Upgrade your plan to add one — areas already saved keep working."}
-        </p>
       ) : null}
 
       {!readOnly && editing ? (

@@ -205,7 +205,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
         )}
         {branches.data?.isOverLimit ? (
           <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
-            Your branches still work. Upgrade your plan to add more.{" "}
+            Your branches still work. Choose a bigger plan to add more.{" "}
             <Link className="font-semibold underline" to="/app/subscription">
               See plans
             </Link>
@@ -224,7 +224,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
               Shop profile
             </Link>
             <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Online storefront
+              Online shop
             </Link>
             <Link to="/app/store?tab=look" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Look &amp; colours

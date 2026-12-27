@@ -317,7 +317,7 @@ function DeliveryBoard() {
 
       <TabPanel idPrefix="delivery-step" value={String(status)}>
       {shown.length === 0 ? (
-        <EmptyState title={activeTab.empty} />
+        <EmptyState kind="waiting" title={activeTab.empty} body="Orders in this step will appear here when they reach it." />
       ) : (
         <ul className="space-y-3">
           {shown.map((item) => (

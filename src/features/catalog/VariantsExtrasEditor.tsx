@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, InlineField, problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import {
   catalogApi,
@@ -108,8 +108,8 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
             {canManage ? (
               editingId === v.id ? (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-[180px]" autoFocus />
-                  <Input aria-label={`New price for ${v.name}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[160px]" />
+                  <InlineField label="Size name" htmlFor={`size-edit-name-${v.id}`}><Input id={`size-edit-name-${v.id}`} maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-[180px]" autoFocus /></InlineField>
+                  <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor={`size-edit-price-${v.id}`}><Input id={`size-edit-price-${v.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[160px]" /></InlineField>
                   <Button
                     disabled={!editName.trim() || busy}
                     onClick={() => {
@@ -176,9 +176,9 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
         ))}
       </ul>
       {canManage ? (
-        <div className="flex flex-wrap gap-2">
-          <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="max-w-[240px]" />
-          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder={`Price (${currencyLabel(currency)})`} value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
+        <div className="flex flex-wrap items-end gap-2">
+          <InlineField label="Size name" htmlFor="size-new-name" example="Large"><Input id="size-new-name" maxLength={CATALOG_LIMITS.variantName} value={name} onChange={(e) => setName(e.target.value)} className="max-w-[240px]" /></InlineField>
+          <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor="size-new-price" example="450"><Input id="size-new-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" /></InlineField>
           <Button
             disabled={!name.trim() || price.trim() === "" || busy}
             onClick={() => {
@@ -311,7 +311,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
     if (!plan) return;
     void act(
       () => catalogApi.setProductModifierGroups(productId, plan.orderedIds),
-      "Group order changed for this food.",
+      "Extra choices order changed for this food.",
     );
   };
 
@@ -336,8 +336,8 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
 
   return (
     <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
-      <h2 className="mb-1 text-base font-bold sm:text-base">Add-ons (extras)</h2>
-      <p className="mb-2.5 text-sm text-muted">Extras add their price on top. A group can be used by many foods — changing it changes every food using it.</p>
+      <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
+      <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
@@ -355,10 +355,10 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               </span>
               {canManage ? (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move ${g.name} up`} onClick={() => moveGroup(g, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move ${g.name} down`} onClick={() => moveGroup(g, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
                   <Button
@@ -371,10 +371,10 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   >
                     Change rules
                   </Button>
-                  <Button size="compact" variant="outline" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
+                  <Button size="compact" variant="outline" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `“${g.name}” turned off.` : `“${g.name}” turned on.`, g.id)}>
                     {g.isActive ? "Turn off" : "Turn on"}
                   </Button>
-                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Remove ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
                     <Trash2 className="h-4 w-4" aria-hidden /> Remove from this food
                   </Button>
                 </span>
@@ -397,15 +397,13 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             ) : null}
             {editingGroupId === g.id && canManage ? (
               <div className="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-brand-soft/50 p-3">
-                <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" />
-                <label className="block">
-                  <span className="mb-1 block text-sm font-medium">Fewest choices</span>
-                  <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[120px]" />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-sm font-medium">Most choices</span>
-                  <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[120px]" />
-                </label>
+                <InlineField label="Extra choices name" htmlFor={`group-edit-name-${g.id}`}><Input id={`group-edit-name-${g.id}`} maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" /></InlineField>
+                <InlineField label="Fewest choices" htmlFor={`group-edit-min-${g.id}`}>
+                  <Input id={`group-edit-min-${g.id}`} type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[120px]" />
+                </InlineField>
+                <InlineField label="Most choices" htmlFor={`group-edit-max-${g.id}`}>
+                  <Input id={`group-edit-max-${g.id}`} type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[120px]" />
+                </InlineField>
                 <div className="min-w-[200px]">
                   <Switch checked={groupDraft.required} onChange={(v) => setGroupDraft((d) => ({ ...d, required: v, min: v ? (d.min === "0" ? "1" : d.min) : "0" }))} label="Customer must choose" />
                 </div>
@@ -416,11 +414,11 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                     const max = parseCount(groupDraft.max, "Most choices");
                     if (min == null || max == null) return;
                     if (max < 1 || min > max || (groupDraft.required && min < 1)) {
-                      setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and a must-choose group needs fewest of at least 1.");
+                      setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.");
                       return;
                     }
                     if (groups.some((x) => x.id !== g.id && x.name.trim().toLowerCase() === groupDraft.name.trim().toLowerCase())) {
-                      setErr(`This food already has a group called “${groupDraft.name.trim()}”. Use a different name.`);
+                      setErr(`This food already has extra choices called “${groupDraft.name.trim()}”. Use a different name.`);
                       return;
                     }
                     void act(
@@ -433,14 +431,14 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                           displayOrder: g.displayOrder,
                           concurrencyStamp: g.concurrencyStamp ?? null,
                         }),
-                      `Group “${groupDraft.name.trim()}” saved.`,
+                      `“${groupDraft.name.trim()}” saved.`,
                       g.id,
                     ).then((ok) => {
                       if (ok) setEditingGroupId(null);
                     });
                   }}
                 >
-                  Save group
+                  Save extra choices
                 </Button>
               </div>
             ) : null}
@@ -453,8 +451,8 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   {canManage ? (
                     editingModId === m.id ? (
                       <span className="flex flex-wrap items-center gap-2">
-                        <Input aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" autoFocus />
-                        <Input aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[140px]" />
+                        <InlineField label="Choice name" htmlFor={`choice-edit-name-${m.id}`}><Input id={`choice-edit-name-${m.id}`} maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" autoFocus /></InlineField>
+                        <InlineField label={`Extra price (${currencyLabel(currency)})`} htmlFor={`choice-edit-price-${m.id}`} helper="0 means free."><Input id={`choice-edit-price-${m.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[140px]" /></InlineField>
                         <Button
                           disabled={!modDraft.name.trim() || busy}
                           onClick={() => {
@@ -526,26 +524,28 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               ))}
             </ul>
             {canManage ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-end gap-2">
+                <InlineField label="Choice name" htmlFor={`choice-new-name-${g.id}`} example="Extra cheese">
                 <Input
-                  aria-label={`New choice in ${g.name}`}
+                  id={`choice-new-name-${g.id}`}
                   maxLength={CATALOG_LIMITS.modifierName}
-                  placeholder="Choice name, e.g. Extra cheese"
                   value={modInputs[g.id]?.name ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: e.target.value, price: s[g.id]?.price ?? "" } }))}
                   className="max-w-[240px]"
                 />
+                </InlineField>
+                <InlineField label={`Extra price (${currencyLabel(currency)})`} htmlFor={`choice-new-price-${g.id}`} helper="0 means free.">
                 <Input
-                  aria-label="Extra price"
+                  id={`choice-new-price-${g.id}`}
                   type="number"
                   inputMode="decimal"
                   min={0}
                   step="0.01"
-                  placeholder={`Extra ${currencyLabel(currency)} (0 = free)`}
                   value={modInputs[g.id]?.price ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
                   className="max-w-[160px]"
                 />
+                </InlineField>
                 <Button
                   disabled={!(modInputs[g.id]?.name ?? "").trim() || busy}
                   onClick={() => {
@@ -597,18 +597,16 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
       ) : null}
       {canManage ? (
         <div className="rounded-control bg-brand-soft/60 p-3">
-          <p className="mb-2 font-semibold">Make a new group of choices</p>
+          <p className="mb-2 font-semibold">Make new extra choices</p>
           
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[240px]" />
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Fewest choices</span>
-              <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[120px]" />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Most choices</span>
-              <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[120px]" />
-            </label>
+            <InlineField label="Extra choices name" htmlFor="group-new-name" example="Drink choice"><Input id="group-new-name" maxLength={CATALOG_LIMITS.groupName} value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[240px]" /></InlineField>
+            <InlineField label="Fewest choices" htmlFor="group-new-min">
+              <Input id="group-new-min" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[120px]" />
+            </InlineField>
+            <InlineField label="Most choices" htmlFor="group-new-max">
+              <Input id="group-new-max" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[120px]" />
+            </InlineField>
             <div className="min-w-[220px]">
               <Switch
                 checked={gRequired}
@@ -627,14 +625,14 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               disabled={!gName.trim() || busy}
               onClick={() => {
                 if (groups.some((g) => g.name.trim().toLowerCase() === gName.trim().toLowerCase())) {
-                  setErr(`This food already has a group called “${gName.trim()}”. Use a different name.`);
+                  setErr(`This food already has extra choices called “${gName.trim()}”. Use a different name.`);
                   return;
                 }
                 const min = parseCount(gMin, "Fewest choices");
                 const max = parseCount(gMax, "Most choices");
                 if (min == null || max == null) return;
                 if (max < 1 || min > max || (gRequired && min < 1)) {
-                  setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and a must-choose group needs fewest of at least 1.");
+                  setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.");
                   return;
                 }
                 void act(
@@ -649,7 +647,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                       // on this food, and it is appended there.
                       displayOrder: 0,
                     }),
-                  `Group “${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
+                  `“${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
                 ).then((ok) => {
                   if (!ok) return;
                   setGName("");
@@ -659,22 +657,22 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                 });
               }}
             >
-              <Plus className="h-5 w-5" aria-hidden /> Add group
+              <Plus className="h-5 w-5" aria-hidden /> Add extra choices
             </Button>
           </div>
         </div>
       ) : null}
       <ConfirmDialog
         open={deleteGroupId !== null}
-        title="Remove this group from this food?"
-        body="Only this food loses the group. Other foods keep it."
+        title="Remove these choices from this food?"
+        body="Only this food loses these choices. Other foods keep them."
         confirmLabel="Yes, remove from this food"
         destructive
         onClose={() => setDeleteGroupId(null)}
         onConfirm={() => {
           const target = groups.find((x) => x.id === deleteGroupId);
           setDeleteGroupId(null);
-          if (target) void act(() => catalogApi.deleteModifierGroup(productId, target.id), `Group “${target.name}” removed from this food.`);
+          if (target) void act(() => catalogApi.deleteModifierGroup(productId, target.id), `“${target.name}” removed from this food.`);
         }}
       />
       <ConfirmDialog
@@ -728,17 +726,17 @@ function ExistingGroupPicker({
   return (
     <div className="mb-2.5 rounded-control border border-line p-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 basis-48 font-semibold">Use a group you already made</p>
+        <p className="min-w-0 flex-1 basis-48 font-semibold">Use extra choices you already made</p>
         <Button
           size="compact"
           variant="outline"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          {open ? "Hide groups" : "Pick a group"}
+          {open ? "Hide choices" : "Pick choices"}
         </Button>
         <Link to="/app/menu/addons" className="text-sm font-semibold text-brand underline">
-          All add-on groups
+          All extra choices
         </Link>
       </div>
       {open ? (
@@ -746,22 +744,22 @@ function ExistingGroupPicker({
           <div className="relative mb-2">
             <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
             <Input
-              aria-label="Find an add-on group"
-              placeholder="Find a group, choice or food…"
+              aria-label="Find extra choices"
+              placeholder="Find extra choices, a choice or a food…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="max-w-[360px] ps-10"
             />
           </div>
-          {allGroups.isLoading ? <p className="text-sm text-muted">Loading your groups…</p> : null}
+          {allGroups.isLoading ? <p className="text-sm text-muted">Loading your extra choices…</p> : null}
           {allGroups.isError ? (
-            <ErrorState message="Your add-on groups could not be loaded." onRetry={() => void allGroups.refetch()} />
+            <ErrorState message="Your extra choices could not be loaded." onRetry={() => void allGroups.refetch()} />
           ) : null}
           {allGroups.data && available.length === 0 ? (
             <p className="text-sm text-muted">
               {search.trim()
-                ? "No group with that name that is not already on this food."
-                : "Every group you have made is already on this food. Make a new group below."}
+                ? "Nothing with that name that is not already on this food."
+                : "All your extra choices are already on this food. Make new ones below."}
             </p>
           ) : null}
           <ul className="max-h-64 space-y-1 overflow-auto">
@@ -800,8 +798,8 @@ function ExistingGroupPicker({
               void act(
                 () => catalogApi.setProductModifierGroups(productId, [...currentGroupIds, ...selected]),
                 selected.length === 1
-                  ? "Group added to this food."
-                  : `${selected.length} groups added to this food.`,
+                  ? "Extra choices added to this food."
+                  : `${selected.length} sets of extra choices added to this food.`,
               ).then((ok) => {
                 if (ok) {
                   setSelected([]);
@@ -810,7 +808,7 @@ function ExistingGroupPicker({
               })
             }
           >
-            Add ticked group{selected.length === 1 ? "" : "s"} to this food
+            Add ticked choices to this food
           </Button>
         </div>
       ) : null}

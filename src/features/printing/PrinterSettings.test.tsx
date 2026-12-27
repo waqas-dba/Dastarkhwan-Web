@@ -118,7 +118,7 @@ describe("PrinterSettings", () => {
         receiptFooterText: "Shukriya!",
       },
     });
-    expect(await screen.findByText(/Printer settings saved/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Printer settings saved/)).length).toBeGreaterThan(0);
     expect(save).toBeDisabled();
   });
 

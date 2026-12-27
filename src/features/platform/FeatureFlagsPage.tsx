@@ -143,7 +143,7 @@ export default function FeatureFlagsPage() {
       <div>
         <PageHeader title="Feature flags" />
         <EmptyState
-          title="You don't have access to feature flags"
+          kind="blocked" title="You don't have access to feature flags"
           body="Feature flags are managed by platform administration only. Ask a platform administrator if you need a flag changed."
         />
       </div>
@@ -202,11 +202,11 @@ export default function FeatureFlagsPage() {
         <ErrorState message="Feature flags could not be loaded." onRetry={() => void flags.refetch()} />
       ) : all.length === 0 ? (
         <EmptyState
-          title="No registered features to configure"
+          kind="waiting" title="No registered features to configure"
           body="Feature switches are added by developers alongside the working feature they control. When a registered feature ships, it will appear here automatically with safe, off-by-default settings."
         />
       ) : visible.length === 0 ? (
-        <EmptyState title="No features match these filters" body="Clear a filter or search for a different feature." />
+        <EmptyState kind="filtered" title="No features match these filters" body="Clear the filters to see every feature." action={<Button variant="outline" onClick={() => { setSearch(""); setStageFilter(""); setAvailabilityFilter(""); setEnvironmentFilter(""); setPlanFilter(""); }}>Clear filters</Button>} />
       ) : (
         <>
         <div className="space-y-2 lg:hidden">
@@ -823,7 +823,7 @@ function OverridesDialog({
       ) : overridesQuery.isPending ? (
         <Skeleton className="h-24 w-full" />
       ) : (overridesQuery.data?.total ?? 0) === 0 ? (
-        <EmptyState title="No business is set individually" body="Every business follows the usual setting for this feature." />
+        <EmptyState kind="waiting" title="No business is set individually" body="Every business follows the usual setting for this feature." />
       ) : (
         <TableShell minWidthClassName="min-w-[520px]">
           <thead>
@@ -1028,7 +1028,7 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
         <ErrorState message="Flag history could not be loaded." onRetry={() => void audit.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={page > 1 ? "No more history" : "No history yet"}
+          kind="waiting" title={page > 1 ? "No more history" : "No history yet"}
           body="Every flag change is recorded here and cannot be edited."
         />
       ) : (

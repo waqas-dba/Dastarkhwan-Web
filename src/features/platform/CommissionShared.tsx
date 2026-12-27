@@ -949,7 +949,7 @@ export function StatementDetailDialog({
             ) : accruals.isError ? (
               <ErrorState message="Order lines could not be loaded." onRetry={() => void accruals.refetch()} />
             ) : (accruals.data?.items.length ?? 0) === 0 ? (
-              <EmptyState title="No order lines" body="This bill has corrections only, or its orders were all zero-value." />
+              <EmptyState kind="waiting" title="No order lines" body="This bill has corrections only, or its orders were all zero-value." />
             ) : (
               <>
                 <TableShell>

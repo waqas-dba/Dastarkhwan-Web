@@ -214,7 +214,7 @@ export default function PlansPage() {
       ) : plans.isError ? (
         <ErrorState message="Plans could not be loaded." onRetry={() => void plans.refetch()} />
       ) : plansTotal === 0 && !debouncedSearch && !filteringByStatus ? (
-        <EmptyState title="No plans yet" body="Create the first subscription plan with the New plan button." />
+        <EmptyState kind="first-run" title="No plans yet" body="Create the first subscription plan with the New plan button." />
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-[1fr_220px]">
@@ -235,7 +235,7 @@ export default function PlansPage() {
             </Field>
           </div>
           {shownPlans.length === 0 ? (
-            <EmptyState title="No plans match" body="Try a different search or filter." />
+            <EmptyState kind="filtered" title="No plans match" body="Clear the search and filter to see every plan." action={<Button variant="outline" onClick={() => { setSearch(""); setStatusFilter("all"); setPage(1); }}>Clear filters</Button>} />
           ) : (
         <TableShell>
           <thead>
@@ -443,7 +443,7 @@ export default function PlansPage() {
           ) : versions.isError ? (
             <p className="text-sm text-muted">Versions could not be loaded.</p>
           ) : (versions.data ?? []).length === 0 ? (
-            <EmptyState title="No versions yet" />
+            <EmptyState kind="waiting" title="No versions yet" body="Create a draft version above; published versions will be listed here." />
           ) : (
             <TableShell>
               <thead>
@@ -1057,7 +1057,7 @@ export function PlanWizard({
             </div>
           ) : activeFeatures.length === 0 ? (
             <EmptyState
-              title="No features in the catalogue yet"
+              kind="first-run" title="No features in the catalogue yet"
               body={
                 features.length === 0
                   ? "There are no features to include yet. Use New feature above to create the first one from the list of keys the system reads — for example Delivery ordering or Branches — then include it here. A plan saved with no features gives shops none of these abilities."

@@ -176,7 +176,7 @@ export default function FeaturesPage() {
         <ErrorState message="Features could not be loaded." onRetry={() => void features.refetch()} />
       ) : emptyCatalogue ? (
         <EmptyState
-          title="No features yet"
+          kind="first-run" title="No features yet"
           body="Create the first feature from the list — for example Delivery ordering or Branches — then include it in a plan."
         />
       ) : (
@@ -215,7 +215,7 @@ export default function FeaturesPage() {
             </Field>
           </div>
           {shown.length === 0 ? (
-            <EmptyState title="No features match" body="Try a different search or filter." />
+            <EmptyState kind="filtered" title="No features match" body="Clear the search and filter to see every feature." action={<Button variant="outline" onClick={() => { setSearch(""); setFilter("all"); }}>Clear filters</Button>} />
           ) : (
             <>
               <TableShell minWidthClassName="min-w-[780px]">

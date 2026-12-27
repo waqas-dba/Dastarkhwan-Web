@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ConfirmDialog, ErrorState, FilterBar, FilterField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { ConfirmDialog, EmptyState, ErrorState, Field, FilterBar, FilterField, InlineField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
 import { noteNetworkFailure, resetServerDownCircuit } from "@/lib/api/circuit";
 import { CountBadge } from "@/components/ui/misc";
 import { ApiProblem } from "@/lib/api/problem";
@@ -217,5 +217,158 @@ describe("ErrorState retry dedupe (server-down banner is the single CTA)", () =>
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
     act(() => resetServerDownCircuit());
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("Field example slot + required/optional semantics (Phase 1)", () => {
+  it("example = format above the field, helper = consequence below, both aria-wired in order", () => {
+    render(
+      <Field label="Mobile number" htmlFor="mob" example="0300 1234567" helper="Customers see this number." error="Write the full number.">
+        <input id="mob" />
+      </Field>,
+    );
+    const input = screen.getByLabelText(/Mobile number/);
+    expect(screen.getByText("Example: 0300 1234567")).toBeVisible();
+    expect(screen.getByText("Customers see this number.")).toBeVisible();
+    expect(input.getAttribute("aria-describedby")).toBe("mob-example mob-help mob-error");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    // Example sits between label and field (visible before typing).
+    const example = document.getElementById("mob-example")!;
+    expect(example.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("existing call shape unchanged: no example, no marker, helper/error wiring as before", () => {
+    render(
+      <Field label="Food name" htmlFor="food" helper="Customers see this.">
+        <input id="food" />
+      </Field>,
+    );
+    expect(screen.queryByText(/Example:/)).toBeNull();
+    expect(screen.queryByText("(optional)")).toBeNull();
+    expect(screen.queryByText("(needed)")).toBeNull();
+    expect(screen.getByLabelText(/Food name/).getAttribute("aria-describedby")).toBe("food-help");
+    expect(screen.getByLabelText(/Food name/).getAttribute("aria-required")).toBeNull();
+  });
+
+  it("optional marks (optional); required marks (needed) in words + aria-required; optional wins", () => {
+    const { rerender } = render(
+      <Field label="Description" htmlFor="desc" optional>
+        <input id="desc" />
+      </Field>,
+    );
+    expect(screen.getByText("(optional)")).toBeInTheDocument();
+    rerender(
+      <Field label="Price (Rs.)" htmlFor="price" required>
+        <input id="price" />
+      </Field>,
+    );
+    expect(screen.getByText("(needed)")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Price/).getAttribute("aria-required")).toBe("true");
+    rerender(
+      <Field label="Price (Rs.)" htmlFor="price" required optional>
+        <input id="price" />
+      </Field>,
+    );
+    expect(screen.getByText("(optional)")).toBeInTheDocument();
+    expect(screen.queryByText("(needed)")).toBeNull();
+    expect(screen.getByLabelText(/Price/).getAttribute("aria-required")).toBeNull();
+  });
+
+  it("merges with a describedby the control already carries", () => {
+    render(
+      <>
+        <p id="extra-note">Shared with 14 foods.</p>
+        <Field label="Choice name" htmlFor="choice" helper="Customers pick one.">
+          <input id="choice" aria-describedby="extra-note" />
+        </Field>
+      </>,
+    );
+    expect(screen.getByLabelText(/Choice name/).getAttribute("aria-describedby")).toBe("extra-note choice-help");
+  });
+
+  it("array children [input, error]: only the id-matching control is injected, existing describedby merged", () => {
+    render(
+      <Field label="Food name" htmlFor="pname" example="Chicken Burger" helper="Customers see this.">
+        <input id="pname" aria-describedby="pname-error" aria-invalid />
+        <p id="pname-error" role="alert">Write the food name.</p>
+      </Field>,
+    );
+    const input = screen.getByLabelText(/Food name/);
+    // Existing id kept first, example/helper merged in, no duplicates.
+    expect(input.getAttribute("aria-describedby")).toBe("pname-error pname-example pname-help");
+    const error = document.getElementById("pname-error")!;
+    expect(error.getAttribute("aria-describedby")).toBeNull();
+    expect(error.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("array children [input, datalist]: helper reaches the input, datalist untouched", () => {
+    render(
+      <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch.">
+        <input id="city" list="known-cities" />
+        <datalist id="known-cities">
+          <option value="Lahore" />
+        </datalist>
+      </Field>,
+    );
+    expect(screen.getByLabelText(/City/).getAttribute("aria-describedby")).toBe("city-help");
+    expect(document.getElementById("known-cities")!.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("single child unchanged: example/helper/error wired exactly as before", () => {
+    render(
+      <Field label="Price (Rs.)" htmlFor="pprice" example="450" helper="Leave empty if sizes have the prices." error="Write a price.">
+        <input id="pprice" />
+      </Field>,
+    );
+    const input = screen.getByLabelText(/Price/);
+    expect(input.getAttribute("aria-describedby")).toBe("pprice-example pprice-help pprice-error");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
+describe("InlineField (visible mini-label for row editors)", () => {
+  it("label is visible and tied, error/helper/example wired, compact", () => {
+    render(
+      <InlineField label="Extra price (Rs.)" htmlFor="xp" example="50" error="Write a price, like 50.">
+        <input id="xp" className="min-h-touch lg:min-h-control" />
+      </InlineField>,
+    );
+    const label = screen.getByText(/Extra price/);
+    expect(label).toBeVisible();
+    expect(label.className).toContain("text-caption");
+    const input = screen.getByLabelText(/Extra price/);
+    expect(input.getAttribute("aria-describedby")).toBe("xp-example xp-error");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Example: 50")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Write a price, like 50.");
+  });
+});
+
+describe("EmptyState four kinds (Phase 1)", () => {
+  it("each kind renders its kind marker, body and action", () => {
+    const { container, rerender } = render(
+      <EmptyState kind="first-run" title="No groups yet" body="Groups hold your foods, like Burgers and Pizza." action={<button>Add group</button>} />,
+    );
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "first-run");
+    expect(screen.getByRole("button", { name: "Add group" })).toBeInTheDocument();
+    rerender(<EmptyState kind="filtered" title="No food matches 'piza'" action={<button>Clear search</button>} />);
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "filtered");
+    rerender(<EmptyState kind="waiting" title="No orders yet" body="New orders will appear here." />);
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "waiting");
+    rerender(<EmptyState kind="blocked" title="Phone alerts are not in your plan" body="Choose a plan with phone alerts under Plan & bills." action={<button>See Plan & bills</button>} />);
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "blocked");
+  });
+
+  it("backward compatible: kind omitted defaults by action presence, title-only still renders", () => {
+    const { container, rerender } = render(<EmptyState title="Nothing here" body="Add the first one." action={<button>Add</button>} />);
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "first-run");
+    rerender(<EmptyState title="Nothing here yet" />);
+    expect(container.querySelector("[data-empty-kind]")).toHaveAttribute("data-empty-kind", "waiting");
+    expect(screen.getByText("Nothing here yet")).toBeInTheDocument();
+  });
+
+  it("as=h2 makes the title a heading when the empty state heads the section", () => {
+    render(<EmptyState kind="waiting" as="h2" title="No orders yet" body="New orders will appear here." />);
+    expect(screen.getByRole("heading", { level: 2, name: "No orders yet" })).toBeInTheDocument();
   });
 });

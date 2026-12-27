@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
@@ -175,8 +176,22 @@ export default function AuditPage() {
       ) : tab === "subscriptions" ? (
         (subs.data?.items ?? []).length === 0 ? (
           <EmptyState
+            kind={tenantFilter || operationFilter ? "filtered" : "waiting"}
             title="No audit entries"
-            body={tenantFilter ? `Nothing recorded for ${tenantFilter.name} yet.` : undefined}
+            body={
+              tenantFilter
+                ? `Nothing recorded for ${tenantFilter.name} with these filters. Clear the filters to see every entry.`
+                : operationFilter
+                  ? "Nothing recorded for this kind of change. Clear the filters to see every entry."
+                  : "Subscription changes will be recorded here when they happen."
+            }
+            action={
+              tenantFilter || operationFilter ? (
+                <Button variant="outline" onClick={() => { setTenantFilter(null); setOperationFilter(""); setPage(1); }}>
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
           <TableShell>
@@ -219,7 +234,12 @@ export default function AuditPage() {
         )
       ) : tab === "access" ? (
         (access.data?.items ?? []).length === 0 ? (
-          <EmptyState title="No audit entries" />
+          <EmptyState
+            kind={actionFilter ? "filtered" : "waiting"}
+            title="No audit entries"
+            body={actionFilter ? "Nothing recorded for this kind of action. Clear the filter to see every entry." : "Recorded actions will appear here when they happen."}
+            action={actionFilter ? <Button variant="outline" onClick={() => { setActionFilter(""); setPage(1); }}>Clear filters</Button> : undefined}
+          />
         ) : (
           <TableShell>
             <thead>
@@ -255,7 +275,24 @@ export default function AuditPage() {
           </TableShell>
         )
       ) : (identity.data?.items ?? []).length === 0 ? (
-        <EmptyState title="No audit entries" />
+        <EmptyState
+          kind={userFilter || eventFilter ? "filtered" : "waiting"}
+          title="No audit entries"
+          body={
+            userFilter
+              ? "Nothing recorded for this account with these filters. Clear the filters to see every entry."
+              : eventFilter
+                ? "Nothing recorded for this kind of action. Clear the filters to see every entry."
+                : "Recorded actions will appear here when they happen."
+          }
+          action={
+            userFilter || eventFilter ? (
+              <Button variant="outline" onClick={() => { setUserFilter(null); setEventFilter(""); setPage(1); }}>
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <TableShell>
           <thead>

@@ -120,7 +120,7 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
     page.getByRole("heading", { name: "Draw your building boundary" }),
   ).toBeVisible();
   await expect(
-    page.getByText(/backend is running/),
+    page.getByText(/server is running|check your connection/),
   ).toBeVisible();
   await expect(page.getByText(/All branches share this boundary/)).toBeVisible();
   await page

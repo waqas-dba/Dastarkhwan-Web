@@ -134,9 +134,9 @@ describe("employee list shape adaptation (D-154)", () => {
     expect(normalizeEmployeesResponse({})).toEqual([]);
   });
   it("words statuses in plain language", () => {
-    expect(employeeStatusLabel("pending")).toBe("Waiting to activate");
+    expect(employeeStatusLabel("pending")).toBe("Waiting to set password");
     expect(employeeStatusLabel("active")).toBe("Active");
-    expect(employeeStatusLabel("suspended")).toBe("Deactivated");
+    expect(employeeStatusLabel("suspended")).toBe("Login stopped");
   });
   it("searches by name, email or mobile", () => {
     const list = [
@@ -224,7 +224,7 @@ describe("per-branch employee usage states (D-154)", () => {
     const msg = employeeLimitNotSetUpMessage("Main Branch");
     expect(msg).toContain("not included in the plan your shop is on right now");
     expect(msg).toContain("nobody can be added at Main Branch");
-    expect(msg).toContain("Editing or publishing a plan does not change your shop straight away");
+    expect(msg).toContain("Saving or publishing a new plan version does not change your shop straight away");
     expect(msg).toContain("move to new plan terms at renewal");
     expect(msg).toContain("limit must be set for your shop");
   });

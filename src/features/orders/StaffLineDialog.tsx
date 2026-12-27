@@ -234,7 +234,7 @@ export function StaffLineDialog({
       </Field>
 
       {groupProblem ? <p className="mb-2 text-sm font-medium text-warning">{groupProblem}</p> : null}
-      <p className="mt-2 text-sm text-muted">{hasStaffLegs ? "Published menu price for this branch — the final total is set when saved." : "Menu price for guidance — a branch price may differ; the final total is set when saved."}</p>
+      <p className="mt-2 text-sm text-muted">{hasStaffLegs ? "Live menu price for this branch — the final total is set when saved." : "Menu price for guidance — a branch price may differ; the final total is set when saved."}</p>
     </Dialog>
   );
 }

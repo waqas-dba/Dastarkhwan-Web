@@ -145,7 +145,7 @@ describe("publishBarState (contract truth)", () => {
     expect(publishBarState({ isPublished: false, hasUnpublishedChanges: false }).show).toBe(true);
     const stale = publishBarState({ isPublished: true, hasUnpublishedChanges: true });
     expect(stale.show).toBe(true);
-    expect(stale.actionLabel).toBe("Publish changes");
+    expect(stale.actionLabel).toBe("Put changes live");
     expect(publishBarState({ isPublished: false, hasUnpublishedChanges: true }, 3).headline).toBe(
       "3 changes not live yet",
     );
@@ -163,7 +163,7 @@ describe("sold-out switch + publish bar", () => {
     const toggle = await screen.findByRole("switch", { name: /Burger: available/ });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Available")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Publish your menu" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Put your menu live" })).toBeInTheDocument();
     fireEvent.click(toggle);
     await waitFor(() =>
       expect(state.updateItem).toHaveBeenCalledWith(
@@ -182,7 +182,7 @@ describe("sold-out switch + publish bar", () => {
     state.getMenu.mockResolvedValue(detail(true));
     renderPage(<MenuBuilderPage />);
     await screen.findByRole("switch", { name: /Burger: available/ });
-    expect(screen.queryByRole("region", { name: "Publish your menu" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Put your menu live" })).not.toBeInTheDocument();
   });
 
   it("live with unpublished changes: bar publishes explicitly", async () => {
@@ -190,9 +190,9 @@ describe("sold-out switch + publish bar", () => {
     state.getDefaultMenu.mockResolvedValue(menu(true, true));
     state.getMenu.mockResolvedValue(detail(true, true));
     renderPage(<MenuBuilderPage />);
-    const bar = await screen.findByRole("region", { name: "Publish your menu" });
+    const bar = await screen.findByRole("group", { name: "Put your menu live" });
     expect(bar).toHaveTextContent("Changes not live yet");
-    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Put changes live" }));
     // Check first, then confirm in the dialog.
     expect(await screen.findByText(/No problems found/)).toBeInTheDocument();
     expect(state.publishCheck).toHaveBeenCalledWith("m1");
@@ -324,7 +324,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
     state.getDefaultMenu.mockResolvedValue(menu(false));
     state.getMenu.mockResolvedValue(detail(false));
     const { container } = renderPage(<MenuBuilderPage />);
-    await screen.findByRole("region", { name: "Publish your menu" });
+    await screen.findByRole("group", { name: "Put your menu live" });
     expect(container.firstElementChild?.className).toContain("pb-52");
   });
 
@@ -414,7 +414,8 @@ describe("publish check dialog (2026-12-16)", () => {
     await screen.findByRole("switch", { name: /Burger: available/ });
     fireEvent.click(screen.getAllByRole("button", { name: "Put live now" })[0] as HTMLElement);
     expect(await screen.findByText(/Burger: has no price/)).toBeInTheDocument();
-    expect(screen.getByText(/Please check:/)).toBeInTheDocument();
+    expect(screen.getByText(/Please check — this does not stop the menu going live/)).toBeInTheDocument();
+    expect(screen.getByText("Optional")).toBeInTheDocument();
     expect(screen.getByText(/Chips is priced at 0/)).toBeInTheDocument();
     const fix = screen.getByRole("link", { name: "Fix this food" });
     expect(fix).toHaveAttribute("href", "/app/menu/products/p1");
@@ -431,7 +432,7 @@ describe("publish check dialog (2026-12-16)", () => {
     await screen.findByRole("switch", { name: /Burger: available/ });
     expect(screen.getByRole("button", { name: "Copy group Burgers" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete group Burgers" })).toBeInTheDocument();
-    for (const label of ["Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export"]) {
+    for (const label of ["Preview", "Extra choices", "Deals", "Branch prices", "Import / Export"]) {
       // Header links and the same links inside menu tools both render.
       expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThanOrEqual(1);
     }

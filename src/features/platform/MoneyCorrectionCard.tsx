@@ -388,7 +388,7 @@ export default function MoneyCorrectionCard({
       ) : history.isError ? (
         <ErrorState message="Correction history could not be loaded." onRetry={() => void history.refetch()} />
       ) : (history.data?.items.length ?? 0) === 0 ? (
-        <EmptyState title="No corrections yet" body="Money fixes for this business will appear here." />
+        <EmptyState kind="waiting" title="No corrections yet" body="Money fixes for this business will appear here." />
       ) : (
         <ul className="space-y-2">
           {history.data!.items.map((row) => (

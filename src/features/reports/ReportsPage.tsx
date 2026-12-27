@@ -177,7 +177,7 @@ export default function ReportsPage() {
       <div>
         <PageHeader title="Reports" scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`} />
         <EmptyState
-          title="Reports are for the owner, managers and cashiers"
+          kind="blocked" title="Reports are for the owner, managers and cashiers"
           body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
         />
       </div>

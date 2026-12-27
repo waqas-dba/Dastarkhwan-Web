@@ -352,7 +352,7 @@ export default function CommissionPage() {
           />
         ) : (exceptions.data?.items.length ?? 0) === 0 ? (
           <EmptyState
-            title={status === "Open" ? "Nothing waiting" : "Nothing here"}
+            kind="waiting" title={status === "Open" ? "Nothing waiting" : "Nothing here"}
             body={
               status === "Open"
                 ? "Every completed order either has its commission worked out or was waived. New problems will appear here."
@@ -441,7 +441,7 @@ export default function CommissionPage() {
           />
         ) : statementItems.length === 0 ? (
           <EmptyState
-            title="No commission bills yet"
+            kind="waiting" title="No commission bills yet"
             body="Bills appear here once a Live shop's period ends or you make due bills from its Subscription tab. Shadow previews never become bills."
           />
         ) : (

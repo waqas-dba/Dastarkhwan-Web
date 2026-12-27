@@ -98,7 +98,7 @@ export function CustomersPage() {
     return (
       <div>
         <PageHeader title="Customers" scope={scope} />
-        <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
+        <EmptyState kind="blocked" title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
       </div>
     );
   return (
@@ -123,8 +123,10 @@ export function CustomersPage() {
       {customers.isError ? <ErrorState message={problemMessage(customers.error)} onRetry={() => void customers.refetch()} /> : null}
       {customers.data && customers.data.items.length === 0 ? (
         <EmptyState
+          kind={search.trim() ? "filtered" : "waiting"}
           title={search.trim() ? "No customer matches" : "No customers yet"}
-          body={search.trim() ? "Try a different name or phone number." : "Customers appear here after their first order."}
+          body={search.trim() ? "Try a different name or phone number, or clear the search to see every customer." : "Customers appear here after their first order."}
+          action={search.trim() ? <Button variant="outline" onClick={() => setSearch("")}>Clear search</Button> : undefined}
         />
       ) : null}
       <MasterDetail
@@ -246,7 +248,7 @@ export function CustomerDetailPage() {
     return (
       <div>
         <PageHeader title="Customer" scope={detailScope} />
-        <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
+        <EmptyState kind="blocked" title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
       </div>
     );
   if (customer.isLoading) return <SkeletonPage />;

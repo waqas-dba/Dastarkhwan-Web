@@ -252,7 +252,7 @@ function BranchDeliverySettings({
       ) : null}
 
       <div className="mt-3 max-w-sm">
-        <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" helper="Charged on every delivery order.">
+        <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" example="150" helper="Charged on every delivery order. Write 0 for free delivery.">
           <Input
             id="deliveryFee"
             type="number"

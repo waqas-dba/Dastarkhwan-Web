@@ -299,12 +299,12 @@ export default function OrdersPage() {
       {orders.data && orders.data.items.length === 0 ? (
         hasAnyFilter ? (
           <EmptyState
-            title="No orders match"
+            kind="filtered" title="No orders match"
             body="Try a different tab, or clear the filters to see every order."
             action={<Button variant="outline" onClick={clearFilters}>Show all orders</Button>}
           />
         ) : (
-          <EmptyState title="No orders here" body="When customers order, they will appear here." />
+          <EmptyState kind="waiting" title="No orders here" body="When customers order, they will appear here." />
         )
       ) : null}
       <MasterDetail

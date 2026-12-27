@@ -193,10 +193,10 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   await section.scrollIntoViewIfNeeded();
   // Three places kept apart, each pointing at its own home.
   await expect(page.getByText(/The pin that shows where this branch is/)).toBeVisible();
-  await expect(page.getByText("Building boundary (whole shop)")).toBeVisible();
+  await expect(page.getByText("Building area (whole shop)")).toBeVisible();
   await expect(page.getByText("Delivery areas", { exact: true })).toBeVisible();
   await expect(page.getByLabel(/When a guest sends/)).toHaveValue("check");
-  await expect(page.getByLabel("Verification area")).toHaveValue("radius");
+  await expect(page.getByLabel("Check area")).toHaveValue("radius");
   await expectNoOverflow(page);
   await shot(page, "config");
 });

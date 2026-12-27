@@ -6,8 +6,8 @@ import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, ErrorState, FilterBar, FilterField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
-import { money } from "@/lib/format";
+import { EmptyState, ErrorState, FilterBar, FilterField, InlineField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import {
@@ -159,6 +159,7 @@ export default function BranchPricingPage() {
 
       {branches.data && branches.data.length <= 1 ? (
         <EmptyState
+          kind="waiting"
           title={branches.data.length === 0 ? "No branches yet" : "You have one branch"}
           body="With one branch, every food has one price. Change prices in Menu builder."
           action={
@@ -512,15 +513,17 @@ function BranchFoodRow({
             </span>
           ) : null
         ) : editing && canManage ? (
-          <span className="flex flex-wrap items-center gap-1">
-            <Input
-              aria-label={`Different price for ${item.productName} at ${branch.name}, in rupees`}
-              type="number" inputMode="decimal" min={0} step="0.01"
-              value={priceText}
-              onChange={(e) => setPriceText(e.target.value)}
-              className="max-w-[110px]"
-              autoFocus
-            />
+          <span className="flex flex-wrap items-end gap-1">
+            <InlineField label={`Different price for ${item.productName} at ${branch.name} (${currencyLabel(item.currency)})`} htmlFor={`branch-price-${branch.id}-${item.id}`}>
+              <Input
+                id={`branch-price-${branch.id}-${item.id}`}
+                type="number" inputMode="decimal" min={0} step="0.01"
+                value={priceText}
+                onChange={(e) => setPriceText(e.target.value)}
+                className="max-w-[110px]"
+                autoFocus
+              />
+            </InlineField>
             <Button
               size="compact"
               disabled={!ready || priceText.trim() === "" || "error" in parseMoney(priceText, { label: "branch price" })}
@@ -644,37 +647,37 @@ function BranchChoices({
     .filter(({ choices }) => choices.length > 0);
 
   return (
-    <section aria-label={`Add-on choices at ${branch.name}`}>
-      <h2 className="mb-1 text-base font-bold">Add-on choices at {branch.name}</h2>
+    <section aria-label={`Extra choices at ${branch.name}`}>
+      <h2 className="mb-1 text-base font-bold">Extra choices at {branch.name}</h2>
       <p className="mb-3 text-sm text-muted">
-        An add-on choice normally adds the same extra price everywhere. Tap an extra price to make it
+        A choice normally adds the same extra price everywhere. Tap an extra price to make it
         different at {branch.name} only. “Use one price” puts it back.
       </p>
       {groupsError ? (
         <div className="mb-4">
-          <ErrorState message="Add-on groups could not be loaded." onRetry={onRetryGroups} />
+          <ErrorState message="Extra choices could not be loaded." onRetry={onRetryGroups} />
         </div>
       ) : null}
       {overridesError ? (
         <div className="mb-4">
           <ErrorState
-            message={`${branch.name} add-on prices could not be loaded. Nothing can be changed until they load.`}
+            message={`${branch.name} extra-choice prices could not be loaded. Nothing can be changed until they load.`}
             onRetry={onRetryOverrides}
           />
         </div>
       ) : null}
-      {groupsLoading ? <p className="text-sm text-muted" role="status">Loading add-on groups…</p> : null}
+      {groupsLoading ? <p className="text-sm text-muted" role="status">Loading extra choices…</p> : null}
       {groups.length === 0 && !groupsError && !groupsLoading ? (
         <p className="text-sm text-muted">
-          No add-on groups yet. Make them on the{" "}
-          <Link to="/app/menu/addons" className="font-semibold text-brand underline">Add-on groups</Link> screen.
+          No extra choices yet. Make them on the{" "}
+          <Link to="/app/menu/addons" className="font-semibold text-brand underline">Extra choices</Link> screen.
         </p>
       ) : null}
       {shownGroups.map(({ group, choices }) => (
         <div key={group.id} className="mb-5">
           <h3 className="mb-2 text-base font-bold">
             {group.name}
-            {!group.isActive ? <span className="ms-2 text-sm font-normal text-muted">(group off)</span> : null}
+            {!group.isActive ? <span className="ms-2 text-sm font-normal text-muted">(off)</span> : null}
             {(group.assignedProducts ?? []).length > 0 ? (
               <span className="block text-sm font-normal text-muted">
                 Used by: {(group.assignedProducts ?? []).map((p) => p.productName).join(", ")}
@@ -698,7 +701,7 @@ function BranchChoices({
         </div>
       ))}
       {needle && groups.length > 0 && shownGroups.length === 0 ? (
-        <p className="text-sm text-muted">No add-on choice with that name.</p>
+        <p className="text-sm text-muted">No choice with that name.</p>
       ) : null}
     </section>
   );
@@ -747,15 +750,17 @@ function BranchChoiceRow({
           </span>
         </span>
         {editing && canManage ? (
-          <span className="flex flex-wrap items-center gap-1">
-            <Input
-              aria-label={`Different extra price for ${choice.name} at ${branch.name}, in rupees`}
-              type="number" inputMode="decimal" min={0} step="0.01"
-              value={priceText}
-              onChange={(e) => setPriceText(e.target.value)}
-              className="max-w-[110px]"
-              autoFocus
-            />
+          <span className="flex flex-wrap items-end gap-1">
+            <InlineField label={`Different extra price for ${choice.name} at ${branch.name} (${currencyLabel()})`} htmlFor={`branch-choice-price-${branch.id}-${choice.id}`}>
+              <Input
+                id={`branch-choice-price-${branch.id}-${choice.id}`}
+                type="number" inputMode="decimal" min={0} step="0.01"
+                value={priceText}
+                onChange={(e) => setPriceText(e.target.value)}
+                className="max-w-[110px]"
+                autoFocus
+              />
+            </InlineField>
             <Button
               size="compact"
               disabled={!ready || priceText.trim() === "" || "error" in parseMoney(priceText, { label: "branch extra price" })}

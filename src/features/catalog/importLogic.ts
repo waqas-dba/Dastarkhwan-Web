@@ -812,10 +812,10 @@ export function entityRowSummary(row: {
       return `Group “${row.sectionName ?? row.productName}”${e?.isActive === false ? " (turned off)" : ""}`;
     case "AddOnGroup": {
       const choices = row.modifierGroups?.[0]?.modifiers ?? [];
-      return `Extras group “${row.productName}” with ${choices.length} choice${choices.length === 1 ? "" : "s"}`;
+      return `Extra choices “${row.productName}” with ${choices.length} choice${choices.length === 1 ? "" : "s"}`;
     }
     case "AddOnAssignment":
-      return `Add extras “${e?.groupName ?? ""}” to ${row.productName}`;
+      return `Add extra choices “${e?.groupName ?? ""}” to ${row.productName}`;
     case "Deal": {
       const inside = (e?.components ?? [])
         .map((c) => `${c.quantity} x ${c.productName}`)
@@ -854,13 +854,13 @@ export const IMPORT_TEMPLATES: {
   },
   {
     kind: "Category",
-    label: "Groups (sheet: Categories)",
+    label: "Food groups",
     fileName: "groups-import-template.csv",
     csv: ["Group,Order,Show", "Burgers,1,Yes", "Drinks,2,Yes", "Seasonal,3,No"].join("\n"),
   },
   {
     kind: "AddOnGroup",
-    label: "Extras (sheet: Extras)",
+    label: "Extra choices",
     fileName: "extras-import-template.csv",
     csv: [
       "Extras group,Choice,Extra price,Required,Choose at least,Choose at most",

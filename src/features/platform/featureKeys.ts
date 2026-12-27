@@ -97,7 +97,7 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     name: "Shop page colours and style",
     purpose: "Lets the shop change the colours and style of its public shop page.",
     type: "Boolean",
-    group: "Storefront",
+    group: "Online shop",
   },
   {
     key: "store.custom_domain",
@@ -148,7 +148,7 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     purpose:
       "Lets the shop create and put live new deals (foods sold together for one price). Deals already created keep working — they can be viewed, changed, turned off and deleted — if a plan lowers this.",
     type: "Boolean",
-    group: "Catalog",
+    group: "Menu",
   },
   {
     // Owner 2026-12-21: the thirteenth key. Gates ALL business phone

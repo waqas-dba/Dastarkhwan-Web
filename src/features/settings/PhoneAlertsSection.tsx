@@ -286,7 +286,8 @@ export function PhoneAlertsSection({
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Your plan does not include phone alerts, so no alert will buzz this phone — including
           plan, bill and safety alerts. You can still set this phone up, and alerts inside
-          Dastarkhwan still work.
+          Dastarkhwan still work. To get phone alerts, choose a plan that includes them under
+          Plan &amp; bills — ask the owner if you cannot see that page.
         </p>
       ) : null}
 

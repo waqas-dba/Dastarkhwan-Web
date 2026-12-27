@@ -93,6 +93,32 @@
   --button-h: 36px;
   --option-h: 34px;
   --space-page: clamp(1rem, 4vw, 3.5rem);
+  /* Named spacing steps (mirrors tailwind.config.ts spacing aliases):
+     field gap / section gap / card padding / page gutter. */
+  --space-field: 0.5rem;
+  --space-section: 0.75rem;
+  --space-card: 0.875rem;
+  /* Stacking order (mirrors tailwind.config.ts zIndex tokens):
+     action bar < sticky topbar < phone bottom nav < dialog <
+     popover/map overlay < toast/order alerts. Hand-written CSS
+     uses these variables; utilities use z-bar/z-sticky/z-nav/
+     z-dialog/z-popover/z-toast. No fresh z literals. */
+  --z-bar: 20;
+  --z-sticky: 30;
+  --z-nav: 50;
+  --z-dialog: 60;
+  --z-popover: 70;
+  --z-toast: 90;
+  /* SAFFRON GATE (research 11 B1, measured): saffron #D99A2B is
+     2.44:1 on white and 2.17:1 on warm paper — it fails every
+     WCAG text/UI threshold on light surfaces, large text included.
+     Allowed: decoration, large graphic shapes, background with
+     dark ink text on it (6.52:1), and text on dark surfaces
+     (6.73:1 on dark surface, 4.53:1 on brand-deep). Never: small
+     text, meaning-carrying icons, control borders, focus rings,
+     or white text on saffron, on a light surface. Warning text on
+     light uses --color-warning (#8A5A00, 5.83:1), not saffron.
+     Enforced by src/components/ui/saffron-contrast.test.ts. */
 }
 
 .dark {
@@ -499,7 +525,13 @@ img { max-width: 100%; }
   .auth-shell { align-items: flex-start; }
   .auth-shell > main { margin-block: auto; }
 }
+/* Reduced motion is GLOBAL (research 11 B6), not per-component:
+   every animation/transition/smooth-scroll in admin, platform and
+   storefront collapses, including the html smooth-scroll above and
+   press-scale micro-feedback. Loading spinners keep a text
+   equivalent ("Loading…") so state stays obvious without motion. */
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 @media print {

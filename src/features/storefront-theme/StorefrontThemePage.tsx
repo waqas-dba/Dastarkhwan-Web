@@ -393,7 +393,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
             />
             <ColorPicker
               swatchRole="accent"
-              legend="Highlight colour — the line at the very top, category marks and small badges"
+              legend="Highlight colour — the line at the very top, group marks and small badges"
               value={draft.accentColor}
               disabled={!canEdit}
               onChange={(c) => patch({ accentColor: c })}
@@ -577,7 +577,7 @@ function NotInPlan() {
       <Lock className="mx-auto mb-3 h-10 w-10 text-muted" aria-hidden />
       <h1 className="mb-2 text-xl font-semibold text-ink">This feature is not in your plan</h1>
       <p className="mb-5 text-base text-muted">
-        Any published look stays live. Upgrade your plan to change it.
+        The shop look that is live now stays live for customers. Choose a plan that includes shop look to change it.
       </p>
       <Link to="/app/subscription">
         <Button size="lg">

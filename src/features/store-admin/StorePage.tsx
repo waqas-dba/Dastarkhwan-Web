@@ -15,6 +15,7 @@ import {
   SuccessNote,
   problemMessage,
 } from "@/components/shared";
+import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { qk } from "@/lib/api/queryKeys";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
@@ -214,7 +215,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   };
 
   return (
-    <div>
+    // Bottom padding while the sticky save bar can show, so the last
+    // cards scroll clear of it instead of ending underneath it.
+    <div className={canManage ? stickyActionBarContentClass : undefined}>
       {embedded ? null : (
         <>
           <PageHeader
@@ -271,7 +274,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         <Field label="Short description" htmlFor="descriptionShort" optional helper="One line customers see first." error={fieldErr.descriptionShort}>
           <Input id="descriptionShort" value={form.descriptionShort ?? ""} onChange={set("descriptionShort")} disabled={!canManage} />
         </Field>
-        <Field label="Full description" htmlFor="descriptionFull" optional error={fieldErr.descriptionFull}>
+        <Field label="Full description" htmlFor="descriptionFull" optional helper="More about your shop, shown on your shop page." error={fieldErr.descriptionFull}>
           <Textarea id="descriptionFull" value={form.descriptionFull ?? ""} onChange={set("descriptionFull")} disabled={!canManage} />
         </Field>
         </div>
@@ -283,8 +286,8 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           Set shop contacts here. Set branch phones and hours under Branches.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Phone number customers call" htmlFor="phone" optional error={fieldErr.phone}>
-            <Input id="phone" type="tel" inputMode="tel" value={form.phone ?? ""} onChange={set("phone")} disabled={!canManage} />
+          <Field label="Phone number customers call" htmlFor="phone" optional helper="Shown to customers. Like 0300 1234567." error={fieldErr.phone}>
+            <Input id="phone" type="tel" inputMode="tel" placeholder="e.g. 0300 1234567" value={form.phone ?? ""} onChange={set("phone")} disabled={!canManage} />
           </Field>
           <Field
             label="WhatsApp number"
@@ -312,7 +315,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {SOCIAL_FIELDS.map((field) => (
-            <Field key={field.key} label={field.label} htmlFor={field.key} optional error={fieldErr[field.key]}>
+            <Field key={field.key} label={field.label} htmlFor={field.key} optional helper="Paste the full link, starting with https://" error={fieldErr[field.key]}>
               <Input id={field.key} type="url" inputMode="url" value={form[field.key] ?? ""} onChange={set(field.key)} disabled={!canManage} />
             </Field>
           ))}
@@ -364,15 +367,19 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
           <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
           <Link className="font-semibold text-brand" to="/app/store?tab=online">
-            Online storefront
+            Online shop
           </Link>
           .
         </p>
         </div>
         </div>
         {canManage ? (
-          <Button
+          <StickyActionBar
+            label="Save shop details"
             className="mt-3"
+            status={<SaveStatus state={busy ? "saving" : profileDirty ? "unsaved" : "saved"} what="Shop details" />}
+          >
+          <Button
             disabled={busy}
             onClick={() => {
               if (!validateProfile()) return;
@@ -407,6 +414,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           >
             {busy ? "Saving…" : "Save shop details"}
           </Button>
+          </StickyActionBar>
         ) : null}
       </SectionCard>
 

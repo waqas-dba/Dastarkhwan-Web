@@ -50,6 +50,133 @@ function unlockBodyScroll() {
 const modalStack: { token: object; node: HTMLElement | null; seq: number }[] = [];
 let modalSeq = 0;
 
+/* Back-button-closes-top-dialog (research 06 §7, Phase 1): OPT-IN
+ * per surface (`closeOnBack`), never on by default for Dialog —
+ * existing call sites keep today's history behaviour until the
+ * integration round enables it surface by surface and proves it in
+ * a real browser. Sheet/Drawer (new shells, no legacy callers)
+ * default it on.
+ *
+ * How it works: opening pushes ONE history entry for the same URL
+ * (router state spread through, idx incremented so React Router's
+ * POP delta stays monotonic). Phone/browser Back pops that entry;
+ * only the TOP modal answers, via its onClose — the page and any
+ * parent dialog stay. The entry is immediately re-armed (pushed
+ * again) before onClose runs, and removed by the modal's cleanup
+ * when it actually closes/unmounts, via a suppressed
+ * history.back() so Back afterwards leaves the page as usual
+ * instead of landing on a dead same-URL entry. Re-arming is what
+ * makes the dirty-form pattern work: Back -> onClose stacks a
+ * "Leave without saving?" confirm (its own entry on top) -> Back
+ * closes the confirm (= Stay) -> the form's entry is on top again
+ * and the next Back asks again, never silently leaving.
+ *
+ * Contracts / limits, honestly:
+ * - Non-dismissible modals never take a back entry: Back keeps its
+ *   page meaning (the mandatory location gate must not trap Back).
+ * - If onClose neither closes nor stacks a confirm, Back appears
+ *   to do nothing (the modal is refusing to close) — same as a
+ *   non-dismissible surface. Wire onClose to a real close/confirm.
+ * - Navigating away by link while open, or stacked modals
+ *   closing together, leaves an entry below the new top; it is
+ *   marked dead and Back skips it automatically when reached.
+ *   No route breakage, no dead same-URL landing.
+ * - Forward after a Back-close returns to the same URL with the
+ *   modal still closed (open state is the caller's, not history's).
+ * - The unsaved-changes router blocker must not treat the modal
+ *   pop as leaving the page: it consults isModalBackPop() below. */
+type BackEntry = { id: number; close: () => void; isTop: () => boolean };
+const backStack: BackEntry[] = [];
+/** Entries whose modal closed while another entry/route sat above
+ *  them (stacked modals closing together, navigate-away). Their
+ *  history entry could not be removed at cleanup; when Back later
+ *  lands on it, it is skipped automatically instead of stranding
+ *  the user on a dead same-URL entry. */
+const deadBackIds = new Set<number>();
+let backSeq = 0;
+let suppressedPops = 0;
+let backListenerOn = false;
+
+function onPopState() {
+  const marker = (window.history.state as { __dkModal?: number } | null)?.__dkModal;
+  if (marker !== undefined && deadBackIds.has(marker)) {
+    deadBackIds.delete(marker);
+    // This pop may itself be a suppressed removal landing here;
+    // consume that suppression, then suppress the skip pop.
+    if (suppressedPops > 0) suppressedPops -= 1;
+    suppressedPops += 1;
+    window.history.back();
+    return;
+  }
+  if (suppressedPops > 0) {
+    suppressedPops -= 1;
+    return;
+  }
+  // Close the topmost modal, which is not always the last entry
+  // pushed: nested dialogs mounting in the same tick run child
+  // effects first, so the parent's entry sits above the child's.
+  // Back still closes child-then-parent across two presses; the
+  // surviving entry is spent by the second press, or marked dead
+  // and skipped if the parent then closes by X.
+  for (let i = backStack.length - 1; i >= 0; i--) {
+    const entry = backStack[i];
+    if (!entry || !entry.isTop()) continue;
+    // Re-arm before closing: if onClose stacks a confirm instead
+    // of closing, this entry must still be there under the
+    // confirm's; if it does close, cleanup removes the entry.
+    pushBackState(entry.id);
+    entry.close();
+    return;
+  }
+}
+
+function pushBackState(id: number) {
+  const state = (window.history.state ?? {}) as Record<string, unknown>;
+  window.history.pushState(
+    { ...state, idx: typeof state.idx === "number" ? state.idx + 1 : state.idx, __dkModal: id },
+    "",
+    window.location.href,
+  );
+}
+
+/** True while a POP navigation belongs to a closeOnBack modal
+ *  (the Back press that closes it, or the suppressed entry-removal
+ *  after a programmatic close) rather than to leaving the page.
+ *  The unsaved guard uses this so a dirty page behind a dialog
+ *  does not prompt "Leave without saving?" for a dialog close.
+ *  Listener order matters: the router registered its popstate
+ *  listener at creation, before any modal, so when its blocker
+ *  asks, the entry/suppression is still visible here. */
+export function isModalBackPop(): boolean {
+  return backStack.length > 0 || suppressedPops > 0;
+}
+
+function pushBackEntry(close: () => void, isTop: () => boolean): BackEntry {
+  const entry: BackEntry = { id: ++backSeq, close, isTop };
+  pushBackState(entry.id);
+  backStack.push(entry);
+  if (!backListenerOn) {
+    window.addEventListener("popstate", onPopState);
+    backListenerOn = true;
+  }
+  return entry;
+}
+
+function removeBackEntry(entry: BackEntry) {
+  const at = backStack.indexOf(entry);
+  if (at >= 0) backStack.splice(at, 1);
+  const state = (window.history.state ?? {}) as Record<string, unknown>;
+  if (state.__dkModal !== entry.id) {
+    // Another entry/route sits above this one (stacked close,
+    // navigate-away): cannot remove it now without disturbing
+    // what is above. Mark dead; Back skips it when reached.
+    deadBackIds.add(entry.id);
+    return;
+  }
+  suppressedPops += 1;
+  window.history.back();
+}
+
 export function useModalBehaviour(
   open: boolean,
   onClose: () => void,
@@ -62,6 +189,11 @@ export function useModalBehaviour(
    *  before the person has chosen anything (shell review F-1). The
    *  field still focuses on tap, and Tab from the container enters it. */
   focusContainer = false,
+  /** Opt-in: phone/browser Back closes this modal (top only)
+   *  instead of leaving the page. See the back-stack contract
+   *  above. Ignored when dismissible is false. Default off so
+   *  every existing caller keeps today's history behaviour. */
+  closeOnBack = false,
 ) {
   // Q-12h (L9-12): background isolation — see inert walk below.
   const onCloseRef = useRef(onClose);
@@ -172,8 +304,11 @@ export function useModalBehaviour(
       }
     };
     document.addEventListener("keydown", onKey);
+    const backEntry =
+      closeOnBack && dismissible ? pushBackEntry(() => onCloseRef.current(), isTop) : null;
     return () => {
       document.removeEventListener("keydown", onKey);
+      if (backEntry) removeBackEntry(backEntry);
       const at = modalStack.indexOf(entry);
       if (at >= 0) modalStack.splice(at, 1);
       unlockBodyScroll();
@@ -197,7 +332,7 @@ export function useModalBehaviour(
         }
       }
     };
-  }, [open, initialFocusClose, ref, dismissible, focusContainer]);
+  }, [open, initialFocusClose, ref, dismissible, focusContainer, closeOnBack]);
 }
 
 export type DialogSize = "sm" | "md" | "lg";
@@ -217,6 +352,7 @@ export function Dialog({
   dismissible = true,
   initialFocusContainer = false,
   portalTarget,
+  closeOnBack = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -225,9 +361,16 @@ export function Dialog({
   /** Sticky footer actions (stay visible while content scrolls). */
   footer?: ReactNode;
   size?: DialogSize;
-  /** Legacy alias for size="lg". */
+  /**
+   * @deprecated Use size="lg". Kept working for existing call
+   * sites (team/platform/storefront dialogs); the integration
+   * round migrates them, then this alias is removed.
+   */
   wide?: boolean;
-  /** Legacy alias: centred card (now the standard for every dialog). */
+  /**
+   * @deprecated No-op: centred card is the standard for every
+   * dialog. Kept accepted so no call site breaks; remove on sight.
+   */
   rounded?: boolean;
   /** Compact popup: square corners, tighter padding, serif title
    *  (storefront add-to-cart, owner ruling 2026-12-15). */
@@ -248,18 +391,24 @@ export function Dialog({
   initialFocusContainer?: boolean;
   /** Render outside clipping/stacking ancestors while retaining app theme vars. */
   portalTarget?: HTMLElement | null;
+  /** Opt-in: phone/browser Back closes this dialog (top only)
+   *  instead of leaving the page. Default off — existing call
+   *  sites are unchanged until enabled per surface and proven in
+   *  a real browser. See the back-stack contract above. */
+  closeOnBack?: boolean;
 }) {
   void rounded;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useModalBehaviour(open, onClose, ref, initialFocusClose && dismissible, dismissible, initialFocusContainer);
+  useModalBehaviour(open, onClose, ref, initialFocusClose && dismissible, dismissible, initialFocusContainer, closeOnBack);
 
   if (!open) return null;
   const effectiveSize: DialogSize = size ?? (wide ? "lg" : "md");
   const content = (
-    // z-[60]: above the phone bottom bar (z-50) — a dialog whose footer
-    // buttons sit under that bar is untappable on mobile.
-    <div className={cn("fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4", mobileSheet && "items-end p-0 sm:items-center sm:p-4")} role="presentation">
+    // z-dialog (60): above the phone bottom nav (z-nav 50) — a dialog
+    // whose footer buttons sit under that bar is untappable on mobile.
+    // Stacking tokens: bar < sticky < nav < dialog < popover < toast.
+    <div className={cn("fixed inset-0 z-dialog flex items-center justify-center p-3 sm:p-4", mobileSheet && "items-end p-0 sm:items-center sm:p-4")} role="presentation">
       {dismissible ? (
         <button
           type="button"

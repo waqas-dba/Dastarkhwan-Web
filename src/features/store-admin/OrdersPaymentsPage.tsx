@@ -184,13 +184,13 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
       <>
       <SectionCard title="Tax and charges">
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Tax percent" htmlFor="tax" helper="Added to new orders only.">
+          <Field label="Tax percent" htmlFor="tax" example="5" helper="Added to new orders only.">
             <Input id="tax" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.tax} onChange={set("tax")} disabled={!canManage} />
           </Field>
-          <Field label="Service charge percent" htmlFor="serviceCharge" helper="Added to new orders only.">
+          <Field label="Service charge percent" htmlFor="serviceCharge" example="5" helper="Added to new orders only.">
             <Input id="serviceCharge" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.service} onChange={set("service")} disabled={!canManage} />
           </Field>
-          <Field label="Large discount needs approval above %" htmlFor="threshold" optional helper="Leave empty for no limit. Larger discounts need approval.">
+          <Field label="Large discount needs approval above %" htmlFor="threshold" optional example="20" helper="Leave empty for no limit. Larger discounts need approval.">
             <Input id="threshold" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
           </Field>
         </div>
@@ -204,11 +204,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             <Button variant="outline" disabled={busy || !dirty} onClick={saveMoney}>
               {busy ? "Saving…" : "Save money settings"}
             </Button>
-            {busy ? (
-              <SaveStatus state="saving" what="Money settings" />
-            ) : dirty ? (
-              <SaveStatus state="unsaved" what="Money settings" />
-            ) : null}
+            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Money settings" />
           </div>
         ) : null}
       </SectionCard>

@@ -5,6 +5,7 @@ import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { money, subscriptionStatusLabel } from "@/features/subscription/model";
 import { Select } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { listTenantSubscriptions } from "./api";
 import { billingCycleName, subscriptionStatusName } from "./contract";
 import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
@@ -56,7 +57,7 @@ export default function SubscriptionsPage() {
       ) : query.isError ? (
         <ErrorState message="Subscriptions could not be loaded." onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} />
+        <EmptyState kind={statusFilter ? "filtered" : "waiting"} title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} body={statusFilter ? "Clear the status filter to see every subscription." : "Subscriptions will appear here when a business chooses a plan."} action={statusFilter ? <Button variant="outline" onClick={() => { setStatusFilter(""); setPage(1); }}>Clear filter</Button> : undefined} />
       ) : (
         <>
         <TableShell>

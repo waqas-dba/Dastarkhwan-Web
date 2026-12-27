@@ -200,11 +200,11 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/addons",
-    label: "Add-ons",
+    label: "Extra choices",
     icon: Layers,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
-    synonyms: ["add-on groups", "extras", "add ons", "toppings", "options"],
+    synonyms: ["extra choices", "add-ons", "add-on groups", "extras", "add ons", "toppings", "options"],
   },
   {
     to: "/app/menu/deals",
@@ -255,13 +255,13 @@ export const NAV: NavItem[] = [
     synonyms: ["shop overview", "my shop", "shop status", "before you open"],
   },
   { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
-  { to: "/app/store?tab=online", label: "Online storefront", icon: Globe, searchOnly: true, activeTabs: ["online", "look", "domain", "policies"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
+  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, searchOnly: true, activeTabs: ["online", "look", "domain", "policies"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
   { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
   { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] },
   { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "printer", "printers", "print receipt", "kitchen ticket"] },
   { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
   { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary", "geofence"] },
+  { to: "/app/store?tab=boundary", label: "Building area", icon: SquareDashed, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
   { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "orders & payments"] },
 
   {

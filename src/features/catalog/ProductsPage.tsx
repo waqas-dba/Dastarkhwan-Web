@@ -36,9 +36,9 @@ function SizesAddonsSummary({ p }: { p: ProductDto }) {
           {sizes} {sizes === 1 ? "size" : "sizes"}{p.variantFromPrice != null ? ` from ${money(p.variantFromPrice, p.currency)}` : ""}
         </span>
       ) : null}
-      {groups > 0 ? <span className="rounded-badge bg-brand-soft px-2 py-0.5">{groups} add-on {groups === 1 ? "group" : "groups"}</span> : null}
+      {groups > 0 ? <span className="rounded-badge bg-brand-soft px-2 py-0.5">{groups} extra choices</span> : null}
       <Link to={`/app/menu/products/${p.id}#sizes`} className="inline-flex min-h-touch items-center font-bold text-brand underline">
-        Sizes &amp; add-ons
+        Sizes &amp; extra choices
       </Link>
     </span>
   );
@@ -342,7 +342,7 @@ export default function ProductsPage() {
       {products.isError ? <ErrorState message={problemMessage(products.error)} onRetry={() => void products.refetch()} /> : null}
       {products.data && products.data.items.length === 0 && debouncedSearch ? (
         <EmptyState
-          title={`No food matches “${debouncedSearch}”`}
+          kind="filtered" title={`No food matches “${debouncedSearch}”`}
           body="Check the spelling, or clear the search to see all your foods."
           action={
             <Button
@@ -360,7 +360,7 @@ export default function ProductsPage() {
       ) : null}
       {products.data && products.data.items.length === 0 && !debouncedSearch && !statusFilter ? (
         <EmptyState
-          title="No foods yet"
+          kind="first-run" title="No foods yet"
           body="Add your first food item — its name, group and price are enough to start."
           action={
             canManage ? (
@@ -373,7 +373,7 @@ export default function ProductsPage() {
       ) : null}
       {products.data && products.data.items.length === 0 && !debouncedSearch && statusFilter ? (
         <EmptyState
-          title={statusFilter === "selling" ? "No foods are selling right now" : "No paused foods"}
+          kind="filtered" title={statusFilter === "selling" ? "No foods are selling right now" : "No paused foods"}
           body={
             statusFilter === "selling"
               ? "Switch to All foods to see paused items and start selling them."

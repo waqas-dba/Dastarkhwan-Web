@@ -845,7 +845,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center sm:p-3"
+      className="fixed inset-0 z-popover flex items-center justify-center sm:p-3"
       role="presentation"
     >
       <button

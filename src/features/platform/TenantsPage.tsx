@@ -156,7 +156,7 @@ export default function TenantsPage() {
       ) : query.isError ? (
         <ErrorState message="Tenants could not be loaded." onRetry={() => void query.refetch()} />
       ) : rows.length === 0 ? (
-        <EmptyState title="No tenants found" body="Try a different search or filter." />
+        <EmptyState kind="filtered" title="No tenants found" body="Clear the search and filter to see every business." action={<Button variant="outline" onClick={() => updateListState({ q: "", status: "", page: 1 })}>Clear filters</Button>} />
       ) : (
         <>
           {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}

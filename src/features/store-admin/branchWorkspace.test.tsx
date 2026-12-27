@@ -301,10 +301,10 @@ describe("branch workspace component", () => {
   it("address tab names all four map places with links to their homes", async () => {
     renderBranch("/app/store/branches/b1/address");
     expect(await screen.findByText("Branch pin")).toBeInTheDocument();
-    expect(screen.getByText("Building boundary (whole shop)")).toBeInTheDocument();
+    expect(screen.getByText("Building area (whole shop)")).toBeInTheDocument();
     expect(screen.getAllByText("Delivery areas").length).toBeGreaterThan(0);
     expect(screen.getByText("Dine-in check (table guests)")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe("/app/store?tab=boundary");
+    expect(screen.getByRole("link", { name: "Open building area" }).getAttribute("href")).toBe("/app/store?tab=boundary");
     expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe("/app/store?tab=delivery&branchId=b1");
     expect(screen.getByRole("link", { name: "Open dine-in check" }).getAttribute("href")).toBe("/app/store?tab=tables-qr&branchId=b1");
   });

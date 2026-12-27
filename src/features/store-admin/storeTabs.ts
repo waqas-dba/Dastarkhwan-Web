@@ -83,7 +83,7 @@ export const STORE_TABS: StoreTab[] = [
     group: "Fulfilment",
     scope: "Editing branch: one branch at a time",
   },
-  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Fulfilment", scope: "Whole shop — one boundary for every branch" },
+  { key: "boundary", label: "Building area", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Fulfilment", scope: "Whole shop — one building area for every branch" },
   { key: "tax", label: "Tax & charges", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Billing", scope: "Whole shop — applies to new orders only" },
   { key: "business", label: "Business account", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Business", scope: "Whole business" },
 ];

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
+import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
@@ -360,7 +361,7 @@ export default function ProductEditorPage() {
         setMsg(
           isDeal
             ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
-            : "Food saved and put on your menu in its group. Add sizes or extras below if you need them.",
+            : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
         );
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
@@ -389,7 +390,7 @@ export default function ProductEditorPage() {
   if (!isNew && detail.isError) return <ErrorState message={problemMessage(detail.error)} onRetry={() => void detail.refetch()} />;
 
   return (
-    <div>
+    <div className={canManage ? stickyActionBarContentClass : undefined}>
       <button
         type="button"
         className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
@@ -447,8 +448,8 @@ export default function ProductEditorPage() {
       ) : null}
       <section className="mb-4 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Basics">
         <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
-        <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname">
-          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder={isDeal ? "e.g. Burger Deal" : "e.g. Chicken Burger"} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
+        <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname" example={isDeal ? "Burger Deal" : "Chicken Burger"}>
+          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
         {isNew ? (
@@ -484,7 +485,7 @@ export default function ProductEditorPage() {
             ) : null}
           </Field>
         ) : null}
-        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
+        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
           <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
           {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
         </Field>
@@ -584,7 +585,7 @@ export default function ProductEditorPage() {
         <p className="mb-4 text-sm text-muted">Save the deal, then put it on your menu below.</p>
       ) : isNew ? (
         <>
-          <p className="mb-4 text-sm text-muted">Save the food first — then add sizes and add-ons here.</p>
+          <p className="mb-4 text-sm text-muted">Save the food first — then add sizes and extra choices here.</p>
         </>
       ) : null}
 
@@ -607,12 +608,9 @@ export default function ProductEditorPage() {
         }}
       />
       {canManage ? (
-        <div
-          role="region"
-          aria-label={isDeal ? "Save this deal" : "Save this food"}
-          className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 shadow-pop md:bottom-4"
-        >
-          <span className="min-w-0 flex-1 basis-40">
+        <StickyActionBar
+          label={isDeal ? "Save this deal" : "Save this food"}
+          status={<span className="min-w-0 flex-1 basis-40">
             {photoUploading && !busy ? (
               <span className="font-semibold">Photo sending…</span>
             ) : (
@@ -633,7 +631,8 @@ export default function ProductEditorPage() {
                 ) : null}
               </>
             )}
-          </span>
+          </span>}
+        >
           <Button
             size="lg"
             className="flex-1 sm:flex-none"
@@ -642,7 +641,7 @@ export default function ProductEditorPage() {
           >
             {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDeal ? "Save deal" : "Save food"}
           </Button>
-        </div>
+        </StickyActionBar>
       ) : null}
     </div>
   );

@@ -202,7 +202,7 @@ export function EmployeesSection({
     return (
       <SectionCard ariaLabel="Employees" className="mb-6">
         <EmptyState
-          title="You cannot see employees"
+          kind="blocked" title="You cannot see employees"
           body="Your job does not include looking at employees. Ask the owner if you need this."
         />
       </SectionCard>
@@ -217,27 +217,19 @@ export function EmployeesSection({
           {fixedBranchName ? ` at ${fixedBranchName}` : ""}
         </h2>
         <span className="flex flex-wrap gap-2">
-          {canAddExisting ? (
+          {canAddExisting && !addBlocked ? (
             <Button
               size="sm"
               variant="outline"
-              disabled={addBlocked}
               onClick={() => setAddExistingOpen(true)}
-              title={
-                addBlockedTitle
-              }
             >
               <Plus className="h-4 w-4" aria-hidden /> Add existing employee
             </Button>
           ) : null}
-          {canAdd ? (
+          {canAdd && !addBlocked ? (
             <Button
               size="sm"
-              disabled={addBlocked}
               onClick={() => setAddOpen(true)}
-              title={
-                addBlockedTitle
-              }
             >
               <Plus className="h-4 w-4" aria-hidden /> Add employee
             </Button>
@@ -246,7 +238,14 @@ export function EmployeesSection({
       </div>
       {addBlocked ? (
         <p className="mb-3 text-sm font-medium text-warning" role="note">
-          You cannot add an employee at this branch right now — see the limit below.
+          {addBlockedTitle}.{" "}
+          {canSeePlan ? (
+            <Link className="font-semibold text-brand underline" to="/app/subscription">
+              See Plan &amp; bills
+            </Link>
+          ) : (
+            "Ask the owner about the plan."
+          )}
         </p>
       ) : null}
       {msg ? (
@@ -325,7 +324,7 @@ export function EmployeesSection({
       ) : null}
       {employees.isSuccess && allEmployees.length === 0 ? (
         <EmptyState
-          title="No employees yet"
+          kind="first-run" title="No employees yet"
           body={
             canAddExisting
               ? "Add a new employee, or add someone who already works in this business to this branch."
@@ -336,7 +335,7 @@ export function EmployeesSection({
         />
       ) : null}
       {employees.isSuccess && allEmployees.length > 0 && visible.length === 0 ? (
-        <EmptyState title="No employee matches" body="Try a different name, email or mobile." />
+        <EmptyState kind="filtered" title="No employee matches" body="Clear the search to see every employee." action={<Button variant="outline" onClick={() => setSearch("")}>Clear search</Button>} />
       ) : null}
 
       <ul className="space-y-3">
@@ -399,14 +398,14 @@ export function EmployeesSection({
 }
 
 const MULTI_BRANCH_NOTE =
-  "Also works at another branch. Only the owner or store manager can edit, deactivate or remove them — you can remove them from your branch.";
+  "Also works at another branch. Only the owner or store manager can edit them, stop their login or remove them — you can remove them from your branch.";
 
 /** Plain words for a peer manager the caller may not manage (the
  *  buttons are hidden because the backend would refuse them). */
 function peerManagerNote(employee: EmployeeDto): string {
   return employee.isTenantPeerManager
-    ? "This person is also a store manager. Only the owner can edit, deactivate or remove them."
-    : "This person is also a branch manager. Only the owner or store manager can edit, deactivate or remove them.";
+    ? "This person is also a store manager. Only the owner can edit them, stop their login or remove them."
+    : "This person is also a branch manager. Only the owner or store manager can edit them, stop their login or remove them.";
 }
 
 function EmployeeCard({
@@ -470,7 +469,7 @@ function EmployeeCard({
       ) : (
         <span className="mt-1 block text-sm text-warning">
           {employee.status === "suspended"
-            ? "Deactivated — they cannot sign in to this business."
+            ? "Login stopped — they cannot sign in to this business."
             : "No branch yet — give them a branch and job so they can work."}
         </span>
       )}
@@ -492,7 +491,7 @@ function EmployeeCard({
         ) : null}
         {access.canReissueActivationLink ? (
           <Button size="sm" variant="outline" onClick={() => setLinkOpen(true)}>
-            New activation link
+            New set-password link
           </Button>
         ) : null}
         {canRemoveFromFilteredBranch ? (
@@ -502,12 +501,12 @@ function EmployeeCard({
         ) : null}
         {access.canReactivate ? (
           <Button size="sm" onClick={() => setActivateOpen(true)}>
-            Activate
+            Turn login on
           </Button>
         ) : null}
         {access.canDeactivate ? (
           <Button size="sm" variant="ghost" onClick={() => setConfirm("deactivate")}>
-            Deactivate
+            Stop login
           </Button>
         ) : null}
         {access.canRemoveEmployee ? (
@@ -542,16 +541,16 @@ function EmployeeCard({
       ) : null}
       <ConfirmDialog
         open={confirm === "deactivate"}
-        title={`Deactivate ${name}?`}
-        body="They will not be able to sign in to this business, and their branch jobs will be taken away. Their past work stays in your records. You can activate them again later and give them a branch and job again."
-        confirmLabel="Deactivate"
+        title={`Stop ${name}’s login?`}
+        body="They will not be able to sign in to this business, and their branch jobs will be taken away. This frees their seat in your plan. Their past work stays in your records. You can turn their login on again later and give them a branch and job again."
+        confirmLabel="Stop login"
         destructive
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
           void run(
             () => employeeApi.deactivateEmployee(tenantId, employee.userId),
-            `${name} was deactivated.`,
+            `${name}’s login was stopped.`,
           );
         }}
       />
@@ -576,7 +575,7 @@ function EmployeeCard({
         body={
           employee.branches.length > 1
             ? `They will no longer work at ${filteredBranch?.branchName ?? "this branch"}. They stay in the business and keep working at their other branch.`
-            : `They will no longer work at ${filteredBranch?.branchName ?? "this branch"} and will have no branch job. They stay in the business until the owner or store manager deactivates or removes them.`
+            : `They will no longer work at ${filteredBranch?.branchName ?? "this branch"} and will have no branch job. They stay in the business until the owner or store manager stops their login or removes them.`
         }
         confirmLabel="Remove from branch"
         destructive
@@ -670,7 +669,7 @@ export function EmployeeUsageCard({
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
-                Your employee limit for this branch has been reached. Deactivate an employee at this
+                Your employee limit for this branch has been reached. Stop an employee’s login at this
                 branch, or choose a plan with more employees. {planLink}
               </span>
             </p>
@@ -683,7 +682,7 @@ export function EmployeeUsageCard({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
                 Your plan now allows fewer employees than this branch has. Your employees keep
-                working — nobody was removed — but you cannot add more until you upgrade. {planLink}
+                working — nobody was removed — but you cannot add more until you choose a bigger plan. {planLink}
               </span>
             </p>
           ) : null}
@@ -799,7 +798,7 @@ function ReissueLinkDialog({
   const [link, setLink] = useState<{ token: string; expiresAt: string | null } | null>(null);
   const name = memberLabel(employee);
   return (
-    <Dialog open onClose={onClose} title="New activation link" wide
+    <Dialog open onClose={onClose} title="New set-password link" wide
 
       footer={link ? undefined : (
           <div className="flex gap-2">
@@ -842,7 +841,7 @@ function ReissueLinkDialog({
       ) : (
         <div>
           <p className="mb-4 text-sm text-muted">
-            Make a new activation link for {name}? Any older link will stop working. The new link is
+            Make a new set-password link for {name}? Any older link will stop working. The new link is
             shown only once — copy it or send it on WhatsApp straight away.
           </p>
         </div>
@@ -897,7 +896,7 @@ function ActivateEmployeeDialog({
   const branchName = assignableBranches.find((b) => b.branchId === branchId)?.name;
 
   return (
-    <Dialog open onClose={onClose} title={`Activate ${name}`} wide
+    <Dialog open onClose={onClose} title={`Turn ${name}’s login on`} wide
 
       footer={stage === "confirm" ? (
           <div className="flex gap-2">
@@ -917,7 +916,7 @@ function ActivateEmployeeDialog({
                   .finally(() => setBusy(false));
               }}
             >
-              {busy ? "Please wait…" : "Activate"}
+              {busy ? "Please wait…" : "Turn login on"}
             </Button>
           </div>
       ) : (
@@ -930,7 +929,7 @@ function ActivateEmployeeDialog({
                 onClose();
                 void run(
                   async () => undefined,
-                  `${name} was activated. Give them a branch and job when you are ready.`,
+                  `${name}’s login is on. Give them a branch and job when you are ready.`,
                 );
               }}
             >
@@ -948,7 +947,7 @@ function ActivateEmployeeDialog({
                     onClose();
                     await run(
                       async () => undefined,
-                      `${name} was activated and can work at ${branchName ?? "the branch"}.`,
+                      `${name}’s login is on and they can work at ${branchName ?? "the branch"}.`,
                     );
                   })
                   .catch((e: unknown) => setErr(problemMessage(e)))
@@ -969,15 +968,15 @@ function ActivateEmployeeDialog({
         <div>
           <p className="mb-4 text-sm text-muted">
             {name} will be able to sign in to this business again. Their old branch jobs were taken
-            away when they were deactivated, so next you will choose their branch and job.
+            away when their login was stopped, so next you will choose their branch and job.
           </p>
         </div>
       ) : (
         <div>
           <p className="mb-3 font-semibold">
-            {name} is activated. Which branch and job should they have?
+            {name}’s login is on. Which branch and job should they have?
           </p>
-          <Field label="Branch for this job" htmlFor="activate-branch">
+          <Field label="Branch for this job" htmlFor="activate-branch" helper="They will work at this branch.">
             <Select
               id="activate-branch"
               value={branchId}
@@ -1230,7 +1229,7 @@ function EmployeeDetailDialog({
         body={
           employee.branches.length > 1
             ? `They will no longer work at ${removeBranch?.branchName ?? "this branch"}. They stay in the business and keep working at their other branch.`
-            : `They will no longer work at ${removeBranch?.branchName ?? "this branch"} and will have no branch job. They stay in the business until you deactivate or remove them.`
+            : `They will no longer work at ${removeBranch?.branchName ?? "this branch"} and will have no branch job. They stay in the business until you stop their login or remove them.`
         }
         confirmLabel="Remove from branch"
         destructive

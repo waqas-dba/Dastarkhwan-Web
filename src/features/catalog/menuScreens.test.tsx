@@ -168,7 +168,7 @@ describe("Branch prices publish scope (F-3)", () => {
     // loaded (editing earlier would seed from the wrong price).
     await waitFor(() => expect(setPrice).toBeEnabled());
     fireEvent.click(setPrice);
-    fireEvent.change(screen.getByLabelText("Different price for Burger at Main, in rupees"), {
+    fireEvent.change(screen.getByLabelText("Different price for Burger at Main (Rs)"), {
       target: { value: "500" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
@@ -205,7 +205,7 @@ describe("Branch prices publish scope (F-3)", () => {
     await waitFor(() => expect(setExtraPrice).toBeEnabled());
     fireEvent.click(setExtraPrice);
     fireEvent.change(
-      screen.getByLabelText("Different extra price for Cheese at Main, in rupees"),
+      screen.getByLabelText("Different extra price for Cheese at Main (Rs)"),
       { target: { value: "80" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
@@ -255,9 +255,9 @@ describe("existing-group picker order (F-4)", () => {
     );
     const text = container.textContent ?? "";
     expect(text.indexOf("Bravo group")).toBeLessThan(text.indexOf("Alpha group"));
-    fireEvent.click(screen.getByRole("button", { name: "Pick a group" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pick choices" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Charlie group/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Add ticked group to this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add ticked choices to this food" }));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p1", ["gB", "gA", "gC"]),
     );
@@ -275,7 +275,7 @@ describe("existing-group picker order (F-4)", () => {
         onChanged={async () => undefined}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Move group Bravo group down" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Bravo group down" }));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p1", ["gA", "gB"]),
     );

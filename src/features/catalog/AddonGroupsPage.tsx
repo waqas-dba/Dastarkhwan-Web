@@ -5,7 +5,7 @@ import { PERM } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, InlineField, PageHeader, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import {
@@ -126,7 +126,7 @@ export default function AddonGroupsPage() {
             });
         }
       },
-      "Group order changed.",
+      "Extra choices order changed.",
       affected,
     );
   };
@@ -134,13 +134,13 @@ export default function AddonGroupsPage() {
   return (
     <div>
       <PageHeader
-        title="Add-on groups"
+        title="Extra choices"
         scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Choice groups used by many foods."
+        subtitle="Choices customers can add, shared by many foods — like sauces or drink choice."
         action={
           canManage ? (
             <Button size="compact" onClick={() => { setCreating((v) => !v); setEditingId(null); }}>
-              <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
+              <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add extra choices
             </Button>
           ) : undefined
         }
@@ -168,14 +168,14 @@ export default function AddonGroupsPage() {
       <div className="relative mb-3">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
-          aria-label="Find an add-on group"
-          placeholder="Find a group, choice or food…"
+          aria-label="Find extra choices"
+          placeholder="Find extra choices, a choice or a food…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="ps-10"
         />
       </div>
-      <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Show groups">
+      <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Show extra choices">
         {(
           [
             { value: "all", label: "All" },
@@ -206,26 +206,27 @@ export default function AddonGroupsPage() {
       {products.isError ? (
         <div className="mb-4">
           <ErrorState
-            message="Your foods list could not be loaded, so choosing which foods use a group may be missing. The groups below are still correct."
+            message="Your foods list could not be loaded, so choosing which foods use these choices may be missing. The choices below are still correct."
             onRetry={() => void products.refetch()}
           />
         </div>
       ) : null}
       {groups.data && groups.data.length === 0 && !creating ? (
         <EmptyState
-          title="No add-on groups yet"
-          body="Make your first group — for example “Drink choice” with Coke, Sprite and Water — then tick the foods that use it."
+          kind="first-run"
+          title="No extra choices yet"
+          body="Make your first extra choices — for example “Drink choice” with Coke, Sprite and Water — then tick the foods that use it."
           action={
             canManage ? (
               <Button size="compact" onClick={() => setCreating(true)}>
-                <Plus className="h-4 w-4" aria-hidden /> Add group
+                <Plus className="h-4 w-4" aria-hidden /> Add extra choices
               </Button>
             ) : undefined
           }
         />
       ) : null}
       {groups.data && groups.data.length > 0 && visible.length === 0 ? (
-        <p className="text-sm text-muted">No group matches. Clear the search or pick “All”.</p>
+        <p className="text-sm text-muted">Nothing matches. Clear the search or pick “All”.</p>
       ) : null}
 
       <ul className="space-y-3">
@@ -265,10 +266,10 @@ export default function AddonGroupsPage() {
                   <span className="flex flex-wrap gap-1.5">
                     {canReorderGroups ? (
                       <>
-                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[0]?.id === g.id} aria-label={`Move group ${g.name} up`} onClick={() => moveGroupGlobal(g, -1)}>
+                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[0]?.id === g.id} aria-label={`Move ${g.name} up`} onClick={() => moveGroupGlobal(g, -1)}>
                           <ArrowUp className="h-4 w-4" aria-hidden />
                         </Button>
-                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[orderedGroups.length - 1]?.id === g.id} aria-label={`Move group ${g.name} down`} onClick={() => moveGroupGlobal(g, 1)}>
+                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[orderedGroups.length - 1]?.id === g.id} aria-label={`Move ${g.name} down`} onClick={() => moveGroupGlobal(g, 1)}>
                           <ArrowDown className="h-4 w-4" aria-hidden />
                         </Button>
                       </>
@@ -287,7 +288,7 @@ export default function AddonGroupsPage() {
                       variant="ghost"
                       className="whitespace-nowrap"
                       disabled={busy}
-                      aria-label={`Copy group ${g.name}`}
+                      aria-label={`Copy ${g.name}`}
                       onClick={() =>
                         void act(
                           () => catalogApi.copyModifierGroup(g.id),
@@ -319,7 +320,7 @@ export default function AddonGroupsPage() {
                       variant="ghost"
                       className="whitespace-nowrap text-danger"
                       disabled={busy}
-                      aria-label={`Delete group ${g.name}`}
+                      aria-label={`Delete ${g.name}`}
                       onClick={() => setDeleteTarget(g)}
                     >
                       <Trash2 className="h-4 w-4 shrink-0" aria-hidden /> Delete
@@ -344,15 +345,15 @@ export default function AddonGroupsPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title={deleteTarget ? `Delete “${deleteTarget.name}” for every food?` : "Delete this group?"}
+        title={deleteTarget ? `Delete “${deleteTarget.name}” for every food?` : "Delete these extra choices?"}
         body={
           deleteTarget
             ? addonGroupUsedByNames(deleteTarget).length > 0
-              ? `This group is used by: ${addonGroupUsedByNames(deleteTarget).join(", ")}. Deleting removes it and all its choices from every one of those foods. Old orders stay correct. To take it off one food only, remove it on that food instead.`
-              : "This group and all its choices will be deleted. No food uses it yet. Old orders stay correct."
+              ? `These extra choices are used by: ${addonGroupUsedByNames(deleteTarget).join(", ")}. Deleting removes it and all its choices from every one of those foods. Old orders stay correct. To take it off one food only, remove it on that food instead.`
+              : "These extra choices will be deleted. No food uses them yet. Old orders stay correct."
             : ""
         }
-        confirmLabel="Yes, delete group"
+        confirmLabel="Yes, delete"
         destructive
         busy={busy}
         onClose={() => setDeleteTarget(null)}
@@ -396,7 +397,7 @@ function FoodPicker({
   return (
     <div className="mb-4">
       <p className="mb-1 text-sm font-semibold text-ink">
-        Which foods use this group?{" "}
+        Which foods use these choices?{" "}
         <span className="font-normal text-muted">
           ({selected.length} ticked)
         </span>
@@ -471,7 +472,7 @@ function RulesFields({
 }) {
   return (
     <>
-      <Field label="Group name" htmlFor={`${idPrefix}-name`} helper="For example: Drink choice, Extra cheese, Sauce.">
+      <Field label="Name" htmlFor={`${idPrefix}-name`} helper="For example: Drink choice, Extra cheese, Sauce.">
         <Input
           id={`${idPrefix}-name`}
           maxLength={CATALOG_LIMITS.groupName}
@@ -493,10 +494,10 @@ function RulesFields({
         />
       </div>
       <div className="mb-4 flex flex-wrap gap-3">
-        <Field label="Fewest choices" htmlFor={`${idPrefix}-min`}>
+        <Field label="Fewest choices" htmlFor={`${idPrefix}-min`} helper="0 means the customer may skip.">
           <Input id={`${idPrefix}-min`} type="number" inputMode="numeric" min={0} step={1} value={min} onChange={(e) => setMin(e.target.value)} className="max-w-[130px]" />
         </Field>
-        <Field label="Most choices" htmlFor={`${idPrefix}-max`}>
+        <Field label="Most choices" htmlFor={`${idPrefix}-max`} helper="The most a customer can pick.">
           <Input id={`${idPrefix}-max`} type="number" inputMode="numeric" min={1} step={1} value={max} onChange={(e) => setMax(e.target.value)} className="max-w-[130px]" />
         </Field>
       </div>
@@ -505,13 +506,13 @@ function RulesFields({
 }
 
 function rulesProblem(name: string, required: boolean, minText: string, maxText: string): string | null {
-  if (!name.trim()) return "Please write the group's name.";
+  if (!name.trim()) return "Please write a name, like Drink choice.";
   if (!/^\d+$/.test(minText.trim()) || !/^\d+$/.test(maxText.trim()))
     return "Fewest and most choices must be whole numbers, like 1 or 2.";
   const min = Number(minText.trim());
   const max = Number(maxText.trim());
   if (max < 1 || min > max || (required && min < 1))
-    return "Check the choices: most must be at least 1, fewest cannot be more than most, and a must-choose group needs fewest of at least 1.";
+    return "Check the choices: most must be at least 1, fewest cannot be more than most, and “customer must choose” needs fewest of at least 1.";
   return null;
 }
 
@@ -549,7 +550,7 @@ function CreateGroupPanel({
     choices.some((c) => c.name.trim() !== "" || c.price.trim() !== "");
   const unsavedDialog = useUnsavedGuard(dirty);
   const maxWarning = modifierGroupMaxWarning({
-    name: name.trim() || "This group",
+    name: name.trim() || "These choices",
     maxSelections: Number(max) || 0,
     modifiers: choices.filter((c) => c.name.trim() !== "").map(() => ({ isActive: true })),
   });
@@ -558,7 +559,7 @@ function CreateGroupPanel({
     const problem = rulesProblem(name, required, min, max);
     if (problem) { setError(problem); return; }
     if (!createdGroupId.current && existingNames.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) {
-      setError(`You already have a group called “${name.trim()}”. Use that group, or pick a different name.`);
+      setError(`You already have extra choices called “${name.trim()}”. Use those, or pick a different name.`);
       return;
     }
     const cleanChoices: { name: string; priceDelta: number; displayOrder: number }[] = [];
@@ -599,16 +600,16 @@ function CreateGroupPanel({
               await catalogApi.setModifierGroupProducts(createdGroupId.current, selectedFoods);
             } catch (e) {
               setError(
-                "The group was made, but putting it on the ticked foods failed. Tap “Save group” again to retry only that step — the group will not be made twice. Changes to the name, rules or choices above are not saved by that retry; use Change on the group for those.",
+                "The extra choices were made, but putting them on the ticked foods failed. Tap “Save extra choices” again to retry only that step — they will not be made twice. Changes to the name, rules or choices above are not saved by that retry; use Change on them for those.",
               );
               throw e;
             }
           }
           return selectedFoods.length > 0
-            ? `Group “${name.trim()}” added and put on ${selectedFoods.length} food${selectedFoods.length === 1 ? "" : "s"}.`
-            : `Group “${name.trim()}” added. It is not used by any food yet — tap Change on it to pick foods.`;
+            ? `“${name.trim()}” added and put on ${selectedFoods.length} food${selectedFoods.length === 1 ? "" : "s"}.`
+            : `“${name.trim()}” added. No food uses it yet — tap Change on it to pick foods.`;
         },
-        `Group “${name.trim()}” added.`,
+        `“${name.trim()}” added.`,
         selectedFoods,
       ).then((ok) => { if (ok) onClose(); });
     if (cleanChoices.some((c) => c.priceDelta === 0)) {
@@ -620,7 +621,7 @@ function CreateGroupPanel({
 
   return (
     <div className="mb-5 rounded-card border-2 border-brand/40 bg-surface p-4">
-      <h2 className="mb-3 text-base font-semibold">Add an add-on group</h2>
+      <h2 className="mb-3 text-base font-semibold">Add extra choices</h2>
       {error ? <div className="mb-3"><ErrorState message={error} /></div> : null}
       <RulesFields
         idPrefix="new-group"
@@ -631,23 +632,27 @@ function CreateGroupPanel({
       <p className="mb-2 text-sm font-semibold text-ink">Choices</p>
       <ul className="mb-2 space-y-2">
         {choices.map((choice, index) => (
-          <li key={index} className="flex flex-wrap items-center gap-2">
-            <Input
-              aria-label={`Choice ${index + 1} name`}
-              maxLength={CATALOG_LIMITS.modifierName}
-              placeholder="Choice name, e.g. Coke"
-              value={choice.name}
-              onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)))}
-              className="max-w-[240px]"
-            />
-            <Input
-              aria-label={`Extra price for choice ${index + 1}`}
-              type="number" inputMode="decimal" min={0} step="0.01"
-              placeholder={`Extra ${currencyLabel()} (0 = free)`}
-              value={choice.price}
-              onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, price: e.target.value } : c)))}
-              className="max-w-[170px]"
-            />
+          <li key={index} className="flex flex-wrap items-end gap-2">
+            <InlineField label={`Choice ${index + 1} name`} htmlFor={`new-group-choice-name-${index}`}>
+              <Input
+                id={`new-group-choice-name-${index}`}
+                maxLength={CATALOG_LIMITS.modifierName}
+                placeholder="Choice name, e.g. Coke"
+                value={choice.name}
+                onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)))}
+                className="max-w-[240px]"
+              />
+            </InlineField>
+            <InlineField label={`Extra price for choice ${index + 1} (${currencyLabel()})`} htmlFor={`new-group-choice-price-${index}`}>
+              <Input
+                id={`new-group-choice-price-${index}`}
+                type="number" inputMode="decimal" min={0} step="0.01"
+                placeholder={`Extra ${currencyLabel()} (0 = free)`}
+                value={choice.price}
+                onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, price: e.target.value } : c)))}
+                className="max-w-[170px]"
+              />
+            </InlineField>
             {choices.length > 1 ? (
               <Button
                 size="compact" variant="ghost" className="text-danger"
@@ -672,21 +677,21 @@ function CreateGroupPanel({
       <FoodPicker foods={foods} selected={selectedFoods} onChange={setSelectedFoods} idPrefix="new-group" />
       <div className="flex flex-wrap gap-2">
         <Button size="compact" disabled={busy || !name.trim()} onClick={save}>
-          {busy ? "Saving…" : "Save group"}
+          {busy ? "Saving…" : "Save extra choices"}
         </Button>
         <Button size="compact" variant="ghost" onClick={() => (dirty ? setConfirmClose(true) : onClose())}>Go back</Button>
         {/* A new group is not persisted until save succeeds (then this
             panel closes), so it must never read "saved" here: pristine
             shows no status, typed work shows unsaved, saving shows saving. */}
         {busy || dirty ? (
-          <SaveStatus state={busy ? "saving" : "unsaved"} what="Group" />
+          <SaveStatus state={busy ? "saving" : "unsaved"} what="Extra choices" />
         ) : null}
       </div>
       {unsavedDialog}
       <ConfirmDialog
         open={confirmClose}
         title="Leave without saving?"
-        body="This new group is not saved yet. If you go back now, what you typed will be lost."
+        body="These new extra choices are not saved yet. If you go back now, what you typed will be lost."
         confirmLabel="Yes, go back"
         destructive
         onClose={() => setConfirmClose(false)}
@@ -759,7 +764,7 @@ function EditGroupPanel({
     const problem = rulesProblem(name, required, min, max);
     if (problem) { setError(problem); return; }
     if (existingNames.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) {
-      setError(`You already have a group called “${name.trim()}”. Pick a different name.`);
+      setError(`You already have extra choices called “${name.trim()}”. Pick a different name.`);
       return;
     }
     setError(null);
@@ -777,7 +782,7 @@ function EditGroupPanel({
         if (before !== [...selectedFoods].sort().join(","))
           await catalogApi.setModifierGroupProducts(group.id, selectedFoods);
       },
-      `Group “${name.trim()}” saved.`,
+      `“${name.trim()}” saved.`,
       saveAffected,
     ).then((ok) => { if (ok) onClose(); });
   };
@@ -812,7 +817,7 @@ function EditGroupPanel({
           {warning}
         </p>
       ) : (
-        <p className="mb-3 text-sm text-muted">No food uses this group yet, so changing it affects no food.</p>
+        <p className="mb-3 text-sm text-muted">No food uses these choices yet, so changing them affects no food.</p>
       )}
       {error ? <div className="mb-3"><ErrorState message={error} /></div> : null}
       <RulesFields
@@ -827,40 +832,44 @@ function EditGroupPanel({
       <FoodPicker foods={foods} selected={selectedFoods} onChange={setSelectedFoods} idPrefix={`group-${group.id}`} />
       <div className="mb-5 flex flex-wrap gap-2">
         <Button size="compact" disabled={busy || !name.trim()} onClick={saveGroup}>
-          {busy ? "Saving…" : "Save group"}
+          {busy ? "Saving…" : "Save extra choices"}
         </Button>
         <Button size="compact" variant="ghost" onClick={() => (dirty ? setConfirmClose(true) : onClose())}>Go back</Button>
-        <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Group" />
+        <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Extra choices" />
       </div>
       {unsavedDialog}
       <ConfirmDialog
         open={confirmClose}
         title="Leave without saving?"
-        body="Your changes to this group are not saved yet. If you go back now, they will be lost."
+        body="Your changes to these extra choices are not saved yet. If you go back now, they will be lost."
         confirmLabel="Yes, go back"
         destructive
         onClose={() => setConfirmClose(false)}
         onConfirm={() => { setConfirmClose(false); onClose(); }}
       />
 
-      <p className="mb-2 text-sm font-semibold text-ink">Choices in this group</p>
+      <p className="mb-2 text-sm font-semibold text-ink">Choices customers pick</p>
       <ul className="mb-3 space-y-2">
         {choices.map((choice) => (
           <li key={choice.id} className="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2">
             {editingChoiceId === choice.id ? (
               <>
-                <Input
-                  aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName}
-                  value={choiceDraft.name}
-                  onChange={(e) => setChoiceDraft((d) => ({ ...d, name: e.target.value }))}
-                  className="max-w-[200px]" autoFocus
-                />
-                <Input
-                  aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01"
-                  value={choiceDraft.price}
-                  onChange={(e) => setChoiceDraft((d) => ({ ...d, price: e.target.value }))}
-                  className="max-w-[140px]"
-                />
+                <InlineField label="Choice name" htmlFor={`choice-edit-name-${choice.id}`}>
+                  <Input
+                    id={`choice-edit-name-${choice.id}`} maxLength={CATALOG_LIMITS.modifierName}
+                    value={choiceDraft.name}
+                    onChange={(e) => setChoiceDraft((d) => ({ ...d, name: e.target.value }))}
+                    className="max-w-[200px]" autoFocus
+                  />
+                </InlineField>
+                <InlineField label={`Extra price (${currencyLabel()})`} htmlFor={`choice-edit-price-${choice.id}`} helper="0 means free.">
+                  <Input
+                    id={`choice-edit-price-${choice.id}`} type="number" inputMode="decimal" min={0} step="0.01"
+                    value={choiceDraft.price}
+                    onChange={(e) => setChoiceDraft((d) => ({ ...d, price: e.target.value }))}
+                    className="max-w-[140px]"
+                  />
+                </InlineField>
                 <Button
                   size="compact" disabled={busy || !choiceDraft.name.trim()}
                   onClick={() => {
@@ -937,23 +946,27 @@ function EditGroupPanel({
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap gap-2">
-        <Input
-          aria-label={`New choice in ${group.name}`}
-          maxLength={CATALOG_LIMITS.modifierName}
-          placeholder="Choice name, e.g. Extra cheese"
-          value={newChoice.name}
-          onChange={(e) => setNewChoice((c) => ({ ...c, name: e.target.value }))}
-          className="max-w-[240px]"
-        />
-        <Input
-          aria-label="Extra price"
-          type="number" inputMode="decimal" min={0} step="0.01"
-          placeholder={`Extra ${currencyLabel()} (0 = free)`}
-          value={newChoice.price}
-          onChange={(e) => setNewChoice((c) => ({ ...c, price: e.target.value }))}
-          className="max-w-[170px]"
-        />
+      <div className="flex flex-wrap items-end gap-2">
+        <InlineField label="New choice name" htmlFor={`new-choice-name-${group.id}`}>
+          <Input
+            id={`new-choice-name-${group.id}`}
+            maxLength={CATALOG_LIMITS.modifierName}
+            placeholder="Choice name, e.g. Extra cheese"
+            value={newChoice.name}
+            onChange={(e) => setNewChoice((c) => ({ ...c, name: e.target.value }))}
+            className="max-w-[240px]"
+          />
+        </InlineField>
+        <InlineField label={`Extra price (${currencyLabel()})`} htmlFor={`new-choice-price-${group.id}`}>
+          <Input
+            id={`new-choice-price-${group.id}`}
+            type="number" inputMode="decimal" min={0} step="0.01"
+            placeholder={`Extra ${currencyLabel()} (0 = free)`}
+            value={newChoice.price}
+            onChange={(e) => setNewChoice((c) => ({ ...c, price: e.target.value }))}
+            className="max-w-[170px]"
+          />
+        </InlineField>
         <Button
           size="compact" disabled={busy || !newChoice.name.trim()}
           onClick={() => {

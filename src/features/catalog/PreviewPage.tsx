@@ -278,7 +278,7 @@ export default function PreviewPage() {
       {choiceOverrides.isError && effectiveBranchId ? (
         <div className="mb-4">
           <ErrorState
-            message={`${branch?.name ?? "Branch"} add-on prices could not be loaded, so usual extra prices are shown in the food popup.`}
+            message={`${branch?.name ?? "Branch"} extra-choice prices could not be loaded, so usual extra prices are shown in the food popup.`}
             onRetry={() => void choiceOverrides.refetch()}
           />
         </div>
@@ -288,6 +288,7 @@ export default function PreviewPage() {
 
       {detail.data && detail.data.items.length === 0 ? (
         <EmptyState
+          kind="first-run"
           title="Nothing to preview yet"
           body="Add groups and foods in the Menu builder, then come back here to see them as a customer would."
           action={
@@ -566,9 +567,9 @@ function PreviewFoodDialog({
           {legPrice != null ? money(legPrice, item.currency) : "—"}).
         </p>
       ) : null}
-      {detail.isLoading ? <p className="text-sm text-muted">Loading sizes and add-ons…</p> : null}
+      {detail.isLoading ? <p className="text-sm text-muted">Loading sizes and extra choices…</p> : null}
       {detail.isError ? (
-        <ErrorState message="Sizes and add-ons could not be loaded." onRetry={() => void detail.refetch()} />
+        <ErrorState message="Sizes and extra choices could not be loaded." onRetry={() => void detail.refetch()} />
       ) : null}
 
       {variants.length > 0 ? (

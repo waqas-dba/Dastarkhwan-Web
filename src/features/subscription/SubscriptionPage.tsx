@@ -902,7 +902,7 @@ export default function SubscriptionPage() {
               : "After you send the money, tell us here. We will check and confirm — your plan is not active until we confirm."}
           </p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
-          <Field label="Which bill?" htmlFor="payInvoice">
+          <Field label="Which bill?" htmlFor="payInvoice" helper="Pick the bill this payment is for.">
             <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "" })); }}>
               <option value="">Choose a bill…</option>
               {unpaidInvoices.map((i) => {
@@ -921,7 +921,7 @@ export default function SubscriptionPage() {
             </p>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="How did you pay?" htmlFor="payMethod">
+            <Field label="How did you pay?" htmlFor="payMethod" helper="The way you sent the money.">
               <Select id="payMethod" value={payMethod} disabled={busy !== null} onChange={(e) => setPayForm((f) => ({ ...f, method: e.target.value }))}>
                 {offeredMethods.map((m) => (
                   <option key={m} value={m}>{paymentMethodLabel(m)}</option>
@@ -943,9 +943,9 @@ export default function SubscriptionPage() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Transaction reference" htmlFor="payRef" helper="The number your bank or app gave you." error={referenceError ?? undefined}>
-              <Input id="payRef" maxLength={120} disabled={busy !== null} value={payForm.reference} onChange={(e) => setPayForm((f) => ({ ...f, reference: e.target.value }))} />
+              <Input id="payRef" maxLength={120} placeholder="e.g. TID 123456789" disabled={busy !== null} value={payForm.reference} onChange={(e) => setPayForm((f) => ({ ...f, reference: e.target.value }))} />
             </Field>
-            <Field label="When did you pay?" htmlFor="payDate" error={dateError ?? undefined}>
+            <Field label="When did you pay?" htmlFor="payDate" helper="The day you sent the money." error={dateError ?? undefined}>
               <Input
                 id="payDate"
                 type="date"
@@ -957,8 +957,8 @@ export default function SubscriptionPage() {
               />
             </Field>
           </div>
-          <Field label="Anything else?" htmlFor="payRemarks" optional>
-            <Input id="payRemarks" maxLength={1000} disabled={busy !== null} value={payForm.remarks} onChange={(e) => setPayForm((f) => ({ ...f, remarks: e.target.value }))} />
+          <Field label="Anything else?" htmlFor="payRemarks" optional helper="Anything that helps us find your payment.">
+            <Input id="payRemarks" maxLength={1000} placeholder="e.g. Paid from my JazzCash" disabled={busy !== null} value={payForm.remarks} onChange={(e) => setPayForm((f) => ({ ...f, remarks: e.target.value }))} />
           </Field>
           <div className="mb-4">
             <p className="mb-1 text-sm font-medium text-ink">
@@ -1249,7 +1249,7 @@ export default function SubscriptionPage() {
         ) : invoices.isError ? (
           <ErrorState message={problemMessage(invoices.error)} onRetry={() => void invoices.refetch()} />
         ) : invoiceItems.length === 0 ? (
-          <EmptyState title="No bills yet" />
+          <EmptyState kind="waiting" title="No bills yet" body="When a bill is made for your shop, it will show here with what to pay and by when." />
         ) : (
           <>
             <ul className="divide-y divide-line">

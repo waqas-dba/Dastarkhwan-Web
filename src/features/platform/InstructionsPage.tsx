@@ -86,7 +86,7 @@ export default function InstructionsPage() {
       ) : query.isError ? (
         <ErrorState message="Payment instructions could not be loaded." onRetry={() => void query.refetch()} />
       ) : rows.length === 0 ? (
-        <EmptyState title="No payment instructions yet" body="Add the first bank or wallet account tenants should pay into." />
+        <EmptyState kind="first-run" title="No payment instructions yet" body="Add the first bank or wallet account tenants should pay into, using the button above." />
       ) : (
         <>
           <div className="space-y-4">

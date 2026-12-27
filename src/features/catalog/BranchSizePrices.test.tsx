@@ -62,7 +62,7 @@ describe("BranchSizePriceRows (Q-09)", () => {
 
   it("saves a different size price for this branch", async () => {
     renderRows();
-    const input = await screen.findByLabelText("Price for Pizza Small at Main");
+    const input = await screen.findByLabelText(/Small price at Main/);
     fireEvent.change(input, { target: { value: "600" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Small here" }));
     await waitFor(() =>

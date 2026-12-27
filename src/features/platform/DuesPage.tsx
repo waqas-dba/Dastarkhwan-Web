@@ -65,8 +65,10 @@ export default function DuesPage() {
         <ErrorState message="Dues could not be loaded." onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
         <EmptyState
+          kind={all.length === 0 ? "waiting" : "filtered"}
           title={all.length === 0 ? "No dues" : "No matching dues"}
-          body={all.length === 0 ? "Every tenant is paid up." : "Try clearing the search or overdue filter."}
+          body={all.length === 0 ? "Every tenant is paid up. New dues will appear here when a bill is owed." : "Clear the search or overdue filter to see every due."}
+          action={all.length === 0 ? undefined : <Button variant="outline" onClick={() => { setSearch(""); setOverdueOnly(false); setPage(1); }}>Clear filters</Button>}
         />
       ) : (
         <>

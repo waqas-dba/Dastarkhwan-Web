@@ -186,7 +186,7 @@ export default function StoreWorkspacePage() {
     : [];
   const headerTitle =
     active && STOREFRONT_GROUP.includes(active)
-      ? "Online storefront"
+      ? "Online shop"
       : active && TABLES_GROUP.includes(active)
         ? "Tables & QR"
         : (activeTab?.label ?? "Shop overview");
@@ -206,7 +206,7 @@ export default function StoreWorkspacePage() {
                 : active === "branches"
                   ? "Open a branch to edit its details and team."
                   : active === "policies"
-                    ? "Write and publish customer policies."
+                    ? "Write customer policies and put them live."
                     : "See whether customers can order right now and finish anything missing.";
 
   return (
@@ -299,7 +299,7 @@ function BoundaryTab({ onDirtyChange }: StoreTabPageProps) {
       <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
     );
   return (
-    <SectionCard title="Building boundary">
+    <SectionCard title="Building area">
       <BoundaryEditor
         canManage={canManage}
         branchLatitude={store.data.latitude ?? null}
