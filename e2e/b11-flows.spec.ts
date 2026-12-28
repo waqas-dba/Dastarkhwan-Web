@@ -285,9 +285,12 @@ test("onboarding: full 8-step happy path to an open, ready shop", async ({ page 
 
   // Step 3 — plan (trial starts, Continue opens only once entitled).
   await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
-  const planContinue = page.getByRole("button", { name: "Continue" });
+  const planContinue = page.getByRole("button", { name: "Continue", exact: true });
   await expect(planContinue).toBeDisabled();
   await page.getByRole("radio", { name: /Starter/ }).click();
+  // Trial is opt-in: tick it before choosing (unticked opens the
+  // "Start without the free trial?" confirm instead of choosing).
+  await page.getByLabel(/Start my free/).check();
   await page.getByRole("button", { name: "Choose Starter" }).click();
   await expect(planContinue).toBeEnabled();
   // Phone: the plan cards fill the viewport; centre Continue before
@@ -358,7 +361,8 @@ test("onboarding: full 8-step happy path to an open, ready shop", async ({ page 
     "POST /store",
     "PUT /store/profile",
     "POST /subscription/plans",
-    "POST /store/branches",
+    // J-02: main branch is ensured exactly once, not POST /store/branches.
+    "POST /store/onboarding/ensure-store-with-main-branch",
     "PUT /store/branches/b1/hours",
     "PUT /store/branches/b1/channels",
     "POST /catalog/first-food",

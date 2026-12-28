@@ -58,7 +58,7 @@ export function useNavVisibility(): NavVisibilityContext {
     entitlementsKnown: known,
     hasEntitlement,
     branchCount:
-      branchCtx.isLoading || branchCtx.branchesUnavailable ? null : branchCtx.branches.length,
+      branchCtx.isLoading || branchCtx.branchesUnavailable ? null : (branchCtx.branches?.length ?? null),
     flagsKnown: flags.loaded,
     isFlagOn: flags.isEnabled,
     hasGrandfathered: (kind) =>

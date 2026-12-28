@@ -46,10 +46,23 @@ async function shot(page: Page, name: string) {
   });
 }
 
-test("provider not configured: honest off state, no fake switch", async ({ page }) => {
-  await mockApi(page, { permissions: OWNER_PERMS, placedOrders: [] });
-  await openSettings(page);
-  await expect(page.getByText(/Phone alerts are not set up yet/)).toBeVisible();
+test("provider not configured: absent ordinary, attempt explains, no fake switch", async ({ page }) => {
+  await mockApi(page, {
+    permissions: OWNER_PERMS, placedOrders: [],
+    // Entitled but provider/flag off: isolates the provider-off copy.
+    pushStatus: pushStatus({ configured: false, flagEnabled: false, firebase: null }),
+  });
+  // Contextual visibility (owner 2026-12-28): not configured / flag off
+  // means the section is absent from ordinary Settings entirely.
+  await page.goto(`/login?returnTo=${encodeURIComponent("/app/settings")}`);
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Alerts on this phone/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Turn on alerts/ })).toHaveCount(0);
+  // The attempt (deep link / typed search) lands and explains instead.
+  await page.goto("/app/settings?section=phone-alerts");
+  await expect(page.getByRole("heading", { name: /Alerts on this phone/ })).toBeVisible();
+  await expect(page.getByText(/Phone alerts are not switched on for businesses yet/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Turn on alerts/ })).toHaveCount(0);
   await shot(page, "configured-off");
 });

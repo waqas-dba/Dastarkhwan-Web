@@ -1192,6 +1192,31 @@ function b11Handle(
     if (w.store) w.store = { ...w.store, status: 1 };
     return done(w.store ?? {});
   }
+  if (path === "/store/onboarding/ensure-store-with-main-branch" && method === "POST") {
+    // J-02 exactly-once ensure: existing store/main branch come back
+    // as-is; missing pieces are created once, never duplicated.
+    record();
+    const storeCreated = !w.store;
+    if (!w.store) {
+      w.store = b11Store({
+        name: String(body.name ?? "Shop"), slug: String(body.slug ?? "shop"),
+        phone: null, whatsAppNumber: null, status: 0,
+      });
+    }
+    let mainBranch = w.branches.find((b) => b.isMain) ?? w.branches[0];
+    const branchCreated = !mainBranch;
+    if (!mainBranch) {
+      mainBranch = b11Branch({
+        name: String(body.branchName ?? "Main Branch"),
+        phone: null, whatsAppNumber: null,
+        latitude: null, longitude: null,
+        dineInEnabled: false, takeawayEnabled: false, whatsAppOrderingEnabled: false,
+        status: 0,
+      });
+      w.branches = [mainBranch];
+    }
+    return done({ store: w.store, mainBranch, storeCreated, branchCreated });
+  }
   if (path === "/store/branches" && method === "GET") return done(pageOf(w.branches));
   if (path === "/store/branches" && method === "POST") {
     record();

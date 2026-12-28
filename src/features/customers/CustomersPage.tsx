@@ -59,14 +59,14 @@ export function CustomersPage() {
   const allowed = canSeeCustomers(can);
   const branchCtx = useBranch();
   const branchId = branchCtx.isBranchOnly
-    ? (branchCtx.selectedBranchId ?? branchCtx.branches[0]?.branchId)
+    ? (branchCtx.selectedBranchId ?? branchCtx.branches?.[0]?.branchId)
     : undefined;
   const scope = customersScope(
     branchCtx.isBranchOnly,
     branchId
-      ? branchCtx.branches.find((b) => b.branchId === branchId)?.name
+      ? branchCtx.branches?.find((b) => b.branchId === branchId)?.name
       : undefined,
-    branchCtx.branches.length === 1 ? branchCtx.branches[0]?.name : undefined,
+    branchCtx.branches?.length === 1 ? branchCtx.branches[0]?.name : undefined,
   );
   // Filters + master–detail selection live in the URL, so Back and
   // refresh restore the exact list view (canonical detail route
@@ -210,7 +210,7 @@ export function CustomerDetailPage() {
   // Same truth as the list: branch-only staff are narrowed to their
   // branch by the server; everyone else sees the whole-business record.
   const detailScope = branchCtx.isBranchOnly
-    ? `Show branch: ${(branchCtx.selectedBranch ?? branchCtx.branches[0])?.name ?? "your branch"}`
+    ? `Show branch: ${(branchCtx.selectedBranch ?? branchCtx.branches?.[0])?.name ?? "your branch"}`
     : "Whole business";
   // Customer writes are whole-business only on the server (tenant-scope
   // orders.update): a branch-only grant must not offer edits that 403.

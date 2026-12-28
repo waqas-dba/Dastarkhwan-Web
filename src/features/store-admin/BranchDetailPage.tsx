@@ -227,7 +227,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     !branchCtx.isLoading &&
     !branchCtx.branchesUnavailable &&
     !branchCtx.hasTenantWideAccess &&
-    branchCtx.branches.length > 0 &&
+    (branchCtx.branches?.length ?? 0) > 0 &&
     !branchCtx.branches.some((b) => b.branchId === id)
   ) {
     return (

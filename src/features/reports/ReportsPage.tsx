@@ -86,13 +86,13 @@ export default function ReportsPage() {
     enabled: canSeeBranches && branchCtx.hasTenantWideAccess,
   });
   const branchOptions = branchCtx.isBranchOnly
-    ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
+    ? (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name }))
     : (branches.data?.items ?? []);
   // Stale ?branchId= resolves like Orders: one branch → that branch,
   // unknown against the loaded list → dropped, never a ghost filter
   // under a scope line naming a real branch.
   const effectiveBranchId = branchCtx.isBranchOnly
-    ? branchCtx.branches.some((b) => b.branchId === branchId)
+    ? (branchCtx.branches ?? []).some((b) => b.branchId === branchId)
       ? branchId
       : (branchCtx.selectedBranchId ?? branchOptions[0]?.id ?? "")
     : (resolveBranchIdParam(branchId || null, branchOptions) ?? "");
@@ -106,7 +106,7 @@ export default function ReportsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId, effectiveBranchId, branchOptions.length]);
   const branch = effectiveBranchId ? effectiveBranchId : undefined;
-  const branchCount = Math.max(branchOptions.length, branchCtx.branches.length);
+  const branchCount = Math.max(branchOptions.length, (branchCtx.branches ?? []).length);
   // reports.advanced (owner 2026-12-20): the five detailed reports
   // below need the plan's advanced-reports feature. The basic summary
   // and the orders download are never gated. Pre-gate only on a
@@ -194,7 +194,7 @@ export default function ReportsPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Reports" scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)} />
+        <PageHeader title="Reports" scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)} />
         <EmptyState
           kind="blocked" title="Reports are for the owner, managers and cashiers"
           body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
@@ -206,7 +206,7 @@ export default function ReportsPage() {
     <div>
       <PageHeader
         title="Reports"
-        scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
+        scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
         subtitle="How your shop is doing — shown only to the owner, managers and cashiers. All numbers come from your real orders, counted in Pakistan time."
         action={
           can(PERM.ordersView) && rangeValid ? (

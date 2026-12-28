@@ -85,7 +85,7 @@ export default function TeamPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const branchCtx = useBranch();
-  const branchOptions = branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
+  const branchOptions = (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name }));
   const paramBranchId = searchParams.get("branchId") ?? undefined;
   // Stale ?branchId=: at one branch it resolves to that branch;
   // unknown against the authorized list it is dropped (whole team),
@@ -94,7 +94,7 @@ export default function TeamPage() {
   const fixedBranchId = paramBranchId
     ? (resolveBranchIdParam(paramBranchId, branchOptions) ?? undefined)
     : undefined;
-  const fixedBranchName = branchCtx.branches.find((b) => b.branchId === fixedBranchId)?.name;
+  const fixedBranchName = (branchCtx.branches ?? []).find((b) => b.branchId === fixedBranchId)?.name;
   const onlyBranch = branchOptions.length === 1 ? branchOptions[0]! : null;
   useEffect(() => {
     if (!paramBranchId || branchOptions.length === 0) return;
