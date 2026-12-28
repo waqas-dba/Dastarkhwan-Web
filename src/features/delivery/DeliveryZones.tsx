@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, Field, ListCard, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { isValidPolygon, polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
 import { qk } from "@/lib/api/queryKeys";
 import { storeApi } from "@/features/store-admin/api";
@@ -164,7 +164,7 @@ export function DeliveryZones({
           turn it on before opening the branch for delivery.
         </p>
       ) : (
-        <ul className="mb-3 divide-y divide-line rounded-card border border-line">
+        <ListCard as="ul" className="mb-3">
           {zones.map((zone) => (
             <li key={zone.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
               <span className="min-w-0 flex-1">
@@ -194,7 +194,7 @@ export function DeliveryZones({
               ) : null}
             </li>
           ))}
-        </ul>
+        </ListCard>
       )}
       <div className="flex flex-wrap gap-2">
         {!readOnly && addAllowed ? (
@@ -484,7 +484,7 @@ function ZoneEditor({
           aria-checked={shape === "circle"}
           disabled={busy}
           onClick={() => setShape("circle")}
-          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "circle" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 lg:min-h-10 ${shape === "circle" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Distance from branch (easy start)
@@ -497,7 +497,7 @@ function ZoneEditor({
           aria-checked={shape === "polygon"}
           disabled={busy}
           onClick={() => setShape("polygon")}
-          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 lg:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the area (advanced)
@@ -524,7 +524,7 @@ function ZoneEditor({
           Put the pin on your branch first — open Address &amp; place for this branch. A circle area is measured from that pin, so it cannot be saved without one.
         </p>
       ) : null}
-      <div className="rounded-card border border-line bg-surface p-3">
+      <SectionCard variant="stat" className="mb-0">
         <p className="text-sm text-muted" role="status">
           {shape === "polygon"
             ? isValidPolygon(polygon, maxPolygonPoints, grandfathered)
@@ -547,7 +547,7 @@ function ZoneEditor({
               : "Draw area on map"
             : "Edit circle on map"}
         </Button>
-      </div>
+      </SectionCard>
       {mapOpen ? (
         <Suspense fallback={null}>
           <MapEditorDialog

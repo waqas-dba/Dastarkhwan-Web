@@ -44,7 +44,7 @@ export function PaymentForm({
         <Field label={amountLabel} htmlFor={`payAmount-${uid}`} helper={`At most ${pkr(amount)}.`}>
           <Input
             id={`payAmount-${uid}`}
-            type="number"
+            type="text"
             inputMode="decimal"
             min="0"
             max={amount}

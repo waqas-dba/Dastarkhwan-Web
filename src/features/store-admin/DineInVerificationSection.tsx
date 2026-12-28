@@ -393,10 +393,10 @@ export function DineInVerificationSection({
               value={form.radiusMeters}
               disabled={!canManage || busy}
               onChange={(e) => set({ radiusMeters: e.target.value })}
-              className="max-w-[200px]"
+              className="max-w-52"
             />
           </Field>
-          <div className="rounded-card border border-line bg-surface p-3">
+          <SectionCard variant="stat" className="mb-0">
             <p className="text-sm text-muted" role="status">
               {form.centerLatitude != null && form.radiusMeters !== ""
                 ? `Circle of ${form.radiusMeters} metres around this branch.`
@@ -411,12 +411,12 @@ export function DineInVerificationSection({
               <MapIcon className="h-4 w-4" aria-hidden />
               {canManage ? "Select circle on map" : "View circle on map"}
             </Button>
-          </div>
+          </SectionCard>
         </div>
       ) : null}
 
       {form.areaMode === "polygon" ? (
-        <div className="mb-3 rounded-card border border-line bg-surface p-3">
+        <SectionCard variant="stat" className="mb-3">
           <p className="text-sm text-muted" role="status">
             {isValidPolygon(form.polygon)
               ? `Check area has ${form.polygon?.length ?? 0} corners.`
@@ -441,7 +441,7 @@ export function DineInVerificationSection({
               </Button>
             ) : null}
           </div>
-        </div>
+        </SectionCard>
       ) : null}
 
       <Field
@@ -459,7 +459,7 @@ export function DineInVerificationSection({
           value={form.maxAccuracyMeters}
           disabled={!canManage || busy}
           onChange={(e) => set({ maxAccuracyMeters: e.target.value })}
-          className="max-w-[200px]"
+          className="max-w-52"
         />
       </Field>
 

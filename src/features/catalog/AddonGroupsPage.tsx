@@ -6,7 +6,7 @@ import { PERM } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { ConfirmDialog, EmptyState, ErrorState, Field, InlineField, PageHeader, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, InlineField, PageHeader, SuccessNote, problemMessage, SaveStatus, ListCard, Alert } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import {
@@ -174,9 +174,9 @@ export default function AddonGroupsPage() {
       />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <Alert tone="info" className="mb-2">
           You can look here. Changing needs menu permission.
-        </p>
+        </Alert>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -262,7 +262,7 @@ export default function AddonGroupsPage() {
           const usedBy = addonGroupUsedByNames(g);
           const problem = modifierGroupProblem(g);
           return (
-            <li key={g.id} className={`rounded-card border border-line bg-surface p-3 sm:p-4 ${g.isActive ? "" : "opacity-75"}`}>
+            <ListCard key={g.id} as="li" divide={false} className={`p-3 sm:p-4 ${g.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-start gap-2">
                 <span className="min-w-0 flex-1 basis-48">
                   <span className="text-sm font-bold">{g.name}</span>{" "}
@@ -296,10 +296,10 @@ export default function AddonGroupsPage() {
                   <span className="flex flex-wrap gap-1.5">
                     {canReorderGroups ? (
                       <>
-                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[0]?.id === g.id} aria-label={`Move ${g.name} up`} onClick={() => moveGroupGlobal(g, -1)}>
+                        <Button size="compact" variant="ghost" className="min-w-touch lg:min-w-10" disabled={busy || orderedGroups[0]?.id === g.id} aria-label={`Move ${g.name} up`} onClick={() => moveGroupGlobal(g, -1)}>
                           <ArrowUp className="h-4 w-4" aria-hidden />
                         </Button>
-                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[orderedGroups.length - 1]?.id === g.id} aria-label={`Move ${g.name} down`} onClick={() => moveGroupGlobal(g, 1)}>
+                        <Button size="compact" variant="ghost" className="min-w-touch lg:min-w-10" disabled={busy || orderedGroups[orderedGroups.length - 1]?.id === g.id} aria-label={`Move ${g.name} down`} onClick={() => moveGroupGlobal(g, 1)}>
                           <ArrowDown className="h-4 w-4" aria-hidden />
                         </Button>
                       </>
@@ -368,7 +368,7 @@ export default function AddonGroupsPage() {
                   onClose={() => setEditingId(null)}
                 />
               ) : null}
-            </li>
+            </ListCard>
           );
         })}
       </ul>
@@ -438,7 +438,7 @@ function FoodPicker({
         placeholder="Find a food…"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="mb-2 max-w-[320px]"
+        className="mb-2 max-w-80"
       />
       {foods.length === 0 ? (
         <p className="text-sm text-muted">No foods yet. Add foods first, then come back and tick them here.</p>
@@ -501,7 +501,7 @@ function RulesFields({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Drink choice"
-          className="max-w-[320px]"
+          className="max-w-80"
         />
       </Field>
       <PickRuleFields idPrefix={idPrefix} rule={rule} onChange={setRule} />
@@ -654,17 +654,17 @@ function CreateGroupPanel({
                 placeholder="Choice name, e.g. Coke"
                 value={choice.name}
                 onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)))}
-                className="max-w-[240px]"
+                className="max-w-60"
               />
             </InlineField>
             <InlineField label={`Extra price for choice ${index + 1} (${currencyLabel()})`} htmlFor={`new-group-choice-price-${index}`}>
               <Input
                 id={`new-group-choice-price-${index}`}
-                type="number" inputMode="decimal" min={0} step="0.01"
+                type="text" inputMode="decimal" min={0} step="0.01"
                 placeholder={`Extra ${currencyLabel()} (0 = free)`}
                 value={choice.price}
                 onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, price: e.target.value } : c)))}
-                className="max-w-[170px]"
+                className="max-w-44"
               />
             </InlineField>
             {choices.length > 1 ? (
@@ -878,15 +878,15 @@ function EditGroupPanel({
                     id={`choice-edit-name-${choice.id}`} maxLength={CATALOG_LIMITS.modifierName}
                     value={choiceDraft.name}
                     onChange={(e) => setChoiceDraft((d) => ({ ...d, name: e.target.value }))}
-                    className="max-w-[200px]" autoFocus
+                    className="max-w-52" autoFocus
                   />
                 </InlineField>
                 <InlineField label={`Extra price (${currencyLabel()})`} htmlFor={`choice-edit-price-${choice.id}`} helper="0 means free.">
                   <Input
-                    id={`choice-edit-price-${choice.id}`} type="number" inputMode="decimal" min={0} step="0.01"
+                    id={`choice-edit-price-${choice.id}`} type="text" inputMode="decimal" min={0} step="0.01"
                     value={choiceDraft.price}
                     onChange={(e) => setChoiceDraft((d) => ({ ...d, price: e.target.value }))}
-                    className="max-w-[140px]"
+                    className="max-w-36"
                   />
                 </InlineField>
                 <Button
@@ -973,17 +973,17 @@ function EditGroupPanel({
             placeholder="Choice name, e.g. Extra cheese"
             value={newChoice.name}
             onChange={(e) => setNewChoice((c) => ({ ...c, name: e.target.value }))}
-            className="max-w-[240px]"
+            className="max-w-60"
           />
         </InlineField>
         <InlineField label={`Extra price (${currencyLabel()})`} htmlFor={`new-choice-price-${group.id}`}>
           <Input
             id={`new-choice-price-${group.id}`}
-            type="number" inputMode="decimal" min={0} step="0.01"
+            type="text" inputMode="decimal" min={0} step="0.01"
             placeholder={`Extra ${currencyLabel()} (0 = free)`}
             value={newChoice.price}
             onChange={(e) => setNewChoice((c) => ({ ...c, price: e.target.value }))}
-            className="max-w-[170px]"
+            className="max-w-44"
           />
         </InlineField>
         <Button

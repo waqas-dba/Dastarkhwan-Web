@@ -7,8 +7,8 @@
  * plain reason, never a dead button.
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Field, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -42,7 +42,7 @@ import {
   type CommissionStatementBandDto,
   type RateScope,
 } from "./commission";
-import { Card, Feedback, Pager, TableShell, karachiDate, tdCls, thCls } from "./shared";
+import { Feedback, karachiDate } from "./shared";
 
 export const NO_COMMISSION_KEY =
   "You can read commission here, but changing it needs the commission permission (platform.commission.manage), which your role does not hold.";
@@ -193,12 +193,12 @@ export function CommissionRateCard({
 
   const state = query.data;
   return (
-    <Card title={title}>
+    <SectionCard title={title}>
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-16 w-full" />
       ) : query.isError ? (
-        <ErrorState message="This rate could not be loaded." onRetry={() => void query.refetch()} />
+        <ErrorState inCard message="This rate could not be loaded." onRetry={() => void query.refetch()} />
       ) : (
         <div className="space-y-2">
           {state?.current ? (
@@ -295,11 +295,10 @@ export function CommissionRateCard({
           >
             <Input
               id={`rate-${rateScopeKey(scope)}`}
-              type="number"
+              type="text" inputMode="decimal"
               min="0"
               max="100"
               step="0.0001"
-              inputMode="decimal"
               value={rate}
               onChange={(e) => { setRate(e.target.value); setConfirming(false); }}
               required
@@ -412,7 +411,7 @@ export function CommissionRateCard({
           </div>
         </form>
       </Dialog>
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -815,7 +814,7 @@ export function CommissionPreviewTools({
           ) : null}
           {dialog === "final" ? (
             <>
-              <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-[38px]">
+              <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
                 <input
                   type="checkbox"
                   className="h-4 w-4 shrink-0"

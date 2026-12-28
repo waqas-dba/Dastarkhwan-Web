@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -16,7 +17,6 @@ import {
   Star,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -63,7 +63,7 @@ import {
 } from "./planContract";
 import { FeatureFormDialog } from "./FeatureFormDialog";
 import { featureKindLabel } from "./featureKeys";
-import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { Feedback, errText } from "./shared";
 import { P, usePlatformAccess } from "./platformAccess";
 import { checkRateInput, commissionErrText, formatRatePercent, rateExample } from "./commission";
 import { CommissionRateCard } from "./CommissionShared";
@@ -417,7 +417,7 @@ export default function PlansPage() {
       )}
 
       {selectedPlan ? (
-        <Card title={`Manage: ${selectedPlan.name}`}>
+        <SectionCard title={`Manage: ${selectedPlan.name}`}>
           <p className="mb-3 text-sm text-muted">
             {hasDraft
               ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it a live version renewals move to — it does not by itself make it the default for new shops: new shops keep getting the version set in “Default plan for new shops” above until you change it there. Shops already subscribed keep their current features and limits and move to the new terms only at renewal. To change one shop now, set a custom override on that business's Subscription tab.`
@@ -645,7 +645,7 @@ export default function PlansPage() {
               </tbody>
             </TableShell>
           )}
-        </Card>
+        </SectionCard>
       ) : null}
 
       {wizard ? (
@@ -1011,7 +1011,7 @@ export function PlanWizard({
             <Field label="Monthly price" htmlFor="pw-monthly" error={errors.monthlyPrice}>
               <Input
                 id="pw-monthly"
-                type="number"
+                type="text"
                 min="0"
                 step="0.01"
                 inputMode="decimal"
@@ -1022,7 +1022,7 @@ export function PlanWizard({
             <Field label="Yearly price" htmlFor="pw-annual" error={errors.annualPrice}>
               <Input
                 id="pw-annual"
-                type="number"
+                type="text"
                 min="0"
                 step="0.01"
                 inputMode="decimal"
@@ -1099,11 +1099,10 @@ export function PlanWizard({
           >
             <Input
               id="pw-commission"
-              type="number"
+              type="text" inputMode="decimal"
               min="0"
               max="100"
               step="0.0001"
-              inputMode="decimal"
               placeholder={commissionKnown ? "Empty = standard rate applies" : "Saved rate not shown — kept as it is"}
               disabled={!canCommission || !commissionKnown}
               value={form.commissionRatePercent}
@@ -1258,14 +1257,14 @@ export function PlanWizard({
                         <span className="min-w-0">
                           <span className="block text-sm font-medium text-ink">
                             {f.name || featureLabel(f.key)}
-                            <Badge tone="info" className="ml-2 text-[10px]">
+                            <Badge tone="info" className="ml-2">
                               {featureKindLabel(featureTypeName(f.type))}
                             </Badge>
                             {isMandatory ? (
-                              <Badge tone="brand" className="ml-2 text-[10px]">Required</Badge>
+                              <Badge tone="brand" className="ml-2">Required</Badge>
                             ) : null}
                             {isCustom ? (
-                              <Badge tone="warning" className="ml-2 text-[10px]">
+                              <Badge tone="warning" className="ml-2">
                                 Custom key — display only
                               </Badge>
                             ) : null}

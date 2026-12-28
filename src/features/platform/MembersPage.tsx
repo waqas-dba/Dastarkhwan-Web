@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Tabs } from "@/components/ui/tabs";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -32,7 +32,7 @@ import {
 } from "./platformAccess";
 import { UserPicker, userLabel } from "./pickers";
 import type { CreatePlatformStaffResult, PlatformUserDto } from "./api";
-import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { Feedback, errText } from "./shared";
 import { isCommonPassword } from "./contract";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
 
@@ -351,19 +351,19 @@ export default function MembersPage() {
       ) : null}
 
       {staffNextSteps ? (
-        <div className="rounded-card border border-line bg-surface p-4" role="status">
+        <SectionCard role="status" variant="stat" className="mb-0">
           <h2 className="mb-1 text-base font-semibold text-ink">Before they can sign in</h2>
           <ul className="list-disc space-y-1 ps-5 text-sm text-ink">
             {staffNextSteps.map((m) => (
               <li key={m}>{m}</li>
             ))}
           </ul>
-        </div>
+        </SectionCard>
       ) : null}
 
       <div hidden={membersTab !== "staff"} className="space-y-4">
       {canListMembers ? (
-      <Card title="Platform staff">
+      <SectionCard title="Platform staff">
         <Field label="Search staff" htmlFor="mb-member-search" optional>
           <Input id="mb-member-search" value={memberSearch} onChange={(e) => { setMemberSearch(e.target.value); setMemberPage(1); }} placeholder="Name, email or mobile" />
         </Field>
@@ -452,14 +452,14 @@ export default function MembersPage() {
             ) : null}
           </div>
         ) : null}
-      </Card>
+      </SectionCard>
       ) : null}
 
       {/* Permission-true: without roles.read the role choices cannot be
           offered honestly, so the whole create card is hidden rather
           than shown with a dead submit (R2-FE-05). */}
       {canCreateStaff && canRolesRead ? (
-      <Card title="Add platform staff">
+      <SectionCard title="Add platform staff">
         <p className="mb-3 text-sm text-muted">
           One step creates the account, platform membership and roles, and sends the
           verification email. If the email already has an account, the missing parts are
@@ -529,17 +529,17 @@ export default function MembersPage() {
             {createStaffMut.isPending ? "Adding…" : "Add staff member"}
           </Button>
         </form>
-      </Card>
+      </SectionCard>
       ) : null}
 
       </div>
       <div hidden={membersTab !== "roles"} className="space-y-4">
       {canRolesRead ? (
-      <Card title="Roles">
+      <SectionCard title="Roles">
         {roles.isLoading ? (
           <Skeleton className="h-20 w-full" />
         ) : roles.isError ? (
-          <ErrorState message="Roles could not be loaded." onRetry={() => void roles.refetch()} />
+          <ErrorState inCard message="Roles could not be loaded." onRetry={() => void roles.refetch()} />
         ) : (roles.data?.items ?? []).length === 0 ? (
           <EmptyState kind="first-run" title="No roles yet" body="Create the first role to group what platform staff can do." />
         ) : (
@@ -657,11 +657,11 @@ export default function MembersPage() {
             </div>
           </form>
         ) : null}
-      </Card>
+      </SectionCard>
       ) : null}
 
       {permRole && canRolesManage ? (
-        <Card
+        <SectionCard
           title={`Permissions: ${permRole.name}`}
           action={
             <Button size="sm"
@@ -725,13 +725,13 @@ export default function MembersPage() {
               ))}
             </div>
           )}
-        </Card>
+        </SectionCard>
       ) : null}
 
       </div>
       <div hidden={membersTab !== "staff"} className="space-y-4">
       {canMembersManage || canAssignmentsRead ? (
-      <Card title="Add or check a platform member">
+      <SectionCard title="Add or check a platform member">
         {canUsersRead ? (
           <UserPicker
             idPrefix="mb-member"
@@ -793,12 +793,12 @@ export default function MembersPage() {
               : `${memberPicked ? userLabel(memberPicked) : "This user"} is not a platform member.`}
           </p>
         ) : null}
-      </Card>
+      </SectionCard>
       ) : null}
 
       {canAssignmentsRead || canAssignmentsManage ? (
       <div id="assign-roles-card" className="scroll-mt-16">
-      <Card title="Roles for one user">
+      <SectionCard title="Roles for one user">
         {canUsersRead ? (
           <UserPicker
             idPrefix="mb-assign"
@@ -878,7 +878,7 @@ export default function MembersPage() {
           Save user roles
         </Button>
         ) : null}
-      </Card>
+      </SectionCard>
       </div>
       ) : null}
 

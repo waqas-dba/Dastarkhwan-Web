@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { ChevronDown, Download, Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { Switch } from "@/components/ui/misc";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
 import { StickyActionBar } from "@/components/shared/guidance";
 import { storeApi } from "@/features/store-admin/api";
@@ -93,8 +94,8 @@ export function SeeAsCustomerLink({ className }: { className?: string }) {
 }
 
 /**
- * Big Available / Sold-out switch (master redesign): 52×32 track, words
- * beside it (never colour alone), whole row is a ≥48px tap target.
+ * Available / Sold-out switch: preset of the one shared Switch
+ * (DS-09, 48x28 track), words beside it (never colour alone).
  * `checked` = available/selling. Labels are overridable for branch rows
  * ("Sold here" / "Not sold here") and shared-off states.
  */
@@ -118,34 +119,24 @@ export function AvailabilitySwitch({
 }) {
   const word = checked ? onLabel : offLabel;
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-busy={busy || undefined}
-      aria-label={
+    <Switch
+      checked={checked}
+      onChange={() => onToggle()}
+      label={null}
+      layout="track-word"
+      wordAfter={word}
+      wordClassName={checked ? "text-brand-deep" : "text-warning"}
+      busy={busy}
+      disabled={disabled}
+      ariaLabel={
         busy
           ? `${subject}: saving.`
           : disabled
             ? `${subject}: ${word.toLowerCase()}. This cannot be changed here.`
             : `${subject}: ${word.toLowerCase()}. Tap to change.`
       }
-      disabled={disabled || busy}
-      onClick={onToggle}
-      className="flex min-h-touch items-center gap-2 rounded-card px-1.5 text-start disabled:opacity-50 lg:min-h-control"
-    >
-      <span
-        aria-hidden
-        className={`relative h-7 w-[46px] shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-strong/50"}`}
-      >
-        <span
-          className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow transition-all ${checked ? "end-[3px]" : "start-[3px]"}`}
-        />
-      </span>
-      <span className={`text-sm font-semibold ${checked ? "text-brand-deep" : "text-warning"}`}>
-        {busy ? "Saving…" : word}
-      </span>
-    </button>
+      className="rounded-card px-1.5"
+    />
   );
 }
 

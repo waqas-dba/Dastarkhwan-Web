@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
  *  Saffron variant uses DARK text on saffron (6.05:1) — never white on saffron.
  *  Brand/danger variants use the on-* tokens (auto black/white by contrast)
  *  so they stay readable in dark mode and with a light custom app colour. */
-type Variant = "primary" | "deep" | "accent" | "outline" | "ghost" | "destructive";
+type Variant = "primary" | "deep" | "accent" | "outline" | "ghost" | "destructive" | "outlineDanger";
 type Size = "default" | "lg" | "sm" | "icon" | "compact";
 
 const variants: Record<Variant, string> = {
@@ -15,20 +15,22 @@ const variants: Record<Variant, string> = {
   outline: "border border-strong bg-surface text-ink hover:bg-brand-soft",
   ghost: "text-ink hover:bg-brand-soft",
   destructive: "bg-danger text-on-danger hover:brightness-110",
+  // DS-12d: refuse/cancel beside a primary — outline, never a second filled block.
+  outlineDanger: "border border-danger bg-surface text-danger hover:bg-danger/10",
 };
 const sizes: Record<Size, string> = {
   // Density standard (owner 2026-12-16, breakpoint unified at lg
   // 2026-12-17 UX-021): 44px touch target at <=1023px (phones AND
   // touch tablets / landscape phones); compact only at lg+ —
   // default 36 / lg 38 / sm+compact 34 / icon 36.
-  default: "min-h-touch gap-2 px-4 text-sm lg:min-h-button lg:px-3.5",
-  lg: "min-h-touch gap-2 px-6 text-base lg:min-h-control lg:px-5 lg:text-sm",
-  sm: "min-h-touch min-w-touch gap-2 px-3 text-sm lg:min-h-[34px] lg:min-w-9",
+  default: "min-h-touch gap-2 px-4 text-body lg:min-h-button lg:px-3.5",
+  lg: "min-h-touch gap-2 px-6 text-base lg:min-h-control lg:px-5 lg:text-body",
+  sm: "min-h-touch min-w-touch gap-2 px-3 text-body lg:min-h-option lg:min-w-9",
   icon: "min-h-touch min-w-touch gap-2 p-0 lg:min-h-button lg:min-w-9",
   // Compact action row (Menu Builder Add/Delete/group): tight padding and
   // 13px text so a row fits 360px, still a 44px touch target <=1023px;
   // 34px at lg+.
-  compact: "min-h-touch gap-1 px-2.5 text-[13px] lg:min-h-[34px] lg:gap-1.5 lg:px-3 lg:text-sm",
+  compact: "min-h-touch gap-1 px-2.5 text-label font-normal lg:min-h-option lg:gap-1.5 lg:px-3 lg:text-body",
 };
 
 export function buttonClasses({

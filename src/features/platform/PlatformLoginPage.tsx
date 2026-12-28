@@ -818,7 +818,7 @@ export default function PlatformLoginPage() {
                   to="/login?mustChange=1"
                   aria-disabled={busy || undefined}
                   onClick={busy ? (e) => e.preventDefault() : undefined}
-                  className={`mb-3 inline-flex min-h-touch lg:min-h-[38px] items-center rounded-control border border-line px-4 font-semibold text-brand ${busy ? "pointer-events-none opacity-60" : ""}`}
+                  className={`mb-3 inline-flex min-h-touch lg:min-h-control items-center rounded-control border border-line px-4 font-semibold text-brand ${busy ? "pointer-events-none opacity-60" : ""}`}
                 >
                   Change password first
                 </Link>
@@ -882,7 +882,7 @@ export default function PlatformLoginPage() {
                     to="/login?mustChange=1"
                     aria-disabled={busy || undefined}
                     onClick={busy ? (e) => e.preventDefault() : undefined}
-                    className={`mt-2 inline-flex min-h-touch lg:min-h-[38px] w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline ${busy ? "pointer-events-none opacity-60" : ""}`}
+                    className={`mt-2 inline-flex min-h-touch lg:min-h-control w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline ${busy ? "pointer-events-none opacity-60" : ""}`}
                   >
                     Given a one-time password? Change password first
                   </Link>

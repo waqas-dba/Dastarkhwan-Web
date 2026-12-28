@@ -813,7 +813,7 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText(/found the food you started last time/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Item name/)).toHaveValue("Chicken Burger");
-    expect(screen.getByLabelText(/Price/)).toHaveValue(450);
+    expect(screen.getByLabelText(/Price/)).toHaveValue("450");
     await addAndFinish();
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/catalog/products" && c.method === "POST")).toBe(false);
@@ -1118,7 +1118,7 @@ describe("onboarding wizard resume", () => {
     // found note, name/price prefilled, no duplicate created.
     expect(await screen.findByText(/found the food you started last time/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Item name/)).toHaveValue("Chicken Burger");
-    expect(screen.getByLabelText(/Price/)).toHaveValue(450);
+    expect(screen.getByLabelText(/Price/)).toHaveValue("450");
     await addAndFinish();
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/catalog/products" && c.method === "POST")).toBe(false);

@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage, SectionCard, JourneyBar, TableShell, thCls, tdCls, Pager } from "@/components/shared";
+import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage, SectionCard, JourneyBar, TableShell, thCls, tdCls, Pager, ListCard } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type ImportConfirmResult, type ImportSessionDetail } from "./api";
 import { ExportMenuButton } from "./catalogUi";
@@ -605,7 +605,7 @@ export default function ImportPage() {
 
   const targetMenuSelect = (
     <Field label="Add these foods to which menu?" htmlFor="importTargetMenu">
-      <Select id="importTargetMenu" disabled={planBlocked || bulkBusy} value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-[300px]">
+      <Select id="importTargetMenu" disabled={planBlocked || bulkBusy} value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-72">
         <option value="">Main menu</option>
         {(menus.data ?? [])
           .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
@@ -699,7 +699,7 @@ export default function ImportPage() {
 
       {!session ? (
         <>
-          <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+          <SectionCard variant="stat" className="mb-3">
             <label htmlFor="importFile" className="mb-2 flex items-center gap-2 font-semibold">
               <FileSpreadsheet className="h-5 w-5 text-brand" aria-hidden /> Choose your Excel or CSV file
             </label>
@@ -740,10 +740,10 @@ export default function ImportPage() {
                 </Button>
               ))}
             </div>
-          </div>
+          </SectionCard>
 
           {headers.length > 0 ? (
-            <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+            <SectionCard variant="stat" className="mb-3">
               <h2 className="mb-1 text-base font-semibold">Which column is which?</h2>
               <p className="mb-4 text-sm text-muted">
                 We guessed. Please check — the name and price columns are the important ones.
@@ -890,7 +890,7 @@ export default function ImportPage() {
                 </p>
               <ul className="max-h-64 space-y-2 overflow-y-auto lg:hidden">
                 {mapped.rows.slice(0, 20).map((r, i) => (
-                  <li key={i} className="rounded-card border border-line bg-surface p-3">
+                  <ListCard key={i} as="li" divide={false} className="p-3">
                     <p className="font-semibold">{r.productName ?? <span className="text-warning">No name</span>}</p>
                     <p className="text-sm text-muted">
                       {r.sectionName ?? "No group"} · {r.price != null ? money(r.price) : "No price"}
@@ -899,7 +899,7 @@ export default function ImportPage() {
                         ? ` · Sizes: ${r.variantCandidates.map((v) => `${v.columnName} ${v.price != null ? money(v.price) : ""}`).join(", ")}`
                         : ""}
                     </p>
-                  </li>
+                  </ListCard>
                 ))}
               </ul>
               <div className="hidden lg:block">
@@ -947,12 +947,12 @@ export default function ImportPage() {
                     : `Sending your list in parts (${sendProgress.done.toLocaleString()} of ${sendProgress.total.toLocaleString()} rows sent) — please keep this page open.`}
                 </p>
               ) : null}
-            </div>
+            </SectionCard>
           ) : null}
 
         </>
       ) : (
-        <div className="rounded-card border border-line bg-surface p-3.5 sm:p-4">
+        <SectionCard variant="stat" className="mb-0">
           <h2 className="mb-1 text-base font-semibold">Check your list</h2>
           <p className="mb-4 text-sm text-muted">
             {session.session.rowCount} items from {session.session.fileName}. Rows with a problem are marked — fix
@@ -968,7 +968,7 @@ export default function ImportPage() {
           </p>
           <div className="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-warm p-3">
             <Field label="Set every row to" htmlFor="bulkResolution">
-              <Select id="bulkResolution" disabled={planBlocked || busy || bulkBusy} value={bulkResolution} onChange={(e) => setBulkResolution(e.target.value)} className="max-w-[260px]">
+              <Select id="bulkResolution" disabled={planBlocked || busy || bulkBusy} value={bulkResolution} onChange={(e) => setBulkResolution(e.target.value)} className="max-w-64">
                 <option value="0">Decide for me</option>
                 <option value="1">Add as new item</option>
                 <option value="2">Update the item with this name</option>
@@ -1015,7 +1015,7 @@ export default function ImportPage() {
                     disabled={rowDisabled}
                     aria-label="Food name"
                     value={draft.productName ?? r.productName}
-                    className="max-w-[240px]"
+                    className="max-w-60"
                     onChange={(e) => setDraft({ productName: e.target.value })}
                     onBlur={(e) => {
                       if (e.target.value !== r.productName) void updateRow(r.id, { productName: e.target.value }, r);
@@ -1026,10 +1026,10 @@ export default function ImportPage() {
                   <Input
                     disabled={rowDisabled}
                     aria-label="Price"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
                     value={draft.price ?? (r.price == null ? "" : String(r.price))}
-                    className="max-w-[130px]"
+                    className="max-w-32"
                     onChange={(e) => setDraft({ price: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value === "" ? null : Number(e.target.value);
@@ -1049,7 +1049,7 @@ export default function ImportPage() {
                     placeholder="Group"
                     list="import-existing-groups"
                     value={draft.sectionName ?? r.sectionName ?? ""}
-                    className="max-w-[180px]"
+                    className="max-w-44"
                     onChange={(e) => setDraft({ sectionName: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value.trim() || null;
@@ -1063,7 +1063,7 @@ export default function ImportPage() {
                     aria-label="Description"
                     placeholder="Description"
                     value={draft.description ?? r.description ?? ""}
-                    className="max-w-[240px]"
+                    className="max-w-60"
                     onChange={(e) => setDraft({ description: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value.trim() || null;
@@ -1077,7 +1077,7 @@ export default function ImportPage() {
                     aria-label="Picture web address"
                     placeholder="Picture web address"
                     value={draft.imageUrl ?? r.imageUrl ?? ""}
-                    className="max-w-[220px]"
+                    className="max-w-56"
                     onChange={(e) => setDraft({ imageUrl: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value.trim() || null;
@@ -1091,7 +1091,7 @@ export default function ImportPage() {
                     aria-label="Kitchen note"
                     placeholder="Kitchen note"
                     value={draft.prepNotes ?? r.prepNotes ?? ""}
-                    className="max-w-[200px]"
+                    className="max-w-52"
                     onChange={(e) => setDraft({ prepNotes: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value.trim() || null;
@@ -1128,7 +1128,7 @@ export default function ImportPage() {
                   <Select
                     disabled={rowDisabled}
                     aria-label="What to do with this row"
-                    className="max-w-[220px]"
+                    className="max-w-56"
                     value={String(normalizeResolution(r.resolution))}
                     onChange={(e) => void updateRow(r.id, { resolution: Number(e.target.value) }, r)}
                   >
@@ -1145,7 +1145,7 @@ export default function ImportPage() {
                       disabled={rowDisabled || bulkBusy || globalIndex <= 0}
                       onClick={() => moveRow(r.id, -1)}
                       aria-label={`Move ${r.productName || "row"} up`}
-                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex min-w-touch lg:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowUp className="h-5 w-5" aria-hidden />
                     </button>
@@ -1154,7 +1154,7 @@ export default function ImportPage() {
                       disabled={rowDisabled || bulkBusy || globalIndex >= reviewRows.length - 1}
                       onClick={() => moveRow(r.id, 1)}
                       aria-label={`Move ${r.productName || "row"} down`}
-                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex min-w-touch lg:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowDown className="h-5 w-5" aria-hidden />
                     </button>
@@ -1215,7 +1215,7 @@ export default function ImportPage() {
               {busy ? "Please wait…" : "Throw this list away"}
             </Button>
           </div>
-        </div>
+        </SectionCard>
       )}
       <SectionCard ariaLabel="Save a copy of your menu" className="mb-3">
         <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
@@ -1233,7 +1233,7 @@ export default function ImportPage() {
               value={exportMenuId}
               disabled={menus.isLoading || menus.isError}
               onChange={(e) => setExportMenuId(e.target.value)}
-              className="max-w-[260px]"
+              className="max-w-64"
             >
               <option value="">Main menu</option>
               {(menus.data ?? [])

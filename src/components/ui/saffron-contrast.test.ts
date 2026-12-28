@@ -19,10 +19,14 @@ import { DEFAULT_STOREFRONT_CONFIG, THEME_COLOR_NAMES, themeTokens } from "@/fea
  *    text-accent-foreground (dark text ON saffron) never matches.
  *  - CSS: `color:` declarations in saffron, with the two
  *    on-deep-green marketing selectors allowlisted by name.
- *    Backgrounds/borders in CSS are decoration here and ungated;
- *    the .sf-root .text-accent utility definition is allowlisted
- *    because shop accent is an allowlist colour (often a dark
- *    primary) — its USES are gated by the TSX scan.
+ *    Backgrounds/borders in CSS are decoration here and ungated.
+ *    DS-03: the `.sf-root .text-accent` remap was removed (the
+ *    Tailwind utility already resolves through --color-accent,
+ *    which .sf-root points at the shop accent, so rendering is
+ *    unchanged — incl. the aria-hidden Clock icon on the dark
+ *    closed banner, an allowed text-on-dark use). A planted
+ *    storefront text-accent definition or small-text use now
+ *    fails this gate; fixtures below prove it.
  *  - Storefront allowlist combos are measured, not assumed:
  *    every named colour's foreground-on-accent and
  *    foreground-on-primary must pass AA normal text. */
@@ -80,6 +84,58 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const LARGE_TEXT = /text-(xl|2xl|3xl|4xl|5xl|display|price|title)\b/;
 
+/** One TSX line -> saffron offences on it (DS-03: shared by the
+ *  source scan and the planted-fixture tests, storefront included). */
+function tsxOffences(line: string): string[] {
+  const out: string[] = [];
+  if (/\btext-accent\b(?!-foreground)/.test(line) && !line.includes("aria-hidden") && !LARGE_TEXT.test(line)) {
+    out.push("text-accent (small saffron text on light)");
+  }
+  if (/\b(border|ring|outline)-accent\b(?!-foreground)/.test(line) && !line.includes("aria-hidden")) {
+    out.push("accent control boundary");
+  }
+  if (/\bbg-accent\b/.test(line) && /\btext-white\b/.test(line)) {
+    out.push("white text on saffron");
+  }
+  if (/text-\[#d99a2b\]/i.test(line) && !line.includes("aria-hidden") && !LARGE_TEXT.test(line)) {
+    out.push("text-[#D99A2B]");
+  }
+  return out;
+}
+
+const CSS_ALLOWED = [
+  ".marketing-flow-panel .section-kicker", // saffron on deep green, 4.53:1
+  ".marketing-flow-list svg", // icon on deep green panel
+];
+
+/** One CSS line -> saffron offence, or null. No storefront
+ *  text-accent definition is allowlisted (DS-03). */
+function cssOffence(line: string): string | null {
+  if (!/(^|[;{\s])color:\s*(#d99a2b|rgb\(var\(--color-accent\)|var\(--sf-accent\))/i.test(line)) return null;
+  if (CSS_ALLOWED.some((sel) => line.includes(sel))) return null;
+  return line.trim();
+}
+
+describe("saffron gate fixtures (planted violations must fail, DS-03)", () => {
+  it("flags planted small saffron text, incl. a storefront-class use", () => {
+    expect(tsxOffences('<span className="text-sm text-accent">Sale today</span>')).toHaveLength(1);
+    expect(tsxOffences('<p className="sf-root text-accent">Open now</p>')).toHaveLength(1);
+    expect(tsxOffences('<span className="bg-accent text-white">New</span>')).toHaveLength(1);
+  });
+
+  it("flags a planted .sf-root .text-accent utility definition", () => {
+    expect(cssOffence(".sf-root .text-accent { color: var(--sf-accent); }")).not.toBeNull();
+  });
+
+  it("still allows decoration, large text, dark-text-on-saffron and the dark-banner Clock", () => {
+    // StorefrontPage closed banner: aria-hidden icon on bg-ink (6.77:1).
+    expect(tsxOffences('<Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden />')).toEqual([]);
+    expect(tsxOffences('<span className="bg-accent text-accent-foreground">Recommended</span>')).toEqual([]);
+    expect(tsxOffences('<span className="text-display text-accent">Dastarkhwan</span>')).toEqual([]);
+    expect(cssOffence(".marketing-flow-panel .section-kicker { color: #d99a2b; }")).toBeNull();
+  });
+});
+
 describe("saffron source gate (no small saffron text on light)", () => {
   const srcDir = path.resolve(__dirname, "../..");
   const files = walk(srcDir);
@@ -89,18 +145,8 @@ describe("saffron source gate (no small saffron text on light)", () => {
     for (const file of files.filter((f) => f.endsWith(".tsx"))) {
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, i) => {
-        const at = `${path.relative(srcDir, file)}:${i + 1}`;
-        if (/\btext-accent\b(?!-foreground)/.test(line) && !line.includes("aria-hidden") && !LARGE_TEXT.test(line)) {
-          offenders.push(`${at} text-accent (small saffron text on light)`);
-        }
-        if (/\b(border|ring|outline)-accent\b(?!-foreground)/.test(line) && !line.includes("aria-hidden")) {
-          offenders.push(`${at} accent control boundary`);
-        }
-        if (/\bbg-accent\b/.test(line) && /\btext-white\b/.test(line)) {
-          offenders.push(`${at} white text on saffron`);
-        }
-        if (/text-\[#d99a2b\]/i.test(line) && !line.includes("aria-hidden") && !LARGE_TEXT.test(line)) {
-          offenders.push(`${at} text-[#D99A2B]`);
+        for (const offence of tsxOffences(line)) {
+          offenders.push(`${path.relative(srcDir, file)}:${i + 1} ${offence}`);
         }
       });
     }
@@ -108,18 +154,12 @@ describe("saffron source gate (no small saffron text on light)", () => {
   });
 
   it("CSS: saffron `color:` only on the allowlisted on-dark selectors", () => {
-    const allowed = [
-      ".marketing-flow-panel .section-kicker", // saffron on deep green, 4.53:1
-      ".marketing-flow-list svg", // icon on deep green panel
-      ".sf-root .text-accent", // utility definition; uses gated in TSX scan
-    ];
     const offenders: string[] = [];
     for (const file of files.filter((f) => f.endsWith(".css"))) {
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, i) => {
-        if (!/(^|[;{\s])color:\s*(#d99a2b|rgb\(var\(--color-accent\)|var\(--sf-accent\))/i.test(line)) return;
-        if (allowed.some((sel) => line.includes(sel))) return;
-        offenders.push(`${path.relative(srcDir, file)}:${i + 1} ${line.trim()}`);
+        const offence = cssOffence(line);
+        if (offence) offenders.push(`${path.relative(srcDir, file)}:${i + 1} ${offence}`);
       });
     }
     expect(offenders).toEqual([]);

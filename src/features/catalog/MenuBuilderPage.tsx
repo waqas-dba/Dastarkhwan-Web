@@ -5,8 +5,8 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
-import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, Field, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar } from "@/components/shared";
+import { Badge, Chip, SkeletonPage, Switch } from "@/components/ui/misc";
+import { ErrorState, Field, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar, SectionCard, ListCard, Alert } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { Checklist, stickyActionBarContentClass, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { currencyLabel, money } from "@/lib/format";
@@ -1062,10 +1062,10 @@ function Builder({
   return (
     <div>
       {archived ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm" role="status">
+        <Alert tone="info" className="mb-2">
           <span className="font-semibold">This menu is closed.</span>{" "}
           <span className="text-muted">Pick another menu above.</span>
-        </p>
+        </Alert>
       ) : null}
       {!archived && !detail.menu.isPublished ? (
         <p className="mb-2 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
@@ -1087,10 +1087,10 @@ function Builder({
         </div>
       ) : null}
       {!archived && !detail.menu.isDefault ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm" role="status">
+        <Alert tone="info" className="mb-2">
           <span className="font-semibold">Not your main menu.</span>{" "}
           <span className="text-muted">Customers mainly see the main menu.</span>
-        </p>
+        </Alert>
       ) : null}
       {branchesError ? (
         <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
@@ -1102,7 +1102,7 @@ function Builder({
       {/* Which branch is this menu for? Stated when it can differ;
           a single-branch shop needs no card before the first food. */}
       {branches.length > 1 || branchesError ? (
-      <div className="mb-2 rounded-card border border-line bg-surface px-3 py-2">
+      <SectionCard variant="stat" className="mb-2">
         <p className="text-sm">
           {branchesError ? (
             <>
@@ -1122,26 +1122,15 @@ function Builder({
         </p>
         {branches.length > 1 ? (
           <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Shared menu or one branch">
-            <button
-              type="button"
-              aria-pressed={branchViewId === null}
-              onClick={() => setBranchViewId(null)}
-              className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
-            >
+            <Chip selected={branchViewId === null} onClick={() => setBranchViewId(null)}>
               Shared menu
-            </button>
+            </Chip>
             {branches
               .filter((b) => detail.branchIds.length === 0 || detail.branchIds.includes(b.id))
               .map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  aria-pressed={branchViewId === b.id}
-                  onClick={() => setBranchViewId(b.id)}
-                  className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
-                >
+                <Chip key={b.id} selected={branchViewId === b.id} onClick={() => setBranchViewId(b.id)}>
                   {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
-                </button>
+                </Chip>
               ))}
           </div>
         ) : null}
@@ -1176,13 +1165,13 @@ function Builder({
             ) : null}
           </>
         ) : null}
-      </div>
+      </SectionCard>
       ) : null}
 
       {branchViewId === null && !canManage && !archived && !accessLoading && !planBlocked ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <Alert tone="info" className="mb-2">
           You can look here. Changing needs menu permission.
-        </p>
+        </Alert>
       ) : null}
       {branchViewId !== null && branches.length > 1 ? (
         <BranchViewLink
@@ -1257,24 +1246,16 @@ function Builder({
                   { value: "noprice", label: "No price" },
                 ] as { value: BuilderFilter; label: string }[]
               ).map((chip) => (
-                <button
-                  key={chip.value}
-                  type="button"
-                  aria-pressed={filter === chip.value}
-                  onClick={() => setFilter(chip.value)}
-                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
-                    filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
-                  }`}
-                >
+                <Chip key={chip.value} selected={filter === chip.value} onClick={() => setFilter(chip.value)}>
                   {chip.label}
-                </button>
+                </Chip>
               ))}
             </div>
             <Select
               aria-label="Sort foods"
               value={sort}
               onChange={(e) => setSort(e.target.value as BuilderSort)}
-              className="min-h-touch lg:min-h-button max-w-[190px] text-sm lg:min-h-control sm:text-base"
+              className="min-h-touch lg:min-h-button max-w-48 text-sm lg:min-h-control sm:text-base"
             >
               <option value="menu">Menu order</option>
               <option value="name">Name A–Z</option>
@@ -1293,7 +1274,7 @@ function Builder({
       ) : null}
 
       {branchViewId === null && sectionsSorted.length > 1 ? (
-        <nav aria-label="Jump to a group" className="mb-4 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+        <nav aria-label="Jump to a group" className="mb-4 flex flex-wrap gap-1.5 lg:hidden">
           {sectionsSorted.map((section) => (
             <button
               key={section.id}
@@ -1317,7 +1298,7 @@ function Builder({
       ) : null}
 
       {branchViewId === null && isEmptyMenu && canManage ? (
-        <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4 text-center">
+        <SectionCard variant="stat" className="mb-3 text-center">
           <h2 className="mb-2 text-xl font-semibold">Start your menu</h2>
           <p className="mb-4 text-muted">Tap the groups you sell. You can change them any time.</p>
           <div className="mb-5 flex flex-wrap justify-center gap-2">
@@ -1336,7 +1317,7 @@ function Builder({
           <Button size="compact" onClick={() => openAdd(null, false)}>
             <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add your first food
           </Button>
-        </div>
+        </SectionCard>
       ) : null}
 
       {branchViewId === null ? (
@@ -1379,12 +1360,7 @@ function Builder({
         const isCollapsed = !filtering && !!collapsed[section.id];
         const soldOutCount = itemsOf(section.id).filter((i) => !i.isAvailable).length;
         return (
-          <section
-            key={section.id}
-            id={`builder-group-${section.id}`}
-            className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3 sm:p-4"
-            aria-label={section.name}
-          >
+          <SectionCard key={section.id} id={`builder-group-${section.id}`} ariaLabel={section.name} variant="stat" className="mb-4 scroll-mt-24">
             <GroupHeader
               section={section}
               detail={detail}
@@ -1480,7 +1456,7 @@ function Builder({
             ) : null}
             </div>
             )}
-          </section>
+          </SectionCard>
         );
       })}
       {dragEnabled && dragging?.kind === "section" ? (
@@ -1495,10 +1471,11 @@ function Builder({
       ) : null}
 
       {branchViewId === null && visibleItemsOf(null).length > 0 ? (
-        <section
+        <SectionCard
           id="builder-group-__other"
-          className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3 sm:p-4"
-          aria-label="Other foods"
+          variant="stat"
+          className="mb-4 scroll-mt-24"
+          ariaLabel="Other foods"
           onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
           onDrop={dragEnabled ? (e) => { e.preventDefault(); dropOnSection(null); } : undefined}
         >
@@ -1571,7 +1548,7 @@ function Builder({
             ))}
           </ul>
           ) : null}
-        </section>
+        </SectionCard>
       ) : null}
       {branchViewId === null && filtering && detail.items.every((i) => visibleItemsOf(i.sectionId ?? null).every((v) => v.id !== i.id)) ? (
         <p className="mb-6 text-muted">
@@ -1665,12 +1642,12 @@ function Builder({
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 aria-label="Add or take away an amount"
-                type="number"
+                type="text"
                 inputMode="decimal"
                 placeholder="+/- amount"
                 value={bulkPrice}
                 onChange={(e) => setBulkPrice(e.target.value)}
-                className="max-w-[140px]"
+                className="max-w-36"
               />
               <Button
                 size="compact"
@@ -1777,7 +1754,7 @@ function GroupHeader({
     return (
       <div className="mb-2 flex flex-wrap items-end gap-2">
         <InlineField label="Group name" htmlFor={`group-rename-${section.id}`}>
-          <Input id={`group-rename-${section.id}`} value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-[260px]" autoFocus />
+          <Input id={`group-rename-${section.id}`} value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-64" autoFocus />
         </InlineField>
         <Button
           size="compact"
@@ -1865,10 +1842,10 @@ function GroupHeader({
           >
             {section.isActive ? "Hide group" : "Show group"}
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move group ${section.name} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(-1)}>
+          <Button size="compact" variant="ghost" className="min-w-touch px-1 lg:min-w-10" aria-label={`Move group ${section.name} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(-1)}>
             <ArrowUp className="h-5 w-5" aria-hidden />
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move group ${section.name} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(1)}>
+          <Button size="compact" variant="ghost" className="min-w-touch px-1 lg:min-w-10" aria-label={`Move group ${section.name} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(1)}>
             <ArrowDown className="h-5 w-5" aria-hidden />
           </Button>
           <Button
@@ -2047,8 +2024,7 @@ function ItemRow({
     });
   };
   return (
-    <li
-      className={`rounded-card border border-line bg-surface px-2.5 py-2 ${finished ? "opacity-75" : ""}`}
+    <ListCard as="li" divide={false} className={`px-2.5 py-2 ${finished ? "opacity-75" : ""}`}
       onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
       onDrop={dragEnabled ? (e) => { e.preventDefault(); e.stopPropagation(); onDropOn?.(); } : undefined}
     >
@@ -2066,7 +2042,7 @@ function ItemRow({
           </span>
         ) : null}
         {bulkOpen && canManage ? (
-          <label className="flex min-w-touch sm:min-w-10 cursor-pointer items-center justify-center">
+          <label className="flex min-w-touch lg:min-w-10 cursor-pointer items-center justify-center">
             <input
               type="checkbox"
               aria-label={`Tick ${item.productName} for changing many at once`}
@@ -2104,14 +2080,14 @@ function ItemRow({
           <span className="flex items-center gap-1">
             <Input
               aria-label={`Price for ${item.productName}, in rupees`}
-              type="number"
+              type="text"
               inputMode="decimal"
               min={0}
               step="0.01"
               placeholder="Price" 
               value={priceText}
               onChange={(e) => setPriceText(e.target.value)}
-              className="max-w-[110px]"
+              className="max-w-28"
               autoFocus
               onKeyDown={(e) => {
                 if (e.key === "Enter") savePrice();
@@ -2177,10 +2153,10 @@ function ItemRow({
               onToggle={onToggleSelling}
             />
             <span className="flex-1 sm:hidden" />
-            <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move ${item.productName} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(-1)}>
+            <Button size="compact" variant="ghost" className="min-w-touch px-1 lg:min-w-10" aria-label={`Move ${item.productName} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(-1)}>
               <ArrowUp className="h-5 w-5" aria-hidden />
             </Button>
-            <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move ${item.productName} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(1)}>
+            <Button size="compact" variant="ghost" className="min-w-touch px-1 lg:min-w-10" aria-label={`Move ${item.productName} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(1)}>
               <ArrowDown className="h-5 w-5" aria-hidden />
             </Button>
             <Button size="compact" variant="outline" className="whitespace-nowrap" aria-expanded={editing} onClick={onEditToggle}>
@@ -2201,7 +2177,7 @@ function ItemRow({
       ) : null}
       {zeroDialog}
       {editPanel}
-    </li>
+    </ListCard>
   );
 }
 
@@ -2217,7 +2193,7 @@ function AddGroupPanel({
   const [name, setName] = useState("");
   const suggestions = remainingSuggestions(existingNames);
   return (
-    <div className="mb-3 rounded-card border border-line bg-surface p-3.5">
+    <SectionCard variant="stat" className="mb-3">
       <h3 className="mb-2 font-semibold">Add a group</h3>
       {suggestions.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-2">
@@ -2240,7 +2216,7 @@ function AddGroupPanel({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Or write your own, e.g. Breakfast"
-          className="max-w-[300px]"
+          className="max-w-72"
           onKeyDown={(e) => {
             if (e.key === "Enter" && name.trim()) onCreate(name);
           }}
@@ -2252,7 +2228,7 @@ function AddGroupPanel({
           Go back
         </Button>
       </div>
-    </div>
+    </SectionCard>
   );
 }
 
@@ -2531,9 +2507,6 @@ function AddFoodPanel({
     } else setError(`That did not save fully. Your words are still here — fix the problem above and tap ${isDealMode ? "Save deal" : "Save food"} again; nothing will be duplicated.`);
   };
 
-  const chipClass = (active: boolean) =>
-    `min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
-
   return (
     <div className="mb-3 rounded-card border-2 border-brand/40 bg-surface p-3.5">
       <h3 className="text-base font-semibold">
@@ -2560,11 +2533,9 @@ function AddFoodPanel({
         ) : null}
         <div className="flex flex-wrap gap-2">
           {sections.map((s) => (
-            <button
+            <Chip
               key={s.id}
-              type="button"
-              aria-pressed={newGroup === null && groupId === s.id}
-              className={chipClass(newGroup === null && groupId === s.id)}
+              selected={newGroup === null && groupId === s.id}
               onClick={() => {
                 setGroupId(s.id);
                 setNewGroup(null);
@@ -2572,16 +2543,11 @@ function AddFoodPanel({
             >
               {s.name}
               {!s.isActive ? " (hidden)" : ""}
-            </button>
+            </Chip>
           ))}
-          <button
-            type="button"
-            aria-pressed={newGroup !== null}
-            className={chipClass(newGroup !== null)}
-            onClick={() => setNewGroup(newGroup ?? "")}
-          >
+          <Chip dashed selected={newGroup !== null} onClick={() => setNewGroup(newGroup ?? "")}>
             + New group
-          </button>
+          </Chip>
         </div>
         {newGroup !== null ? (
           <Input
@@ -2590,7 +2556,7 @@ function AddFoodPanel({
             value={newGroup}
             onChange={(e) => setNewGroup(e.target.value)}
             placeholder="New group name, e.g. Burgers"
-            className="mt-2 max-w-[300px]"
+            className="mt-2 max-w-72"
           />
         ) : null}
       </div>
@@ -2600,7 +2566,7 @@ function AddFoodPanel({
         </p>
       ) : null}
       <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? undefined : "Leave empty only if you will add sizes after saving."}>
-        <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
+        <Input id="addFoodPrice" type="text" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-52" />
       </Field>
       {isDealMode ? (
         <DealComponentsEditor
@@ -2643,7 +2609,7 @@ function AddFoodPanel({
         More options (discount, kitchen note) <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {moreOpen ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-3">
+        <SectionCard variant="stat" className="mb-4">
           <DiscountFields
             idPrefix="addFood"
             draft={discount}
@@ -2657,7 +2623,7 @@ function AddFoodPanel({
           {!isDealMode ? (
             <p className="text-sm text-muted">Extra choices can be made below before saving. Sizes are added right after saving — tap Edit on the food.</p>
           ) : null}
-        </div>
+        </SectionCard>
       ) : null}
 
       {!isDealMode ? (
@@ -2773,7 +2739,7 @@ function AddFoodPanel({
             placeholder="Find a food…"
             value={existingSearch}
             onChange={(e) => setExistingSearch(e.target.value)}
-            className="mt-2 max-w-[300px]"
+            className="mt-2 max-w-72"
           />
           <ul className="mt-2 space-y-2">
             {existingProducts
@@ -3108,10 +3074,10 @@ function ItemEditPanel({
           helper={activeVariants.length > 0 ? "Customer pays the size price." : undefined}
           error={fieldErrors.price}
         >
-          <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownPrice} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
+          <Input id={`price-${item.id}`} type="text" inputMode="decimal" min={0} step="0.01" value={shownPrice} onChange={(e) => setPrice(e.target.value)} className="max-w-44" />
         </Field>
         <Field label="Group" htmlFor={`group-${item.id}`} helper={shownGroup === null ? "Pick a group for this food." : undefined}>
-          <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => { if (e.target.value) setGroupId(e.target.value); }} className="max-w-[220px]">
+          <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => { if (e.target.value) setGroupId(e.target.value); }} className="max-w-56">
             {shownGroup === null ? <option value="">No group yet — pick a group</option> : null}
             {sections.map((s) => (
               <option key={s.id} value={s.id}>
@@ -3422,7 +3388,7 @@ function MenuTools({
               maxLength={CATALOG_LIMITS.menuName}
               value={menuName ?? detail.menu.name}
               onChange={(e) => setMenuName(e.target.value)}
-              className="max-w-[280px]"
+              className="max-w-72"
             />
             <Button
               variant="outline"
@@ -3449,7 +3415,7 @@ function MenuTools({
             maxLength={CATALOG_LIMITS.menuDescription}
             value={menuDescription ?? detail.menu.description ?? ""}
             onChange={(e) => setMenuDescription(e.target.value)}
-            className="mt-2 max-w-[420px]"
+            className="mt-2 max-w-md"
           />
         </div>
         <div>
@@ -3465,7 +3431,7 @@ function MenuTools({
               value={newMenuName}
               onChange={(e) => setNewMenuName(e.target.value)}
               placeholder="New menu name"
-              className="max-w-[280px]"
+              className="max-w-72"
             />
             <Button
               variant="outline"
@@ -3564,7 +3530,7 @@ function BranchViewLink({ menuId, branch }: { menuId: string; branch: BranchSumm
   const different = mine.filter((o) => overrideDiffers(o)).length;
   const notSold = mine.filter((o) => !o.isAvailable).length;
   return (
-    <div className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       <h2 className="mb-1 text-base font-semibold">{branch.name} only</h2>
       {overridesQuery.isLoading ? (
         <p className="text-sm text-muted">Loading {branch.name} differences…</p>
@@ -3587,6 +3553,6 @@ function BranchViewLink({ menuId, branch }: { menuId: string; branch: BranchSumm
       >
         Managed in Menu → Branch prices
       </Link>
-    </div>
+    </SectionCard>
   );
 }

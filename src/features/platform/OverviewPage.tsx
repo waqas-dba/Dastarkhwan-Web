@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader, ErrorState, SectionCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import {
   Activity, ArrowRight, Building2, Clock, CreditCard, Globe, RefreshCw,
   ShieldAlert, Trash2, Wallet,
 } from "lucide-react";
-import { PageHeader, ErrorState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -22,7 +22,7 @@ import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { operationsSummary } from "./contract";
 import { FRONTEND_BUILD_SHA, releaseLine } from "@/lib/buildInfo";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card, commissionHealth, karachiDateTime, lastCheckedLine } from "./shared";
+import { commissionHealth, karachiDateTime, lastCheckedLine } from "./shared";
 
 /**
  * Platform overview, ordered as the admin's day (B9 / UX-047/062): one
@@ -249,7 +249,7 @@ export default function OverviewPage() {
         </div>
       ) : (
         <div className="mb-4">
-          <Card title="Needs attention">
+          <SectionCard title="Needs attention">
             {attentionLoading && attention.length === 0 ? (
               <div className="space-y-2" role="status" aria-label="Loading attention list">
                 <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
@@ -276,12 +276,12 @@ export default function OverviewPage() {
                 ))}
               </ul>
             )}
-          </Card>
+          </SectionCard>
         </div>
       )}
       {canMoney ? (
         <div className="mb-4" id="launch-readiness">
-          <Card title="Launch readiness">
+          <SectionCard title="Launch readiness">
             {launch.isLoading ? (
               <div className="space-y-2" role="status" aria-label="Loading launch readiness">
                 <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
@@ -331,12 +331,12 @@ export default function OverviewPage() {
                 </ul>
               </>
             )}
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
       {canMoney ? (
         <div className="mb-4">
-          <Card title="Business totals">
+          <SectionCard title="Business totals">
             {overview.isLoading ? (
               <div className="space-y-2" role="status" aria-label="Loading business totals">
                 <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
@@ -345,7 +345,7 @@ export default function OverviewPage() {
               <ErrorState message="Business totals could not be loaded — this is not a zero." onRetry={() => void overview.refetch()} />
             ) : (
               <>
-                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                   {[
                     ["Active plans", overview.data.activeSubscriptions],
                     ["Paying", overview.data.payingSubscriptions],
@@ -373,7 +373,7 @@ export default function OverviewPage() {
                 </p>
               </>
             )}
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
       {stats.length > 0 ? (
@@ -391,11 +391,11 @@ export default function OverviewPage() {
       ) : null}
       {canHealth ? (
       <div className="mt-4">
-        <Card title="System health" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
+        <SectionCard title="System health" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
           {health.isLoading ? (
             <Skeleton className="h-6 w-40" />
           ) : health.isError ? (
-            <ErrorState message="Health check could not be loaded." onRetry={() => void health.refetch()} />
+            <ErrorState inCard message="Health check could not be loaded." onRetry={() => void health.refetch()} />
           ) : (
             <p className="flex flex-wrap items-center gap-2 text-base text-ink">
               <Badge tone={summary.tone}>{summary.label}</Badge>
@@ -403,7 +403,7 @@ export default function OverviewPage() {
               <Link to="/platform?view=operations" className="text-sm font-medium text-brand underline">Details</Link>
             </p>
           )}
-        </Card>
+        </SectionCard>
       </div>
       ) : null}
       <p className="mt-4 text-xs text-muted">

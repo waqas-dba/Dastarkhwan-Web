@@ -1,12 +1,10 @@
-import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { CommissionQueueCounts, Dict as ApiDict } from "./api";
 import { shortId } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { SectionCard, SuccessNote, problemMessage } from "@/components/shared";
+import { SuccessNote, problemMessage } from "@/components/shared";
 import { InlineAlert } from "@/features/auth/components";
 import { ApiProblem } from "@/lib/api/problem";
-import { Button } from "@/components/ui/button";
 type Dict = ApiDict;
 
 /** Inline success/error feedback for platform pages (plain language only). */
@@ -42,66 +40,6 @@ export function errText(err: unknown): string {
   return problemMessage(err);
 }
 
-/** Honest pager for server-paged lists: total is always shown, nothing is
- *  silently truncated. Plain words, big touch targets via Button. */
-export function Pager({
-  page,
-  pageSize,
-  totalCount,
-  onPage,
-  noun = "items",
-}: {
-  page: number;
-  pageSize: number;
-  totalCount: number;
-  onPage: (page: number) => void;
-  noun?: string;
-}) {
-  const pages = Math.max(1, Math.ceil(totalCount / pageSize));
-  if (totalCount === 0) return null;
-  const from = (page - 1) * pageSize + 1;
-  const to = Math.min(totalCount, page * pageSize);
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2" aria-label={`${noun} pages`}>
-      <p className="text-sm text-muted" role="status">
-        Showing {from}–{to} of {totalCount} {noun}
-        {pages > 1 ? ` · page ${page} of ${pages}` : ""}
-      </p>
-      {pages > 1 ? (
-        <span className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-            Previous
-          </Button>
-          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-            Next
-          </Button>
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";
-export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
-
-/** Desktop table with horizontal scroll on small screens (platform-only pattern).
- *  Desktop appearance (>=1024px) is preserved identically. */
-export function TableShell({
-  children,
-  minWidthClassName = "min-w-[400px] sm:min-w-[560px]",
-  className,
-}: {
-  children: ReactNode;
-  minWidthClassName?: string;
-  className?: string;
-}) {
-  return (
-    <div className={className ? `overflow-x-auto rounded-card border border-line bg-surface ${className}` : "overflow-x-auto rounded-card border border-line bg-surface"}>
-      <table className={`w-full border-collapse ${minWidthClassName}`}>{children}</table>
-    </div>
-  );
-}
-
 /** Defensive scalar display: strings/numbers/booleans render, anything else becomes "—". */
 export function str(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -122,16 +60,6 @@ export function pick(obj: Dict | null | undefined, ...keys: string[]): unknown {
     if (obj[k] !== undefined && obj[k] !== null) return obj[k];
   }
   return undefined;
-}
-
-/** Platform card = the shared SectionCard (one card language across
- *  portals); kept as a named export so platform pages don't churn. */
-export function Card({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <SectionCard title={title} action={action}>
-      {children}
-    </SectionCard>
-  );
 }
 
 /**

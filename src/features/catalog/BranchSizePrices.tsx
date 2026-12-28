@@ -133,7 +133,7 @@ export function BranchSizePriceRows({
                         >
                           <Input
                             id={`${idPrefix}-size-price-${branch.id}-${size.id}`}
-                            type="number"
+                            type="text"
                             inputMode="decimal"
                             min={0}
                             step="0.01"
@@ -143,7 +143,7 @@ export function BranchSizePriceRows({
                             onChange={(e) =>
                               setDrafts((d) => ({ ...d, [key]: e.target.value }))
                             }
-                            className="max-w-[180px]"
+                            className="max-w-44"
                           />
                         </InlineField>
                         <Button size="compact" disabled={!ready || !loaded} onClick={save}>

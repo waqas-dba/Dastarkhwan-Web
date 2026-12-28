@@ -6,7 +6,7 @@ import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, ErrorState, FilterBar, FilterField, InlineField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { EmptyState, ErrorState, FilterBar, FilterField, InlineField, PageHeader, SuccessNote, problemMessage, ListCard, Alert } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
@@ -178,9 +178,9 @@ export default function BranchPricingPage() {
       {branches.data && branches.data.length > 1 && branch ? (
         <>
           {!canManage && !planBlocked ? (
-            <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
+            <Alert tone="info" className="mb-2">
               You can look here. Changing needs menu permission.
-            </p>
+            </Alert>
           ) : null}
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <div>
@@ -208,7 +208,7 @@ export default function BranchPricingPage() {
                   id="branchMenuPick"
                   value={menuId ?? ""}
                   onChange={(e) => setSelectedMenuId(e.target.value)}
-                  className="max-w-[240px]"
+                  className="max-w-60"
                 >
                   {(menus.data ?? [])
                     .filter((m) => !isArchivedMenu(m.status))
@@ -223,7 +223,7 @@ export default function BranchPricingPage() {
           </div>
 
           <FilterBar label="Find branch prices">
-            <FilterField label="Find a food or choice" htmlFor="branchPricingSearch" className="relative min-w-[200px] flex-1">
+            <FilterField label="Find a food or choice" htmlFor="branchPricingSearch" className="relative min-w-0 flex-1 basis-52">
             <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
             <Input
               id="branchPricingSearch"
@@ -547,7 +547,7 @@ function BranchFoodRow({
     ? discountedPreview(effectivePrice, discountDraftOf(product))
     : null;
   return (
-    <li className={`rounded-card border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
+    <ListCard as="li" divide={false} className={`px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
           <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
@@ -584,10 +584,10 @@ function BranchFoodRow({
             <InlineField label={`Different price for ${item.productName} at ${branch.name} (${currencyLabel(item.currency)})`} htmlFor={`branch-price-${branch.id}-${item.id}`}>
               <Input
                 id={`branch-price-${branch.id}-${item.id}`}
-                type="number" inputMode="decimal" min={0} step="0.01"
+                type="text" inputMode="decimal" min={0} step="0.01"
                 value={priceText}
                 onChange={(e) => setPriceText(e.target.value)}
-                className="max-w-[110px]"
+                className="max-w-28"
                 autoFocus
               />
             </InlineField>
@@ -668,7 +668,7 @@ function BranchFoodRow({
         <p className="mt-2 text-sm text-muted">Loading sizes…</p>
       ) : null}
       {zeroDialog}
-    </li>
+    </ListCard>
   );
 }
 
@@ -804,7 +804,7 @@ function BranchChoiceRow({
       : { kind: "none", note: "No food uses this group yet, so customers do not see a change." };
   const label = (value: number) => (value > 0 ? `+${money(value)}` : "free");
   return (
-    <li className={`rounded-card border border-line bg-surface px-3 py-3 ${choice.isActive ? "" : "opacity-75"}`}>
+    <ListCard as="li" divide={false} className={`px-3 py-3 ${choice.isActive ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 basis-40 break-words">
           <span className="font-semibold">{choice.name}</span>{" "}
@@ -821,10 +821,10 @@ function BranchChoiceRow({
             <InlineField label={`Different extra price for ${choice.name} at ${branch.name} (${currencyLabel()})`} htmlFor={`branch-choice-price-${branch.id}-${choice.id}`}>
               <Input
                 id={`branch-choice-price-${branch.id}-${choice.id}`}
-                type="number" inputMode="decimal" min={0} step="0.01"
+                type="text" inputMode="decimal" min={0} step="0.01"
                 value={priceText}
                 onChange={(e) => setPriceText(e.target.value)}
-                className="max-w-[110px]"
+                className="max-w-28"
                 autoFocus
               />
             </InlineField>
@@ -889,6 +889,6 @@ function BranchChoiceRow({
         )}
       </div>
       {zeroDialog}
-    </li>
+    </ListCard>
   );
 }

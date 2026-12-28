@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { SectionCard } from "@/components/shared";
 import { ArrowRight } from "lucide-react";
 import { buttonClasses } from "@/components/ui/button";
 import { Checklist, ChecklistSummary, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
@@ -50,10 +51,7 @@ export function BeforeYouOpen({
       ) : undefined,
   }));
   return (
-    <section
-      className="mb-4 rounded-card border border-line bg-surface p-4 shadow-card"
-      aria-label="Before you open"
-    >
+    <SectionCard ariaLabel="Before you open" className="mb-4">
       <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-ink">Before you open</h2>
@@ -73,6 +71,6 @@ export function BeforeYouOpen({
         ) : null}
       </div>
       <Checklist label="Before you open" items={guidanceItems} />
-    </section>
+    </SectionCard>
   );
 }

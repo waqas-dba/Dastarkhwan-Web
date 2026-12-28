@@ -6,7 +6,7 @@ import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, ErrorState, FilterBar, FilterField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { EmptyState, ErrorState, FilterBar, FilterField, PageHeader, SuccessNote, problemMessage, ListCard, Alert } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import {
@@ -116,15 +116,15 @@ export default function DealsPage() {
       <PlanMenuNote />
       <DealsPlanNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <Alert tone="info" className="mb-2">
           You can look here. Changing needs menu permission.
-        </p>
+        </Alert>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
       <FilterBar label="Find deals">
-        <FilterField label="Find a deal" htmlFor="dealsSearch" className="relative min-w-[200px] flex-1">
+        <FilterField label="Find a deal" htmlFor="dealsSearch" className="relative min-w-0 flex-1 basis-52">
           <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
             id="dealsSearch"
@@ -139,7 +139,7 @@ export default function DealsPage() {
           id="dealsSort"
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className="max-w-[200px]"
+          className="max-w-52"
         >
           <option value="name">Name A–Z</option>
           <option value="priceAsc">Price: low to high</option>
@@ -195,7 +195,7 @@ export default function DealsPage() {
             discountDraftOf(deal),
           );
           return (
-            <li key={deal.id} className={`rounded-card border border-line bg-surface p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
+            <ListCard key={deal.id} as="li" divide={false} className={`p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 {deal.imageUrl ? (
                   <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
@@ -278,7 +278,7 @@ export default function DealsPage() {
                   </Button>
                 </div>
               ) : null}
-            </li>
+            </ListCard>
           );
         })}
       </ul>

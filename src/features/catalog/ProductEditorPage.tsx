@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard, Alert } from "@/components/shared";
 import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -880,7 +880,7 @@ function ProductEditorInner() {
           ) : null}
         </div>
       ) : null}
-      <section className="mb-4 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Basics">
+      <SectionCard ariaLabel="Basics" variant="stat" className="mb-4">
         <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
         <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname" example={isDeal ? "Burger Deal" : "Chicken Burger"}>
           <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
@@ -895,7 +895,7 @@ function ProductEditorInner() {
                 if (e.target.value === "__new") { setNewGroupName(""); }
                 else { setNewGroupName(null); setNewGroupId(e.target.value); }
               }}
-              className="max-w-[280px]"
+              className="max-w-72"
               disabled={!canManage || defaultMenuDetail.isLoading}
             >
               <option value="">Pick a group</option>
@@ -910,7 +910,7 @@ function ProductEditorInner() {
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="New group name, e.g. Burgers"
-                className="mt-2 max-w-[280px]"
+                className="mt-2 max-w-72"
                 disabled={!canManage}
               />
             ) : null}
@@ -920,7 +920,7 @@ function ProductEditorInner() {
           </Field>
         ) : null}
         <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
-          <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
+          <Input id="pprice" type="text" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
           {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
         </Field>
         {isDeal ? (
@@ -989,7 +989,7 @@ function ProductEditorInner() {
         {!canManage && !(newIsDeal && dealsNotEntitled) ? (
           <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
         ) : null}
-      </section>
+      </SectionCard>
 
       {!isNew && detail.data ? (
         <>
@@ -1018,7 +1018,7 @@ function ProductEditorInner() {
       ) : isNew && isDeal ? (
         <p className="mb-4 text-sm text-muted">Save the deal, then put it on your menu below.</p>
       ) : isNew ? (
-        <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Extra choices">
+        <SectionCard id="add-ons" ariaLabel="Extra choices" variant="stat" className="mb-4 scroll-mt-24">
           <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
           <p className="mb-2.5 text-sm text-muted">
             You can make extra choices now, before saving this food — like “Drink choice” with Coke and
@@ -1124,7 +1124,7 @@ function ProductEditorInner() {
           ) : (
             <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
           )}
-        </section>
+        </SectionCard>
       ) : null}
 
       {!isNew && canManage && detail.data ? (
@@ -1314,9 +1314,9 @@ export function WhereSold({
         </div>
       );
     return (
-      <p className="mb-6 rounded-card border border-line bg-surface p-4 text-base text-muted">
+      <Alert tone="info" className="mb-6">
         This food is not on any menu yet, so customers cannot order it. Put it on a menu above.
-      </p>
+      </Alert>
     );
   }
 
@@ -1360,7 +1360,7 @@ export function WhereSold({
           branchIds.length === 0 ? branchList : branchList.filter((b) => branchIds.includes(b.id));
         const servedOverrides = overrides.filter((o) => servedBranches.some((b) => b.id === o.branchId));
         return (
-          <section key={item.id} className="rounded-card border border-line bg-surface p-4 sm:p-4" aria-label={`${productName} on ${menuName}`}>
+          <SectionCard key={item.id} variant="stat" className="mb-0" ariaLabel={`${productName} on ${menuName}`}>
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold">
                 {menuName} · {groupName ?? "No group"}
@@ -1471,7 +1471,7 @@ export function WhereSold({
                 </Link>
               </div>
             ) : null}
-          </section>
+          </SectionCard>
         );
       })}
     </div>

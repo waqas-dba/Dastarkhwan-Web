@@ -333,7 +333,7 @@ export function CaptchaWidget({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-1 inline-flex min-h-touch items-center px-1 text-sm font-semibold text-brand lg:min-h-[38px]"
+              className="mt-1 inline-flex min-h-touch items-center px-1 text-sm font-semibold text-brand lg:min-h-control"
             >
               Try the security check again
             </button>

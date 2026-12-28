@@ -201,7 +201,7 @@ export function EmployeesSection({
   if (!canReadTenant && readableBranches.length === 0 && !branchCtx.isLoading) {
     return (
       <SectionCard ariaLabel="Employees" className="mb-6">
-        <EmptyState
+        <EmptyState inCard
           kind="blocked" title="You cannot see employees"
           body="Your job does not include looking at employees. Ask the owner if you need this."
         />
@@ -261,7 +261,7 @@ export function EmployeesSection({
 
       {!fixedBranchId && branches.length > 1 ? (
         <FilterBar label="Find employees">
-          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-[200px] flex-1">
+          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-0 flex-1 basis-52">
             <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
             <Input
               id="employeesSearch"
@@ -276,7 +276,7 @@ export function EmployeesSection({
             id="employeesBranch"
             value={effectiveBranchId}
             onChange={(e) => setBranchFilter(e.target.value)}
-            className="max-w-[220px]"
+            className="max-w-56"
           >
             {canReadTenant ? <option value="">All branches</option> : null}
             {readableBranches.map((b) => (
@@ -289,7 +289,7 @@ export function EmployeesSection({
         </FilterBar>
       ) : (
         <FilterBar label="Find employees">
-          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-[200px] flex-1">
+          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-0 flex-1 basis-52">
           <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
             id="employeesSearch"

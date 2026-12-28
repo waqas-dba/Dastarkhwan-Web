@@ -5,7 +5,7 @@ import { Bike, Check, CheckCircle2, MessageCircle, PartyPopper, ShoppingBag, Sto
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
-import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { Checklist, ChecklistSummary, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { ApiProblem } from "@/lib/api/problem";
@@ -1038,7 +1038,7 @@ function OnboardingWizard() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+    <SectionCard className="mx-auto w-full max-w-3xl mb-0">
       <div className="mb-4 border-b border-line pb-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -1082,7 +1082,7 @@ function OnboardingWizard() {
         {/* relative: the sr-only "(done)" spans are absolutely positioned;
             without a positioned ancestor they escape the scroll clip and
             widen the page on phones (horizontal scroll, tap offset). */}
-        <ol className="relative mt-3 flex gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Setup steps">
+        <ol className="relative mt-3 flex flex-wrap gap-1" aria-label="Setup steps">
           {STEP_NAMES.map((name, i) => {
             const n = i + 1;
             const isDone = progress.doneSteps.has(n);
@@ -1865,7 +1865,7 @@ function OnboardingWizard() {
             <p className="mt-2 text-sm font-medium text-danger" role="alert">{errors.obPayment}</p>
           ) : null}
           {channels.delivery ? (
-            <div className="mt-4 rounded-card border border-line bg-surface p-3">
+            <SectionCard variant="stat" className="mt-4 mb-0">
               <p className="mb-2 text-sm font-semibold text-ink">Delivery details</p>
               <Field
                 label={`Delivery fee (${store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency})`}
@@ -1873,7 +1873,7 @@ function OnboardingWizard() {
                 helper="What customers pay for delivery. Write 0 for free delivery."
                 error={errors.obDeliveryFee}
               >
-                <Input id="obDeliveryFee" type="number" inputMode="decimal" min={0} step="1" value={deliveryFee} onChange={(e) => { setDeliveryFee(e.target.value); clearError("obDeliveryFee"); }} placeholder="e.g. 150" />
+                <Input id="obDeliveryFee" type="text" inputMode="decimal" min={0} step="1" value={deliveryFee} onChange={(e) => { setDeliveryFee(e.target.value); clearError("obDeliveryFee"); }} placeholder="e.g. 150" />
               </Field>
               {/* D4e radius-first: a circle around the branch pin is
                   the starter area. Drawn areas, when they exist, are
@@ -1958,7 +1958,7 @@ function OnboardingWizard() {
                   ) : null}
                 </>
               )}
-            </div>
+            </SectionCard>
           ) : null}
           {deliverySettings.isError ? (
             <div className="mb-3 mt-3">
@@ -2510,7 +2510,7 @@ function OnboardingWizard() {
           }}
         />
       ) : null}
-    </div>
+    </SectionCard>
   );
 }
 
@@ -2620,15 +2620,15 @@ function FirstItemStep({
       {itemHasSizes ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={`Half price (${currencyLabel})`} htmlFor="obHalfPrice" error={errors.obHalfPrice}>
-            <Input id="obHalfPrice" type="number" inputMode="decimal" min={0} value={itemHalfPrice} onChange={(e) => onItemHalfPrice(e.target.value)} placeholder="e.g. 1450" />
+            <Input id="obHalfPrice" type="text" inputMode="decimal" min={0} value={itemHalfPrice} onChange={(e) => onItemHalfPrice(e.target.value)} placeholder="e.g. 1450" />
           </Field>
           <Field label={`Full price (${currencyLabel})`} htmlFor="obFullPrice" error={errors.obFullPrice}>
-            <Input id="obFullPrice" type="number" inputMode="decimal" min={0} value={itemFullPrice} onChange={(e) => onItemFullPrice(e.target.value)} placeholder="e.g. 2750" />
+            <Input id="obFullPrice" type="text" inputMode="decimal" min={0} value={itemFullPrice} onChange={(e) => onItemFullPrice(e.target.value)} placeholder="e.g. 2750" />
           </Field>
         </div>
       ) : (
         <Field label={`Price (${currencyLabel})`} htmlFor="obPrice" error={errors.obPrice}>
-          <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
+          <Input id="obPrice" type="text" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
         </Field>
       )}
       <div className="flex flex-wrap gap-2">
@@ -2942,7 +2942,7 @@ function FinishStep({
         </p>
       ) : null}
       {!ready ? (
-        <div className="mb-4 rounded-card border border-line bg-surface px-3.5 py-2">
+        <SectionCard variant="stat" className="mb-4">
           <ChecklistSummary
             items={legs.map((leg) => ({
               id: leg.id,
@@ -2985,10 +2985,10 @@ function FinishStep({
                 ) : undefined,
             }))}
           />
-        </div>
+        </SectionCard>
       ) : null}
       {s && subState === "trial" ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4">
+        <SectionCard variant="stat" className="mb-4">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your free trial is on
           </p>
@@ -2999,9 +2999,9 @@ function FinishStep({
           <p className="mt-1 text-sm text-muted">
             When the trial ends, we will ask you to pay for this plan to keep your shop open. See “Plan &amp; bills” any time.
           </p>
-        </div>
+        </SectionCard>
       ) : s && subState === "active" ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4">
+        <SectionCard variant="stat" className="mb-4">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on
           </p>
@@ -3010,9 +3010,9 @@ function FinishStep({
             {s.agreedPrice === 0 ? " · no payment due for this plan" : ""}
             {s.currentPeriodEndsAtUtc ? ` · this plan period ends ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
           </p>
-        </div>
+        </SectionCard>
       ) : null}
-      <div className="mb-4 rounded-card border border-line bg-surface p-4">
+      <SectionCard variant="stat" className="mb-4">
         <p className="font-semibold">Try your printer (optional)</p>
         <p className="mt-1 text-sm text-muted">
           Print a test receipt to check your printer works. It is only a test — no order is
@@ -3030,7 +3030,7 @@ function FinishStep({
         >
           {printBusy ? "Please wait…" : "Print a test receipt"}
         </Button>
-      </div>
+      </SectionCard>
       <div className="mt-4 flex flex-col gap-2">
         {ready ? (
           <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", className: "w-full" })}>
@@ -3156,7 +3156,7 @@ function PlanStep({
       {gate.state === "loading" && !current && !assignment && !retryResult ? (
         <p className="text-muted" role="status">Loading your plan…</p>
       ) : gate.state === "suspended" || gate.state === "ended" ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4">
+        <SectionCard variant="stat" className="mb-4">
           <p className="font-semibold">
             Your plan{current ? ` (${current.planName})` : ""} is not on right now
           </p>
@@ -3173,9 +3173,9 @@ function PlanStep({
               Check again
             </Button>
           </div>
-        </div>
+        </SectionCard>
       ) : pendingPayment && current ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4">
+        <SectionCard variant="stat" className="mb-4">
           <p className="font-semibold">Payment waiting for checking</p>
           <p className="mt-1 text-sm text-muted">
             We received your payment of {money(pendingPayment.amount, pendingPayment.currency)}
@@ -3203,7 +3203,7 @@ function PlanStep({
               <Button size="lg" variant="ghost">See it in Plan &amp; bills</Button>
             </Link>
           </div>
-        </div>
+        </SectionCard>
       ) : (
         <div className="mb-4">
           <AssignedPlanNotice

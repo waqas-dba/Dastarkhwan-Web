@@ -97,7 +97,7 @@ describe("P0 header/scope + card contract", () => {
     );
     const stat = screen.getByLabelText("Sales");
     expect(stat.className).toContain("rounded-card");
-    expect(stat.className).toContain("mb-3");
+    expect(stat.className).toContain("mb-section");
     expect(screen.getByLabelText("Careful").className).toContain("mb-6");
     expect(screen.getByLabelText("Careful").className).not.toContain("mb-3");
     expect(screen.getByLabelText("Delete").className).toContain("border-danger/40");
@@ -116,7 +116,7 @@ describe("P0 header/scope + card contract", () => {
     expect(finish.className).not.toContain("mb-3");
     const table = screen.getByRole("note", { name: "Table" });
     expect(table.className).toContain("mt-4");
-    expect(table.className).toContain("mb-3");
+    expect(table.className).toContain("mb-section");
   });
 
   it("CountBadge: one geometry, nothing at zero", () => {
@@ -159,7 +159,7 @@ describe("P1 table/pager/filter/journey/save standard", () => {
       </TableShell>,
     );
     expect(screen.getByRole("table", { name: "Foods" })).toBeInTheDocument();
-    expect(screen.getByText("Burger").className).toContain("text-sm");
+    expect(screen.getByText("Burger").className).toContain("text-body");
   });
 
   it("FilterField label is visible and tied to its control", () => {
@@ -188,6 +188,20 @@ describe("P1 table/pager/filter/journey/save standard", () => {
     expect(screen.getByText("Saving…")).toBeInTheDocument();
     rerender(<SaveStatus state="saved" what="Shop details" />);
     expect(screen.getByText("Shop details saved.")).toBeInTheDocument();
+  });
+
+  it("SaveStatus pristine never claims a save or live-now before any save", () => {
+    const { rerender } = render(
+      <SaveStatus state="pristine" what="Delivery settings" model="live-now" />,
+    );
+    expect(screen.getByText("Delivery settings — no changes to save.")).toBeInTheDocument();
+    expect(screen.queryByText(/customers see it now/)).toBeNull();
+    expect(screen.queryByText(/saved/)).toBeNull();
+    // After an actual save the live-now sentence is the wording.
+    rerender(<SaveStatus state="saved" what="Delivery settings" model="live-now" />);
+    expect(
+      screen.getByText("Delivery settings saved — customers see it now."),
+    ).toBeInTheDocument();
   });
 });
 

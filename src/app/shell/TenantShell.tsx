@@ -837,7 +837,7 @@ function TenantShellInner() {
           </span>
           <span className={cn("min-w-0", collapsed ? "hidden" : "hidden lg:block")}>
             <span className="block text-base font-bold leading-tight text-brand-deep">Dastarkhwan</span>
-            <span className="block text-[11px] font-medium tracking-wide text-muted">RESTAURANT WORKSPACE</span>
+            <span className="block text-caption font-medium tracking-wide text-muted">RESTAURANT WORKSPACE</span>
           </span>
         </div>
         {currentBusiness?.tenantName ? (
@@ -851,7 +851,7 @@ function TenantShellInner() {
         {workingBranchLabel ? (
           <p
             title={workingBranchLabel}
-            className={cn("truncate pb-1 text-muted", collapsed ? "px-2 text-center text-[11px]" : "px-2 text-center text-[11px] lg:px-4 lg:text-start lg:text-xs")}
+            className={cn("truncate pb-1 text-muted", collapsed ? "px-2 text-center text-caption font-normal" : "px-2 text-center text-caption font-normal lg:px-4 lg:text-start lg:text-xs")}
           >
             {workingBranchLabel}
           </p>
@@ -975,7 +975,7 @@ function TenantShellInner() {
             >
               <Search className="h-4 w-4" aria-hidden />
               <span className="hidden xl:inline">Find a screen</span>
-              <kbd className="hidden rounded border border-line px-1 text-[11px] xl:inline">Ctrl K</kbd>
+              <kbd className="hidden rounded border border-line px-1 text-caption font-normal xl:inline">Ctrl K</kbd>
             </button>
             {showBranch ? (
               <div className="w-44 shrink-0 lg:w-52">
@@ -1213,7 +1213,7 @@ function TenantShellInner() {
                   }
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[11px] sm:text-xs",
+                    "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-caption",
                     item.prominent
                       ? "font-extrabold text-white"
                       : isActive
@@ -1255,7 +1255,7 @@ function TenantShellInner() {
               aria-controls="tenant-mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
               className={cn(
-                "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[11px] sm:text-xs",
+                "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-caption",
                 menuOpen ? "font-semibold text-brand-deep" : "text-muted",
               )}
             >

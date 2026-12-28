@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COLOR_KEY, LEGACY_DEFAULT_COLOR, MODE_KEY, ThemeProvider, VARS_KEY, parseColor, parseMode, resolveMode, useTheme } from "./theme";
@@ -61,5 +63,39 @@ describe("manual appearance modes", () => {
     fireEvent.click(screen.getByText("go light"));
     expect(localStorage.getItem(MODE_KEY)).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+});
+
+describe("Option B gate: manual toggle, light default, never auto (owner ruling 2026-12-28)", () => {
+  it("no source file follows the OS colour scheme", () => {
+    const root = path.resolve(__dirname, "../../..");
+    const needle = "prefers-color" + "-scheme";
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx|css|js|html)$/.test(name) && !name.includes(".test.")) {
+          if (readFileSync(full, "utf8").includes(needle)) offenders.push(path.relative(root, full));
+        }
+      }
+    };
+    walk(path.join(root, "src"));
+    for (const file of ["public/theme-init.js", "index.html"]) {
+      if (readFileSync(path.join(root, file), "utf8").includes(needle)) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("pre-paint init defaults to Light and only honours a stored manual Dark", () => {
+    const init = readFileSync(path.resolve(__dirname, "../../../public/theme-init.js"), "utf8");
+    expect(init).toContain('localStorage.getItem("dk.theme.mode") === "dark"');
+    expect(parseMode(null)).toBe("light");
+  });
+
+  it("storefront pins its light palette whatever the app mode", () => {
+    const css = readFileSync(path.resolve(__dirname, "../../index.css"), "utf8");
+    expect(css).toContain(".storefront-shell {\n  color-scheme: light;");
+    expect(css).toContain(".dark .storefront-shell { background: #f7f6f2; color: #17211c; }");
   });
 });

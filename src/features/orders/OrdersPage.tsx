@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager, SectionCard } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { ApiProblem } from "@/lib/api/problem";
@@ -213,7 +213,7 @@ export default function OrdersPage() {
         onChange={(v) => setParam("status", v === "all" ? "" : v)}
       />
       <FilterBar label="Find orders">
-        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-[200px] flex-1">
+        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-0 flex-1 basis-52">
           <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
             id="ordersSearch"
@@ -250,7 +250,7 @@ export default function OrdersPage() {
         </Button>
       </FilterBar>
       {filtersOpen ? (
-        <div id="order-filters" className="mb-4 border border-line bg-surface p-3 rounded-card">
+        <SectionCard id="order-filters" variant="stat" className="mb-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {showBranchSelector(branchOptions.length) ? (
               <FilterField label="Show branch" htmlFor="ordersBranch">
@@ -301,7 +301,7 @@ export default function OrdersPage() {
               <Button variant="ghost" className="min-h-touch lg:min-h-control" onClick={clearFilters}>Clear filters</Button>
             </div>
           ) : null}
-        </div>
+        </SectionCard>
       ) : null}
       {params.get("from") && params.get("to") && params.get("from")! > params.get("to")! ? (
         <div className="mb-4"><ErrorState message="The From date is after the To date, so no orders can match. Please swap the dates." /></div>

@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
+import { SHOP_CARD_CLASS } from "./shopCard";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { money } from "@/lib/format";
@@ -74,7 +75,6 @@ const MapPicker = lazy(() =>
 /* One card language for the whole customer journey, built only from the
    token utilities .sf-root remaps to the shop's published colours, so the
    pages match the storefront whatever shared CSS the menu lane adds. */
-const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 const RADIO_CARD =
   "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-card border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
 
@@ -1324,13 +1324,13 @@ function CheckoutForm({
 
           <div className="mt-6 flex flex-col gap-2">
             {waState === "blocked" || waState === "failed" ? (
-              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
+              <Button variant="accent" size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
                 <MessageCircle className="h-5 w-5" aria-hidden /> Try WhatsApp again
               </Button>
             ) : null}
             {waState === "opened" ? (
               <>
-                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
+                <Button variant="accent" size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
                   <MessageCircle className="h-5 w-5" aria-hidden /> Open WhatsApp again
                 </Button>
                 <p className="text-center text-sm text-muted">
@@ -1340,20 +1340,20 @@ function CheckoutForm({
               </>
             ) : null}
             {waState === "preparing" ? (
-              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" disabled>
+              <Button variant="accent" size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold" disabled>
                 <MessageCircle className="h-5 w-5" aria-hidden /> Preparing WhatsApp
                 message…
               </Button>
             ) : null}
             {waState === "no-number" && shopPhone ? (
               <a href={telHref(shopPhone) ?? undefined} className="block">
-                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
+                <Button variant="accent" size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold">
                   <Phone className="h-5 w-5" aria-hidden /> Call the shop
                 </Button>
               </a>
             ) : null}
             <Link to={orderStatusPath(slug, placedNumber, placedAccessToken)} className="block">
-              <Button size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
+              <Button size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold">
                 <ClipboardList className="h-5 w-5" aria-hidden /> Check my order
               </Button>
             </Link>
@@ -1371,7 +1371,7 @@ function CheckoutForm({
 
   if (cart.lines.length === 0) {
     return (
-      <div className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+      <div className={`${SHOP_CARD_CLASS} mx-auto max-w-xl py-10 text-center`}>
         <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
           <ShoppingBasket className="h-8 w-8" aria-hidden />
         </span>
@@ -1430,7 +1430,7 @@ function CheckoutForm({
             sticky place-order bar carries the total the whole way down. */}
         <a
           href="#checkout-summary"
-          className="flex min-h-[56px] items-center justify-between gap-3 rounded-card border border-line bg-surface px-5 py-3 shadow-card lg:hidden"
+          className="flex min-h-touchxl items-center justify-between gap-3 rounded-card border border-line bg-surface px-5 py-3 shadow-card lg:hidden"
         >
           <span className="flex items-center gap-2.5 text-base font-bold text-ink">
             <ReceiptText className="h-5 w-5 text-brand-deep" aria-hidden />
@@ -1445,7 +1445,7 @@ function CheckoutForm({
         {/* Fulfilment */}
         <fieldset
           id="co-order-type"
-          className={CARD}
+          className={SHOP_CARD_CLASS}
           aria-invalid={errors.orderType ? true : undefined}
           aria-describedby={errors.orderType ? "co-order-type-error" : undefined}
         >
@@ -1517,7 +1517,7 @@ function CheckoutForm({
                       aria-hidden
                       className={cn(
                         "grid h-12 w-12 shrink-0 place-items-center rounded-full",
-                        selected ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
+                        selected ? "bg-brand text-on-brand" : "bg-brand-soft text-brand-deep",
                       )}
                     >
                       <Icon className="h-6 w-6" />
@@ -1534,7 +1534,7 @@ function CheckoutForm({
                       aria-hidden
                       className={cn(
                         "grid h-7 w-7 shrink-0 place-items-center rounded-full border-2",
-                        selected ? "border-brand bg-brand text-white" : "border-strong text-transparent",
+                        selected ? "border-brand bg-brand text-on-brand" : "border-strong text-transparent",
                       )}
                     >
                       <Check className="h-4 w-4" />
@@ -1547,7 +1547,7 @@ function CheckoutForm({
         </fieldset>
 
         {/* Contact */}
-        <section className={CARD} aria-labelledby="co-details-heading">
+        <section className={SHOP_CARD_CLASS} aria-labelledby="co-details-heading">
           <h2 id="co-details-heading" className="mb-1 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
             <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <UserRound className="h-5 w-5" />
@@ -1621,7 +1621,7 @@ function CheckoutForm({
 
         {/* Delivery details — absent for takeaway */}
         {isDelivery ? (
-          <section className={CARD} aria-labelledby="co-delivery-heading">
+          <section className={SHOP_CARD_CLASS} aria-labelledby="co-delivery-heading">
             <h2 id="co-delivery-heading" className="mb-4 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
               <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
                 <Bike className="h-5 w-5" />
@@ -1857,7 +1857,7 @@ function CheckoutForm({
         {/* Payment (D-146B): only the methods this branch accepts, from the
             public profile. No toggles / none enabled → no choice offered and
             no intent sent, exactly as before. Cash only — no online payment. */}
-        <fieldset className={CARD}>
+        <fieldset className={SHOP_CARD_CLASS}>
           <legend className="float-left mb-3 flex w-full items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
             <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <Banknote className="h-5 w-5" />
@@ -1899,7 +1899,7 @@ function CheckoutForm({
                       aria-hidden
                       className={cn(
                         "grid h-12 w-12 shrink-0 place-items-center rounded-full",
-                        selected ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
+                        selected ? "bg-brand text-on-brand" : "bg-brand-soft text-brand-deep",
                       )}
                     >
                       <Banknote className="h-6 w-6" />
@@ -1912,7 +1912,7 @@ function CheckoutForm({
                       aria-hidden
                       className={cn(
                         "grid h-7 w-7 shrink-0 place-items-center rounded-full border-2",
-                        selected ? "border-brand bg-brand text-white" : "border-strong text-transparent",
+                        selected ? "border-brand bg-brand text-on-brand" : "border-strong text-transparent",
                       )}
                     >
                       <Check className="h-4 w-4" />
@@ -1924,7 +1924,7 @@ function CheckoutForm({
           )}
         </fieldset>
 
-        <section className={CARD}>
+        <section className={SHOP_CARD_CLASS}>
           <Field label="Anything we should know?" htmlFor="co-notes" optional helper={`${(formValues.notes ?? "").length} of 1000 letters`} error={errors.notes?.message}>
             <Textarea
               id="co-notes"
@@ -1944,7 +1944,7 @@ function CheckoutForm({
           profile configure them. */}
       <section
         id="checkout-summary"
-        className={`${CARD} scroll-mt-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1`}
+        className={`${SHOP_CARD_CLASS} scroll-mt-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1`}
         aria-label="Your order"
       >
         <div className="mb-1 flex items-center justify-between gap-3">
@@ -2072,7 +2072,7 @@ function CheckoutForm({
                   <div
                     role="group"
                     aria-label={line.name}
-                    className="inline-flex items-center gap-0.5 rounded-control bg-brand p-1 text-white shadow-card"
+                    className="inline-flex items-center gap-0.5 rounded-control bg-brand p-1 text-on-brand shadow-card"
                   >
                     <button
                       type="button"
@@ -2411,7 +2411,7 @@ function CheckoutInner({
                 {area ? ` · ${area}` : ""}
               </span>
               {branch?.availability ? (
-                <span className="rounded-badge bg-white/15 px-3 py-1 text-sm font-extrabold text-white">
+                <span className="inline-flex min-h-6 items-center rounded-badge bg-white/15 px-2 py-[3px] text-xs font-semibold text-white">
                   {statusLineOf(branch) ?? (branch.availability.isOpen ? "Open now" : closedReason(branch))}
                 </span>
               ) : null}
@@ -2430,7 +2430,7 @@ function CheckoutInner({
             <div aria-hidden className="h-64 rounded-card bg-surface shadow-card motion-safe:animate-pulse" />
           </div>
         ) : profileQuery.isError || !profile ? (
-          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+          <div role="alert" className={`${SHOP_CARD_CLASS} mx-auto max-w-xl py-10 text-center`}>
             <p className="text-lg font-bold text-ink">This shop could not be loaded.</p>
             <p className="mt-1 text-base text-muted">
               Your connection may have dropped, or the link may be old.
@@ -2442,7 +2442,7 @@ function CheckoutInner({
             ) : null}
           </div>
         ) : profile && !profile.digitalMenuEnabled ? (
-          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+          <div role="alert" className={`${SHOP_CARD_CLASS} mx-auto max-w-xl py-10 text-center`}>
             <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <Phone className="h-8 w-8" aria-hidden />
             </span>
@@ -2454,14 +2454,14 @@ function CheckoutInner({
             </p>
             {shopPhone ? (
               <a href={telHref(shopPhone) ?? undefined} className="mt-5 inline-block">
-                <Button size="lg" className="min-h-[56px] rounded-control px-7 text-lg font-extrabold">
+                <Button size="lg" className="min-h-touchxl rounded-control px-7 text-lg font-extrabold">
                   <Phone className="h-5 w-5" aria-hidden /> Call {shopPhone}
                 </Button>
               </a>
             ) : null}
           </div>
         ) : unknownBranch ? (
-          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+          <div role="alert" className={`${SHOP_CARD_CLASS} mx-auto max-w-xl py-10 text-center`}>
             <p className="text-lg font-bold text-ink">
               We could not find this branch of {profile.name}.
             </p>

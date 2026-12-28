@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
@@ -23,7 +23,7 @@ import {
   type FeatureDto,
 } from "./planContract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { Feedback, errText } from "./shared";
 
 type FeatureFilter = "all" | "active" | "inactive" | "mandatory" | "custom";
 
@@ -245,12 +245,12 @@ export default function FeaturesPage() {
                         <td className={tdCls}>
                           <span className="font-medium">{f.name}</span>
                           {isCustom ? (
-                            <Badge tone="warning" className="ms-2 text-[10px]">
+                            <Badge tone="warning" className="ms-2">
                               Custom key — display only, system does not read it
                             </Badge>
                           ) : null}
                           {wrongKind ? (
-                            <Badge tone="danger" className="ms-2 text-[10px]">
+                            <Badge tone="danger" className="ms-2">
                               Wrong kind — cannot be edited
                             </Badge>
                           ) : null}
@@ -287,11 +287,11 @@ export default function FeaturesPage() {
                         <td className={tdCls}>{f.publiclyDisplayed ? "Yes" : "No"}</td>
                         <td className={tdCls}>
                           {f.mandatory ? (
-                            <Badge tone="brand" className="text-[10px]">
+                            <Badge tone="brand">
                               Required in every plan
                             </Badge>
                           ) : (
-                            <span className="text-[10px] text-muted">No</span>
+                            <span className="text-caption font-normal text-muted">No</span>
                           )}
                         </td>
                         <td className={tdCls}>

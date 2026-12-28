@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { EmptyState, ErrorState, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { useQuery } from "@tanstack/react-query";
-import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import {
 import { shortId } from "./contract";
 import { TenantPicker, UserPicker } from "./pickers";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { TenantCell } from "./shared";
 
 /**
  * Audit trails, one tab per backend permission — a role holding only one

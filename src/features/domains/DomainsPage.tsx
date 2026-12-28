@@ -20,7 +20,7 @@ import {
   Field,
   PageHeader,
   SuccessNote,
-  problemMessage, SectionCard } from "@/components/shared";
+  problemMessage, SectionCard, ListCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { usePermissions } from "@/lib/auth/useSession";
 import { subscriptionApi } from "@/features/subscription/api";
@@ -169,12 +169,12 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
             body: "We look for the line. When we find it, your address is proved as yours.",
           },
         ].map(({ icon: Icon, title, body }) => (
-          <li key={title} className="rounded-card border border-line bg-surface p-4">
+          <ListCard key={title} as="li" divide={false} className="p-4">
             <p className="mb-1 flex items-center gap-2 font-semibold text-ink">
               <Icon className="h-5 w-5 text-brand" aria-hidden /> {title}
             </p>
             <p className="text-sm text-muted">{body}</p>
-          </li>
+          </ListCard>
         ))}
       </ol>
 
@@ -185,7 +185,7 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
             <MousePointerClick className="h-5 w-5 text-brand" aria-hidden /> Add your address
           </h2>
           <div className="flex max-w-xl flex-wrap items-start gap-2">
-            <div className="min-w-[240px] flex-1">
+            <div className="min-w-0 flex-1 basis-60">
               <Field label="Your web address" htmlFor="host" error={hostError ?? undefined}>
                 <Input
                   id="host"
@@ -316,7 +316,7 @@ function DomainCard({
   // Check now, so a lost token is a choice, not an accident.
   const [savedProof, setSavedProof] = useState(false);
   return (
-    <li className="rounded-card border border-line bg-surface p-4">
+    <ListCard as="li" divide={false} className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-base font-semibold text-ink">
           <bdi>{d.host}</bdi>
@@ -433,7 +433,7 @@ function DomainCard({
           </Button>
         </div>
       ) : null}
-    </li>
+    </ListCard>
   );
 }
 

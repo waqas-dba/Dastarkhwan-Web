@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { EmptyState, ErrorState, PageHeader, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { Activity } from "lucide-react";
-import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
 import { listPlatformModules } from "./featureFlags";
 import { operationsSummary } from "./contract";
-import { Card, TableShell, tdCls, thCls } from "./shared";
 
 /** P-13: the real payload is {outboxes:[{module,pendingCount,failedCount}],
  *  subscriptionLifecycle:{...}} — there is no overall status or checks list. */
@@ -34,15 +33,15 @@ export default function OperationsPage() {
         <ErrorState message="Health could not be loaded." onRetry={() => void query.refetch()} />
       ) : (
         <>
-          <Card title="Overall status" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
+          <SectionCard title="Overall status" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
             <Badge tone={summary.tone}>{summary.label}</Badge>
             <p className="mt-2 text-sm text-muted">
               {summary.pending} message(s) waiting to be delivered · {summary.failed} failed (delivery stopped).
             </p>
-          </Card>
-          <Card title="Background messages (outboxes)">
+          </SectionCard>
+          <SectionCard title="Background messages (outboxes)">
             {(data.outboxes ?? []).length === 0 ? (
-              <EmptyState kind="waiting" title="No background message queues reported" body="When a part of the system reports a message queue, it will appear here with its waiting and failed counts." />
+              <EmptyState inCard kind="waiting" title="No background message queues reported" body="When a part of the system reports a message queue, it will appear here with its waiting and failed counts." />
             ) : (
             <TableShell>
               <thead><tr className="border-b border-line">
@@ -59,8 +58,8 @@ export default function OperationsPage() {
               </tbody>
             </TableShell>
             )}
-          </Card>
-          <Card title="Subscription lifecycle">
+          </SectionCard>
+          <SectionCard title="Subscription lifecycle">
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between gap-3"><dt className="text-muted">Last sweep</dt>
                 <dd className="font-medium">{life?.lastSweepAtUtc ? formatDateTime(life.lastSweepAtUtc) : "None yet in this process"}</dd></div>
@@ -71,7 +70,7 @@ export default function OperationsPage() {
                   ? <Badge tone="success">Succeeded</Badge>
                   : <Badge tone="danger">Failed{life.lastFailureKind ? ` (${life.lastFailureKind})` : ""}</Badge>}</dd></div>
             </dl>
-          </Card>
+          </SectionCard>
         </>
       )}
     </div>
@@ -90,7 +89,7 @@ function ModuleInventory() {
     queryFn: listPlatformModules,
   });
   return (
-    <Card title="Parts of the system (modules)">
+    <SectionCard title="Parts of the system (modules)">
       <p className="mb-2 text-sm text-muted">
         Every part ships together in one release — there is no separate version per part.
       </p>
@@ -118,6 +117,6 @@ function ModuleInventory() {
           </tbody>
         </TableShell>
       )}
-    </Card>
+    </SectionCard>
   );
 }

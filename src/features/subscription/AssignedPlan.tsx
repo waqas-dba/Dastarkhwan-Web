@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { money, subscriptionStatusName } from "./model";
 import type { AssignmentResult } from "./api";
@@ -66,7 +67,7 @@ export function AssignedPlanNotice({
   if (setupPending) {
     const message = facts.message?.trim();
     return (
-      <div className="rounded-card border border-warning/50 bg-warning/10 p-4" role="note">
+      <SectionCard variant="warning" className="mb-0" role="note">
         <p className="font-semibold">Your plan is being set up</p>
         <p className="mt-1 text-sm text-muted">
           {message
@@ -83,13 +84,13 @@ export function AssignedPlanNotice({
             {retryBusy ? "Please wait…" : "Retry setup"}
           </Button>
         ) : null}
-      </div>
+      </SectionCard>
     );
   }
 
   if (status === "Pending") {
     return (
-      <div className="rounded-card border border-warning/50 bg-warning/10 p-4" role="note">
+      <SectionCard variant="warning" className="mb-0" role="note">
         <p className="font-semibold">
           Your plan: {facts.planName ?? "your plan"} — payment pending
         </p>
@@ -113,13 +114,13 @@ export function AssignedPlanNotice({
             <Button size="lg" className="w-full sm:w-auto">See how to pay</Button>
           </Link>
         ) : null}
-      </div>
+      </SectionCard>
     );
   }
 
   const free = facts.amountDue != null && facts.amountDue === 0;
   return (
-    <div className="rounded-card border border-line bg-surface p-4" role="note">
+    <SectionCard variant="stat" className="mb-0" role="note">
       <p className="flex items-center gap-2 font-semibold">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
         Your plan: {facts.planName ?? "your plan"}
@@ -134,6 +135,6 @@ export function AssignedPlanNotice({
           : "See Plan & bills for your plan dates and bills."}
       </p>
       {facts.message?.trim() ? <p className="mt-1 text-sm text-muted">{facts.message}</p> : null}
-    </div>
+    </SectionCard>
   );
 }

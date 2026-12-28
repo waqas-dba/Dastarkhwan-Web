@@ -66,7 +66,7 @@ export function ChecklistSummary({
           ? `${done} of ${needed.length} done — some steps could not be checked yet.`
           : `All ${needed.length} needed ${needed.length === 1 ? "step" : "steps"} done.`;
   return (
-    <p role="status" className={cn("text-sm font-semibold text-ink", className)}>
+    <p role="status" className={cn("text-body font-semibold text-ink", className)}>
       {text}
     </p>
   );
@@ -114,12 +114,12 @@ export function Checklist({
               )}
             />
             <span className="min-w-0 flex-1">
-              <span className={cn("block text-sm font-semibold", item.state === "done" ? "text-muted" : "text-ink")}>
+              <span className={cn("block text-body font-semibold", item.state === "done" ? "text-muted" : "text-ink")}>
                 {item.label}
                 {item.scope ? <span className="ms-1 font-normal text-muted">· {item.scope}</span> : null}
               </span>
               {item.consequence ? (
-                <span className="block text-[13px] text-muted">{item.consequence}</span>
+                <span className="block text-label font-normal text-muted">{item.consequence}</span>
               ) : null}
             </span>
             <span

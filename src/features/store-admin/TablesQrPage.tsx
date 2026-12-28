@@ -215,7 +215,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
                   value={lifetime}
                   disabled={readOnly}
                   onChange={(e) => setLifetime(e.target.value)}
-                  className="max-w-[200px]"
+                  className="max-w-52"
                 />
               </Field>
               {canManageStore ? (

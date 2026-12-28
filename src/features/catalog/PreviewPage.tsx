@@ -186,7 +186,7 @@ export default function PreviewPage() {
               id="previewMenuPick"
               value={menuId ?? ""}
               onChange={(e) => setSelectedMenuId(e.target.value)}
-              className="max-w-[240px]"
+              className="max-w-60"
             >
               {(menus.data ?? [])
                 .filter((m) => !isArchivedMenu(m.status) || m.id === menuId)
@@ -301,7 +301,7 @@ export default function PreviewPage() {
 
       {detail.data && detail.data.items.length > 0 ? (
         <>
-          <nav aria-label="Jump to a group" className="mb-4 flex gap-1.5 overflow-x-auto pb-1 lg:flex-wrap">
+          <nav aria-label="Jump to a group" className="mb-4 flex flex-wrap gap-1.5">
             {sections
               .filter((s) => itemsOf(s.id).length > 0)
               .map((s) => (
@@ -533,7 +533,7 @@ function PreviewFoodDialog({
     .filter(Boolean) as string[];
   const needsSize = variants.length > 0 && !chosenVariant;
   const stepperBtn =
-    "flex min-w-touch sm:min-w-10 items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
+    "flex min-w-touch lg:min-w-10 items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
 
   return (
     <Dialog open onClose={onClose} title={item.productName} wide

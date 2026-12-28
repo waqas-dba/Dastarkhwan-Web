@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { ConfirmDialog, ErrorState, Field, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import {
   type SubscriptionAgreementDto,
 } from "./api";
 import { billingCycleName } from "./contract";
-import { Card, errText } from "./shared";
+import { errText } from "./shared";
 import type { Notify } from "./TenantDetailBilling";
 
 /**
@@ -257,7 +257,7 @@ export default function CommercialTermsCard({
   }
 
   return (
-    <Card title="Commercial terms (private agreement)">
+    <SectionCard title="Commercial terms (private agreement)">
       <p className="mb-3 text-sm text-muted">
         A private price agreement with {tenantName}, written down plainly: what was agreed, the
         price, how long it runs, and what happens at renewal. It covers the plan price only —
@@ -403,7 +403,7 @@ export default function CommercialTermsCard({
           >
             <Input
               id="ct-price"
-              type="number"
+              type="text"
               min="0"
               step="0.01"
               inputMode="decimal"
@@ -512,6 +512,6 @@ export default function CommercialTermsCard({
           </Field>
         </div>
       </ConfirmDialog>
-    </Card>
+    </SectionCard>
   );
 }

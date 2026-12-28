@@ -233,7 +233,7 @@ export default function OrderDetailPage() {
     return (
       <Button
         key={a.to}
-        variant={a.danger ? "destructive" : "primary"}
+        variant={a.danger ? "outlineDanger" : "primary"}
         size="lg"
         className="min-h-touchxl w-full"
         disabled={busy || completeBlocked || refundBlocked}
@@ -454,7 +454,7 @@ export default function OrderDetailPage() {
                   </p>
                 ) : null}
                 {stopActions.length > 0 ? (
-                  <div className="mt-3 space-y-2 border-t border-line pt-3">
+                  <div className="mt-4 space-y-4 border-t border-line pt-4">
                     <p className="text-sm text-muted">Not going ahead with this order?</p>
                     {stopActions.map(renderAction)}
                   </div>
@@ -523,7 +523,7 @@ export default function OrderDetailPage() {
                 >
                   <Input
                     id="finishCashGiven"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
                     min="0"
                     value={cashGiven}

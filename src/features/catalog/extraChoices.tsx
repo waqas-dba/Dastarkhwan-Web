@@ -238,7 +238,7 @@ export function PickRuleFields({
                     setNText(e.target.value);
                     emit(preset, e.target.value, other);
                   }}
-                  className="max-w-[90px]"
+                  className="max-w-24"
                 />
                 <span className="text-sm text-muted">{option.value === "exactly" ? "choices" : "choices"}</span>
               </span>
@@ -261,7 +261,7 @@ export function PickRuleFields({
                 setOther(next);
                 emit("other", nText, next);
               }}
-              className="max-w-[120px]"
+              className="max-w-32"
             />
           </InlineField>
           <InlineField label="Most choices" htmlFor={`${idPrefix}-max`} helper="The most a customer can pick.">
@@ -277,10 +277,10 @@ export function PickRuleFields({
                 setOther(next);
                 emit("other", nText, next);
               }}
-              className="max-w-[120px]"
+              className="max-w-32"
             />
           </InlineField>
-          <div className="min-w-[200px]">
+          <div className="min-w-0">
             <Switch
               checked={other.isRequired}
               onChange={(v) => {
@@ -538,7 +538,7 @@ export function NewExtraChoicesForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           disabled={busy || attachFailed}
-          className="max-w-[280px]"
+          className="max-w-72"
         />
       </InlineField>
       <PickRuleFields
@@ -562,7 +562,7 @@ export function NewExtraChoicesForm({
                 onChange={(e) =>
                   setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)))
                 }
-                className="max-w-[240px]"
+                className="max-w-60"
               />
             </InlineField>
             <InlineField
@@ -572,7 +572,7 @@ export function NewExtraChoicesForm({
             >
               <Input
                 id={`${idPrefix}-choice-price-${index}`}
-                type="number"
+                type="text"
                 inputMode="decimal"
                 min={0}
                 step="0.01"
@@ -582,7 +582,7 @@ export function NewExtraChoicesForm({
                 onChange={(e) =>
                   setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, price: e.target.value } : c)))
                 }
-                className="max-w-[170px]"
+                className="max-w-44"
               />
             </InlineField>
             {choices.length > 1 ? (
@@ -673,7 +673,7 @@ export function ReuseExtraChoicesPicker({
               placeholder="Find extra choices, a choice or a food…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="max-w-[360px] ps-10"
+              className="max-w-96 ps-10"
             />
           </div>
           {allGroups.isLoading ? <p className="text-sm text-muted">Loading your extra choices…</p> : null}

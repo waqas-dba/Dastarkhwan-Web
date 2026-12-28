@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SectionCard } from "@/components/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, X } from "lucide-react";
 import { ordersApi, type OrderSummary } from "@/features/orders/api";
@@ -312,11 +313,7 @@ export function OrderAlertToasts({
     <div className="pointer-events-none fixed bottom-20 end-3 z-[90] flex w-[min(92vw,360px)] flex-col gap-2 md:bottom-4">
       <div aria-live="polite" className="flex flex-col gap-2">
         {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            role="alert"
-            className="pointer-events-auto flex items-start gap-2 rounded-card border border-line bg-surface p-3 shadow-card"
-          >
+          <SectionCard key={toast.id} role="alert" className="pointer-events-auto flex items-start gap-2 mb-0">
             <Bell className="mt-0.5 h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
             <button
               type="button"
@@ -337,7 +334,7 @@ export function OrderAlertToasts({
             >
               <X className="h-5 w-5" aria-hidden />
             </button>
-          </div>
+          </SectionCard>
         ))}
       </div>
       {toasts.length > 0 && soundMode !== "on" ? (

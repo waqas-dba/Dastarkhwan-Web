@@ -6,11 +6,11 @@ import { ArrowLeft, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, FilterBar, FilterField, Pager } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, FilterBar, FilterField, Pager, SectionCard } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
-import { OrderStatusBadge } from "@/components/shared/StatusBadge";
+import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { customersApi } from "./api";
@@ -110,7 +110,7 @@ export function CustomersPage() {
     <div>
       <PageHeader title="Customers" scope={scope} subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from your shop."} />
       <FilterBar label="Find customers">
-        <FilterField label="Search customers" htmlFor="customersSearch" className="relative min-w-[200px] flex-1">
+        <FilterField label="Search customers" htmlFor="customersSearch" className="relative min-w-0 flex-1 basis-52">
         <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
         <Input
           id="customersSearch"
@@ -292,7 +292,7 @@ export function CustomerDetailPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Notes">
+        <SectionCard ariaLabel="Notes" variant="stat" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">Notes for your team</h2>
           <Field label="Notes" htmlFor="cNotes" optional helper="Only your team sees these.">
             <Textarea id="cNotes" value={notesVal} maxLength={1000} onChange={(e) => setNotes(e.target.value)} disabled={!canEdit} />
@@ -445,9 +445,9 @@ export function CustomerDetailPage() {
               </Button>
             </div>
           ) : null}
-        </section>
+        </SectionCard>
 
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Order history">
+        <SectionCard ariaLabel="Order history" variant="stat" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">Their orders</h2>
           <ul className="space-y-2">
             {((orders.data?.items ?? []) as OrderSummary[]).map((o) => (
@@ -455,7 +455,7 @@ export function CustomerDetailPage() {
                 <Link to={`/app/orders/${o.id}`} className="flex items-center justify-between rounded-control border border-line px-3 py-2">
                   <span>
                     Order <bdi className="font-semibold">{o.orderNumber}</bdi>{" "}
-                    <span className="ms-1 inline-flex align-middle"><OrderStatusBadge status={o.status} /></span>{" "}
+                    <span className="ms-1 inline-flex flex-wrap gap-1 align-middle"><OrderStatusBadge status={o.status} /><FulfillmentBadge status={o.fulfillmentStatus} /><PaymentStatusBadge status={o.paymentStatus} /></span>{" "}
                     <span className="text-sm text-muted">{formatDateTime(o.createdAtUtc)}</span>
                   </span>
                   <bdi className="font-semibold">{pkr(o.total)}</bdi>
@@ -468,10 +468,10 @@ export function CustomerDetailPage() {
           {orders.data ? (
             <Pager page={ordersPage} pageSize={20} totalCount={orders.data.totalCount} shownCount={orders.data.items.length} noun="orders" onPage={setOrdersPage} />
           ) : null}
-        </section>
+        </SectionCard>
       </div>
       {canEdit ? (
-        <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Fix this customer">
+        <SectionCard ariaLabel="Fix this customer" variant="stat" className="mt-4 mb-0">
           <h2 className="mb-1 text-base font-semibold">Fix this customer</h2>
           <p className="mb-3 text-sm text-muted">
             For duplicate records and wrong numbers. Old orders keep the name and number they were placed with.
@@ -592,7 +592,7 @@ export function CustomerDetailPage() {
               ) : null}
             </div>
           </div>
-        </section>
+        </SectionCard>
       ) : null}
     </div>
   );

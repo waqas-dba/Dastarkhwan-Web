@@ -17,9 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
+import { SHOP_CARD_CLASS } from "./shopCard";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
-import { SkeletonPage } from "@/components/ui/misc";
+import { CountBadge, SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -71,7 +72,6 @@ import type { PublicMenuItem, TableBill } from "./types";
 /* Same card language as checkout / order status (token utilities .sf-root
    remaps to the shop's colours) — the table guest is in the same
    restaurant experience as the storefront customer. */
-const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 
 /** E-11: a failure the guest can retry — no connection, timeout,
  *  rate limit or server error — as opposed to the oracle-free 404
@@ -223,7 +223,7 @@ function BillView({ bill }: { bill: TableBill }) {
   if (outstanding > 0)
     rows.push({ label: "Still to pay", value: outstanding, strong: true });
   return (
-    <section className={`${CARD} overflow-hidden p-0`} aria-label="My bill">
+    <section className={`${SHOP_CARD_CLASS} overflow-hidden p-0`} aria-label="My bill">
       <div className="flex items-center justify-between gap-3 border-b-2 border-dashed border-line bg-warm px-5 py-4">
         <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-ink">
           <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
@@ -1681,7 +1681,7 @@ export default function TablePage() {
     const contactNumber = contact?.phone ?? contact?.whatsApp ?? null;
     return (
       <main id="main-content" tabIndex={-1} className="sf-root sf-journey grid min-h-[70dvh] place-items-center p-4 outline-none">
-        <div className={`${CARD} w-full max-w-md py-10 text-center`}>
+        <div className={`${SHOP_CARD_CLASS} w-full max-w-md py-10 text-center`}>
           <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
             <UtensilsCrossed className="h-8 w-8" aria-hidden />
           </span>
@@ -1699,7 +1699,7 @@ export default function TablePage() {
               </p>
               {!serverDown ? (
                 <Button
-                  className="mt-5 min-h-[56px] w-full rounded-control text-lg font-extrabold"
+                  className="mt-5 min-h-touchxl w-full rounded-control text-lg font-extrabold"
                   disabled={tableQuery.isFetching}
                   onClick={() => void tableQuery.refetch()}
                 >
@@ -1788,9 +1788,7 @@ export default function TablePage() {
               className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
             >
               Cart{" "}
-              {count > 0 ? (
-                <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1 text-xs font-extrabold text-accent-foreground">{count}</span>
-              ) : null}
+              <CountBadge count={count} tone="brand" label="items in cart" />
             </button>
             {slug ? (
               <Link
@@ -1917,7 +1915,7 @@ export default function TablePage() {
           </div>
         ) : null}
         {billAsked ? (
-          <div className={`${CARD} mb-5`} role="status">
+          <div className={`${SHOP_CARD_CLASS} mb-5`} role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <ReceiptText className="h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
               Your bill has been asked for.
@@ -2039,7 +2037,7 @@ export default function TablePage() {
                 {waState !== "no-number" && waState !== "no-phone" ? (
                 <Button
                   variant="accent"
-                  className="mt-3 min-h-[56px] w-full rounded-control text-lg font-extrabold"
+                  className="mt-3 min-h-touchxl w-full rounded-control text-lg font-extrabold"
                   disabled={waState === "preparing"}
                   onClick={retryWhatsApp}
                 >
@@ -2163,7 +2161,7 @@ export default function TablePage() {
             onRetry={() => void menuQuery.refetch()}
           />
         ) : sections.length === 0 ? (
-          <div className={`${CARD} py-10 text-center`}>
+          <div className={`${SHOP_CARD_CLASS} py-10 text-center`}>
             <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <UtensilsCrossed className="h-8 w-8" aria-hidden />
             </span>
@@ -2188,7 +2186,7 @@ export default function TablePage() {
                 menu section; search/edit keep the guest's place. */}
             {sections.length > 1 ? (
               <nav
-                aria-label="Menu categories"
+                aria-label="Menu groups"
                 className="sticky top-0 z-30 -mx-1 flex gap-1 overflow-x-auto border-b border-line bg-surface px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
                 {sections.map((section, idx) => (
@@ -2242,7 +2240,7 @@ export default function TablePage() {
         )}
 
         {lines.length > 0 && !billAsked ? (
-          <section className={`${CARD} mt-6`}>
+          <section className={`${SHOP_CARD_CLASS} mt-6`}>
             <Field
               label="Anything we should know?"
               htmlFor="table-notes"
@@ -2479,7 +2477,7 @@ export default function TablePage() {
               <span>{verifyFailure}</span>
             </p>
             <Button
-              className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
+              className="min-h-touchxl w-full rounded-control text-lg font-extrabold"
               onClick={verifyUseLocation}
             >
               <MapPin className="h-5 w-5" aria-hidden /> Try location again
@@ -2510,7 +2508,7 @@ export default function TablePage() {
             ) : null}
             <Button
               data-dialog-initial
-              className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
+              className="min-h-touchxl w-full rounded-control text-lg font-extrabold"
               disabled={verifyPhase === "locating"}
               onClick={verifyUseLocation}
             >

@@ -21,10 +21,10 @@ import {
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, PageHeader, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, PageHeader, SectionCard, SuccessNote, problemMessage, ListCard } from "@/components/shared";
 import { elapsedLabel, formatDate, pkr } from "@/lib/format";
 import { isEscalated } from "./urgency";
-import { OrderStatusBadge } from "@/components/shared/StatusBadge";
+import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { shopStatusWords } from "@/lib/shopStatus";
@@ -540,7 +540,7 @@ export default function DashboardPage() {
                   <Skeleton className="h-36 w-full" />
                 </div>
               ) : newCount === 0 ? (
-                <div className="flex items-center gap-3 border border-line bg-surface px-4 py-3 rounded-card">
+                <SectionCard variant="stat" className="flex items-center gap-3 mb-0">
                   <CheckCircle2 className="h-9 w-9 shrink-0 text-success" aria-hidden />
                   <div>
                     <p className="text-base font-bold">No new orders right now</p>
@@ -548,7 +548,7 @@ export default function DashboardPage() {
                       This page checks for new orders every 30 seconds.
                     </p>
                   </div>
-                </div>
+                </SectionCard>
               ) : (
                 <>
                   {escalatedCount > 0 ? (
@@ -602,6 +602,8 @@ export default function DashboardPage() {
                             </span>
                             <span className="mt-2 flex flex-wrap items-center gap-2">
                               <OrderStatusBadge status={o.status} />
+                              <FulfillmentBadge status={o.fulfillmentStatus} />
+                              <PaymentStatusBadge status={o.paymentStatus} />
                               <span className="flex items-center gap-1 text-base font-medium text-warning">
                                 <Clock className="h-5 w-5" aria-hidden />
                                 Waiting {elapsedLabel(o.createdAtUtc)}
@@ -684,7 +686,7 @@ export default function DashboardPage() {
           {can(PERM.ordersView) ? (
             <section aria-label="Working orders">
               <h2 className="mb-2 text-section">Working orders</h2>
-              <div className="grid grid-cols-3 divide-x divide-line overflow-hidden border border-line bg-surface rounded-card">
+              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line">
                 {(
                   [
                     { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
@@ -709,7 +711,7 @@ export default function DashboardPage() {
                     </Link>
                   );
                 })}
-              </div>
+              </ListCard>
               {(counts.data?.needsCheck ?? 0) > 0 ? (
                 <Link
                   to={`/app/orders?needsCheck=1${branchParam}`}

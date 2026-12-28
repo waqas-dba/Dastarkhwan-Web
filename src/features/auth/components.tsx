@@ -6,15 +6,13 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AlertTriangle,
   CheckCircle2,
   Clock,
   Eye,
   EyeOff,
-  Info,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Field } from "@/components/shared";
+import { Alert, Field } from "@/components/shared";
 
 /**
  * Shared auth primitives (auth UX redesign 2026-12-22). One home for the
@@ -27,14 +25,14 @@ import { Field } from "@/components/shared";
 /** Shared auth link touch target: ≥44px until lg (1024px), compact 38px
  *  only on desktop — sm: would shrink it at 640-1023px. */
 export const AUTH_LINK_CLASS =
-  "inline-flex min-h-touch lg:min-h-[38px] items-center px-1 font-semibold text-brand";
+  "inline-flex min-h-touch lg:min-h-control items-center px-1 font-semibold text-brand";
 
 /** Primary auth submit: 48px on phone/tablet, compact 38px at lg —
  *  matching the inputs beside it instead of staying 48px on desktop. */
 export const AUTH_PRIMARY_CLASS = "min-h-touchlg lg:min-h-control w-full";
 
 /** Secondary auth action (outline/ghost full-width): 44px → 38px. */
-export const AUTH_SECONDARY_CLASS = "min-h-touch lg:min-h-[38px] w-full";
+export const AUTH_SECONDARY_CLASS = "min-h-touch lg:min-h-control w-full";
 
 /** The one auth alert (replaces tenant FormError + platform Feedback's
  *  error leg + hand-rolled session banners). Honest tone, never a green
@@ -50,27 +48,10 @@ export function InlineAlert({
   action?: ReactNode;
   className?: string;
 }) {
-  const styles = {
-    info: "border border-brand/25 bg-brand-soft/60 text-ink",
-    warning: "border border-warning/45 bg-warning-soft text-ink",
-    danger: "border border-danger/40 bg-danger/10 text-danger",
-    success: "border border-success/30 bg-success/10 text-success",
-  }[tone];
-  const Icon =
-    tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertTriangle;
-  const iconCls =
-    tone === "warning" ? "text-warning" : tone === "info" ? "text-brand-deep" : "";
   return (
-    <div
-      role={tone === "danger" || tone === "warning" ? "alert" : "status"}
-      className={`flex items-start gap-2 rounded-control px-3 py-2 text-sm font-medium ${styles} ${className}`}
-    >
-      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconCls}`} aria-hidden />
-      <div className="min-w-0 flex-1">
-        <div>{children}</div>
-        {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
-      </div>
-    </div>
+    <Alert tone={tone} action={action} className={className}>
+      {children}
+    </Alert>
   );
 }
 
@@ -152,7 +133,7 @@ export const PasswordInput = forwardRef<
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
         aria-pressed={show}
-        className="absolute end-0 top-0 flex min-h-touch lg:min-h-[38px] min-w-touch lg:min-w-10 items-center justify-center gap-1 px-2 text-xs font-semibold text-muted disabled:opacity-50"
+        className="absolute end-0 top-0 flex min-h-touch lg:min-h-control min-w-touch lg:min-w-10 items-center justify-center gap-1 px-2 text-xs font-semibold text-muted disabled:opacity-50"
       >
         {show ? (
           <EyeOff className="h-5 w-5" aria-hidden />
@@ -181,7 +162,7 @@ export const RememberMeField = forwardRef<
   return (
     <label
       htmlFor={id}
-      className="mb-2 flex min-h-touch lg:min-h-[38px] cursor-pointer items-start gap-3 rounded-control px-1 py-2"
+      className="mb-2 flex min-h-touch lg:min-h-control cursor-pointer items-start gap-3 rounded-control px-1 py-2"
     >
       <input
         ref={ref}
@@ -267,7 +248,7 @@ export function ReadOnlyIdentity({
 }) {
   return (
     <div className={`rounded-control bg-brand-soft/60 px-3 py-2 ${className}`}>
-      <p className="text-[13px] text-muted">{label}</p>
+      <p className="text-label font-normal text-muted">{label}</p>
       <p className="break-all font-semibold text-ink">
         <bdi>{value}</bdi>
       </p>

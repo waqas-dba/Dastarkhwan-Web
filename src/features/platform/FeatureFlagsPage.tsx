@@ -1,13 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, TableShell, tdCls, thCls } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flag, Search } from "lucide-react";
-import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  Field,
-  PageHeader,
-} from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -52,7 +46,7 @@ import {
 import { TenantPicker } from "./pickers";
 import type { TenantDto } from "./api";
 import { P, isGuid, usePlatformAccess } from "./platformAccess";
-import { Feedback, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
+import { Feedback, TenantCell, errText } from "./shared";
 import { shortId } from "./contract";
 
 const AUDIT_PAGE_SIZE = 50;

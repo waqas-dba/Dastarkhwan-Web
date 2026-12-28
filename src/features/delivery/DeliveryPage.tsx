@@ -14,8 +14,7 @@ import {
   Field,
   PageHeader,
   SuccessNote,
-  problemMessage,
-} from "@/components/shared";
+  problemMessage, ListCard } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { qk } from "@/lib/api/queryKeys";
@@ -511,7 +510,7 @@ function DeliveryCard({
   const map = mapsLink(item.deliveryLatitude, item.deliveryLongitude);
 
   return (
-    <li className="rounded-card border border-line bg-surface p-4">
+    <ListCard as="li" divide={false} className="p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base font-semibold text-ink">Order {item.orderNumber}</span>
         <Badge tone={status === 4 ? "success" : status === 5 ? "danger" : status === 3 ? "info" : "warning"}>
@@ -706,7 +705,7 @@ function DeliveryCard({
           )}
         </div>
       ) : null}
-    </li>
+    </ListCard>
   );
 }
 

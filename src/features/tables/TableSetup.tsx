@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, Field, JourneyBar, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, Field, JourneyBar, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import {
   tablesApi,
@@ -247,7 +247,7 @@ export function TableSetup({
   };
 
   return (
-    <section aria-label="Set up tables" className="mt-8 rounded-card border border-line bg-surface p-4">
+    <SectionCard ariaLabel="Set up tables" variant="stat" className="mt-8 mb-0">
       <h2 className="text-base font-semibold text-ink">Set up tables</h2>
       <p className="mb-4 text-sm text-muted">
         {readOnly
@@ -382,7 +382,7 @@ export function TableSetup({
           placeholder="New area name"
           value={areaName}
           onChange={(e) => setAreaName(e.target.value)}
-          className="max-w-[240px]"
+          className="max-w-60"
         />
         <Button
           variant="outline"
@@ -686,6 +686,6 @@ export function TableSetup({
           });
         }}
       />
-    </section>
+    </SectionCard>
   );
 }

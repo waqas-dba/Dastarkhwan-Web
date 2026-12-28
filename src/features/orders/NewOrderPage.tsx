@@ -695,11 +695,11 @@ export default function NewOrderPage() {
                     <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch lg:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
                       <Minus className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch lg:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
                       <Plus className="h-4 w-4" aria-hidden />
                     </Button>
                   </span>
@@ -727,7 +727,7 @@ export default function NewOrderPage() {
                   </Select>
                 </Field>
                 <Field label="How much" htmlFor="noDiscValue">
-                  <Input id="noDiscValue" type="number" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
+                  <Input id="noDiscValue" type="text" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
                 </Field>
               </div>
               {discountType !== "0" ? (

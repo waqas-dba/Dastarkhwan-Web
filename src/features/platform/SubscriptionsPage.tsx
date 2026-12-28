@@ -1,6 +1,6 @@
 import { useState } from "react";
+import { EmptyState, ErrorState, ListCard, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { useQuery } from "@tanstack/react-query";
-import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { money, subscriptionStatusLabel } from "@/features/subscription/model";
@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { listTenantSubscriptions } from "./api";
 import { billingCycleName, subscriptionStatusName } from "./contract";
-import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { TenantCell } from "./shared";
 
 /** Every subscription EPISODE (current and past — the backend list is not
  *  one row per business); tenantName rides the DTO (D-146C). Lane D. */
@@ -60,7 +60,16 @@ export default function SubscriptionsPage() {
         <EmptyState kind={statusFilter ? "filtered" : "waiting"} title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} body={statusFilter ? "Clear the status filter to see every subscription." : "Subscriptions will appear here when a business is given its plan."} action={statusFilter ? <Button variant="outline" onClick={() => { setStatusFilter(""); setPage(1); }}>Clear filter</Button> : undefined} />
       ) : (
         <>
-        <TableShell>
+        <ul className="space-y-2 md:hidden">
+          {pageItems.map((s) => (
+            <ListCard key={s.id} as="li" divide={false} className="p-3">
+              <p className="flex flex-wrap items-center gap-2 font-medium"><TenantCell tenantId={s.tenantId} tenantName={s.tenantName} /><Badge tone="brand">{subscriptionStatusLabel(s.status)}</Badge></p>
+              <p className="text-sm text-muted">{s.planName} v{s.planVersion} · {billingCycleName(s.billingCycle)} · {money(s.agreedPrice, s.currency)}</p>
+              <p className="text-sm text-muted">{subscriptionStatusName(s.status) === "Trialing" ? "Trial ends " + formatDate(s.trialEndsAtUtc ?? s.currentPeriodEndsAtUtc ?? undefined) : "Period ends " + formatDate(s.currentPeriodEndsAtUtc ?? undefined)}{s.pendingPlanName ? " · Changing to " + s.pendingPlanName + " at renewal" : ""}</p>
+            </ListCard>
+          ))}
+        </ul>
+        <TableShell className="hidden md:block">
           <thead>
             <tr className="border-b border-line">
               <th className={thCls}>Tenant</th><th className={thCls}>Plan</th><th className={thCls}>Status</th>

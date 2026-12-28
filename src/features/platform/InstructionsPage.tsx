@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton, Switch } from "@/components/ui/misc";
 import { deletePaymentInstruction, getPaymentInstructions, savePaymentInstructions, type PaymentInstructionDto } from "./api";
-import { Card, Feedback, errText } from "./shared";
+import { Feedback, errText } from "./shared";
 import { paymentMethodLabel } from "@/features/subscription/model";
 
 /** P-3/D-146C: the backend keeps ONE row per method and PUT upserts a
@@ -91,7 +91,7 @@ export default function InstructionsPage() {
         <>
           <div className="space-y-4">
             {rows.map((r, i) => (
-              <Card key={`${r.method}-${i}`} title={paymentMethodLabel(r.method)}
+              <SectionCard key={`${r.method}-${i}`} title={paymentMethodLabel(r.method)}
                 action={(
                   <span className="flex items-center gap-1">
                     {!r.active ? <span className="text-xs font-semibold text-muted">Hidden from tenants</span> : null}
@@ -136,7 +136,7 @@ export default function InstructionsPage() {
                 <Field label="Instructions" htmlFor={`ins-text-${i}`} optional>
                   <Textarea id={`ins-text-${i}`} maxLength={2000} value={r.instructions ?? ""} onChange={(e) => setRow(i, { instructions: e.target.value })} />
                 </Field>
-              </Card>
+              </SectionCard>
             ))}
           </div>
           {duplicate ? <p role="alert" className="text-sm font-medium text-danger">Two accounts use the same method — keep only one per method.</p> : null}

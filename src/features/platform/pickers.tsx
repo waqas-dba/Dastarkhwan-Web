@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
-import { Field } from "@/components/shared";
+import { Field, ListCard } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -96,7 +96,7 @@ function ResultList({
     );
   return (
     <div className="mt-2">
-      <ul className="divide-y divide-line/70 rounded-card border border-line bg-surface">{children}</ul>
+      <ListCard as="ul">{children}</ListCard>
       <p className="mt-1 text-xs text-muted" role="status">
         {total > RESULT_LIMIT
           ? `Showing the first ${RESULT_LIMIT} of ${total} matches — type more to narrow it down.`
@@ -179,7 +179,7 @@ export function UserPicker({
           <li key={u.id}>
             <button
               type="button"
-              className="flex min-h-touch sm:min-h-[38px] w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch lg:min-h-control w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(u)}
             >
               <span className="min-w-0 text-sm">
@@ -273,7 +273,7 @@ export function TenantPicker({
           <li key={t.id}>
             <button
               type="button"
-              className="flex min-h-touch sm:min-h-[38px] w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch lg:min-h-control w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(t)}
             >
               <span className="min-w-0 text-sm">

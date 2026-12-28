@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, Field, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { catalogApi, publishOutcomeNote, type PublishOutcome } from "./api";
 import { isArchivedMenu, nextDisplayOrder, shouldAutoPublish, sortByDisplayOrder } from "./menuLogic";
 import { invalidateCatalogAndStorefront, useBusyGuard } from "./catalogUi";
@@ -109,7 +109,7 @@ export function PutOnMenu({
     });
 
   return (
-    <section className="mb-4 rounded-card border border-line bg-surface p-4 sm:p-4" aria-label="Put on my menu">
+    <SectionCard ariaLabel="Put on my menu" variant="stat" className="mb-4">
       <h2 className="mb-1 text-base font-bold">Put on my menu</h2>
       {alreadyOn.length > 0 ? (
         <p className="mb-3 text-sm text-muted">
@@ -143,7 +143,7 @@ export function PutOnMenu({
                 setMenuId(e.target.value);
                 setGroupId("");
               }}
-              className="max-w-[240px]"
+              className="max-w-60"
             >
               {usableMenus.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -154,7 +154,7 @@ export function PutOnMenu({
               ))}
             </Select>
           </Field>
-          <div className="w-full max-w-[240px]">
+          <div className="w-full max-w-60">
             <Field label="Group" htmlFor="putOnMenuGroup" error={groupError ?? undefined}>
               {/* Groups can be a long list: searchable picker (§17). */}
               <SearchableSelect
@@ -188,6 +188,6 @@ export function PutOnMenu({
           to add a group first.
         </p>
       ) : null}
-    </section>
+    </SectionCard>
   );
 }

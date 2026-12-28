@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Search, ShieldOff, Trash2 } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { PasswordInput } from "@/features/auth/components";
 import { P, usePlatformAccess } from "./platformAccess";
@@ -10,7 +10,7 @@ import { Input, Select } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { createUser, deleteUser, executeDeletion, getPlatformMe, getUser, listDeletionRequests, listUsers, resetUserMfa, updateUser, userMfaEnrollmentToken, type PlatformUserDto } from "./api";
-import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { Feedback, errText } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
 import { isCommonPassword, shortId } from "./contract";
 
@@ -196,7 +196,7 @@ export default function UsersPage() {
         {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
         <ul className="space-y-3 md:hidden">
           {(query.data?.items ?? []).map((u) => (
-            <li key={u.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+            <ListCard key={u.id} as="li" divide={false} className="p-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-ink">{u.displayName ?? u.email}</p>
@@ -245,7 +245,7 @@ export default function UsersPage() {
                   ) : null}
                 </div>
               ) : null}
-            </li>
+            </ListCard>
           ))}
         </ul>
         <TableShell className="hidden md:block" minWidthClassName="min-w-[780px]">
@@ -317,7 +317,7 @@ export default function UsersPage() {
 
       <Pager page={page} pageSize={50} totalCount={total} onPage={setPage} noun="users" />
 
-      <Card title="Account deletion requests">
+      <SectionCard title="Account deletion requests">
         {deletions.isLoading ? (
           <Skeleton className="h-10 w-full" />
         ) : deletions.isError ? (
@@ -348,7 +348,7 @@ export default function UsersPage() {
             })}
           </ul>
         )}
-      </Card>
+      </SectionCard>
 
       <ConfirmDialog
         open={!!deleteConfirm}

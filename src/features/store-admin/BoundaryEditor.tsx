@@ -4,7 +4,7 @@ import { AlertTriangle, CircleDot, Map as MapIcon, RotateCcw, Shapes, Trash2 } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { isValidPolygon, polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
 import { qk } from "@/lib/api/queryKeys";
 import { ApiProblem } from "@/lib/api/problem";
@@ -213,7 +213,7 @@ export function BoundaryEditor({
           aria-checked={shape === "circle"}
           disabled={!canManage || busy}
           onClick={() => { markTouched(); setShape("circle"); }}
-          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "circle" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 lg:min-h-10 ${shape === "circle" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Circle around the building
@@ -226,7 +226,7 @@ export function BoundaryEditor({
           aria-checked={shape === "polygon"}
           disabled={!canManage || busy}
           onClick={() => { markTouched(); setShape("polygon"); }}
-          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 sm:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch rounded-card border-2 p-3 text-start disabled:opacity-60 lg:min-h-10 ${shape === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw the building area
@@ -254,7 +254,7 @@ export function BoundaryEditor({
           </Field>
         </div>
       ) : null}
-      <div className="rounded-card border border-line bg-surface p-3">
+      <SectionCard variant="stat" className="mb-0">
         <p className="text-sm text-muted" role="status">
           {shape === "polygon"
             ? isValidPolygon(polygon, 100, grandfathered)
@@ -274,7 +274,7 @@ export function BoundaryEditor({
                 : "Draw your building area on map"
               : "Select circle on map"}
         </Button>
-      </div>
+      </SectionCard>
       {mapOpen ? (
         <Suspense fallback={null}>
           <MapEditorDialog

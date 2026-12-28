@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { ErrorState, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -229,7 +229,7 @@ export default function KitchenPage() {
         <h1 className="mb-4 flex items-center gap-2 text-title">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
         </h1>
-        <div className="rounded-card bg-surface p-4 text-ink shadow" role="note">
+        <SectionCard className="mb-0 text-ink" role="note">
           <h2 className="mb-1 text-base font-semibold">{heading}</h2>
           <p className="text-sm text-muted">{body}</p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -247,13 +247,15 @@ export default function KitchenPage() {
               Try again
             </Button>
           </div>
-        </div>
+        </SectionCard>
       </div>
     );
   }
 
   return (
-    <div className="-m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
+    // DS-05b declared island: kitchen is always-dark (brand-fixed
+    // in both themes); white text/panels inside are island colours.
+    <div className="kitchen-root -m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-title">
@@ -274,7 +276,7 @@ export default function KitchenPage() {
             id="kitchenBranch"
             value={activeBranch}
             onChange={(e) => chooseBranch(e.target.value)}
-            className="min-h-touch sm:min-h-10 max-w-[240px] border-white/40 bg-brand-fixed text-white"
+            className="min-h-touch lg:min-h-10 max-w-60 border-white/40 bg-brand-fixed text-white"
           >
             {namedBranches.length > 0
               ? namedBranches.map((b) => (

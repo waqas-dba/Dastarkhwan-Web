@@ -310,7 +310,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                     tabIndex={selected || (i === 0 && !LOOK_PACKS.some((l) => sameConfig(applyLookPack(draft, l), draft))) ? 0 : -1}
                     disabled={!canEdit}
                     onClick={() => patch(applied)}
-                    className={`min-h-touch rounded-card border-2 p-2 text-start disabled:opacity-60 lg:min-h-[38px] ${
+                    className={`min-h-touch rounded-card border-2 p-2 text-start disabled:opacity-60 lg:min-h-control ${
                       selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
                     }`}
                   >
@@ -406,20 +406,18 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               <SlidersHorizontal className="h-5 w-5 text-brand" aria-hidden /> What customers see
             </h2>
             <div>
-              <SwitchRow
-                icon={<FileText className="h-5 w-5 text-brand" aria-hidden />}
-                label="Show About — your shop story on the menu page"
-                checked={draft.showAbout}
-                disabled={!canEdit}
-                onChange={(v) => patch({ showAbout: v })}
-              />
-              <SwitchRow
-                icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
-                label="Show Opening hours button and hours links"
-                checked={draft.showHours}
-                disabled={!canEdit}
-                onChange={(v) => patch({ showHours: v })}
-              />
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                <div className="flex-1">
+                  <Switch label="Show About — your shop story on the menu page" checked={draft.showAbout} disabled={!canEdit} onChange={(v) => patch({ showAbout: v })} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Clock className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                <div className="flex-1">
+                  <Switch label="Show Opening hours button and hours links" checked={draft.showHours} disabled={!canEdit} onChange={(v) => patch({ showHours: v })} />
+                </div>
+              </div>
               <p className="px-3 py-2 text-sm text-muted">
                 Customers always see open or closed status and the branch picker, even when hours are hidden.
               </p>
@@ -451,7 +449,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touch lg:min-h-[38px]"
+                      className="min-h-touch lg:min-h-control"
                       disabled={!canEdit || idx === 0}
                       aria-label={`Move ${SECTION_LABELS[key]} up`}
                       onClick={() => {
@@ -463,7 +461,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touch lg:min-h-[38px]"
+                      className="min-h-touch lg:min-h-control"
                       disabled={!canEdit || idx === visibleOrder.length - 1}
                       aria-label={`Move ${SECTION_LABELS[key]} down`}
                       onClick={() => {
@@ -615,7 +613,7 @@ function TemplateCard({
       tabIndex={tabIndex}
       disabled={disabled}
       onClick={onSelect}
-      className={`min-h-touch lg:min-h-[38px] rounded-card border-2 p-3 text-start disabled:opacity-60 ${
+      className={`min-h-touch lg:min-h-control rounded-card border-2 p-3 text-start disabled:opacity-60 ${
         selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
       }`}
     >
@@ -680,7 +678,7 @@ function ColorPicker({
               tabIndex={selected ? 0 : -1}
               disabled={disabled}
               onClick={() => onChange(name)}
-              className={`flex min-h-touch lg:min-h-[38px] items-center gap-2 rounded-control border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
+              className={`flex min-h-touch lg:min-h-control items-center gap-2 rounded-control border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
                 selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
               }`}
             >
@@ -699,25 +697,3 @@ function ColorPicker({
   );
 }
 
-function SwitchRow({
-  icon,
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="shrink-0">{icon}</span>
-      <div className="flex-1">
-        <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} />
-      </div>
-    </div>
-  );
-}

@@ -219,11 +219,11 @@ export function StaffLineDialog({
       <div className="mb-3 flex items-center justify-between">
         <span className="font-semibold">How many?</span>
         <span className="flex items-center gap-1">
-          <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label="One less" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
+          <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch lg:min-w-10" variant="outline" aria-label="One less" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
             <Minus className="h-4 w-4" aria-hidden />
           </Button>
           <span className="min-w-[3ch] text-center font-bold">{quantity}</span>
-          <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label="One more" disabled={quantity >= 1000} onClick={() => setQuantity((q) => Math.min(1000, q + 1))}>
+          <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch lg:min-w-10" variant="outline" aria-label="One more" disabled={quantity >= 1000} onClick={() => setQuantity((q) => Math.min(1000, q + 1))}>
             <Plus className="h-4 w-4" aria-hidden />
           </Button>
         </span>

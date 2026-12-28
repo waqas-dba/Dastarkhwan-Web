@@ -286,11 +286,11 @@ export function FeatureFormDialog({
                             >
                               <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                                 {k.name}
-                                <Badge tone="info" className="text-[10px]">
+                                <Badge tone="info">
                                   {featureKindLabel(k.type)}
                                 </Badge>
                                 {existing ? (
-                                  <Badge tone={existing.active ? "success" : "warning"} className="text-[10px]">
+                                  <Badge tone={existing.active ? "success" : "warning"}>
                                     {existing.active ? "Already created" : "Already created (switched off)"}
                                   </Badge>
                                 ) : null}

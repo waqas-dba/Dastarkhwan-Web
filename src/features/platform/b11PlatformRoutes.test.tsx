@@ -131,16 +131,16 @@ describe("platform domains (read-only oversight)", () => {
       { id: "d3", tenantId: TENANT_ID, storeId: "s2", storeSlug: "blue", host: "blue.example", status: 0, isPrimary: false, createdAtUtc: "2026-12-03T00:00:00Z" },
     ]));
     wrap(<DomainsPage />);
-    expect(await screen.findByText("shop.green.example")).toBeTruthy();
-    expect(screen.getAllByText("Green Kitchen").length).toBe(2);
-    expect(screen.getByText("Verified — not main yet")).toBeTruthy();
-    expect(screen.getByText("Main address (active)")).toBeTruthy();
-    expect(screen.getByText("Waiting for DNS proof")).toBeTruthy();
-    expect(screen.getByText("Main")).toBeTruthy();
+    expect((await screen.findAllByText("shop.green.example")).length).toBe(2); // table+card twin
+    expect(screen.getAllByText("Green Kitchen").length).toBe(4); // 2 domains x table+card twin (DS-11c)
+    expect(screen.getAllByText("Verified — not main yet").length).toBe(2);
+    expect(screen.getAllByText("Main address (active)").length).toBe(2);
+    expect(screen.getAllByText("Waiting for DNS proof").length).toBe(2);
+    expect(screen.getAllByText("Main").length).toBe(2);
     expect(screen.getAllByRole("link")[0]!.getAttribute("href")).toBe(`/platform/tenants/${TENANT_ID}?tab=business`);
     fireEvent.change(screen.getByLabelText("Search domains"), { target: { value: "blue" } });
-    expect(screen.getByText("blue.example")).toBeTruthy();
-    expect(screen.queryByText("green.example")).toBeNull();
+    expect(screen.getAllByText("blue.example").length).toBe(2);
+    expect(screen.queryAllByText("green.example")).toHaveLength(0);
     fireEvent.change(screen.getByLabelText("Search domains"), { target: { value: "zzz" } });
     expect(screen.getByText("No domains match your search.")).toBeTruthy();
   });
@@ -172,17 +172,17 @@ describe("platform subscriptions (money list)", () => {
       sub({ id: "s2", status: 1, billingCycle: 1, agreedPrice: 15000, tenantName: "Blue Bakery", trialEndsAtUtc: "2026-12-25T00:00:00Z" }),
     ]));
     wrap(<SubscriptionsPage />);
-    expect(await screen.findByText("Green Grocers")).toBeTruthy();
-    expect(screen.getAllByText("Active").length).toBeGreaterThan(1); // filter option + status badge
-    expect(screen.getByText(/1,500/)).toBeTruthy();
-    expect(screen.getByText("per month (30 days)")).toBeTruthy();
-    expect(screen.getByText("Changing to Growth at renewal")).toBeTruthy();
-    expect(screen.getAllByText("Free trial").length).toBeGreaterThan(1);
-    expect(screen.getByText(/Trial ends/)).toBeTruthy();
-    expect(screen.getByText("per year (365 days)")).toBeTruthy();
+    expect((await screen.findAllByText("Green Grocers")).length).toBe(2); // table+card twin
+    expect(screen.getAllByText("Active").length).toBe(3); // filter option + table/card badges
+    expect(screen.getAllByText(/1,500/).length).toBe(2);
+    expect(screen.getAllByText("per month (30 days)").length).toBe(1); // table node; card line combines plan/cycle/price
+    expect(screen.getAllByText("Changing to Growth at renewal").length).toBe(1); // table node; card appends it to the period line
+    expect(screen.getAllByText("Free trial").length).toBe(3); // filter option + table/card badges
+    expect(screen.getAllByText(/Trial ends/).length).toBe(2);
+    expect(screen.getAllByText("per year (365 days)").length).toBe(1);
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Trialing" } });
-    expect(screen.queryByText("Green Grocers")).toBeNull();
-    expect(screen.getByText("Blue Bakery")).toBeTruthy();
+    expect(screen.queryAllByText("Green Grocers")).toHaveLength(0);
+    expect(screen.getAllByText("Blue Bakery").length).toBe(2);
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Suspended" } });
     expect(screen.getByText("No subscriptions with this status")).toBeTruthy();
   });
@@ -191,7 +191,7 @@ describe("platform subscriptions (money list)", () => {
     granted = new Set([]);
     api.listTenantSubscriptions.mockResolvedValue(page([sub({})]));
     wrap(<SubscriptionsPage />);
-    expect(await screen.findByText("Green Grocers")).toBeTruthy();
+    expect((await screen.findAllByText("Green Grocers")).length).toBe(2); // table+card twin
     expect(screen.queryByRole("link", { name: "Green Grocers" })).toBeNull();
   });
 });
@@ -277,7 +277,7 @@ describe("platform payments review (verify / reject money)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     // Queue row stays behind the dialog (cards + table both render).
-    expect(screen.getAllByText("Green Grocers").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Green Grocers").length).toBe(2); // table+card twin
   });
 
   it("empty queue is honest", async () => {

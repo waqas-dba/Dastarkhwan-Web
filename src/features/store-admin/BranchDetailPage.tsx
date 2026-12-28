@@ -535,6 +535,8 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
   const status = enumName(b.status, BRANCH_STATUS);
   const initial = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
   const [form, setForm] = useState(initial);
+  // Live-now saved words only after a save this visit (see SaveStatus).
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [baseline, setBaseline] = useState(JSON.stringify(initial));
   const dirty = JSON.stringify(form) !== baseline;
   useReportDirty(dirty, onDirtyChange);
@@ -557,7 +559,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
   return (
     // Bottom padding while the sticky save bar can show, so the last
     // rows scroll clear of it instead of ending underneath it.
-    <section className={`rounded-card border border-line bg-surface p-4 ${canManage ? stickyActionBarContentClass : ""}`}>
+    <SectionCard variant="stat" className={canManage ? stickyActionBarContentClass : "mb-0"}>
       <Field label="Branch name" htmlFor="bname">
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
@@ -600,7 +602,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
         <div className="space-y-4">
           <StickyActionBar
             label="Save branch details"
-            status={<SaveStatus state={dirty ? "unsaved" : "saved"} what="Branch details" />}
+            status={<SaveStatus state={dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Branch details" model="live-now" />}
           >
             <Button
               onClick={() => {
@@ -632,6 +634,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
                     // baseline is the saved form, then the not-dirty effect
                     // syncs the normalized copy in without a dirty trap.
                     setBaseline(JSON.stringify(form));
+                    setSavedThisVisit(true);
                   },
                   "Branch saved.",
                 );
@@ -768,7 +771,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
           void run(() => storeApi.branchLifecycle(b.id, "close"), "Branch closed.");
         }}
       />
-    </section>
+    </SectionCard>
   );
 }
 
@@ -848,7 +851,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
     return addressLengthError(form);
   };
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       <div id="building-boundary" className="scroll-mt-28 sm:scroll-mt-4">
         <GeoConcepts
@@ -989,7 +992,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
           {locNote}
         </p>
       ) : null}
-      <div className="rounded-card border border-line bg-surface p-3">
+      <SectionCard variant="stat" className="mb-0">
         <p className="text-sm text-muted">
           {canManage
             ? "Open the map, search or tap where your branch is, then save the address and map place."
@@ -999,7 +1002,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
           <MapIcon className="h-4 w-4" aria-hidden />
           {canManage ? "Select on Map" : "View on map"}
         </Button>
-      </div>
+      </SectionCard>
       {mapOpen ? (
         <Suspense fallback={null}>
           <MapEditorDialog
@@ -1079,7 +1082,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
           }, "Map place removed.");
         }}
       />
-    </section>
+    </SectionCard>
   );
 }
 
@@ -1117,12 +1120,12 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   // so editing from blank would wipe the branch's real hours.
   if (hours.isError)
     return (
-      <section className="rounded-card border border-line bg-surface p-4">
+      <SectionCard variant="stat" className="mb-0">
         <ErrorState
           message={`Your opening hours could not be loaded, so they are not shown for editing. ${problemMessage(hours.error)}`}
           onRetry={() => void hours.refetch()}
         />
-      </section>
+      </SectionCard>
     );
   const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) =>
     setDays((ds) => ds.map((d, i) => (i === dayIdx ? { ...d, intervals: d.intervals.map((iv, j) => (j === ivIdx ? { ...iv, [key]: value } : iv)) } : d)));
@@ -1162,7 +1165,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
     </li>
   );
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       <p className="mb-4 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. Leave a day blank to close. Overnight hours can end the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
       {hours.data?.status ? (
@@ -1275,7 +1278,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
                 aria-label="Branch to copy hours to"
                 value={copyTarget}
                 onChange={(e) => setCopyTarget(e.target.value)}
-                className="max-w-[240px]"
+                className="max-w-60"
               >
                 <option value="">Choose a branch…</option>
                 {(allBranches.data ?? [])
@@ -1468,7 +1471,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
             }, "Special day removed. Normal hours apply on that day.");
         }}
       />
-    </section>
+    </SectionCard>
   );
 }
 
@@ -1527,7 +1530,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
   };
   const deliveryNotInPlan = plan.known && !plan.has("ordering.delivery");
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       <p className="mb-3 text-sm text-muted">
         Choose how customers can order. See available options under{" "}
         <Link className="font-semibold text-brand" to="/app/subscription">
@@ -1595,7 +1598,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
           <SaveStatus state={chDirty ? "unsaved" : "saved"} what="Ways to order" />
         </div>
       ) : null}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -1641,7 +1644,7 @@ export function PaymentTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       <p className="mb-3 text-sm text-muted">
         Delivery on/off and fee are in{" "}
         {canManage ? (
@@ -1686,7 +1689,7 @@ export function PaymentTab({
         </Button>
       ) : null}
 
-    </section>
+    </SectionCard>
   );
 }
 
@@ -1826,7 +1829,7 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
     else void run(() => issue(kind), issueDone(kind, state));
   };
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" className="mb-0">
       <h3 className="mb-1 text-base font-semibold">Shop QR code <span className="ms-1 text-xs font-normal text-muted">(whole shop)</span></h3>
       <p className="mb-3 text-sm text-muted">Changes your whole shop — opens the main online menu for any branch.</p>
       {stateLine(storeState)}
@@ -1906,6 +1909,6 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
             }, "New QR picture downloaded. Old prints have stopped working.");
         }}
       />
-    </section>
+    </SectionCard>
   );
 }

@@ -64,7 +64,7 @@ export function OrderStatusBadge({ status }: { status: unknown }) {
   const Icon = m.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-badge px-1.5 py-px text-xs font-semibold ${m.className}`}
+      className={`inline-flex min-h-6 items-center gap-1.5 rounded-badge px-2 py-[3px] text-xs font-semibold ${m.className}`}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {m.label}
@@ -77,7 +77,7 @@ export function PaymentStatusBadge({ status }: { status: unknown }) {
   const m = PAYMENT_LABELS[name] ?? { label: name, icon: Clock, tone: "neutral" as const };
   const Icon = m.icon;
   return (
-    <Badge tone={m.tone}>
+    <Badge tone={m.tone} size="status">
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {m.label}
     </Badge>
@@ -89,7 +89,7 @@ export function FulfillmentBadge({ status }: { status: unknown }) {
   const m = FULFILLMENT_LABELS[name] ?? { label: name, icon: Clock };
   const Icon = m.icon;
   return (
-    <Badge tone="neutral">
+    <Badge tone="neutral" size="status">
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {m.label}
     </Badge>

@@ -796,7 +796,7 @@ function StorefrontInner({
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]">
                       <div className="mb-4 mt-8 flex items-center gap-2.5">
                         <span aria-hidden className="h-4 w-1 rounded-control bg-accent" />
-                        <h3 className="sf-section-title font-serif text-[10px] font-bold uppercase leading-tight tracking-[0.18em] text-brand-deep">
+                        <h3 className="sf-section-title font-serif text-caption font-bold uppercase leading-tight tracking-[0.18em] text-brand-deep">
                           {section.name ?? "Menu"}
                         </h3>
                         <span aria-hidden className="h-px flex-1 bg-line" />
@@ -843,7 +843,7 @@ function StorefrontInner({
                                       </button>
                                     </h4>
                                     <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-brand-deep">
-                                      {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
+                                      {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                       <ItemPriceLabel item={item} />
                                     </span>
                                   </div>
@@ -896,18 +896,18 @@ function StorefrontInner({
                                 </h4>
                                 <ChoiceChips item={item} />
                                 {item.description ? (
-                                  <p className="mb-2 mt-1 line-clamp-2 break-words text-[11px] leading-relaxed text-muted sm:text-xs">
+                                  <p className="mb-2 mt-1 line-clamp-2 break-words text-caption font-normal leading-relaxed text-muted sm:text-xs">
                                     {item.description}
                                   </p>
                                 ) : null}
                                 <DealInfo item={item} />
                                 <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
-                                  {item.variants.length > 0 ? <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Starting</span> : null}
+                                  {item.variants.length > 0 ? <span className="mb-1 block text-caption font-bold uppercase tracking-wide text-muted">Starting</span> : null}
                                   <ItemPriceLabel item={item} />
                                 </p>
                               </div>
                               <div className="relative shrink-0">
-                                <div className="relative flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-card bg-warm sm:h-[160px] sm:w-[160px]">
+                                <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-card bg-warm sm:h-40 sm:w-40">
                                   {item.imageUrl ? (
                                     <img
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -988,14 +988,14 @@ function StorefrontInner({
                                           {item.name}
                                         </h4>
                                         {item.description ? (
-                                          <p className="line-clamp-2 w-full break-words text-left text-[13px] font-normal leading-snug text-ink">
+                                          <p className="line-clamp-2 w-full break-words text-left text-label font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
                                         <DealInfo item={item} />
                                         <ChoiceChips item={item} />
                                         <p className="mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-right text-[19px] font-bold tabular-nums text-brand-deep">
-                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
+                                          {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>
                                     </button>
@@ -1133,7 +1133,7 @@ function StorefrontInner({
 
 
 /** Plain chips so sizes/add-ons are visible on the menu itself, not only
- *  after tapping: "2 sizes" / "Add-ons". */
+ *  after tapping: "2 sizes" / "Extra choices". */
 const ChoiceChips = memo(function ChoiceChips({ item }: { item: PublicMenuItem }) {
   if (item.variants.length === 0 && item.modifierGroups.length === 0) return null;
   return (
@@ -1142,7 +1142,7 @@ const ChoiceChips = memo(function ChoiceChips({ item }: { item: PublicMenuItem }
         <span className="rounded-badge bg-brand-soft px-2 py-0.5">{item.variants.length} {item.variants.length === 1 ? "size" : "sizes"}</span>
       ) : null}
       {item.modifierGroups.length > 0 ? (
-        <span className="rounded-badge bg-brand-soft px-2 py-0.5">Add-ons</span>
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">Extra choices</span>
       ) : null}
     </p>
   );

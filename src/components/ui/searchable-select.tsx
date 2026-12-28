@@ -195,7 +195,7 @@ export function SearchableSelect({
           onKeyDown={onKeyDown}
           className={cn(
             "min-h-touch w-full rounded-control border border-strong bg-surface ps-9 pe-9 text-base text-ink placeholder:text-muted",
-            "disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-control lg:text-sm",
+            "disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-control lg:text-body",
             selected && !open && "font-semibold",
           )}
         />
@@ -221,7 +221,7 @@ export function SearchableSelect({
           className="mt-1 max-h-52 overflow-y-auto overscroll-contain rounded-menu border border-line bg-surface p-1 shadow-pop"
         >
           {filtered.length === 0 ? (
-            <p className="px-2.5 py-2 text-sm font-medium text-muted">{emptyText}</p>
+            <p className="px-2.5 py-2 text-body font-medium text-muted">{emptyText}</p>
           ) : (
             filtered.map((option, i) => {
               const isSelected = option.value === value;
@@ -253,11 +253,11 @@ export function SearchableSelect({
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm leading-tight text-ink">
+                    <span className="block truncate text-body leading-tight text-ink">
                       {option.label}
                     </span>
                     {option.sub ? (
-                      <span className="block truncate text-[13px] font-medium text-muted">
+                      <span className="block truncate text-label font-medium text-muted">
                         {option.sub}
                       </span>
                     ) : null}

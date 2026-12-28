@@ -6,7 +6,7 @@ import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, TableShell, thCls, tdCls, Pager, FilterBar, FilterField } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, TableShell, thCls, tdCls, Pager, FilterBar, FilterField, ListCard, Alert } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
@@ -223,7 +223,7 @@ export default function ProductsPage() {
             ) : null}
             {canExport ? (
               <>
-                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-[190px]">
+                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-48">
                   <option value="">Main menu</option>
                   {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
@@ -257,7 +257,7 @@ export default function ProductsPage() {
       ) : null}
       <div className="mb-2"><SeeAsCustomerLink /></div>
       <FilterBar label="Find foods">
-        <FilterField label="Find a food" htmlFor="productsSearch" className="relative min-w-[200px] flex-1">
+        <FilterField label="Find a food" htmlFor="productsSearch" className="relative min-w-0 flex-1 basis-52">
         <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
         <Input
           id="productsSearch"
@@ -299,7 +299,7 @@ export default function ProductsPage() {
           id="productsSort"
           value={sort}
           onChange={(e) => setParam("sort", e.target.value === "name" ? "" : e.target.value)}
-          className="min-h-touch max-w-[200px]"
+          className="min-h-touch max-w-52"
         >
           <option value="name">Name A–Z</option>
           <option value="priceAsc">Price: low to high</option>
@@ -338,9 +338,9 @@ export default function ProductsPage() {
         </div>
       ) : null}
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <Alert tone="info" className="mb-2">
           You can look here. Changing needs menu permission.
-        </p>
+        </Alert>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? (
@@ -402,7 +402,7 @@ export default function ProductsPage() {
         />
       ) : null}
       {view === "grid" ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {(products.data?.items ?? []).map((p) => (
             <li key={p.id} className={`overflow-hidden rounded-card border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
               {p.imageUrl ? (
@@ -442,7 +442,7 @@ export default function ProductsPage() {
             never sideways scrolling. */}
         <ul className="space-y-2 lg:hidden">
           {(products.data?.items ?? []).map((p) => (
-            <li key={p.id} className={`rounded-card border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
+            <ListCard key={p.id} as="li" divide={false} className={`p-3 ${p.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
                   {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
@@ -456,7 +456,7 @@ export default function ProductsPage() {
               <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "mt-1 min-h-touch" })}>
                 {canManage ? "Change" : "View"}
               </Link>
-            </li>
+            </ListCard>
           ))}
         </ul>
         <div className="hidden lg:block">

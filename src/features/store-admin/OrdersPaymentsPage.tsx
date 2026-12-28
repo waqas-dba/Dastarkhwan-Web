@@ -185,13 +185,13 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
       <SectionCard title="Tax and charges">
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Tax percent" htmlFor="tax" example="5" helper="Added to new orders only.">
-            <Input id="tax" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.tax} onChange={set("tax")} disabled={!canManage} />
+            <Input id="tax" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.tax} onChange={set("tax")} disabled={!canManage} />
           </Field>
           <Field label="Service charge percent" htmlFor="serviceCharge" example="5" helper="Added to new orders only.">
-            <Input id="serviceCharge" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.service} onChange={set("service")} disabled={!canManage} />
+            <Input id="serviceCharge" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.service} onChange={set("service")} disabled={!canManage} />
           </Field>
           <Field label="Large discount needs approval above %" htmlFor="threshold" optional example="20" helper="Leave empty for no limit. Larger discounts need approval.">
-            <Input id="threshold" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
+            <Input id="threshold" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
           </Field>
         </div>
         <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">

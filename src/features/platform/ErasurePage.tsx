@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
-import { ConfirmDialog, Field, PageHeader } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, SectionCard } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -187,7 +187,7 @@ export default function ErasurePage() {
           ) : null}
         </form>
       </section>
-      <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Erasure log">
+      <SectionCard ariaLabel="Erasure log" variant="stat" className="mt-4 mb-0">
         <h2 className="mb-2 text-base font-semibold">Recent erasures</h2>
         {erasureLog.isLoading ? <Skeleton className="h-10 w-full" />
         : erasureLog.isError ? <p className="text-sm text-danger" role="alert">The erasure log could not be loaded.</p>
@@ -202,7 +202,7 @@ export default function ErasurePage() {
             ))}
           </ul>
         )}
-      </section>
+      </SectionCard>
       <ConfirmDialog
         open={confirmOpen}
         title={echoed ? `Remove customer details for "${echoed.name}"?` : "Remove customer details?"}

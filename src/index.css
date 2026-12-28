@@ -61,7 +61,17 @@
   --color-danger: 180 35 24;        /* #B42318, 6.47:1 on surface */
   --color-on-danger: 255 255 255;
   --color-info: 23 92 211;          /* #175CD3, 5.89:1 on surface */
+  /* Soft semantic tints (DS-02): the tone at 10% over surface, as
+     explicit tokens so banners/badges share one tint strength
+     instead of inventing alpha values. Tone text on its own tint:
+     success 5.08, warning 5.08, danger 5.48, info 5.09 (all AA);
+     ink on any tint >= 13.27. */
+  --color-success-soft: 232 239 230; /* #E8EFE6 */
+  --color-warning-soft: 243 237 223; /* #F3EDDF */
+  --color-danger-soft: 248 231 226;  /* #F8E7E2 */
+  --color-info-soft: 232 237 244;    /* #E8EDF4 */
   --focus-ring: #145a46;            /* focus = primary, 8.00:1 on surface */
+  --focus-on-dark: #ffffff;         /* DS-01 ring on always-dark bars/screens */
   /* Order-status chip pairs, measured fg-on-bg (WCAG relative luminance). */
   --color-status-new: 122 74 0;
   --color-status-new-bg: 255 243 214; /* fg on bg 6.78:1 */
@@ -144,6 +154,13 @@
   --color-danger: 249 112 102;      /* #F97066, 5.89:1 on surface */
   --color-on-danger: 16 22 19;      /* 6.58:1 on dark danger */
   --color-info: 132 173 255;        /* #84ADFF, 7.35:1 on surface */
+  /* Soft tints, dark (DS-02): tone at 10% over #1A211D. Tone text
+     on its own tint: success 6.20, warning 7.01, danger 5.13,
+     info 6.13 (all AA); ink on any tint >= 12.13. */
+  --color-success-soft: 31 49 40;    /* #1F3128 */
+  --color-warning-soft: 47 48 34;    /* #2F3022 */
+  --color-danger-soft: 48 41 36;     /* #302924 */
+  --color-info-soft: 37 47 52;       /* #252F34 */
   --focus-ring: #84adff;
   --color-status-new: 255 217 138;
   --color-status-new-bg: 61 46 13; /* fg on bg 9.75:1 */
@@ -170,6 +187,22 @@ button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 img { max-width: 100%; }
 :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+/* DS-01: the light-mode brand ring is 1.36:1 on brand-fixed
+   (#0F4435 tenant sidebar/mobile bar/kitchen) and 2.25:1 on the
+   platform rail (#101613) — invisible. On those always-dark
+   surfaces (the platform mobile drawer reuses .platform-sidebar)
+   focus is a white ring + dark halo, the storefront Q-12g pattern:
+   white vs brand-fixed 11.06, vs platform rail 18.32, vs dark-mode
+   active brand #229977 3.56; where the focused item itself is
+   light (platform active #E7F0EB) the halo carries it — halo vs
+   active 4.58, white vs halo 5.33. Same in dark mode, where these
+   surfaces do not change. Storefront keeps its own rule. */
+:is(.workspace-sidebar, .workspace-mobile-bar, .platform-sidebar, .kitchen-root) :focus-visible,
+:is(.workspace-sidebar, .workspace-mobile-bar, .platform-sidebar, .kitchen-root) :is(button, a, input, select, textarea, summary, [tabindex], [role="tab"]):focus-visible {
+  outline: 3px solid var(--focus-on-dark);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgb(0 0 0 / .55);
+}
 ::selection { background: rgb(var(--color-accent) / .58); color: rgb(var(--color-ink)); }
 
 /* Shared interaction language: visible status, strong controls, quiet panels. */
@@ -340,6 +373,8 @@ img { max-width: 100%; }
   --color-accent: 217 154 43; --color-accent-foreground: 23 33 28;
   --color-success: 23 114 69; --color-warning: 138 90 0; --color-danger: 180 35 24;
   --color-on-danger: 255 255 255; --color-info: 23 92 211; --focus-ring: #145a46;
+  --color-success-soft: 232 239 230; --color-warning-soft: 243 237 223;
+  --color-danger-soft: 248 231 226; --color-info-soft: 232 237 244;
 }
 /* Storefront stays light even when the app is in Dark. */
 .dark .storefront-shell { background: #f7f6f2; color: #17211c; }
@@ -367,6 +402,8 @@ img { max-width: 100%; }
   --color-accent: var(--sf-accent-rgb); --color-accent-foreground: var(--sf-accent-fg-rgb);
   --color-success: 23 114 69; --color-warning: 138 90 0; --color-danger: 180 35 24;
   --color-on-danger: 255 255 255; --color-info: 23 92 211;
+  --color-success-soft: 232 239 230; --color-warning-soft: 243 237 223;
+  --color-danger-soft: 248 231 226; --color-info-soft: 232 237 244;
   --focus-ring: var(--sf-primary);
 }
 .sf-root {
@@ -398,7 +435,6 @@ img { max-width: 100%; }
 .sf-root .text-brand-deep { color: var(--sf-deep); }
 .sf-root .border-brand { border-color: var(--sf-primary); }
 .sf-root .bg-accent { background: var(--sf-accent); color: var(--sf-accent-fg); }
-.sf-root .text-accent { color: var(--sf-accent); }
 .sf-root input[type=radio], .sf-root input[type=checkbox] { accent-color: var(--sf-primary); }
 /* Focus uses primary, never accent: saffron accent on white is 2.44:1. */
 .sf-root :focus-visible { outline-color: var(--sf-primary); }
@@ -543,6 +579,6 @@ img { max-width: 100%; }
   .workspace-sidebar, .workspace-topbar, .workspace-mobile-bar,
   .workspace-shell header { display: none !important; }
   .workspace-main { padding: 0 !important; max-width: none !important; }
-  :root { --color-bg: 255 255 255 !important; --color-surface: 255 255 255 !important; --color-ink: 23 33 28 !important; --color-muted: 95 111 102 !important; --color-line: 228 231 236 !important; --color-status-new: 122 74 0 !important; --color-status-new-bg: 255 243 214 !important; --color-status-accepted: 23 74 124 !important; --color-status-accepted-bg: 227 238 249 !important; --color-status-preparing: 138 59 0 !important; --color-status-preparing-bg: 255 232 214 !important; --color-status-ready: 15 81 50 !important; --color-status-ready-bg: 223 242 228 !important; --color-status-completed: 74 66 62 !important; --color-status-completed-bg: 237 232 226 !important; --color-status-refused: 143 29 18 !important; --color-status-refused-bg: 251 227 222 !important; --color-status-cancelled: 69 75 82 !important; --color-status-cancelled-bg: 232 235 238 !important; }
+  :root { --color-bg: 255 255 255 !important; --color-surface: 255 255 255 !important; --color-ink: 23 33 28 !important; --color-muted: 95 111 102 !important; --color-line: 228 231 236 !important; --color-status-new: 122 74 0 !important; --color-status-new-bg: 255 243 214 !important; --color-status-accepted: 23 74 124 !important; --color-status-accepted-bg: 227 238 249 !important; --color-status-preparing: 138 59 0 !important; --color-status-preparing-bg: 255 232 214 !important; --color-status-ready: 15 81 50 !important; --color-status-ready-bg: 223 242 228 !important; --color-status-completed: 74 66 62 !important; --color-status-completed-bg: 237 232 226 !important; --color-status-refused: 143 29 18 !important; --color-status-refused-bg: 251 227 222 !important; --color-status-cancelled: 69 75 82 !important; --color-status-cancelled-bg: 232 235 238 !important; --color-success-soft: 232 239 230 !important; --color-warning-soft: 243 237 223 !important; --color-danger-soft: 248 231 226 !important; --color-info-soft: 232 237 244 !important; }
   body { background: #fff; }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
-import { Badge, Switch } from "@/components/ui/misc";
+import { Badge, Chip, Switch } from "@/components/ui/misc";
 import { problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { catalogApi, type ProductDto, type PublishOutcome } from "./api";
@@ -100,7 +100,7 @@ export function DealComponentsEditor({
   );
   const searchId = `${idPrefix}-deal-search`;
   const stepperBtn =
-    "flex min-h-touch min-w-touch items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40 lg:min-h-control sm:min-w-10";
+    "flex min-h-touch min-w-touch items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40 lg:min-h-control lg:min-w-10";
   return (
     <div className="mb-3 rounded-card border border-line p-3">
       <p className="mb-1 text-sm font-semibold text-ink">Foods in this deal</p>
@@ -328,10 +328,6 @@ export function DiscountFields({
 }) {
   const preview = discountedPreview(usualPrice, draft);
   const valueId = `${idPrefix}-discount-value`;
-  const chip = (active: boolean) =>
-    `min-h-touch flex-1 rounded-card border px-4 text-sm font-bold transition active:scale-95 disabled:opacity-50 lg:min-h-control ${
-      active ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
-    }`;
   return (
     <div className={draft.enabled ? "mb-3 rounded-card border border-line p-3" : "mb-1"}>
       <Switch
@@ -351,24 +347,22 @@ export function DiscountFields({
       {draft.enabled ? (
         <div className="mt-2">
           <div className="flex gap-2" role="group" aria-label="Discount kind">
-            <button
-              type="button"
-              aria-pressed={draft.type === "Percentage"}
+            <Chip
+              selected={draft.type === "Percentage"}
               disabled={disabled}
-              className={chip(draft.type === "Percentage")}
+              className="flex-1"
               onClick={() => onChange({ ...draft, type: "Percentage" })}
             >
               % off
-            </button>
-            <button
-              type="button"
-              aria-pressed={draft.type === "FixedAmount"}
+            </Chip>
+            <Chip
+              selected={draft.type === "FixedAmount"}
               disabled={disabled}
-              className={chip(draft.type === "FixedAmount")}
+              className="flex-1"
               onClick={() => onChange({ ...draft, type: "FixedAmount" })}
             >
               {currencyLabel(currency)} off
-            </button>
+            </Chip>
           </div>
           <label htmlFor={valueId} className="mb-1 mt-3 block text-sm font-semibold text-ink">
             {draft.type === "FixedAmount"
@@ -377,7 +371,7 @@ export function DiscountFields({
           </label>
           <Input
             id={valueId}
-            type="number"
+            type="text"
             inputMode="decimal"
             min={0}
             step="0.01"
@@ -385,7 +379,7 @@ export function DiscountFields({
             value={draft.valueText}
             disabled={disabled}
             placeholder={draft.type === "FixedAmount" ? "e.g. 100" : "e.g. 20"}
-            className="max-w-[200px]"
+            className="max-w-52"
             aria-invalid={!!error || undefined}
             aria-describedby={error ? `${valueId}-error` : undefined}
             onChange={(e) => onChange({ ...draft, valueText: e.target.value })}
@@ -402,7 +396,7 @@ export function DiscountFields({
             </p>
           ) : usualPrice == null ? (
             <p className="mt-2 text-sm text-muted">
-              The discount comes off the price customers pay, including size prices. Add-on prices stay
+              The discount comes off the price customers pay, including size prices. Prices for extra choices stay
               the same.
             </p>
           ) : null}

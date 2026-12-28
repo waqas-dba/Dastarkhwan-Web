@@ -1356,9 +1356,9 @@ export default function SubscriptionPage() {
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
         ) : invoices.isError ? (
-          <ErrorState message={problemMessage(invoices.error)} onRetry={() => void invoices.refetch()} />
+          <ErrorState inCard message={problemMessage(invoices.error)} onRetry={() => void invoices.refetch()} />
         ) : invoiceItems.length === 0 ? (
-          <EmptyState kind="waiting" title="No bills yet" body="When a bill is made for your shop, it will show here with what to pay and by when." />
+          <EmptyState inCard kind="waiting" title="No bills yet" body="When a bill is made for your shop, it will show here with what to pay and by when." />
         ) : (
           <>
             <ul className="divide-y divide-line">
@@ -1410,7 +1410,7 @@ export default function SubscriptionPage() {
         {payments.isLoading ? (
           <SectionSkeleton label="payments" />
         ) : payments.isError ? (
-          <ErrorState message={problemMessage(payments.error)} onRetry={() => void payments.refetch()} />
+          <ErrorState inCard message={problemMessage(payments.error)} onRetry={() => void payments.refetch()} />
         ) : paymentItems.length === 0 ? (
           <p className="text-sm text-muted">None yet.</p>
         ) : (

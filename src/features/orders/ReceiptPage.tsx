@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, problemMessage } from "@/components/shared";
+import { ErrorState, problemMessage, SectionCard } from "@/components/shared";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -130,7 +130,7 @@ export default function ReceiptPage() {
           <ErrorState message={printErr} />
         </div>
       ) : null}
-      <div className="mx-auto max-w-md rounded-card border border-line bg-surface p-4">
+      <SectionCard variant="stat" className="mx-auto max-w-md mb-0">
         <h1 className="text-center text-xl font-bold">{r.storeName ?? store.data?.name ?? r.branchName ?? "Receipt"}</h1>
         {(r.storeName ?? store.data?.name) && r.branchName && r.branchName !== (r.storeName ?? store.data?.name) ? <p className="text-center text-sm text-muted">{r.branchName}</p> : null}
         <p className="text-center text-sm">
@@ -223,7 +223,7 @@ export default function ReceiptPage() {
           </div>
         ) : null}
         <p className="mt-4 text-center text-sm text-muted">Thank you!</p>
-      </div>
+      </SectionCard>
     </div>
   );
 }

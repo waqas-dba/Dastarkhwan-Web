@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Bike, CheckCircle2, ClipboardList, Mail, MessageCircle, Phone, QrCode, Store, UtensilsCrossed, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/misc";
+import { Badge, Skeleton } from "@/components/ui/misc";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
 import { entitlementView, isStartHerePlan, sortPlansStartHereFirst, START_HERE_LINE } from "@/features/subscription/entitlements";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
@@ -144,7 +144,7 @@ function PlanCard({ plan }: { plan: PlanDto }) {
       <h2 className="text-xl font-semibold">
         {plan.name}
         {plan.recommended ? (
-          <span className="ms-2 rounded-badge bg-accent px-2.5 py-0.5 align-middle text-[13px] font-bold text-accent-foreground">Recommended</span>
+          <Badge tone="accent" className="ms-2 align-middle">Recommended</Badge>
         ) : null}
       </h2>
       {plan.description ? <p className="mb-3 text-muted">{plan.description}</p> : null}

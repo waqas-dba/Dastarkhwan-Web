@@ -238,7 +238,7 @@ export function ImageUpload({
               value={linkDraft ?? value ?? ""}
               disabled={disabled}
               onChange={(e) => setLinkDraft(e.target.value)}
-              className="min-w-[220px] flex-1"
+              className="min-w-0 flex-1 basis-56"
             />
             <Button
               type="button"

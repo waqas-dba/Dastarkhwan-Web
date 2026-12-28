@@ -19,8 +19,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/misc";
 import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
+import { SHOP_CARD_CLASS } from "./shopCard";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
 import { cn, enumName } from "@/lib/utils";
@@ -53,7 +55,6 @@ const NOT_FOUND_DEFAULT =
 
 /* Same card language as checkout / table (token utilities .sf-root remaps
    to the shop's colours) — one customer journey, not three admin pages. */
-const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 
 function orderStatusText(name: string, fulfillmentName?: string): string {
   switch (name) {
@@ -181,7 +182,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
   if (receipt.deliveryCharge)
     rows.push({ label: "Delivery fee", value: receipt.deliveryCharge });
   return (
-    <section id="os-receipt" className={`${CARD} scroll-mt-4 overflow-hidden p-0`} aria-label="Receipt">
+    <section id="os-receipt" className={`${SHOP_CARD_CLASS} scroll-mt-4 overflow-hidden p-0`} aria-label="Receipt">
       <div className="border-b-2 border-dashed border-line bg-warm px-5 py-4 text-center">
         <h2 id="os-receipt-heading" tabIndex={-1} className="text-xl font-extrabold tracking-tight text-ink outline-none">{receipt.storeName ?? "Your bill"}</h2>
         {receipt.branchName ? <p className="text-sm font-medium text-muted">{receipt.branchName}</p> : null}
@@ -705,7 +706,7 @@ export default function OrderStatusPage() {
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-[15px] font-medium text-white/85">
             <span>Your order number</span>
-            <bdi className="rounded-badge bg-white/15 px-3 py-1 text-base font-extrabold tracking-wide text-white">
+            <bdi className="inline-flex min-h-6 items-center rounded-badge bg-white/15 px-2 py-[3px] text-sm font-extrabold tracking-wide text-white">
               {orderNumber}
             </bdi>
             {profile ? <span>from {profile.name}</span> : null}
@@ -720,7 +721,7 @@ export default function OrderStatusPage() {
             is no phone-only lookup any more (that pair was guessable);
             the customer is pointed at their link, or at the shop. */}
         {!accessToken ? (
-          <section className={CARD} aria-labelledby="os-recovery-heading">
+          <section className={SHOP_CARD_CLASS} aria-labelledby="os-recovery-heading">
             <h2 id="os-recovery-heading" className="text-lg font-extrabold tracking-tight text-ink">
               Open your order link
             </h2>
@@ -757,7 +758,7 @@ export default function OrderStatusPage() {
             </div>
           </section>
         ) : (
-        <section className={CARD} aria-labelledby="os-lookup-heading">
+        <section className={SHOP_CARD_CLASS} aria-labelledby="os-lookup-heading">
           <h2 id="os-lookup-heading" className="text-lg font-extrabold tracking-tight text-ink">
             {status ? "Your order" : "Find your order"}
           </h2>
@@ -805,9 +806,44 @@ export default function OrderStatusPage() {
         {status ? (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(19rem,0.85fr)]">
             {/* Status journey: real backend stages, icon + plain words. */}
-            <section className={CARD} aria-label="Check my order">
+            <section className={SHOP_CARD_CLASS} aria-label="Check my order">
               <p id="os-status-heading" tabIndex={-1} className="text-2xl font-extrabold leading-tight tracking-tight text-brand-deep outline-none" role="status">
                 {orderStatusText(statusName, fulfillmentName)}
+              </p>
+              {/* DS-06: order, fulfilment and money are three separate
+                  badges everywhere an order shows (doc 08 §3.3-3.4).
+                  Words are this page's shipped customer words, not
+                  staff words ("New — needs your answer" is the
+                  shop's move, never the customer's). */}
+              <p className="mt-3 flex flex-wrap items-center gap-1.5">
+                <Badge tone="brand" size="status">
+                  {stage >= 0
+                    ? (JOURNEY[stage]?.label ?? "Ask the shop")
+                    : statusName === "Cancelled"
+                      ? "Cancelled"
+                      : statusName === "Rejected"
+                        ? "Refused"
+                        : "Ask the shop"}
+                </Badge>
+                <Badge tone="neutral" size="status">
+                  <Route className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  {fulfillmentText(fulfillmentName)}
+                </Badge>
+                <Badge
+                  tone={
+                    paymentName === "Paid"
+                      ? "success"
+                      : paymentName === "Failed"
+                        ? "danger"
+                        : paymentName === "Refunded"
+                          ? "neutral"
+                          : "warning"
+                  }
+                  size="status"
+                >
+                  <Banknote className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  {paymentStatusText(paymentName)}
+                </Badge>
               </p>
               <div className="mt-3 rounded-card bg-brand-soft px-4 py-3">
                 <p className="text-sm font-extrabold uppercase tracking-wide text-brand-deep">
@@ -846,7 +882,7 @@ export default function OrderStatusPage() {
                           aria-hidden
                           className={cn(
                             "relative z-10 grid h-12 w-12 shrink-0 place-items-center rounded-full border-2",
-                            state === "done" && "border-brand bg-brand text-white",
+                            state === "done" && "border-brand bg-brand text-on-brand",
                             state === "now" &&
                               "border-brand bg-brand-soft text-brand-deep ring-4 ring-brand-soft",
                             state === "todo" && "border-line bg-surface text-muted",
@@ -870,7 +906,7 @@ export default function OrderStatusPage() {
                           >
                             {step.label}
                             {state === "now" ? (
-                              <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 align-middle text-xs font-extrabold text-white">
+                              <span className="ms-2 inline-flex min-h-5 items-center rounded-badge bg-brand px-1.5 py-0.5 align-middle text-xs font-semibold text-on-brand">
                                 Now
                               </span>
                             ) : null}
@@ -900,7 +936,7 @@ export default function OrderStatusPage() {
             </section>
 
             {/* Order snapshot + actions */}
-            <section className={CARD} aria-label="Order details">
+            <section className={SHOP_CARD_CLASS} aria-label="Order details">
               <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
                 <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
                   <ReceiptText className="h-5 w-5" />
@@ -962,7 +998,7 @@ export default function OrderStatusPage() {
               <div className="mt-5 flex flex-col gap-2">
                 {statusName !== "Cancelled" && statusName !== "Rejected" && usableWhatsApp && waState !== "no-number" ? (
                   <>
-                    <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={openWhatsApp} disabled={waState === "preparing"}>
+                    <Button variant="accent" size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold" onClick={openWhatsApp} disabled={waState === "preparing"}>
                       <MessageCircle className="h-5 w-5" aria-hidden />{" "}
                       {waState === "preparing"
                         ? "Preparing WhatsApp message…"

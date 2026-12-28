@@ -45,7 +45,7 @@ describe("density breakpoint (UX-021)", () => {
     for (const name of ["Name", "Kind", "Notes"]) {
       const el = screen.getByLabelText(name);
       expect(el.className, name).toContain("text-base");
-      expect(el.className, name).toContain("lg:text-sm");
+      expect(el.className, name).toContain("lg:text-body");
       expect(el.className, name).not.toMatch(/(sm|md):(min-h|text)-/);
     }
     expect(screen.getByLabelText("Name").className).toContain("min-h-touch");

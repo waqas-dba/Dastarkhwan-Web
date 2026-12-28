@@ -120,7 +120,7 @@ export function Tabs<T extends string>({
         return (
           <Fragment key={item.value}>
           {showGroup ? (
-            <span aria-hidden className="flex shrink-0 items-center ps-2 text-xs font-bold uppercase tracking-wide text-muted first:ps-0">
+            <span aria-hidden className="flex shrink-0 items-center ps-2 text-caption font-bold uppercase tracking-wide text-muted first:ps-0">
               {item.group}
             </span>
           ) : null}
@@ -135,7 +135,7 @@ export function Tabs<T extends string>({
             tabIndex={item.value === anchor ? 0 : -1}
             onClick={() => onChange(item.value)}
             className={cn(
-              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-sm font-semibold lg:min-h-control",
+              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               active
                 ? variant === "filled"
                   ? "border border-brand bg-brand text-on-brand"

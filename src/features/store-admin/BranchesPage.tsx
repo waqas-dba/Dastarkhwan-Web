@@ -6,7 +6,7 @@ import { Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, JourneyBar, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, JourneyBar, problemMessage, SectionCard, ListCard } from "@/components/shared";
 import { Sheet } from "@/components/ui/sheet";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
@@ -207,7 +207,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
             return (
-              <li key={b.branchId} className="rounded-card border border-line bg-surface p-3 sm:p-3.5">
+              <ListCard key={b.branchId} as="li" divide={false} className="p-3 sm:p-3.5">
                 <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
@@ -223,7 +223,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                     </span>
                   ) : null}
                 </Link>
-              </li>
+              </ListCard>
             );
           })}
         </ul>
@@ -439,7 +439,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
               subject: "branch",
             });
             return (
-              <li key={b.id} className="rounded-card border border-line bg-surface p-3 sm:p-3.5">
+              <ListCard key={b.id} as="li" divide={false} className="p-3 sm:p-3.5">
                 <Link to={`/app/store/branches/${b.id}/basics`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
@@ -470,7 +470,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                     Delivery settings for this branch
                   </Link>
                 ) : null}
-              </li>
+              </ListCard>
             );
           })}
         </ul>
@@ -542,11 +542,11 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
               <Field label="Landmark" htmlFor="branchLandmark" optional helper="A nearby place riders can recognize."><Input id="branchLandmark" value={address.landmark ?? ""} onChange={(e) => setAddress((current) => ({ ...current, landmark: e.target.value }))} /></Field>
               <Field label="Postal code" htmlFor="branchPostal" optional><Input id="branchPostal" inputMode="numeric" placeholder="e.g. 54000" value={address.postalCode ?? ""} onChange={(e) => setAddress((current) => ({ ...current, postalCode: e.target.value }))} /></Field>
             </div>
-            <div className="rounded-card border border-line bg-surface p-3">
+            <SectionCard variant="stat" className="mb-0">
               <p className="text-sm text-muted">Required before opening. Delivery distance starts here.</p>
               <p className="mt-1 text-sm font-medium" role="status">{pin ? "Map pin set for this branch." : "No map pin selected yet."}</p>
               <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}><MapIcon className="h-4 w-4" aria-hidden /> Choose map place</Button>
-            </div>
+            </SectionCard>
             {mapOpen ? (
               <Suspense fallback={null}>
                 <MapEditorDialog open mode="branch-location" saveLabel="Use this place" title={name.trim() ? `Where is ${name.trim()}?` : "Where is this branch?"} initial={{ point: pin ? { lat: pin.latitude, lng: pin.longitude } : null }} onClose={() => setMapOpen(false)} onSave={(result) => { if (result.kind === "location") setPin({ latitude: result.latitude, longitude: result.longitude }); }} />
@@ -567,7 +567,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             ) : (
               <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink">This is your first branch. Add opening hours and choose how customers can order after saving.</p>
             )}
-            <section className="mt-3 rounded-card border border-line bg-surface p-3" aria-label="Branch summary">
+            <SectionCard ariaLabel="Branch summary" variant="stat" className="mt-3 mb-0">
               <h3 className="mb-2 font-semibold">Check these details</h3>
               <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
                 <div><dt className="text-muted">Branch</dt><dd className="font-medium">{name.trim()} · {effectiveCode}</dd></div>
@@ -576,7 +576,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                 <div><dt className="text-muted">Map</dt><dd className="font-medium">{pin ? "Pin selected" : "No pin"}</dd></div>
                 <div><dt className="text-muted">Shared settings</dt><dd className="font-medium">{(copyFromId ?? defaultSourceId) ? data.items.find((b) => b.id === (copyFromId ?? defaultSourceId))?.name : "Set up after saving"}</dd></div>
               </dl>
-            </section>
+            </SectionCard>
             <p className="mt-3 text-sm text-muted">The branch stays closed until setup is complete. Use its checklist after saving.</p>
           </>
         ) : null}

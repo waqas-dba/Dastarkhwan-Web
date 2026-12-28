@@ -458,6 +458,25 @@ describe("delivery settings", () => {
     expect(await screen.findByText("Delivery on/off & fee saved.")).toBeInTheDocument();
   });
 
+  it("save status: pristine words before any save, live-now only after saving", async () => {
+    state.permissions = ["store.manage", "store.view", "subscription.view"];
+    renderPage();
+    const fee = await screen.findByLabelText(/Delivery fee/);
+    // Nothing edited, nothing saved this visit: no saved/live claim.
+    expect(screen.getByText("Delivery settings — no changes to save.")).toBeInTheDocument();
+    expect(screen.queryByText(/customers see it now/)).toBeNull();
+    fireEvent.change(fee, { target: { value: "200" } });
+    expect(
+      screen.getByText(/Unsaved Delivery settings changes/),
+    ).toBeInTheDocument();
+    // Server copy after the PUT is the new fee (mock GET reads state.fee).
+    state.fee = 200;
+    fireEvent.click(screen.getByRole("button", { name: /Save delivery on\/off & fee/ }));
+    expect(
+      await screen.findByText("Delivery settings saved — customers see it now."),
+    ).toBeInTheDocument();
+  });
+
   it("branch-only manager reaches own-branch settings without the whole-shop branch list", async () => {
     // Admin IA moved on/off + fee to Shop > Delivery; a branch manager
     // must still reach it for their branch (authorized branches only).

@@ -436,7 +436,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
     expect(screen.getByText(/Starting/)).toBeTruthy();
     expect(screen.getByText(/2 sizes/)).toBeTruthy();
-    expect(screen.getByText(/Add-ons/)).toBeTruthy();
+    expect(screen.getByText(/Extra choices/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /Add to Cart — choose options for Zinger Burger/ }));
     // Sheet: variant prices + add-on prices + must-pick plain words.
     expect(await screen.findByText(/Small/)).toBeTruthy();

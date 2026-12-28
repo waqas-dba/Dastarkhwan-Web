@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, Alert } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -25,7 +25,7 @@ import {
   domainStatusView, isPayableInvoice, shortId, subscriptionStatusName, tenantLifecycleActions,
 } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, Pager, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
+import { Feedback, errText, num, pick, str } from "./shared";
 import TenantDetailBilling, { type Notify } from "./TenantDetailBilling";
 import TenantCommissionCard from "./TenantCommissionCard";
 import { listCommissionStatements } from "./commission";
@@ -436,7 +436,7 @@ export default function TenantDetailPage() {
     const shopName = commissionName.data?.items[0]?.tenantName ?? null;
     return (
       <div className="space-y-4">
-        <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-[38px]">
+        <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
           <ArrowLeft className="h-4 w-4" aria-hidden /> Money → Commission
         </Link>
         <PageHeader
@@ -444,13 +444,13 @@ export default function TenantDetailPage() {
           title={shopName ? `Commission — ${shopName}` : "Shop commission"}
           subtitle="Commission for this shop only."
         />
-        <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+        <Alert tone="info">
           Your role holds the commission permission, so commission for this shop is open to you
           here. Shop, store, order and plan details need the support permission
           (platform.support.read), which your role does not hold, so they are not shown.
           Branch names and branch-by-branch rates are open to you below. Nothing here is
           hidden by mistake.
-        </p>
+        </Alert>
         {tabFeedback("billing")}
         {/* key: remount per shop so open dialogs, pages and the branch
             selection can never carry across a tenant switch. */}
@@ -496,7 +496,7 @@ export default function TenantDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-[38px]">
+      <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
         <ArrowLeft className="h-4 w-4" aria-hidden /> All tenants
       </Link>
       <PageHeader
@@ -505,11 +505,11 @@ export default function TenantDetailPage() {
         subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
-      <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+      <Alert tone="info">
         {canSubs || canLifecycle || canDeleteTenant
           ? "Action cards appear only where your role holds the matching admin permission — every action is checked again by the server."
           : "You are viewing this business with platform support access only: everything here is read-only for your role. Subscription and lifecycle changes need the matching admin permissions."}
-      </p>
+      </Alert>
 
       <Tabs
         idPrefix="td"
@@ -536,7 +536,7 @@ export default function TenantDetailPage() {
       {visited.has("overview") ? (
         <div role="tabpanel" id="td-panel-overview" aria-labelledby="td-tab-overview" hidden={tab !== "overview"} className="space-y-4">
           {tabFeedback("overview")}
-          <Card title="At a glance">
+          <SectionCard title="At a glance">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
@@ -545,9 +545,9 @@ export default function TenantDetailPage() {
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
-          </Card>
+          </SectionCard>
 
-          <Card title="Needs attention">
+          <SectionCard title="Needs attention">
             {attention.length === 0 && !attentionChecksPending ? (
               <p className="text-sm text-muted">Nothing needs attention: the business is active, subscribed and its store is public.</p>
             ) : attention.length === 0 ? (
@@ -576,10 +576,10 @@ export default function TenantDetailPage() {
               ) : null}
               </>
             )}
-          </Card>
+          </SectionCard>
 
           {canLifecycle || canShowDelete ? (
-            <Card title="Business lifecycle">
+            <SectionCard title="Business lifecycle">
               {routineActions.length > 0 ? (
                 <>
                   <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive (500 characters at most).">
@@ -613,7 +613,7 @@ export default function TenantDetailPage() {
                     : "Your role cannot change the business status."}
                 </p>
               )}
-            </Card>
+            </SectionCard>
           ) : null}
 
           {canShowDelete ? (
@@ -637,7 +637,7 @@ export default function TenantDetailPage() {
       {visited.has("business") ? (
         <div role="tabpanel" id="td-panel-business" aria-labelledby="td-tab-business" hidden={tab !== "business"} className="space-y-4">
           {tabFeedback("business")}
-          <Card title="Business details">
+          <SectionCard title="Business details">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Name</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
@@ -645,9 +645,9 @@ export default function TenantDetailPage() {
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
-          </Card>
+          </SectionCard>
 
-          <Card title="Store and branches">
+          <SectionCard title="Store and branches">
             {store ? (
               <div className="space-y-2 text-sm">
                 <p><span className="font-medium">{store.slug}</span> · {store.status} · {store.isPublic ? "Public" : "Not public"}</p>
@@ -665,13 +665,13 @@ export default function TenantDetailPage() {
             ) : (
               <p className="text-sm text-muted">No store found for this tenant.</p>
             )}
-          </Card>
+          </SectionCard>
 
-          <Card title="Custom domains">
+          <SectionCard title="Custom domains">
             {domains.isLoading ? (
               <Skeleton className="h-16 w-full" />
             ) : domains.isError ? (
-              <ErrorState message="Custom domains could not be loaded." onRetry={() => void domains.refetch()} />
+              <ErrorState inCard message="Custom domains could not be loaded." onRetry={() => void domains.refetch()} />
             ) : tenantDomains.length === 0 ? (
               <p className="text-sm text-muted">
                 No custom domain for this business. The shop uses its Dastarkhwan address
@@ -693,7 +693,7 @@ export default function TenantDetailPage() {
             <p className="mt-2 text-sm text-muted">
               Read-only here — the business manages its own domains; platform oversight is under Domains.
             </p>
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
 
@@ -725,7 +725,7 @@ export default function TenantDetailPage() {
       {visited.has("orders") ? (
         <div role="tabpanel" id="td-panel-orders" aria-labelledby="td-tab-orders" hidden={tab !== "orders"} className="space-y-4">
           {tabFeedback("orders")}
-          <Card title="Orders (support view)">
+          <SectionCard title="Orders (support view)">
             <p className="mb-3 text-sm text-muted">
               Read-only support view. Customer contact details, addresses and notes are hidden;
               there is no “view as this business” mode.
@@ -776,7 +776,7 @@ export default function TenantDetailPage() {
                 ) : null}
               </>
             )}
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
 
@@ -784,7 +784,7 @@ export default function TenantDetailPage() {
       {canAudit && visited.has("activity") ? (
         <div role="tabpanel" id="td-panel-activity" aria-labelledby="td-tab-activity" hidden={tab !== "activity"} className="space-y-4">
           {tabFeedback("activity")}
-          <Card title="Subscription activity for this business">
+          <SectionCard title="Subscription activity for this business">
             <p className="mb-3 text-sm text-muted">
               Who changed this business's subscription, and when. Newest first; this record
               cannot be edited.
@@ -832,7 +832,7 @@ export default function TenantDetailPage() {
                 </div>
               </>
             )}
-          </Card>
+          </SectionCard>
         </div>
       ) : null}
 

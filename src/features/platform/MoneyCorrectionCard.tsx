@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, EmptyState, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel, paymentStatusLabel } from "@/features/subscription/model";
 import type { InvoiceDto } from "./api";
 import { invoiceStatusName, isPayableInvoice } from "./contract";
-import { Card, errText } from "./shared";
+import { errText } from "./shared";
 import { invoicePurposeLabel, isPlanBillPurpose } from "./dues";
 import {
   correctionKindLabel,
@@ -224,7 +224,7 @@ export default function MoneyCorrectionCard({
   })();
 
   return (
-    <Card title="Fix a money mistake">
+    <SectionCard title="Fix a money mistake">
       <p className="mb-3 text-sm text-muted">
         For wrong amounts, wrong periods and duplicate proofs. Every fix needs a reason and is
         kept in the history below with before/after facts. Part payments and overpayments can
@@ -239,7 +239,7 @@ export default function MoneyCorrectionCard({
             id="mc-action"
             value={action}
             onChange={(e) => changeAction(e.target.value as Action)}
-            className="w-full min-h-touch lg:min-h-[38px]"
+            className="w-full min-h-touch lg:min-h-control"
           >
             {(Object.keys(ACTION_LABELS) as Action[]).map((a) => (
               <option key={a} value={a}>
@@ -263,7 +263,7 @@ export default function MoneyCorrectionCard({
               value={invoiceId}
               required
               onChange={(e) => setInvoiceId(e.target.value)}
-              className="w-full min-h-touch lg:min-h-[38px]"
+              className="w-full min-h-touch lg:min-h-control"
             >
               <option value="">Choose an invoice…</option>
               {invoiceOptions.map((inv) => (
@@ -298,7 +298,7 @@ export default function MoneyCorrectionCard({
               value={paymentId}
               required
               onChange={(e) => setPaymentId(e.target.value)}
-              className="w-full min-h-touch lg:min-h-[38px]"
+              className="w-full min-h-touch lg:min-h-control"
             >
               <option value="">Choose a payment…</option>
               {paymentOptions.map((p) => (
@@ -335,13 +335,13 @@ export default function MoneyCorrectionCard({
           <Field label="Amount" htmlFor="mc-amount">
             <Input
               id="mc-amount"
-              type="number"
+              type="text" inputMode="decimal"
               min="0"
               step="0.01"
               value={amount}
               required
               onChange={(e) => setAmount(e.target.value)}
-              className="min-h-touch lg:min-h-[38px]"
+              className="min-h-touch lg:min-h-control"
             />
           </Field>
         ) : null}
@@ -360,7 +360,7 @@ export default function MoneyCorrectionCard({
               value={days}
               required
               onChange={(e) => setDays(e.target.value)}
-              className="min-h-touch lg:min-h-[38px]"
+              className="min-h-touch lg:min-h-control"
             />
           </Field>
         ) : null}
@@ -377,7 +377,7 @@ export default function MoneyCorrectionCard({
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <Button type="submit" disabled={!valid || chosenBlocked || mut.isPending} className="min-h-touch lg:min-h-[38px]">
+        <Button type="submit" disabled={!valid || chosenBlocked || mut.isPending} className="min-h-touch lg:min-h-control">
           {mut.isPending ? "Saving…" : ACTION_LABELS[action]}
         </Button>
       </form>
@@ -414,6 +414,6 @@ export default function MoneyCorrectionCard({
         onClose={() => setConfirmOpen(false)}
         onConfirm={() => mut.mutate()}
       />
-    </Card>
+    </SectionCard>
   );
 }

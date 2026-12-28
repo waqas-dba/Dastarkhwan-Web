@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle } from "lucide-react";
-import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { invoicePurposeLabel } from "./dues";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel, subscriptionStatusLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
-import { Feedback, Pager, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
+import { Feedback, TenantCell, errText } from "./shared";
 import { ProofLink } from "@/features/media/ProofLink";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
@@ -74,7 +74,7 @@ export default function PaymentsPage() {
         {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
         <ul className="space-y-3 md:hidden">
           {pageItems.map((p) => (
-            <li key={p.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+            <ListCard key={p.id} as="li" divide={false} className="p-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 font-semibold text-ink">
                   <TenantCell tenantId={p.tenantId} tenantName={p.tenantName} />
@@ -133,7 +133,7 @@ export default function PaymentsPage() {
                   <XCircle className="h-4 w-4" aria-hidden /> Reject
                 </Button>
               </div>
-            </li>
+            </ListCard>
           ))}
         </ul>
         <TableShell className="hidden md:block" minWidthClassName="min-w-[740px]">

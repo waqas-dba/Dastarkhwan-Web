@@ -170,7 +170,7 @@ export function ShopFooter({
   if (!profile) return null;
   const config = shopLookOf(profile);
   const linkClass =
-    "inline-flex min-h-touch items-center rounded-control px-0.5 text-[13px] font-bold underline-offset-4 hover:underline sm:text-sm lg:min-h-10";
+    "inline-flex min-h-touch items-center rounded-control px-0.5 text-label font-bold underline-offset-4 hover:underline sm:text-sm lg:min-h-10";
   const status = branch ? statusLineOf(branch) : null;
   // Branch-own numbers preferred, shop fallback labelled as the
   // shop's in the aria-label (mirroring the branch rows; visible text
@@ -235,7 +235,7 @@ export function ShopFooter({
                 branch={branch}
                 icon
                 label="Hours"
-                className="inline-flex min-h-touch items-center gap-1 rounded-control px-0.5 text-[13px] font-bold text-white/90 underline-offset-4 hover:text-white hover:underline sm:text-sm lg:min-h-10"
+                className="inline-flex min-h-touch items-center gap-1 rounded-control px-0.5 text-label font-bold text-white/90 underline-offset-4 hover:text-white hover:underline sm:text-sm lg:min-h-10"
               />
             ) : null}
             {callHref && callPhone ? (
@@ -297,7 +297,7 @@ export function ShopJourneyFooter({
   return <ShopFooter profile={profile} branch={branch} branchLabelKind={branchLabelKind} />;
 }
 
-function SectionCard({
+function ShopSectionCard({
   id,
   title,
   children,
@@ -325,9 +325,9 @@ function AboutSection({ profile }: { profile: StoreProfile }) {
   const text = profile.descriptionFull?.trim() || profile.descriptionShort?.trim();
   if (!text) return null;
   return (
-    <SectionCard id="shop-about" title={`About ${profile.name}`}>
+    <ShopSectionCard id="shop-about" title={`About ${profile.name}`}>
       <p className="whitespace-pre-line text-base leading-relaxed text-ink">{text}</p>
-    </SectionCard>
+    </ShopSectionCard>
   );
 }
 

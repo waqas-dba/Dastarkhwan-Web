@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, tdCls, thCls, TableShell, SectionCard, Alert } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, EmptyState, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import {
   subscriptionActions, subscriptionStatusName,
 } from "./contract";
 import { featureTypeName, planStatusName } from "./planContract";
-import { Card, errText, tdCls, thCls, TableShell } from "./shared";
+import { errText } from "./shared";
 import { knownFeatureKey } from "./featureKeys";
 import MoneyCorrectionCard from "./MoneyCorrectionCard";
 import CommercialTermsCard from "./CommercialTermsCard";
@@ -72,11 +72,11 @@ export function TenantInvoicesCard({
   onRetry: () => void;
 }) {
   return (
-    <Card title="Invoices">
+    <SectionCard title="Invoices">
       {isLoading ? (
         <Skeleton className="h-16 w-full" />
       ) : isError ? (
-        <ErrorState message="Invoices could not be loaded." onRetry={onRetry} />
+        <ErrorState inCard message="Invoices could not be loaded." onRetry={onRetry} />
       ) : items.length === 0 ? (
         <EmptyState kind="waiting" title="No invoices yet" body="Bills for this business will appear here when they are issued." />
       ) : (
@@ -123,7 +123,7 @@ export function TenantInvoicesCard({
           </p>
         </>
       )}
-    </Card>
+    </SectionCard>
   );
 }
 
@@ -518,7 +518,7 @@ export default function TenantDetailBilling({
 
   return (
     <div className="space-y-4">
-      <Card title="Subscription">
+      <SectionCard title="Subscription">
         {subscription ? (
           <>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -569,7 +569,7 @@ export default function TenantDetailBilling({
               : "No subscription yet. Assigning a plan needs the subscription admin permission."}
           </p>
         )}
-      </Card>
+      </SectionCard>
 
       {canSubs ? (
         <CommercialTermsCard
@@ -607,13 +607,13 @@ export default function TenantDetailBilling({
           onRetry={invoices.refetch}
         />
       ) : (
-        <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+        <Alert tone="info">
           Invoices and subscription changes need the subscription admin permission, which your role
           does not hold. The subscription summary above is read-only for you.
           {canCommission
             ? " Commission below is open to you with the commission permission."
             : " Commission also needs the subscription or commission permission."}
-        </p>
+        </Alert>
       )}
 
       {canSubs ? (
@@ -644,7 +644,7 @@ export default function TenantDetailBilling({
 
       {canSubs ? (
         <>
-          <Card title="Subscription actions">
+          <SectionCard title="Subscription actions">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-ink">Assign a plan</h3>
@@ -691,7 +691,7 @@ export default function TenantDetailBilling({
                         </Select>
                       </Field>
                       <Field label="Agreed price" htmlFor="td-price" optional error={priceError} helper={assignable ? `Currency: ${assignable.currency} (from the plan version)` : undefined}>
-                        <Input id="td-price" type="number" min="0" step="0.01" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
+                        <Input id="td-price" type="text" inputMode="decimal" min="0" step="0.01" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
                       </Field>
                       <Field label="Trial days" htmlFor="td-trial" optional error={trialError} helper="Leave empty for the plan's trial (granted once per tenant). A number here is honoured even if the tenant already had a trial; 0 = no trial, first bill straight away.">
                         <Input id="td-trial" type="number" min="0" max="365" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
@@ -776,9 +776,9 @@ export default function TenantDetailBilling({
                 </div>
               </div>
             </div>
-          </Card>
+          </SectionCard>
 
-          <Card title="Custom feature overrides for this business">
+          <SectionCard title="Custom feature overrides for this business">
             {!subscription ? (
               <p className="text-sm text-muted">Assign a plan first — overrides belong to a subscription.</p>
             ) : subStatus === "Expired" || subStatus === "Cancelled" ? (
@@ -808,7 +808,7 @@ export default function TenantDetailBilling({
                       <div key={f.key} className="rounded-control border border-line p-3">
                         <Switch checked={row.on} onChange={(v) => set({ on: v })} label={f.name} />
                         {f.mandatory ? (
-                          <Badge tone="brand" className="text-[10px]">Required in every plan</Badge>
+                          <Badge tone="brand">Required in every plan</Badge>
                         ) : null}
                         {row.on ? (
                           <div className="mt-2">
@@ -857,7 +857,7 @@ export default function TenantDetailBilling({
                 </Button>
               </>
             )}
-          </Card>
+          </SectionCard>
         </>
       ) : null}
 
@@ -882,7 +882,7 @@ export default function TenantDetailBilling({
             </Field>
             <Field label="Amount received" htmlFor="td-cash-amount"
               helper="Part payments settle part of the bill (the rest stays owed). More than the bill settles it and the extra is held as credit. The payment date is recorded as today.">
-              <Input id="td-cash-amount" type="number" min="0" step="0.01" value={cashAmount}
+              <Input id="td-cash-amount" type="text" inputMode="decimal" min="0" step="0.01" value={cashAmount}
                 onChange={(e) => setCashAmount(e.target.value)} required />
             </Field>
             {selectedInvoice && Number(cashAmount) > 0 && Number(cashAmount) < selectedInvoice.outstanding ? (

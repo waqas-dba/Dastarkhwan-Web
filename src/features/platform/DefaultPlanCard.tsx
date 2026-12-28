@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
-import { ConfirmDialog, ErrorState, Field } from "@/components/shared";
+import { Alert, ConfirmDialog, ErrorState, Field, SectionCard } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -10,7 +9,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/features/subscription/model";
 import { featureLabel } from "@/features/subscription/entitlements";
 import { getDefaultPlan, setDefaultPlan, type DefaultPlanFeature } from "./api";
-import { Card, Feedback, errText } from "./shared";
+import { Feedback, errText } from "./shared";
 import { formatRatePercent } from "./commission";
 
 export const DEFAULT_PLAN_QUERY_KEY = ["platform", "default-plan"] as const;
@@ -131,12 +130,13 @@ export function DefaultPlanCard() {
   const planLess = state?.attention?.planLessTenantCount ?? 0;
 
   return (
-    <Card title="Default plan for new shops">
+    <SectionCard title="Default plan for new shops">
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-20 w-full" />
       ) : query.isError ? (
         <ErrorState
+          inCard
           message="The default plan could not be loaded."
           onRetry={() => void query.refetch()}
         />
@@ -149,14 +149,10 @@ export function DefaultPlanCard() {
           </p>
 
           {!current ? (
-            <p
-              className="flex items-start gap-2 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm font-medium text-ink"
-              role="alert"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <Alert tone="warning">
               No default plan is set. New shops cannot be given a plan until one is chosen below —
               they will wait in setup and need help. Please set one now.
-            </p>
+            </Alert>
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-ink">
@@ -185,24 +181,16 @@ export function DefaultPlanCard() {
                 </span>
               </p>
               {!current.eligible ? (
-                <p
-                  className="flex items-start gap-2 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm font-medium text-ink"
-                  role="alert"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <Alert tone="warning">
                   This default plan cannot be given to new shops right now
                   {current.eligibilityIssues.length > 0
                     ? `: ${current.eligibilityIssues.join(" ")}`
                     : "."}{" "}
                   New shops will wait in setup until this is fixed or another default is chosen.
-                </p>
+                </Alert>
               ) : null}
               {staleVersion ? (
-                <p
-                  className="flex items-start gap-2 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm font-medium text-ink"
-                  role="alert"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <Alert tone="warning">
                   {current.versionNumber != null
                     ? `Version ${current.versionNumber} is`
                     : "The configured version is"}{" "}
@@ -216,7 +204,7 @@ export function DefaultPlanCard() {
                     : "the configured version"}{" "}
                   until you choose the newer version below. Existing shops are unchanged either
                   way.
-                </p>
+                </Alert>
               ) : null}
               {currentEligible ? (
                 <FeatureList features={currentFeatures} />
@@ -230,10 +218,7 @@ export function DefaultPlanCard() {
           )}
 
           {failures.length > 0 || planLess > 0 ? (
-            <div
-              className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-ink"
-              role="alert"
-            >
+            <Alert tone="warning">
               <p className="font-semibold">Shops needing attention</p>
               {planLess > 0 ? (
                 <p className="mt-1">
@@ -250,7 +235,7 @@ export function DefaultPlanCard() {
                   ))}
                 </ul>
               ) : null}
-            </div>
+            </Alert>
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -370,6 +355,6 @@ export function DefaultPlanCard() {
           });
         }}
       />
-    </Card>
+    </SectionCard>
   );
 }

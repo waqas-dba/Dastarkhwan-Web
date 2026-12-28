@@ -1,4 +1,5 @@
 import { Link, Outlet } from "react-router-dom";
+import { SectionCard } from "@/components/shared";
 import { Store as StoreIcon } from "lucide-react";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 
@@ -28,9 +29,9 @@ export function AuthShell() {
           </span>
           <span className="text-xl font-bold text-brand-deep">Dastarkhwan</span>
         </div>
-        <div className="rounded-card border border-line bg-surface p-4 shadow-sm sm:p-5">
+        <SectionCard className="mb-0">
           <Outlet />
-        </div>
+        </SectionCard>
       </main>
     </div>
   );

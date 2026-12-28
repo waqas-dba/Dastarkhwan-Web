@@ -1,8 +1,8 @@
 import { useState } from "react";
+import { EmptyState, ErrorState, PageHeader, Pager, TableShell, tdCls, thCls, ListCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, Search } from "lucide-react";
-import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/format";
 import { money } from "@/features/subscription/model";
 import { listDues } from "./api";
 import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
-import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { TenantCell } from "./shared";
 
 /** Outstanding dues (all pages — P-15). WhatsApp reminder is a manual send
  *  by the admin personally; nothing is sent automatically. */
@@ -49,7 +49,7 @@ export default function DuesPage() {
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
-        <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-[38px]">
+        <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
           <input
             type="checkbox"
             className="h-4 w-4 shrink-0"
@@ -77,7 +77,7 @@ export default function DuesPage() {
           {pageItems.map((d) => {
             const wa = duesWhatsAppUrl(d as unknown as Record<string, unknown>);
             return (
-              <li key={d.invoiceId} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+              <ListCard key={d.invoiceId} as="li" divide={false} className="p-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 font-semibold text-ink">
                     <TenantCell tenantId={d.tenantId} tenantName={d.tenantName} />
@@ -114,7 +114,7 @@ export default function DuesPage() {
                     <Button variant="outline" className="w-full">Record cash / billing</Button>
                   </Link>
                 </div>
-              </li>
+              </ListCard>
             );
           })}
         </ul>

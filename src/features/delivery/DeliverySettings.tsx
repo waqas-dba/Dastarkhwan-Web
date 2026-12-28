@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage, Switch } from "@/components/ui/misc";
-import { Field, ErrorState, SuccessNote, problemMessage, SectionCard, SaveStatus } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage, SectionCard, SaveStatus, Alert } from "@/components/shared";
 import { qk } from "@/lib/api/queryKeys";
 import { storeApi } from "@/features/store-admin/api";
 import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
@@ -73,12 +73,12 @@ export function DeliverySettings({
     );
   if (!fixedBranchId && items.length === 0)
     return (
-      <p className="rounded-card border border-line bg-surface p-4 text-base text-ink">
+      <Alert tone="info">
         Add a branch first, then set up delivery for it here.{" "}
         <Link className="font-semibold text-brand" to="/app/store?tab=branches">
           Go to branches
         </Link>
-      </p>
+      </Alert>
     );
 
   return (
@@ -145,6 +145,9 @@ function BranchDeliverySettings({
   const [enabled, setEnabled] = useState(false);
   const [fee, setFee] = useState("0");
   const [busy, setBusy] = useState(false);
+  // "saved — customers see it now" only after a save this visit;
+  // before that the status is neutral pristine words.
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -220,6 +223,7 @@ function BranchDeliverySettings({
         deliveryAreaType: saved.deliveryAreaType,
         deliveryPolygon: saved.deliveryPolygon,
       });
+      setSavedThisVisit(true);
       setMsg("Delivery on/off & fee saved.");
       await queryClient.invalidateQueries({ queryKey: qk.deliverySettings(branchId) });
       await queryClient.invalidateQueries({ queryKey: qk.branches });
@@ -275,7 +279,7 @@ function BranchDeliverySettings({
         <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" example="150" helper="Charged on every delivery order. Write 0 for free delivery.">
           <Input
             id="deliveryFee"
-            type="number"
+            type="text"
             inputMode="decimal"
             min={0}
             step="0.01"
@@ -291,7 +295,7 @@ function BranchDeliverySettings({
           <Button className="w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : "Save delivery on/off & fee"}
           </Button>
-          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Delivery settings" />
+          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Delivery settings" model="live-now" />
         </div>
       ) : null}
 

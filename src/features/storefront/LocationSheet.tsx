@@ -484,7 +484,7 @@ export function LocationSheet({
               aria-pressed={method === value}
               onClick={() => setMethod(value)}
               className={cn(
-                "flex min-h-touch items-center justify-center gap-2 rounded-control px-3 text-[15px] font-bold transition active:scale-[0.99] lg:min-h-[38px]",
+                "flex min-h-touch items-center justify-center gap-2 rounded-control px-3 text-[15px] font-bold transition active:scale-[0.99] lg:min-h-control",
                 method === value ? "bg-brand font-extrabold text-on-brand shadow-sm underline underline-offset-4" : "text-ink hover:bg-brand-soft",
                 !enabled && "cursor-not-allowed text-muted line-through",
               )}
@@ -546,7 +546,7 @@ export function LocationSheet({
                   onClick={() => void locate()}
                   disabled={locating || loading}
                   aria-busy={locating}
-                  className="flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-[15px] font-bold text-brand transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-[38px]"
+                  className="flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-[15px] font-bold text-brand transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-control"
                 >
                   {locating ? (
                     <Loader2 className="h-5 w-5 animate-spin" aria-hidden />

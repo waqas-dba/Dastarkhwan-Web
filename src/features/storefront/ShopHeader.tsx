@@ -10,6 +10,7 @@ import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useModalBehaviour } from "@/components/ui/dialog";
+import { CountBadge } from "@/components/ui/misc";
 
 export type InfoPageKey = "contact" | "branches" | "policy";
 
@@ -268,7 +269,7 @@ export function ShopNavbar({
     >
       <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
+        <span className="block truncate text-caption font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
         </span>{" "}
         <span className="block truncate text-sm font-bold leading-tight text-ink">
@@ -294,7 +295,7 @@ export function ShopNavbar({
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="order-1 flex min-h-touch min-w-0 flex-1 items-center gap-2.5 min-[970px]:max-w-[240px] min-[970px]:shrink"
+          className="order-1 flex min-h-touch min-w-0 flex-1 items-center gap-2.5 min-[970px]:max-w-60 min-[970px]:shrink"
         >
           {logo}
           <span
@@ -309,7 +310,7 @@ export function ShopNavbar({
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[1080px]:flex">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-48 shrink items-center justify-end min-[1080px]:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
@@ -320,11 +321,10 @@ export function ShopNavbar({
             <span className="order-2 hidden sm:inline">Cart</span>{" "}
             <span className="relative order-1 flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
-              {cartCount > 0 ? (
-                <span aria-hidden className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-extrabold text-on-brand">
-                  {cartCount}
-                </span>
-              ) : null}
+              {/* DS-06: one CountBadge geometry; cart count is an
+                  information count = brand fill (doc 08 §3.8). The
+                  button's aria-label already names the count. */}
+              <CountBadge count={cartCount} tone="brand" label="items in cart" className="absolute -right-2 -top-2" />
             </span>
           </button>
         </nav>
@@ -382,12 +382,12 @@ export function ShopHero({
   // showHours governs the Opening Hours hero action
   // only — the open/closed status itself is never hideable.
   const showStatus = !!branch?.availability;
-  const statusPill = branch && (showStatus || (config.showHours && !!branch.weeklyHours)) ? (
+  const statusBadge = branch && (showStatus || (config.showHours && !!branch.weeklyHours)) ? (
     <span className="inline-flex flex-wrap items-center gap-2">
     {showStatus ? (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-badge px-3 py-1 text-sm font-bold",
+        "inline-flex min-h-6 items-center gap-1.5 rounded-badge px-2 py-[3px] text-xs font-semibold",
         config.template === "modern"
           ? "bg-black/70 text-white"
           : "bg-brand-soft text-brand-deep",
@@ -440,7 +440,7 @@ export function ShopHero({
               fallbackClassName="flex h-16 w-16 items-center justify-center rounded-card bg-brand text-2xl font-extrabold text-on-brand ring-1 ring-line"
             />
           ) : null}
-          {statusPill}
+          {statusBadge}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">
             {profile.name}
           </h1>
@@ -491,7 +491,7 @@ export function ShopHero({
           className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/75 to-black/70"
         />
         <div className="relative flex min-h-[176px] flex-col items-start justify-end gap-2 px-4 py-5 md:min-h-[232px] md:px-8 md:py-7">
-          {statusPill}
+          {statusBadge}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight md:text-5xl">
             {profile.name}
           </h1>

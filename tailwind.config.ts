@@ -40,10 +40,13 @@ export default {
         muted: token("muted"),
         line: token("line"),
         strong: token("strong"),
-        success: token("success"),
-        warning: token("warning"),
-        danger: token("danger"),
-        info: token("info"),
+        // Semantic tones with explicit soft tints (DS-02): bg-warning-soft
+        // etc. are the one banner/badge tint strength, defined light+dark
+        // in src/index.css; callers do not invent alpha tints.
+        success: { DEFAULT: token("success"), soft: token("success-soft") },
+        warning: { DEFAULT: token("warning"), soft: token("warning-soft") },
+        danger: { DEFAULT: token("danger"), soft: token("danger-soft") },
+        info: { DEFAULT: token("info"), soft: token("info-soft") },
         // Order-status chip pairs (fg DEFAULT on bg). Measured ≥6.5:1 in
         // light and dark (see src/index.css); storefront/print pin light.
         status: {

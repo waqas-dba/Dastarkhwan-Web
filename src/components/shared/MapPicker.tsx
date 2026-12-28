@@ -3,6 +3,11 @@ import "leaflet/dist/leaflet.css";
 import { mapTileConfig } from "@/lib/mapConfig";
 import { ringFromLatLngs, type LatLngPair } from "./polygon";
 
+/** Leaflet path colours need a literal (SVG attributes cannot read
+ *  CSS variables); this is the --color-brand token value (#145A46).
+ *  DOM legend dots use the bg-brand token class instead (DS-09). */
+const MAP_BRAND = "#145A46";
+
 /**
  * Map picker built ONLY on free/open-source resources: Leaflet + OpenStreetMap
  * tiles (no API key, no paid service). Used for:
@@ -134,8 +139,8 @@ export function MapPicker({
         if (radiusMode && v.radiusKm != null && v.latitude != null && v.longitude != null) {
           circle = L.circle([v.latitude, v.longitude], {
             radius: v.radiusKm * 1000,
-            color: "#145A46",
-            fillColor: "#145A46",
+            color: MAP_BRAND,
+            fillColor: MAP_BRAND,
             fillOpacity: 0.12,
           }).addTo(map);
         }
@@ -149,12 +154,12 @@ export function MapPicker({
         for (const zone of zonesOverlay) {
           if (zone.polygon && zone.polygon.length >= 3) {
             L.polygon(zone.polygon.map(([lat, lng]) => [lat, lng] as [number, number]), {
-              color: "#145A46", fillColor: "#145A46", fillOpacity: 0.1, interactive: false,
+              color: MAP_BRAND, fillColor: MAP_BRAND, fillOpacity: 0.1, interactive: false,
             }).addTo(map);
             bounds.push(...zone.polygon.map(([lat, lng]) => [lat, lng] as [number, number]));
           } else if (zone.radiusKm != null && zone.radiusKm > 0 && centerRef.current) {
             L.circle([centerRef.current.latitude, centerRef.current.longitude], {
-              radius: zone.radiusKm * 1000, color: "#145A46", fillColor: "#145A46",
+              radius: zone.radiusKm * 1000, color: MAP_BRAND, fillColor: MAP_BRAND,
               fillOpacity: 0.1, interactive: false,
             }).addTo(map);
             const dLat = zone.radiusKm / 111;
@@ -174,20 +179,20 @@ export function MapPicker({
         const { overlayRadiusKm: oRadius, overlayPolygon: oPolygon } = overlayRef.current;
         if (oPolygon && oPolygon.length >= 3) {
           L.polygon(oPolygon.map(([lat, lng]) => [lat, lng] as [number, number]), {
-            color: "#145A46", fillColor: "#145A46", fillOpacity: 0.12, interactive: false,
+            color: MAP_BRAND, fillColor: MAP_BRAND, fillOpacity: 0.12, interactive: false,
           }).addTo(map);
           if (!hasPin)
             map.fitBounds(L.latLngBounds(oPolygon.map(([lat, lng]) => [lat, lng] as [number, number])).pad(0.1));
         } else if (oRadius != null && oRadius > 0 && centerRef.current) {
           L.circle([centerRef.current.latitude, centerRef.current.longitude], {
-            radius: oRadius * 1000, color: "#145A46", fillColor: "#145A46",
+            radius: oRadius * 1000, color: MAP_BRAND, fillColor: MAP_BRAND,
             fillOpacity: 0.12, interactive: false,
           }).addTo(map);
           if (!hasPin) map.setZoom(oRadius <= 3 ? 13 : oRadius <= 8 ? 12 : 11);
         }
         if (centerRef.current) {
           L.circleMarker([centerRef.current.latitude, centerRef.current.longitude], {
-            radius: 6, color: "#145A46", fillColor: "#145A46", fillOpacity: 1, interactive: false,
+            radius: 6, color: MAP_BRAND, fillColor: MAP_BRAND, fillOpacity: 1, interactive: false,
           }).addTo(map);
         }
       }
@@ -212,7 +217,7 @@ export function MapPicker({
         if (initial && initial.length >= 3) {
           polygonLayer = L.polygon(
             initial.map(([lat, lng]) => [lat, lng] as [number, number]),
-            { color: "#145A46", fillColor: "#145A46", fillOpacity: 0.12 },
+            { color: MAP_BRAND, fillColor: MAP_BRAND, fillOpacity: 0.12 },
           ).addTo(map) as unknown as LayerLike;
           attachPolygonHandlers(polygonLayer);
           map.fitBounds(L.latLngBounds(initial.map(([lat, lng]) => [lat, lng] as [number, number])).pad(0.1));
@@ -333,7 +338,7 @@ export function MapPicker({
       </p>
       {pinOnly && center ? (
         <p className="mt-1 text-sm text-muted">
-          <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-[#145A46] align-middle" />
+          <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-brand align-middle" />
           The green dot is the shop.
           {overlayRadiusKm != null || (overlayPolygon && overlayPolygon.length >= 3) ||
           (overlayZones && overlayZones.length > 0)

@@ -527,7 +527,7 @@ export function BranchSwitchCartBanner({
         type: "button",
         "aria-label": "Dismiss branch switch notice",
         className:
-          "min-h-touch sm:min-h-10 shrink-0 rounded-control px-2 text-sm font-extrabold text-brand-deep underline",
+          "min-h-touch lg:min-h-10 shrink-0 rounded-control px-2 text-sm font-extrabold text-brand-deep underline",
         onClick: () => {
           clearBranchSwitchCartNotice(slug);
           setNotice(null);

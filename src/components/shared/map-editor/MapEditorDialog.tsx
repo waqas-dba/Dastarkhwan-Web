@@ -124,6 +124,8 @@ export interface MapEditorDialogProps {
 }
 
 const FALLBACK_CENTER: LatLng = { lat: 33.7294, lng: 73.0931 }; // Islamabad
+/** Leaflet literals = --color-brand / muted-grey token values;
+ *  DOM dots use bg-brand/bg-accent/bg-muted token classes (DS-09). */
 const BRAND = "#145A46";
 const GREY = "#8a938e";
 
@@ -881,7 +883,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
             onClick={requestClose}
             aria-label="Close"
             data-dialog-close
-            className="-me-1.5 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-button sm:min-w-9"
+            className="-me-1.5 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft lg:min-h-button lg:min-w-9"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -897,7 +899,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                 aria-pressed={tool === t.key}
                 disabled={t.disabled}
                 onClick={() => setTool(t.key)}
-                className={`inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-label disabled:opacity-50 sm:min-h-[34px] sm:text-sm ${
+                className={`inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-label disabled:opacity-50 lg:min-h-option sm:text-sm ${
                   tool === t.key
                     ? "border-brand bg-brand text-on-brand"
                     : "border-strong bg-surface text-ink hover:bg-brand-soft"
@@ -916,7 +918,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                 aria-label="Undo"
                 disabled={history.past.length === 0}
                 onClick={() => dispatch({ type: "undo" })}
-                className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control border border-strong bg-surface text-ink hover:bg-brand-soft disabled:opacity-40 sm:min-h-[34px] sm:min-w-9"
+                className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control border border-strong bg-surface text-ink hover:bg-brand-soft disabled:opacity-40 lg:min-h-option lg:min-w-9"
               >
                 <Undo2 className="h-4 w-4" aria-hidden />
               </button>
@@ -925,7 +927,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                 aria-label="Redo"
                 disabled={history.future.length === 0}
                 onClick={() => dispatch({ type: "redo" })}
-                className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control border border-strong bg-surface text-ink hover:bg-brand-soft disabled:opacity-40 sm:min-h-[34px] sm:min-w-9"
+                className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control border border-strong bg-surface text-ink hover:bg-brand-soft disabled:opacity-40 lg:min-h-option lg:min-w-9"
               >
                 <Redo2 className="h-4 w-4" aria-hidden />
               </button>
@@ -998,7 +1000,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
           <div className="absolute bottom-9 left-2 right-2 z-10 max-h-[46%] overflow-y-auto rounded-card border border-line bg-surface/95 p-3 shadow-pop backdrop-blur sm:bottom-auto sm:left-auto sm:right-2 sm:top-2 sm:max-h-[calc(100%-1rem)] sm:w-72">
             <button
               type="button"
-              className="flex min-h-touch w-full items-center justify-between text-start text-sm font-bold text-ink sm:min-h-[34px]"
+              className="flex min-h-touch w-full items-center justify-between text-start text-sm font-bold text-ink lg:min-h-option"
               aria-expanded={panelOpen}
               onClick={() => setPanelOpen((v) => !v)}
             >
@@ -1019,7 +1021,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
               <div className="pt-1">
                 {locateNote ? (
                   <p
-                    className="mb-2 rounded-control bg-brand-soft/60 px-2.5 py-2 text-[13px] font-medium text-ink"
+                    className="mb-2 rounded-control bg-brand-soft/60 px-2.5 py-2 text-label font-medium text-ink"
                     role="status"
                   >
                     {locateNote}
@@ -1089,7 +1091,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                   />
                 )}
                 {problem && mode !== "view-only" ? (
-                  <p className="mt-2 text-[13px] font-medium text-warning" role="status">
+                  <p className="mt-2 text-label font-medium text-warning" role="status">
                     {problem}
                   </p>
                 ) : null}
@@ -1189,7 +1191,7 @@ function MapControlButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-11 w-11 items-center justify-center rounded-control border border-strong bg-surface text-ink shadow-card hover:bg-brand-soft disabled:opacity-50 sm:h-9 sm:w-9"
+      className="flex h-11 w-11 items-center justify-center rounded-control border border-strong bg-surface text-ink shadow-card hover:bg-brand-soft disabled:opacity-50 lg:h-9 lg:w-9"
     >
       {children}
     </button>
@@ -1348,7 +1350,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
 
   return (
     <div>
-      <p className="text-[13px] text-muted">
+      <p className="text-label font-normal text-muted">
         Tap the map or drag the pin. Search or “Locate me” can help you find the place.
       </p>
       <p className="mt-1.5 text-sm font-semibold text-ink" role="status">
@@ -1381,7 +1383,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
         </div>
       </div>
       {error ? (
-        <p className="mt-1.5 text-[13px] font-medium text-danger" role="alert">
+        <p className="mt-1.5 text-label font-medium text-danger" role="alert">
           {error}
         </p>
       ) : null}
@@ -1475,7 +1477,7 @@ function CirclePanel({
 
   return (
     <div>
-      <p className="text-[13px] text-muted">
+      <p className="text-label font-normal text-muted">
         {centerFixed
           ? "The middle is your branch pin — it does not move here. Drag the circle edge, move the slider, or write the distance."
           : "Tap the map for the middle, drag the pin to move it, and drag the circle edge to change its size."}
@@ -1528,7 +1530,7 @@ function CirclePanel({
         </div>
       </div>
       {error ? (
-        <p className="mt-1.5 text-[13px] font-medium text-danger" role="alert">
+        <p className="mt-1.5 text-label font-medium text-danger" role="alert">
           {error}
         </p>
       ) : null}
@@ -1538,7 +1540,7 @@ function CirclePanel({
       <input
         id="map-radius-slider"
         type="range"
-        className="min-h-touch w-full accent-[#145A46] sm:min-h-[34px]"
+        className="min-h-touch w-full accent-brand lg:min-h-option"
         min={0}
         max={RADIUS_SLIDER_STEPS}
         step={1}
@@ -1583,7 +1585,7 @@ function PolygonPanel({
 }) {
   return (
     <div>
-      <p className="text-[13px] text-muted">
+      <p className="text-label font-normal text-muted">
         {tool === "draw"
           ? "Tap points around your area. Tap the first point again, double-tap, or press Finish Drawing to close the shape."
           : tool === "edit"
@@ -1609,7 +1611,7 @@ function PolygonPanel({
         </Button>
       </div>
       {selectedVertex == null && draft.finished ? (
-        <p className="mt-1.5 text-[13px] text-muted">
+        <p className="mt-1.5 text-label font-normal text-muted">
           Tap a corner first if you want to delete it.
         </p>
       ) : null}
@@ -1634,21 +1636,21 @@ function OverviewPanel({
 }) {
   if (items.length === 0)
     return (
-      <p className="text-[13px] text-muted">
+      <p className="text-label font-normal text-muted">
         Nothing to show yet — no shop pin, branch pins or areas are set.
       </p>
     );
   return (
     <div>
-      <p className="text-[13px] text-muted">
+      <p className="text-label font-normal text-muted">
         <span
           aria-hidden
-          className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-[#D99A2B] align-middle"
+          className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-accent align-middle"
         />
         Shop
         <span
           aria-hidden
-          className="mx-1 ms-3 inline-block h-2.5 w-2.5 rounded-full bg-[#145A46] align-middle"
+          className="mx-1 ms-3 inline-block h-2.5 w-2.5 rounded-full bg-brand align-middle"
         />
         Branch / area. Tap one on the map or in this list.
       </p>
@@ -1667,16 +1669,16 @@ function OverviewPanel({
                 aria-hidden
                 className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                   item.kind === "store"
-                    ? "bg-[#D99A2B]"
+                    ? "bg-accent"
                     : item.isActive === false
-                      ? "bg-[#8a938e]"
-                      : "bg-[#145A46]"
+                      ? "bg-muted"
+                      : "bg-brand"
                 }`}
               />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-ink">{item.name}</span>
                 {item.detail ? (
-                  <span className="block truncate text-[13px] text-muted">{item.detail}</span>
+                  <span className="block truncate text-label font-normal text-muted">{item.detail}</span>
                 ) : null}
               </span>
             </button>
@@ -1686,7 +1688,7 @@ function OverviewPanel({
       {selected ? (
         <div className="mt-2 rounded-control bg-brand-soft/50 p-2.5">
           <p className="text-sm font-bold text-ink">{selected.name}</p>
-          {selected.detail ? <p className="text-[13px] text-muted">{selected.detail}</p> : null}
+          {selected.detail ? <p className="text-label font-normal text-muted">{selected.detail}</p> : null}
           <div className="mt-2 flex flex-wrap gap-2">
             {onViewItem ? (
               <Button variant="outline" size="sm" onClick={() => onViewItem(selected)}>

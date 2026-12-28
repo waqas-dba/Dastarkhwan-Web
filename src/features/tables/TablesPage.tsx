@@ -15,8 +15,7 @@ import {
   EmptyState,
   StaleDataBanner,
   SuccessNote,
-  problemMessage,
-} from "@/components/shared";
+  problemMessage, SectionCard } from "@/components/shared";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, SESSION_STATUS } from "@/lib/enums";
@@ -847,7 +846,7 @@ export function SessionDetailPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Running bill">
+        <SectionCard ariaLabel="Running bill" variant="stat" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">Running bill</h2>
           <p className="mb-2 text-sm text-muted">
             Every round — ordered by the guests or by staff — is on this one bill.
@@ -1028,10 +1027,10 @@ export function SessionDetailPage() {
               </Button>
             </div>
           ) : null}
-        </section>
+        </SectionCard>
 
         {status === "BillRequested" ? (
-          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-2 text-base font-semibold">Bill asked</h2>
             <p className="text-sm text-muted">
               No more food can be added to this table right now. Take payment for the
@@ -1039,9 +1038,9 @@ export function SessionDetailPage() {
               tap “Guests want more — reopen table” if they want another round on the
               same bill.
             </p>
-          </section>
+          </SectionCard>
         ) : status === "Open" && canCreateHere && canReadCatalog ? (
-          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">Add food to this table</h2>
             {menuNotPublished ? (
               <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
@@ -1085,7 +1084,7 @@ export function SessionDetailPage() {
                     </Select>
                   </Field>
                   <Field label="How much" htmlFor="sessDiscValue">
-                    <Input id="sessDiscValue" type="number" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
+                    <Input id="sessDiscValue" type="text" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
                   </Field>
                 </div>
                 {discountType !== "0" ? (
@@ -1152,16 +1151,16 @@ export function SessionDetailPage() {
                 <p className="mt-3 text-xs text-muted">Tap Add to choose size, extras, quantity and a note.</p>
               </>
             )}
-          </section>
+          </SectionCard>
         ) : status === "Open" && canCreateHere && !canReadCatalog ? (
-          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-2 text-base font-semibold">Add food to this table</h2>
             <p className="text-sm text-muted">
               Your access does not include reading the menu, so food cannot be added from here.
               Guests can still order from the table QR code. Ask the owner or manager to complete
               your access.
             </p>
-          </section>
+          </SectionCard>
         ) : null}
       </div>
 
@@ -1232,7 +1231,7 @@ export function SessionDetailPage() {
           >
             <Input
               id="payCashGiven"
-              type="number"
+              type="text"
               inputMode="decimal"
               min="0"
               value={payCashGiven}

@@ -147,18 +147,18 @@ export function Field({
         ) : null}
       </label>
       {example ? (
-        <p id={`${htmlFor}-example`} className="mb-1 text-[13px] text-muted">
+        <p id={`${htmlFor}-example`} className="mb-1 text-label font-normal text-muted">
           Example: {example}
         </p>
       ) : null}
       {control}
       {helper ? (
-        <p id={`${htmlFor}-help`} className="mt-1 text-[13px] text-muted">
+        <p id={`${htmlFor}-help`} className="mt-1 text-label font-normal text-muted">
           {helper}
         </p>
       ) : null}
       {error ? (
-        <p id={`${htmlFor}-error`} role="alert" className="mt-1 text-[13px] font-medium text-danger">
+        <p id={`${htmlFor}-error`} role="alert" className="mt-1 text-label font-medium text-danger">
           {error}
         </p>
       ) : null}
@@ -316,24 +316,70 @@ export function problemMessage(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+/** DS-09: the ONE alert family. InlineAlert (auth), SuccessNote and
+ *  StaleDataBanner are tone presets of this; shell banners use it
+ *  directly. Icon + words, never colour alone; danger/warning are
+ *  role=alert, info/success role=status. Tone tints are the DS-02
+ *  *-soft tokens (bg-warning-soft etc., AA-checked in
+ *  design-tokens.test.ts). */
+export function Alert({
+  tone = "info",
+  children,
+  action,
+  className,
+}: {
+  tone?: "info" | "warning" | "danger" | "success";
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const styles = {
+    info: "border-brand/25 bg-brand-soft/60 text-ink",
+    warning: "border-warning/50 bg-warning-soft text-ink",
+    danger: "border-danger/40 bg-danger-soft text-danger",
+    success: "border-success/30 bg-success-soft text-success",
+  }[tone];
+  const Icon = tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertTriangle;
+  const iconCls = tone === "warning" ? "text-warning" : tone === "info" ? "text-brand-deep" : "";
+  return (
+    <div
+      role={tone === "danger" || tone === "warning" ? "alert" : "status"}
+      className={cn(
+        "flex items-start gap-2 rounded-card border px-3 py-2.5 text-body font-medium",
+        styles,
+        className,
+      )}
+    >
+      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", iconCls)} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div>{children}</div>
+        {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
+      </div>
+    </div>
+  );
+}
+
 /** MVP-21 (L8-20): shown when a polling board's refresh fails but older
  *  data is still on screen — staff must know it may be stale. Render
  *  only while the query is in error; recovery removes it. */
 export function StaleDataBanner({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <p className="mb-3 rounded-control border border-warning/50 bg-warning-soft px-3 py-2 text-sm font-medium text-ink" role="alert">
+    <Alert tone="warning" className="mb-3">
       This list could not be refreshed — it may be out of date. Check your connection; it will update by itself when the server answers again.
-    </p>
+    </Alert>
   );
 }
 
 export function ErrorState({
   message,
   onRetry,
+  inCard = false,
 }: {
   message: string;
   onRetry?: () => void;
+  /** DS-08e: inside a SectionCard/ListCard — no second border. */
+  inCard?: boolean;
 }) {
   // One retry CTA per outage: while the global server-down banner
   // shows, its "Try again now" is the single retry (it refetches
@@ -343,9 +389,9 @@ export function ErrorState({
   const serverDown = useServerDown();
   const showRetry = !!onRetry && !serverDown;
   return (
-    <div className="rounded-card border border-line bg-surface p-4 text-center shadow-card" role="alert">
+    <div className={inCard ? "p-2 text-center" : "rounded-card border border-line bg-surface p-4 text-center shadow-card"} role="alert">
       <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-warning" aria-hidden />
-      <p className={showRetry ? "mb-3 text-sm text-ink" : "text-sm text-ink"}>{message}</p>
+      <p className={showRetry ? "mb-3 text-body text-ink" : "text-body text-ink"}>{message}</p>
       {showRetry ? (
         <Button variant="outline" onClick={onRetry}>
           Try again
@@ -381,6 +427,8 @@ export type EmptyStateKind = "first-run" | "filtered" | "waiting" | "blocked";
 export type EmptyStateProps = {
   title: string;
   action?: ReactNode;
+  /** DS-08e: inside a SectionCard/ListCard — no second border. */
+  inCard?: boolean;
   /** Heading level for the title when the empty state is the
    *  page/section heading. Default "p" (unchanged rendering). */
   as?: "p" | "h2" | "h3";
@@ -389,7 +437,7 @@ export type EmptyStateProps = {
   | { kind?: "filtered" | "waiting"; body?: string }
 );
 
-export function EmptyState({ title, body, action, kind, as = "p" }: EmptyStateProps) {
+export function EmptyState({ title, body, action, kind, as = "p", inCard = false }: EmptyStateProps) {
   const effectiveKind: EmptyStateKind = kind ?? (action ? "first-run" : "waiting");
   const Icon =
     effectiveKind === "filtered"
@@ -403,23 +451,18 @@ export function EmptyState({ title, body, action, kind, as = "p" }: EmptyStatePr
   return (
     <div
       data-empty-kind={effectiveKind}
-      className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center"
+      className={inCard ? "p-2 text-center" : "rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center"}
     >
       <Icon className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
-      <Title className="text-sm font-semibold text-ink">{title}</Title>
-      {body ? <p className="mt-1 text-sm text-muted">{body}</p> : null}
+      <Title className="text-body font-semibold text-ink">{title}</Title>
+      {body ? <p className="mt-1 text-body text-muted">{body}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
 }
 
 export function SuccessNote({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 rounded-control bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
-      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-      <span>{children}</span>
-    </div>
-  );
+  return <Alert tone="success">{children}</Alert>;
 }
 
 /** Confirmation for consequential actions, in simple language. `typed` requires
@@ -480,18 +523,18 @@ export function ConfirmDialog({
         </div>
       }
     >
-      <p className="text-sm leading-snug text-ink">{body}</p>
+      <p className="text-body leading-snug text-ink">{body}</p>
       {children}
       {typed ? (
         <div className="mt-3">
-          <label htmlFor={inputId} className="mb-1 block text-[13px] font-medium">
+          <label htmlFor={inputId} className="mb-1 block text-label font-medium">
             Type <bdi className="font-bold">{typed}</bdi> to confirm
           </label>
           <input
             id={inputId}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-touch w-full rounded-control border border-strong px-3 text-base lg:min-h-control lg:text-sm"
+            className="min-h-touch w-full rounded-control border border-strong px-3 text-base lg:min-h-control lg:text-body"
             autoComplete="off"
           />
         </div>
@@ -528,9 +571,9 @@ export function PageHeader({
     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
         <Heading className="text-title text-ink">{title}</Heading>
-        {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-0.5 text-body text-muted">{subtitle}</p> : null}
         {scope ? (
-          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
+          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-body font-semibold text-brand-deep" role="note" data-scope-line>
             {scope}
           </p>
         ) : null}
@@ -550,17 +593,20 @@ export function SectionCard({
   icon,
   children,
   ariaLabel,
+  ariaLabelledBy,
   action,
   variant = "default",
   className,
   id,
   hidden,
   role,
+  ...rest
 }: {
   title?: string;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
+  ariaLabelledBy?: string;
   action?: ReactNode;
   variant?: "default" | "stat" | "warning" | "danger" | "emphasis";
   className?: string;
@@ -568,7 +614,7 @@ export function SectionCard({
   hidden?: boolean;
   /** Landmark/live role the hand-rolled card carried (note/status). */
   role?: string;
-}) {
+} & Omit<React.HTMLAttributes<HTMLElement>, "title" | "className" | "id" | "hidden" | "role">) {
   const variants = {
     default: "border-line bg-surface shadow-card",
     stat: "border-line bg-surface",
@@ -584,15 +630,17 @@ export function SectionCard({
       hidden={hidden}
       role={role}
       className={cn(
-        "rounded-card border p-3.5 sm:p-4",
+        "rounded-card border p-card sm:p-page",
         // Only a bottom-margin class replaces the default mb-3; a
         // top margin (mt-*) stacks with it, never cancels it. Grid /
         // space-y parents pass mb-0 so gaps never double.
-        !/(^|\s)-?m[by]?-/.test(className ?? "") && "mb-3",
+        !/(^|\s)-?m[by]?-/.test(className ?? "") && "mb-section",
         variants[variant],
         className,
       )}
       aria-label={ariaLabel ?? title}
+      aria-labelledby={ariaLabelledBy}
+      {...rest}
     >
       {title || action ? (
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -610,13 +658,51 @@ export function SectionCard({
   );
 }
 
+
+/** DS-08a: list container card — padding 0, rows own their padding,
+ *  divide-y between rows. For standalone bordered lists (picker
+ *  results, zone rows, food rows); a list already inside a
+ *  SectionCard stays a plain divide-y <ul> (no card-in-card). */
+export function ListCard({
+  as: Tag = "div",
+  children,
+  className,
+  ariaLabel,
+  id,
+  divide = true,
+  ...rest
+}: {
+  as?: "div" | "section" | "ul" | "li";
+  children: ReactNode;
+  /** Layout only (margin/width/grid); border/radius/bg live here. */
+  className?: string;
+  ariaLabel?: string;
+  id?: string;
+  divide?: boolean;
+} & Omit<React.HTMLAttributes<HTMLElement>, "className" | "id">) {
+  return (
+    <Tag
+      id={id}
+      aria-label={ariaLabel}
+      {...rest}
+      className={cn(
+        "overflow-hidden rounded-card border border-line bg-surface",
+        divide && "divide-y divide-line",
+        className,
+      )}
+    >
+      {children}
+    </Tag>
+  );
+}
+
 /** Scope label: the same one-line scope language as PageHeader's
  *  `scope`, for the few screens whose header is owned elsewhere
  *  (platform sections). Business screens pass `scope` to PageHeader
  *  instead of stacking this beside it. */
 export function ScopeLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
+    <p className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-body font-semibold text-brand-deep" role="note" data-scope-line>
       {children}
     </p>
   );
@@ -643,28 +729,32 @@ export function AccessDeniedState({
   );
 }
 
-/** P1 table standard (business UI standardisation): the platform
- *  TableShell/th/td geometry, now shared so business tables match.
- *  Platform keeps its own copy untouched (platform files are not
- *  edited in this lane); the two definitions are identical by design.
- *  Horizontal scroll on small screens, never a squeezed table. */
-export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";
-export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
+/** DS-09: the ONE TableShell (tenant + platform; platform/shared
+ *  re-exports this). Horizontal scroll below the card-twin switch
+ *  width, never a squeezed table. */
+export const thCls = "px-2 py-2 sm:px-3 text-start text-caption uppercase tracking-wide text-muted";
+export const tdCls = "break-words px-2 py-2 align-top text-body text-ink sm:px-3";
 
 export function TableShell({
   children,
   caption,
   maxHeightClassName,
+  className,
+  minWidthClassName = "min-w-[400px] sm:min-w-[560px]",
 }: {
   children: ReactNode;
   /** Screen-reader caption naming the table. */
   caption?: string;
   /** Bounded scroll area (e.g. Reports daily rows, Import preview). */
   maxHeightClassName?: string;
+  /** Wrapper layout (e.g. "hidden md:block" beside a card twin). */
+  className?: string;
+  /** Table min-width for wide platform tables. */
+  minWidthClassName?: string;
 }) {
   return (
-    <div className={cn("overflow-x-auto rounded-card border border-line bg-surface", maxHeightClassName)}>
-      <table className="w-full min-w-[400px] border-collapse sm:min-w-[560px]">
+    <div className={cn("overflow-x-auto rounded-card border border-line bg-surface", maxHeightClassName, className)}>
+      <table className={cn("w-full border-collapse", minWidthClassName)}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         {children}
       </table>
@@ -706,7 +796,7 @@ export function Pager({
       className={cn("mt-4 flex flex-wrap items-center justify-between gap-2", className)}
       aria-label={`${noun} pages`}
     >
-      <p className="text-sm text-muted" role="status">
+      <p className="text-body text-muted" role="status">
         Showing {from}–{to} of {totalCount} {noun}
         {pages > 1 ? ` · page ${page} of ${pages}` : ""}
       </p>
@@ -804,7 +894,7 @@ export function JourneyBar({
               <span
                 aria-current={isCurrent ? "step" : undefined}
                 className={cn(
-                  "inline-flex min-h-touch items-center gap-1.5 rounded-control border px-2.5 text-sm font-semibold lg:min-h-button",
+                  "inline-flex min-h-touch items-center gap-1.5 rounded-control border px-2.5 text-body font-semibold lg:min-h-button",
                   isCurrent
                     ? "border-brand bg-brand text-on-brand"
                     : isDone
@@ -828,34 +918,52 @@ export function JourneyBar({
 /** P1 save language: one wording everywhere a form saves —
  *  "Unsaved changes" / "Saving…" / "Saved". Icon + words, announced
  *  politely; never colour alone. `what` names the thing when the
- *  screen has more than one save boundary. */
+ *  screen has more than one save boundary. "pristine" = nothing
+ *  edited and nothing saved yet this visit: neutral words only —
+ *  it must never claim a save (or "customers see it now") that has
+ *  not happened. Callers pass "saved" only after a real save. */
 export function SaveStatus({
   state,
   what,
+  model,
 }: {
-  state: "unsaved" | "saving" | "saved";
+  state: "pristine" | "unsaved" | "saving" | "saved";
   what?: string;
+  /** DS-12a save-model words, same place/words everywhere:
+   *  "live-now" = saved is customer-visible immediately;
+   *  "not-live-yet" = saved draft, publish is a separate step. */
+  model?: "live-now" | "not-live-yet";
 }) {
   const text =
-    state === "saving"
-      ? "Saving…"
-      : state === "saved"
-        ? what
-          ? `${what} saved.`
-          : "Saved."
-        : what
-          ? `Unsaved ${what} changes — tap Save to keep them.`
-          : "Unsaved changes — tap Save to keep them.";
+    state === "pristine"
+      ? what
+        ? `${what} — no changes to save.`
+        : "No changes to save."
+      : state === "saving"
+        ? "Saving…"
+        : state === "saved"
+          ? model === "live-now"
+            ? `${what ?? "Saved"} saved — customers see it now.`
+            : model === "not-live-yet"
+              ? `${what ?? "Saved"} saved — not live yet.`
+              : what
+                ? `${what} saved.`
+                : "Saved."
+          : what
+            ? `Unsaved ${what} changes — tap Save to keep them.`
+            : "Unsaved changes — tap Save to keep them.";
   return (
     <p
       role="status"
       className={cn(
-        "inline-flex items-center gap-1.5 text-sm font-semibold",
+        "inline-flex items-center gap-1.5 text-body font-semibold",
         state === "unsaved" ? "text-warning" : state === "saved" ? "text-success" : "text-muted",
       )}
     >
       {state === "saved" ? (
         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+      ) : state === "pristine" ? (
+        <Info className="h-4 w-4 shrink-0" aria-hidden />
       ) : (
         <PencilLine className="h-4 w-4 shrink-0" aria-hidden />
       )}

@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { Download, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, ErrorState, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard } from "@/components/shared";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
@@ -42,6 +42,8 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
     queryFn: () => tenantApi.getTenant(tenantId),
   });
   const [name, setName] = useState("");
+  // Live-now saved words only after a save this visit (see SaveStatus).
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const dirty = !!profile.data && name !== (profile.data.name ?? "");
@@ -56,7 +58,7 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
   }, [profile.data]);
 
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your business">
+    <SectionCard ariaLabel="Your business" variant="stat" className="mb-6">
       <h2 className="mb-2 text-base font-semibold">Your business</h2>
       <p className="mb-4 text-sm text-muted">
         Used for bills and records. Customers see your shop name in Profile.
@@ -90,6 +92,7 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
                   setMsg(null);
                   try {
                     await tenantApi.updateTenant(tenantId, name.trim());
+                    setSavedThisVisit(true);
                     setMsg("Business name saved.");
                     await queryClient.invalidateQueries({ queryKey: ["tenants"] });
                   } catch (e) {
@@ -104,14 +107,15 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
           {canUpdate ? (
             <span className="ms-3 inline-block align-middle">
               <SaveStatus
-                state={busy ? "saving" : name.trim() !== (profile.data?.name ?? "") ? "unsaved" : "saved"}
+                state={busy ? "saving" : name.trim() !== (profile.data?.name ?? "") ? "unsaved" : savedThisVisit ? "saved" : "pristine"}
                 what="Business name"
+                model="live-now"
               />
             </span>
           ) : null}
         </>
       )}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -119,7 +123,7 @@ function Downloads() {
   const [err, setErr] = useState<string | null>(null);
   const { busy, guard } = useBusyGuard();
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Downloads">
+    <SectionCard ariaLabel="Downloads" variant="stat" className="mb-6">
       <h2 className="mb-2 text-base font-semibold">Downloads</h2>
       <p className="mb-4 text-sm text-muted">
         Download your menu as a CSV. Reimported foods use full prices. Use Reports to download orders.
@@ -140,7 +144,7 @@ function Downloads() {
       >
         <Download className="h-5 w-5" aria-hidden /> Download my menu (CSV)
       </Button>
-    </section>
+    </SectionCard>
   );
 }
 
@@ -171,7 +175,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
   const loadingMore = store.isFetchingNextPage || catalog.isFetchingNextPage;
 
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Recent shop and menu activity">
+    <SectionCard ariaLabel="Recent shop and menu activity" variant="stat" className="mb-6">
       <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
         <History className="h-5 w-5 text-brand" aria-hidden /> Recent shop &amp; menu activity
       </h2>
@@ -214,7 +218,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       ) : rows.length > 0 ? (
         <p className="mt-3 text-sm text-muted">That is all the activity we have.</p>
       ) : null}
-    </section>
+    </SectionCard>
   );
 }
 

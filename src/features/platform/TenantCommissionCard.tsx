@@ -9,8 +9,8 @@
  * BOTH keys and says which one is missing.
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Field, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -43,7 +43,7 @@ import {
   EffectiveRateChain,
   NO_COMMISSION_KEY,
 } from "./CommissionShared";
-import { Card, Pager, TableShell, karachiDate, tdCls, thCls } from "./shared";
+import { karachiDate } from "./shared";
 import type { Notify } from "./TenantDetailBilling";
 
 export interface CommissionBranch {
@@ -362,7 +362,7 @@ export default function TenantCommissionCard({
   const canConvert = canSubs && canCommission;
 
   return (
-    <Card title="Commission">
+    <SectionCard title="Commission">
       <div className="space-y-4">
         <p className="text-sm text-muted">
           A percent of each completed order's full total (including tax, service and delivery,
@@ -465,7 +465,7 @@ export default function TenantCommissionCard({
               enabled={active}
             />
           ) : (
-            <Card title="Branch rate">
+            <SectionCard title="Branch rate">
               <p className="text-sm text-muted">
                 {branchState === "blocked"
                   ? "Branch-by-branch rates cannot be set from this view because branch names are not shown for your role. "
@@ -481,7 +481,7 @@ export default function TenantCommissionCard({
                 shop rate applies, then the plan rate, then the standard rate. A branch rate of
                 0% makes that branch free on purpose.
               </p>
-            </Card>
+            </SectionCard>
           )}
         </div>
 
@@ -628,7 +628,7 @@ export default function TenantCommissionCard({
             <h3 className="text-sm font-semibold text-ink">
               Charged orders{branchName ? ` at ${branchName}` : ""}
             </h3>
-            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-[38px]">
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
               <input
                 type="checkbox"
                 className="h-4 w-4 shrink-0"
@@ -737,7 +737,7 @@ export default function TenantCommissionCard({
                 : "Charging stops from now; orders completing after this are never charged. A final bill is made for what was charged up to now (or left waiting if orders still need a rate). Switching off always works, even if the feature flag is off."}
           </p>
           {(switchDialog === "Off" || (switchDialog === "Shadow" && mode === "Live")) ? (
-            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-[38px]">
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
               <input
                 type="checkbox"
                 className="h-4 w-4 shrink-0"
@@ -805,7 +805,7 @@ export default function TenantCommissionCard({
           <Field label="Amount (Rs)" htmlFor={`commission-adjust-amount-${tenantId}`} error={adjustAmountError}>
             <Input
               id={`commission-adjust-amount-${tenantId}`}
-              type="number"
+              type="text"
               min="0"
               step="0.01"
               inputMode="decimal"
@@ -887,7 +887,7 @@ export default function TenantCommissionCard({
           <Field label="Amount to pay back (Rs)" htmlFor={`commission-convert-amount-${tenantId}`} error={convertAmountError}>
             <Input
               id={`commission-convert-amount-${tenantId}`}
-              type="number"
+              type="text"
               min="0"
               step="0.01"
               inputMode="decimal"
@@ -919,6 +919,6 @@ export default function TenantCommissionCard({
           </div>
         </form>
       </Dialog>
-    </Card>
+    </SectionCard>
   );
 }

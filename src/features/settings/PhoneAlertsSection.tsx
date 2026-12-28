@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, BellOff, Send, ShieldCheck, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/misc";
 import { ErrorState, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import {
   PUSH_CATEGORY_LABELS,
@@ -412,35 +413,20 @@ export function PhoneAlertsSection({
                           <span className="shrink-0 text-sm font-semibold text-brand-deep">On</span>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={enabled}
-                          aria-label={`${label.title} alerts`}
+                        <Switch
+                          checked={enabled}
+                          onChange={(v) => void toggleCategory(category, v)}
+                          ariaLabel={`${label.title} alerts`}
                           disabled={busy !== null}
-                          onClick={() => void toggleCategory(category, !enabled)}
-                          className="flex min-h-touch w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50"
-                        >
-                          <span className="min-w-0">
-                            <span className="block text-sm font-medium text-ink">{label.title}</span>
-                            <span className="block text-sm text-muted">{label.helper}</span>
-                          </span>
-                          <span
-                            aria-hidden
-                            className={`flex h-7 w-12 shrink-0 items-center rounded-control border px-1 ${
-                              enabled
-                                ? "justify-end border-brand bg-brand"
-                                : "justify-start border-strong bg-surface"
-                            }`}
-                          >
-                            <span
-                              className={`h-5 w-5 rounded-[4px] ${enabled ? "bg-on-brand" : "bg-muted"}`}
-                            />
-                          </span>
-                          <span className="w-8 shrink-0 text-sm font-semibold text-ink">
-                            {enabled ? "On" : "Off"}
-                          </span>
-                        </button>
+                          layout="label-track-word"
+                          wordAfter={enabled ? "On" : "Off"}
+                          label={
+                            <>
+                              <span className="block text-sm font-medium text-ink">{label.title}</span>
+                              <span className="block text-sm text-muted">{label.helper}</span>
+                            </>
+                          }
+                        />
                       )}
                     </li>
                   );

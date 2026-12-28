@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
-import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
@@ -11,7 +11,7 @@ import { createTenant, listTenants, type PlatformUserDto } from "./api";
 import { UserPicker, userLabel } from "./pickers";
 import { TENANT_STATUS } from "./contract";
 import { P, tenantNameError, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { Feedback, errText } from "./shared";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const s = status.toLowerCase();
@@ -99,7 +99,7 @@ export default function TenantsPage() {
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button> : undefined} />
       <Feedback success={success} error={error} />
       {showCreate && canCreate ? (
-        <Card title="Create a tenant">
+        <SectionCard title="Create a tenant">
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); createMut.mutate(); }}>
             <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
               <Field label="Business name" htmlFor="tn-name" error={newName ? nameError ?? undefined : undefined}>
@@ -129,7 +129,7 @@ export default function TenantsPage() {
               </Button>
             </div>
           </form>
-        </Card>
+        </SectionCard>
       ) : null}
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
@@ -162,7 +162,7 @@ export default function TenantsPage() {
           {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
           <ul className="space-y-3 md:hidden">
             {rows.map((t) => (
-              <li key={t.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+              <ListCard key={t.id} as="li" divide={false} className="p-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-ink">{t.name}</p>
@@ -201,7 +201,7 @@ export default function TenantsPage() {
                     </Link>
                   </div>
                 ) : null}
-              </li>
+              </ListCard>
             ))}
           </ul>
           <TableShell className="hidden md:block" minWidthClassName="min-w-[700px]">

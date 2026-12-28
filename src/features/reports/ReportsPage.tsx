@@ -6,7 +6,7 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, Field, PageHeader, ErrorState, problemMessage, SectionCard, FilterBar, TableShell, thCls, tdCls } from "@/components/shared";
+import { EmptyState, Field, PageHeader, ErrorState, problemMessage, SectionCard, FilterBar, TableShell, thCls, tdCls, ListCard } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { formatDate, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
@@ -296,7 +296,7 @@ export default function ReportsPage() {
       {summary.isError ? <ErrorState message={problemMessage(summary.error)} onRetry={() => void summary.refetch()} /> : null}
       {s ? (
         <>
-          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Orders" value={String(s.totalOrders ?? 0)} hint="Includes cancelled & refused" />
             <Stat label="Sales" value={pkr(Number(s.salesTotal ?? 0))} hint="Finished orders only" />
             <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} hint="Orders placed in this period" />
@@ -422,7 +422,7 @@ export default function ReportsPage() {
             {/* Tables→cards ≤1023px: no sideways scrolling on a phone. */}
             <ul className="mt-2 space-y-2 lg:hidden">
               {[...dailyRows].reverse().map((r) => (
-                <li key={r.date} className="rounded-card border border-line bg-surface p-3">
+                <ListCard key={r.date} as="li" divide={false} className="p-3">
                   <p className="font-semibold">{formatDate(r.date)}</p>
                   <p className="text-sm text-muted">
                     {r.totalOrders} orders · {r.completedOrders} finished
@@ -432,7 +432,7 @@ export default function ReportsPage() {
                     <bdi className="font-semibold">{pkr(r.collectedAmount)}</bdi> · Still to
                     collect <bdi className="font-semibold">{pkr(r.outstandingAmount)}</bdi>
                   </p>
-                </li>
+                </ListCard>
               ))}
             </ul>
             <div className="mt-2 hidden lg:block">

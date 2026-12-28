@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SectionCard } from "@/components/shared";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpen,
@@ -16,7 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, useModalBehaviour } from "@/components/ui/dialog";
-import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
+import { CountBadge, Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import {
   getPlatformMustChangePassword,
   getPlatformToken,
@@ -59,14 +60,14 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch lg:min-h-[38px] text-sm font-medium",
+    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch lg:min-h-control text-sm font-medium",
     isActive ? "is-active" : "",
   );
 }
 
 function sheetCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex min-h-touch items-center gap-3 rounded-card px-3 text-sm font-medium lg:min-h-[38px]",
+    "platform-nav-link flex min-h-touch items-center gap-3 rounded-card px-3 text-sm font-medium lg:min-h-control",
     isActive ? "is-active" : "",
   );
 }
@@ -201,19 +202,20 @@ export default function PlatformShell() {
       ),
     ].join(" · ");
     return (
-      <span
-        className="ms-auto rounded-badge bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-foreground"
+      <CountBadge
+        count={n}
+        tone="danger"
+        className="ms-auto"
         title={detail}
-        aria-label={
+        display={unknownOnly ? "?" : incomplete.length > 0 ? `${n}+` : undefined}
+        ariaLabel={
           unknownOnly
             ? `Waiting count on ${label} is not complete (${detail})`
             : incomplete.length > 0
               ? `At least ${n} waiting on ${label} (${detail})`
               : `${n} waiting on ${label} (${detail})`
         }
-      >
-        {unknownOnly ? "?" : n > 99 ? "99+" : incomplete.length > 0 ? `${n}+` : n}
-      </span>
+      />
     );
   };
   // Reactive guard (G-02): token expiry mid-work returns to platform
@@ -321,11 +323,11 @@ export default function PlatformShell() {
       <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label="Platform administration">
         <Link to="/platform" className="platform-brand flex items-center gap-3 px-5 py-5">
           <span className="platform-mark"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
-          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-[11px] font-semibold uppercase tracking-[0.14em]">Platform</span></span>
+          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-caption font-semibold uppercase tracking-[0.14em]">Platform</span></span>
         </Link>
         <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-card px-3 py-2.5">
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
-          <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
+          <span><strong className="block text-xs">Staff workspace</strong><span className="block text-caption font-normal">Privileged actions are logged</span></span>
         </div>
         <nav className="platform-rail-nav flex-1 overflow-y-auto px-3 pb-4" aria-label="Platform sections">
           <div className="flex flex-col gap-1">
@@ -338,12 +340,12 @@ export default function PlatformShell() {
         <div className="platform-rail-footer px-5 py-4 text-xs">
           <button
             type="button"
-            className="flex min-h-touch lg:min-h-[38px] items-center font-semibold underline"
+            className="flex min-h-touch lg:min-h-control items-center font-semibold underline"
             onClick={() => { setProfileSaved(false); setProfileName(null); setProfileOpen(true); }}
           >
             My profile
           </button>
-          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch lg:min-h-[38px] items-center font-semibold underline">
+          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch lg:min-h-control items-center font-semibold underline">
             Set up my authenticator
           </Link>
           Dastarkhwan · Internal administration
@@ -356,7 +358,7 @@ export default function PlatformShell() {
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
-                className="min-h-touch shrink-0 px-2.5 sm:px-3 lg:min-h-[38px] lg:hidden"
+                className="min-h-touch shrink-0 px-2.5 sm:px-3 lg:min-h-control lg:hidden"
                 aria-haspopup="dialog"
                 aria-expanded={menuOpen}
                 aria-controls="platform-mobile-drawer"
@@ -366,7 +368,7 @@ export default function PlatformShell() {
                 <span className="max-[359px]:sr-only">Menu</span>
               </Button>
               <div className="min-w-0">
-                <p className="hidden text-[10px] font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
+                <p className="hidden text-caption font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
                 <p className="truncate text-sm font-semibold">
                   <span className="lg:hidden">{currentLabel}</span>
                   <span className="hidden lg:inline">Internal administration</span>
@@ -374,9 +376,9 @@ export default function PlatformShell() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-[160px] truncate sm:inline-flex lg:max-w-none">{access.roles.join(" · ")}</span> : null}
+              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.join(" · ")}</span> : null}
               <ThemeToggle className="max-sm:px-2.5 max-sm:[&_span]:hidden" />
-              <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
+              <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-control" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="max-sm:sr-only">{signingOut ? "Signing out…" : "Sign out"}</span>
               </Button>
@@ -406,7 +408,7 @@ export default function PlatformShell() {
                   <span className="platform-mark shrink-0"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
                   <span className="min-w-0">
                     <span className="block truncate text-base font-bold leading-tight">Dastarkhwan</span>
-                    <span className="block text-[11px] font-semibold uppercase tracking-[0.14em]">Platform</span>
+                    <span className="block text-caption font-semibold uppercase tracking-[0.14em]">Platform</span>
                   </span>
                 </Link>
                 <button
@@ -421,7 +423,7 @@ export default function PlatformShell() {
               </div>
               <div className="platform-rail-note mx-4 my-3 flex items-center gap-2 rounded-card px-3 py-2.5">
                 <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
-                <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
+                <span><strong className="block text-xs">Staff workspace</strong><span className="block text-caption font-normal">Privileged actions are logged</span></span>
               </div>
               <div className="flex flex-1 flex-col gap-1 px-3 pb-4">
                 {navItems.map((item) => {
@@ -443,7 +445,7 @@ export default function PlatformShell() {
               </div>
               <div className="platform-rail-footer border-t border-white/10 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs">
                 {access.roles.length > 0 ? (
-                  <p className="mb-2 truncate text-[11px] text-[#a8b5ad]">Signed in as {access.roles.join(" · ")}</p>
+                  <p className="mb-2 truncate text-caption font-normal text-[#a8b5ad]">Signed in as {access.roles.join(" · ")}</p>
                 ) : null}
                 <button
                   type="button"
@@ -511,7 +513,7 @@ export default function PlatformShell() {
                 Display name
                 <input
                   id="platform-profile-name"
-                  className="mt-1 min-h-touch lg:min-h-[38px] w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
+                  className="mt-1 min-h-touch lg:min-h-control w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
                   maxLength={200}
                   value={profileName ?? me.data.displayName ?? ""}
                   onChange={(e) => setProfileName(e.target.value)}
@@ -547,33 +549,33 @@ export default function PlatformShell() {
               <Skeleton className="h-24 w-full" />
             </div>
           ) : access.isError ? (
-            <div className="rounded-card border border-line bg-surface p-4 text-center">
+            <SectionCard variant="stat" className="text-center mb-0">
               <p className="text-base font-medium text-ink">We could not load your platform access.</p>
               <p className="mt-1 text-sm text-muted">
                 Nothing is shown until we know what your role may open. Check your connection and try again.
               </p>
-              <Button className="mt-4 min-h-touch lg:min-h-[38px]" onClick={() => void access.refetch()}>
+              <Button className="mt-4 min-h-touch lg:min-h-control" onClick={() => void access.refetch()}>
                 Try again
               </Button>
-            </div>
+            </SectionCard>
           ) : !access.data?.isMember ? (
-            <div className="rounded-card border border-line bg-surface p-4 text-center">
+            <SectionCard variant="stat" className="text-center mb-0">
               <p className="text-base font-medium text-ink">This account is not a platform member.</p>
               <p className="mt-1 text-sm text-muted">
                 Ask a platform administrator to add you under Platform access, then sign in again.
               </p>
-            </div>
+            </SectionCard>
           ) : !allowed ? (
-            <div className="rounded-card border border-line bg-surface p-4 text-center">
+            <SectionCard variant="stat" className="text-center mb-0">
               <p className="text-base font-medium text-ink">This screen is not part of your role.</p>
               <p className="mt-1 text-sm text-muted">
                 Your role ({access.roles.join(", ") || "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
-              <Button className="mt-4 min-h-touch lg:min-h-[38px]" onClick={() => navigate(firstAllowedPath(access.can))}>
+              <Button className="mt-4 min-h-touch lg:min-h-control" onClick={() => navigate(firstAllowedPath(access.can))}>
                 Go to my work
               </Button>
-            </div>
+            </SectionCard>
           ) : (
             <Outlet />
           )}

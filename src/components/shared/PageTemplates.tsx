@@ -79,20 +79,3 @@ export function DetailPane({
     </section>
   );
 }
-
-/** Settings section card: one density-consistent section shape. */
-export function SettingsSection({
-  label,
-  children,
-  className,
-}: {
-  label: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <section aria-label={label} className={cn("mb-3 rounded-card border border-line bg-surface p-3 sm:p-4", className)}>
-      {children}
-    </section>
-  );
-}

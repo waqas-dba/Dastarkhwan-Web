@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
-import { ConfirmDialog, ErrorState, InlineField, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, InlineField, problemMessage, SectionCard } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import {
   catalogApi,
@@ -104,7 +104,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   };
 
   return (
-    <section id="sizes" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+    <SectionCard id="sizes" variant="stat" className="mb-4 scroll-mt-24">
       <h2 className="mb-1 text-base font-bold sm:text-base">Sizes</h2>
       <p className="mb-2.5 text-sm text-muted">Customer pays the size price. Sizes save with their own buttons here — saving the food above does not save a size you have only typed.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
@@ -117,8 +117,8 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
             {canManage ? (
               editingId === v.id ? (
                 <span className="flex flex-wrap items-center gap-2">
-                  <InlineField label="Size name" htmlFor={`size-edit-name-${v.id}`}><Input id={`size-edit-name-${v.id}`} maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-[180px]" autoFocus /></InlineField>
-                  <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor={`size-edit-price-${v.id}`}><Input id={`size-edit-price-${v.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[160px]" /></InlineField>
+                  <InlineField label="Size name" htmlFor={`size-edit-name-${v.id}`}><Input id={`size-edit-name-${v.id}`} maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-44" autoFocus /></InlineField>
+                  <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor={`size-edit-price-${v.id}`}><Input id={`size-edit-price-${v.id}`} type="text" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-40" /></InlineField>
                   <Button
                     disabled={!editName.trim() || busy}
                     onClick={() => {
@@ -186,8 +186,8 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
       </ul>
       {canManage ? (
         <div className="flex flex-wrap items-end gap-2">
-          <InlineField label="Size name" htmlFor="size-new-name" example="Large"><Input id="size-new-name" maxLength={CATALOG_LIMITS.variantName} value={name} onChange={(e) => setName(e.target.value)} className="max-w-[240px]" /></InlineField>
-          <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor="size-new-price" example="450"><Input id="size-new-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" /></InlineField>
+          <InlineField label="Size name" htmlFor="size-new-name" example="Large"><Input id="size-new-name" maxLength={CATALOG_LIMITS.variantName} value={name} onChange={(e) => setName(e.target.value)} className="max-w-60" /></InlineField>
+          <InlineField label={`Price (${currencyLabel(currency)})`} htmlFor="size-new-price" example="450"><Input id="size-new-price" type="text" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-44" /></InlineField>
           <Button
             disabled={!name.trim() || price.trim() === "" || busy}
             onClick={() => {
@@ -235,7 +235,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
         }}
       />
       {zeroDialog}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -336,7 +336,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   };
 
   return (
-    <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+    <SectionCard id="add-ons" variant="stat" className="mb-4 scroll-mt-24">
       <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
       <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them. Extra choices save with their own buttons here — saving the food above does not save choices you have only typed.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
@@ -407,7 +407,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             {editingGroupId === g.id && canManage ? (
               <div className="mb-3 rounded-control bg-brand-soft/50 p-3">
                 <p className="mb-2 text-sm font-medium">{usedInText(g)}{addonGroupUsedByNames(g).length > 0 ? `: ${addonGroupUsedByNames(g).join(", ")}` : ""}</p>
-                <InlineField label="Extra choices name" htmlFor={`group-edit-name-${g.id}`}><Input id={`group-edit-name-${g.id}`} maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" /></InlineField>
+                <InlineField label="Extra choices name" htmlFor={`group-edit-name-${g.id}`}><Input id={`group-edit-name-${g.id}`} maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-56" /></InlineField>
                 <PickRuleFields
                   idPrefix={`group-edit-${g.id}`}
                   rule={groupDraft.rule}
@@ -457,8 +457,8 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   {canManage ? (
                     editingModId === m.id ? (
                       <span className="flex flex-wrap items-center gap-2">
-                        <InlineField label="Choice name" htmlFor={`choice-edit-name-${m.id}`}><Input id={`choice-edit-name-${m.id}`} maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" autoFocus /></InlineField>
-                        <InlineField label={`Extra price (${currencyLabel(currency)})`} htmlFor={`choice-edit-price-${m.id}`} helper="0 means free."><Input id={`choice-edit-price-${m.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[140px]" /></InlineField>
+                        <InlineField label="Choice name" htmlFor={`choice-edit-name-${m.id}`}><Input id={`choice-edit-name-${m.id}`} maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-52" autoFocus /></InlineField>
+                        <InlineField label={`Extra price (${currencyLabel(currency)})`} htmlFor={`choice-edit-price-${m.id}`} helper="0 means free."><Input id={`choice-edit-price-${m.id}`} type="text" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-36" /></InlineField>
                         <Button
                           disabled={!modDraft.name.trim() || busy}
                           onClick={() => {
@@ -537,19 +537,19 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   maxLength={CATALOG_LIMITS.modifierName}
                   value={modInputs[g.id]?.name ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: e.target.value, price: s[g.id]?.price ?? "" } }))}
-                  className="max-w-[240px]"
+                  className="max-w-60"
                 />
                 </InlineField>
                 <InlineField label={`Extra price (${currencyLabel(currency)})`} htmlFor={`choice-new-price-${g.id}`} helper="0 means free.">
                 <Input
                   id={`choice-new-price-${g.id}`}
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   min={0}
                   step="0.01"
                   value={modInputs[g.id]?.price ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
-                  className="max-w-[160px]"
+                  className="max-w-40"
                 />
                 </InlineField>
                 <Button
@@ -676,7 +676,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
         }}
       />
       {zeroDialog}
-    </section>
+    </SectionCard>
   );
 }
 

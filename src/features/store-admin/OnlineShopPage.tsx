@@ -188,7 +188,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
           Change the last part of your address. Old links and QR codes keep working, and your old address stays reserved.
         </p>
         <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[220px] flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <Field
               label="Address name"
               htmlFor="slug"

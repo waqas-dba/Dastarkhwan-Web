@@ -6,8 +6,8 @@
  * reachable from a row here. 0 new destinations: this is a Money view.
  */
 import { useRef, useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -36,7 +36,7 @@ import {
 } from "./CommissionShared";
 import { getCommissionQueueCounts } from "./api";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, Pager, TableShell, TenantCell, commissionHealth, karachiDate, karachiDateTime, lastCheckedLine, tdCls, thCls } from "./shared";
+import { Feedback, TenantCell, commissionHealth, karachiDate, karachiDateTime, lastCheckedLine } from "./shared";
 
 const PAGE_SIZE = 20;
 
@@ -227,23 +227,23 @@ export default function CommissionPage() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Commission summary">
         {canReadQueues ? (
           <>
-            <Card title="Orders waiting for a rate">
+            <SectionCard title="Orders waiting for a rate">
               {queueCounts.isLoading ? (
                 <Skeleton className="h-8 w-16" />
               ) : queueCounts.isError || !queueCounts.data ? (
-                <ErrorState message="Could not load — this is not a zero." onRetry={() => void queueCounts.refetch()} />
+                <ErrorState inCard message="Could not load — this is not a zero." onRetry={() => void queueCounts.refetch()} />
               ) : (
                 <p className="text-sm text-ink">
                   <span className="text-xl font-semibold">{queueCounts.data.openExceptions}</span>{" "}
                   open — oldest first below. Nothing is charged for these until you fix or waive each one.
                 </p>
               )}
-            </Card>
-            <Card title="Final commission bills waiting">
+            </SectionCard>
+            <SectionCard title="Final commission bills waiting">
               {queueCounts.isLoading ? (
                 <Skeleton className="h-8 w-16" />
               ) : queueCounts.isError || !queueCounts.data ? (
-                <ErrorState message="Could not load — this is not a zero." onRetry={() => void queueCounts.refetch()} />
+                <ErrorState inCard message="Could not load — this is not a zero." onRetry={() => void queueCounts.refetch()} />
               ) : (
                 <p className="text-sm text-ink">
                   <span className="text-xl font-semibold">{queueCounts.data.pendingFinalStatements}</span>{" "}
@@ -251,15 +251,15 @@ export default function CommissionPage() {
                   with what it is waiting for.
                 </p>
               )}
-            </Card>
+            </SectionCard>
           </>
         ) : null}
         {canReadQueues ? (
-        <Card title="Commission bills made">
+        <SectionCard title="Commission bills made">
           {statements.isLoading ? (
             <Skeleton className="h-8 w-16" />
           ) : statements.isError ? (
-            <ErrorState message="Could not load." onRetry={() => void statements.refetch()} />
+            <ErrorState inCard message="Could not load." onRetry={() => void statements.refetch()} />
           ) : (
             <p className="text-sm text-ink">
               <span className="text-xl font-semibold">{statements.data?.totalCount ?? 0}</span>{" "}
@@ -267,7 +267,7 @@ export default function CommissionPage() {
               Who still owes is in Dues to chase, labelled “Commission bill”.
             </p>
           )}
-        </Card>
+        </SectionCard>
         ) : null}
         {canReadQueues ? (
         <CommissionRateCard
@@ -281,11 +281,11 @@ export default function CommissionPage() {
       </div>
 
       {canReadQueues ? (
-        <Card title="Commission health check">
+        <SectionCard title="Commission health check">
           {queueCounts.isLoading ? (
             <Skeleton className="h-8 w-40" />
           ) : queueCounts.isError || !health ? (
-            <ErrorState
+            <ErrorState inCard
               message="Commission health could not be loaded — this is not a zero."
               onRetry={() => void queueCounts.refetch()}
             />
@@ -322,11 +322,11 @@ export default function CommissionPage() {
               <p className="pt-2 text-xs text-muted">{lastCheckedLine(health)}</p>
             </>
           )}
-        </Card>
+        </SectionCard>
       ) : null}
 
       {canReadQueues ? (
-      <Card title="Orders waiting for a commission rate">
+      <SectionCard title="Orders waiting for a commission rate">
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <Field label="Show" htmlFor="commission-exception-status">
             <Select
@@ -427,15 +427,15 @@ export default function CommissionPage() {
             />
           </>
         )}
-      </Card>
+      </SectionCard>
       ) : null}
 
       {canReadQueues ? (
-      <Card title="Commission bills">
+      <SectionCard title="Commission bills">
         {statements.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : statements.isError ? (
-          <ErrorState
+          <ErrorState inCard
             message={`Commission bills could not be loaded. ${commissionErrText(statements.error)}`}
             onRetry={() => void statements.refetch()}
           />
@@ -511,7 +511,7 @@ export default function CommissionPage() {
             />
           </>
         )}
-      </Card>
+      </SectionCard>
       ) : null}
 
       <Dialog
@@ -560,11 +560,10 @@ export default function CommissionPage() {
                 >
                   <Input
                     id="commission-fix-rate"
-                    type="number"
+                    type="text" inputMode="decimal"
                     min="0"
                     max="100"
                     step="0.0001"
-                    inputMode="decimal"
                     value={overrideRate}
                     onChange={(e) => { setOverrideRate(e.target.value); setConfirming(false); }}
                     required

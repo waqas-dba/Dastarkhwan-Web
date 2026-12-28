@@ -132,8 +132,8 @@ describe("auth touch targets (D-06)", () => {
       screen.getByText("Remember me on this device").closest("label"),
     ]) {
       expect(el?.className).toContain("min-h-touch");
-      expect(el?.className).toContain("lg:min-h-[38px]");
-      expect(el?.className).not.toContain("sm:min-h-[38px]");
+      expect(el?.className).toContain("lg:min-h-control");
+      expect(el?.className).not.toContain("sm:min-h-control");
     }
     expect(
       screen.getByRole("button", { name: "Show password" }).className,
