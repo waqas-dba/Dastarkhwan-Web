@@ -72,11 +72,47 @@ export function planCommissionLine(rate: number | null | undefined): string | nu
   return `Commission: ${rateText} of each completed order (${exampleText} on a Rs 1,000 order). Your shop's rate can differ if Dastarkhwan sets a special rate for your shop or a branch.`;
 }
 
-/** Trial disclosure (D3), duplicated from subscription/model.ts
- *  trialCommissionLine for the same bundle reason; a test pins the
- *  two wordings identical. Null/0 = no sentence. */
-export function trialCommissionLine(rate: number | null | undefined): string | null {
-  return rate != null && Number.isFinite(rate) && rate > 0
-    ? "Commission is still counted on completed orders during the free trial and billed later — you do not pay it now."
-    : null;
+/** Trial disclosure (CT-03, D-176), duplicated from
+ *  subscription/model.ts trialCommissionLine for the same bundle
+ *  reason; a test pins the two wordings identical. Never silent:
+ *  missing rate warns, explicit 0 says so with the special-rate
+ *  caveat, a set rate names itself. No "you do not pay it now" —
+ *  a bill can fall due during a long trial. */
+export function trialCommissionLine(
+  rate: number | null | undefined,
+  source?: string | null,
+  branchRates?: Array<{ branchName?: string | null; ratePercent: number }> | null,
+): string {
+  const branchSuffix =
+    branchRates && branchRates.length > 0
+      ? ` Branch special rates: ${branchRates
+          .map((b) => `${b.branchName ?? "A branch"} pays ${Number(b.ratePercent.toFixed(4)).toString()}%`)
+          .join("; ")} — orders at those branches pay that branch rate instead.`
+      : "";
+  const effective = source != null && source !== "" && source !== "Missing";
+  if (rate == null || !Number.isFinite(rate) || rate < 0) {
+    return `Free trial means no plan price during the trial. Commission on completed orders may still apply during the trial at the rate Dastarkhwan sets for your shop, billed on the normal statement cycle — a bill can arrive during a long trial.${branchSuffix}`;
+  }
+  if (rate === 0) {
+    // Fix cycle 2: shop-level 0% beside a positive branch special
+    // rate must not claim no commission is counted and then list
+    // branch rates that do count — scope the zero to the shop.
+    const branchCounts =
+      branchRates?.some((b) => b.ratePercent > 0) ?? false;
+    if (effective && branchCounts)
+      return `Free trial means no plan price during the trial, and your shop commission rate is 0%, so no commission is counted on completed orders during the trial — except at branches with their own special rate; orders at those branches are counted at that branch rate, unless Dastarkhwan changes your shop rate and tells you first.${branchSuffix}`;
+    return effective
+      ? `Free trial means no plan price during the trial, and your commission rate is 0%, so no commission is counted on completed orders during the trial unless Dastarkhwan changes your rate and tells you first.${branchSuffix}`
+      : `Free trial means no plan price during the trial, and this plan sets no commission — unless Dastarkhwan sets a special rate for your shop or a branch, which would also count during the trial.${branchSuffix}`;
+  }
+  const example = Math.round(rate * 10 * 100) / 100;
+  const exampleText = `Rs ${example.toLocaleString("en-PK", {
+    minimumFractionDigits: Number.isInteger(example) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+  const rateText = `${Number(rate.toFixed(4)).toString()}%`;
+  const caveat = effective
+    ? ""
+    : " Your shop's rate can differ if Dastarkhwan sets a special rate for your shop or a branch.";
+  return `Free trial means no plan price during the trial. Commission of ${rateText} is still counted on the full total of each completed order during the trial (${exampleText} on a Rs 1,000 order), billed on the normal statement cycle — a bill can arrive and fall due during a long trial, and paying it does not end or extend your trial.${caveat}${branchSuffix}`;
 }

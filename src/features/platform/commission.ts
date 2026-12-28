@@ -10,7 +10,7 @@
  * needs BOTH. The UI hides write controls without the key (the plan
  * wizard field is the one disabled-with-explanation exception, §11).
  */
-import { apiRequest } from "@/lib/api/client";
+import { apiDownload, apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { toPage, type Page } from "@/lib/utils";
 import { errText } from "./shared";
@@ -564,7 +564,7 @@ export function checkRateInput(raw: string): RateInputCheck {
   if (n === 0)
     return {
       value: 0,
-      warning: "0% means free — shops on this rate pay no commission at all. This is not the same as leaving it empty.",
+      warning: "0% means free at this level — orders counted at this rate pay no commission. A branch with its own special rate still pays that branch rate. This is not the same as leaving it empty.",
       needsConfirm: true,
     };
   if (n < 0.1)
@@ -676,6 +676,8 @@ export function statementKindLabel(kind: string): string {
       return "Final bill";
     case "SupplementalFinal":
       return "Extra final bill";
+    case "EpisodeFinal":
+      return "Final bill (plan ended)";
     default:
       return "Commission bill";
   }
@@ -769,4 +771,172 @@ export function commissionErrText(err: unknown): string {
       return "You do not have the commission permission for this. Ask a platform admin to give your role “Manage commission” (platform.commission.manage).";
   }
   return errText(err);
+}
+
+
+// ---------------------------------------------------------------------------
+// CT-04/CT-06 (D-176, fix cycle 1 P1-1): trial activation +
+// dashboard aggregates. Field names are the BE contract verbatim
+// (CommissionDashboardDto / CommissionTrialActivationDto,
+// camelCase web JSON) — the previous FE-invented names rendered
+// undefined money as Rs 0. Payloads are validated at the seam:
+// a missing/non-finite money field throws and the card shows its
+// error state, never a fake zero. Server-computed only; the UI
+// renders, never re-aggregates.
+// ---------------------------------------------------------------------------
+
+export interface CommissionBranchRate {
+  branchId: string;
+  branchName?: string | null;
+  ratePercent: number;
+}
+
+export interface CommissionTrialActivationRow {
+  tenantId: string;
+  tenantName?: string | null;
+  subscriptionId?: string | null;
+  subscriptionStatus: string;
+  trialEndsAtUtc?: string | null;
+  effectiveRatePercent?: number | null;
+  effectiveRateSource: string;
+  enablementMode: string;
+  consentRecorded: boolean;
+  blockers: string[];
+  /** No blockers at all (rate + bound consent + Live + flag). */
+  ready: boolean;
+  planName?: string | null;
+  trialStartedAtUtc?: string | null;
+  branchRates?: CommissionBranchRate[] | null;
+  /** Narrower leg: rate resolves + consent bound to it. */
+  disclosureReady?: boolean;
+}
+
+export interface CommissionTrialActivation {
+  rows: CommissionTrialActivationRow[];
+  missingRateCount: number;
+  readyCount: number;
+  flagOnForAny: boolean;
+  generatedAtUtc: string;
+  disclosureReadyCount: number;
+}
+
+export interface CommissionDashboard {
+  currency: string;
+  accruedTrial: number;
+  accruedNonTrial: number;
+  accruedTotal: number;
+  statementedTrial: number;
+  statementedNonTrial: number;
+  unstatementedTrial: number;
+  unstatementedNonTrial: number;
+  reversalTotal: number;
+  manualAdjustmentNet: number;
+  invoicedTotal: number;
+  paidTotal: number;
+  outstandingTotal: number;
+  overdueTotal: number;
+  openExceptionCount: number;
+  statementCount: number;
+  tenantCount: number;
+  byStore: Array<{
+    tenantId: string;
+    tenantName?: string | null;
+    accruedTrial: number;
+    accruedNonTrial: number;
+    outstanding: number;
+    orderCount: number;
+    statemented: number;
+  }>;
+  byPlan: Array<{
+    planName: string;
+    accruedTrial: number;
+    accruedNonTrial: number;
+    orderCount: number;
+  }>;
+  byPeriod: Array<{
+    period: string;
+    grossCommission: number;
+    trialGrossCommission: number;
+    preCreditNet: number;
+    statementCount: number;
+    nonTrialGrossCommission: number;
+  }>;
+  generatedAtUtc: string;
+  overdueInvoiceCount: number;
+  liveTenantCount: number;
+  trialTenantCount: number;
+}
+
+function requireFinite(obj: Record<string, unknown>, fields: string[], what: string) {
+  for (const f of fields) {
+    if (typeof obj[f] !== "number" || !Number.isFinite(obj[f] as number))
+      throw new Error(`${what} payload is missing ${f} — refusing to show it as zero.`);
+  }
+}
+
+export function assertCommissionDashboard(raw: unknown): CommissionDashboard {
+  const d = raw as Record<string, unknown> | null;
+  if (!d || typeof d !== "object") throw new Error("Commission dashboard payload is empty.");
+  requireFinite(d, [
+    "accruedTrial", "accruedNonTrial", "accruedTotal", "statementedTrial",
+    "statementedNonTrial", "unstatementedTrial", "unstatementedNonTrial",
+    "reversalTotal", "manualAdjustmentNet", "invoicedTotal", "paidTotal",
+    "outstandingTotal", "overdueTotal", "openExceptionCount",
+    "statementCount", "tenantCount", "overdueInvoiceCount",
+    "liveTenantCount", "trialTenantCount",
+  ], "Commission dashboard");
+  for (const key of ["byStore", "byPlan", "byPeriod"] as const) {
+    if (!Array.isArray(d[key])) throw new Error(`Commission dashboard payload is missing ${key}.`);
+    for (const row of d[key] as Array<Record<string, unknown>>)
+      requireFinite(row, key === "byPeriod"
+        ? ["grossCommission", "trialGrossCommission", "nonTrialGrossCommission", "preCreditNet", "statementCount"]
+        : ["accruedTrial", "accruedNonTrial", "orderCount",
+           ...(key === "byStore" ? ["outstanding", "statemented"] : [])],
+        `Commission dashboard ${key} row`);
+  }
+  return raw as CommissionDashboard;
+}
+
+export function assertTrialActivation(raw: unknown): CommissionTrialActivation {
+  const d = raw as Record<string, unknown> | null;
+  if (!d || !Array.isArray(d.rows))
+    throw new Error("Trial activation payload is missing rows.");
+  for (const row of d.rows as Array<Record<string, unknown>>) {
+    if (!Array.isArray(row.blockers) || typeof row.ready !== "boolean"
+      || typeof row.subscriptionStatus !== "string")
+      throw new Error("Trial activation row is malformed.");
+    // Ready must never sit beside blockers.
+    if (row.ready && (row.blockers as unknown[]).length > 0)
+      throw new Error("Trial activation row says Ready with blockers standing.");
+  }
+  return raw as CommissionTrialActivation;
+}
+
+export async function getCommissionDashboard(): Promise<CommissionDashboard> {
+  return assertCommissionDashboard(
+    await apiRequest<unknown>(`${BASE}/commission/dashboard`, { auth: "platform" }));
+}
+
+export function downloadCommissionDashboardCsv(): Promise<Blob> {
+  return apiDownload(`${BASE}/commission/dashboard/export`, "platform");
+}
+
+export async function listTrialActivation(): Promise<CommissionTrialActivation> {
+  return assertTrialActivation(
+    await apiRequest<unknown>(`${BASE}/commission/trial-activation`, { auth: "platform" }));
+}
+
+export function trialBlockerLabel(blocker: string): string {
+  switch (blocker) {
+    case "MissingRate":
+      return "No commission rate anywhere — set a plan, shop, branch or standard rate";
+    case "NoConsent":
+      return "Merchant has not acknowledged the current rate — acknowledgement missing or the rate changed since they agreed";
+    case "NotLiveEnabled":
+      return "Not switched Live — trial orders are not being counted";
+    case "FlagOff":
+      return "Commission is switched off platform-wide (born-dark)";
+    default:
+      return blocker;
+  }
 }

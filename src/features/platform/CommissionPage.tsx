@@ -18,13 +18,17 @@ import { money } from "@/features/subscription/model";
 import {
   checkRateInput,
   commissionErrText,
+  downloadCommissionDashboardCsv,
   exceptionReasonLabel,
   formatRatePercent,
+  getCommissionDashboard,
   listCommissionExceptions,
   listCommissionStatements,
+  listTrialActivation,
   rateExample,
   recoverCommissionException,
   statementKindLabel,
+  trialBlockerLabel,
   waiveCommissionException,
   type CommissionExceptionDto,
 } from "./commission";
@@ -84,6 +88,35 @@ export default function CommissionPage() {
     enabled: canReadQueues,
   });
   const [statementId, setStatementId] = useState<string | null>(null);
+  // CT-04/CT-06 (D-176): server aggregates + trial activation list.
+  const dashboard = useQuery({
+    queryKey: ["platform", "commission", "dashboard"],
+    queryFn: getCommissionDashboard,
+    enabled: canReadQueues,
+  });
+  const trialActivation = useQuery({
+    queryKey: ["platform", "commission", "trial-activation"],
+    queryFn: listTrialActivation,
+    enabled: canReadQueues,
+  });
+  const [exporting, setExporting] = useState(false);
+  async function exportDashboard() {
+    setExporting(true);
+    try {
+      const blob = await downloadCommissionDashboardCsv();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "commission-dashboard.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      notify("success", "Commission report downloaded.");
+    } catch (e) {
+      notify("error", `The report could not be downloaded. ${commissionErrText(e)}`);
+    } finally {
+      setExporting(false);
+    }
+  }
   const [toolsTenant, setToolsTenant] = useState<{ id: string; name?: string } | null>(null);
 
   // --- Exception fix/waive -------------------------------------------------
@@ -321,6 +354,198 @@ export default function CommissionPage() {
               </ul>
               <p className="pt-2 text-xs text-muted">{lastCheckedLine(health)}</p>
             </>
+          )}
+        </SectionCard>
+      ) : null}
+
+      {canReadQueues ? (
+        <SectionCard title="Commission totals (trial and paid plans)">
+          {dashboard.isLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : dashboard.isError || !dashboard.data ? (
+            <ErrorState inCard
+              message={`Totals could not be loaded — this is not a zero. ${commissionErrText(dashboard.error)}`}
+              onRetry={() => void dashboard.refetch()}
+            />
+          ) : (
+            <>
+              <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                <p>
+                  <span className="block text-muted">Counted during free trials</span>
+                  <span className="text-lg font-semibold">{money(dashboard.data.accruedTrial, "PKR")}</span>
+                  <span className="block text-xs text-muted">
+                    {money(dashboard.data.statementedTrial, "PKR")} on bills ·{" "}
+                    {money(dashboard.data.unstatementedTrial, "PKR")} waiting for a statement
+                  </span>
+                </p>
+                <p>
+                  <span className="block text-muted">Counted on paid plans</span>
+                  <span className="text-lg font-semibold">{money(dashboard.data.accruedNonTrial, "PKR")}</span>
+                  <span className="block text-xs text-muted">
+                    {money(dashboard.data.statementedNonTrial, "PKR")} on bills ·{" "}
+                    {money(dashboard.data.unstatementedNonTrial, "PKR")} waiting for a statement
+                  </span>
+                </p>
+                <p>
+                  <span className="block text-muted">Still to pay</span>
+                  <span className="text-lg font-semibold">{money(dashboard.data.outstandingTotal, "PKR")}</span>
+                  <span className="block text-xs text-muted">
+                    {money(dashboard.data.overdueTotal, "PKR")} overdue on{" "}
+                    {dashboard.data.overdueInvoiceCount} bill(s) · {money(dashboard.data.paidTotal, "PKR")} paid
+                  </span>
+                </p>
+                <p>
+                  <span className="block text-muted">Corrections</span>
+                  <span className="text-lg font-semibold">{money(dashboard.data.manualAdjustmentNet, "PKR")}</span>
+                  <span className="block text-xs text-muted">
+                    Refunds given back {money(dashboard.data.reversalTotal, "PKR")} ·{" "}
+                    {dashboard.data.liveTenantCount} shop(s) Live · {dashboard.data.trialTenantCount} on trial
+                  </span>
+                </p>
+              </div>
+              {dashboard.data.byStore.length > 0 ? (
+                <TableShell>
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th className={thCls}>Shop</th>
+                      <th className={thCls}>Trial</th>
+                      <th className={thCls}>Paid plan</th>
+                      <th className={thCls}>On bills</th>
+                      <th className={thCls}>Still to pay</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dashboard.data.byStore.map((r) => (
+                      <tr key={r.tenantId} className="border-b border-line/60 last:border-0">
+                        <td className={tdCls}>{r.tenantName ?? <TenantCell tenantId={r.tenantId} />}</td>
+                        <td className={tdCls}>{money(r.accruedTrial, "PKR")}</td>
+                        <td className={tdCls}>{money(r.accruedNonTrial, "PKR")}</td>
+                        <td className={tdCls}>{money(r.statemented, "PKR")}</td>
+                        <td className={tdCls}>{money(r.outstanding, "PKR")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </TableShell>
+              ) : (
+                <p className="pt-2 text-sm text-muted">
+                  No commission has been counted yet. While commission is switched off
+                  platform-wide this stays empty — nothing is being charged.
+                </p>
+              )}
+              {dashboard.data.byPlan.length > 0 ? (
+                <p className="pt-2 text-xs text-muted">
+                  By plan:{" "}
+                  {dashboard.data.byPlan
+                    .map(
+                      (r) =>
+                        `${r.planName ?? "No plan recorded"} — trial ${money(r.accruedTrial, "PKR")}, paid ${money(r.accruedNonTrial, "PKR")} (${r.orderCount} orders)`,
+                    )
+                    .join(" · ")}
+                </p>
+              ) : null}
+              {dashboard.data.byPeriod.length > 0 ? (
+                <p className="pt-1 text-xs text-muted">
+                  By statement period:{" "}
+                  {dashboard.data.byPeriod
+                    .map(
+                      (r) =>
+                        `${r.period} — trial ${money(r.trialGrossCommission, "PKR")}, paid ${money(r.nonTrialGrossCommission, "PKR")} (${r.statementCount} statements)`,
+                    )
+                    .join(" · ")}
+                </p>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-3"
+                disabled={exporting}
+                onClick={() => void exportDashboard()}
+              >
+                {exporting ? "Preparing…" : "Download commission report (CSV)"}
+              </Button>
+            </>
+          )}
+        </SectionCard>
+      ) : null}
+
+      {canReadQueues ? (
+        <SectionCard title="Shops on a free trial — commission readiness">
+          {trialActivation.isLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : trialActivation.isError || !trialActivation.data ? (
+            <ErrorState inCard
+              message={`The trial list could not be loaded. ${commissionErrText(trialActivation.error)}`}
+              onRetry={() => void trialActivation.refetch()}
+            />
+          ) : trialActivation.data.rows.length === 0 ? (
+            <EmptyState
+              kind="waiting"
+              title="No shops on a trial"
+              body="When a shop starts a free trial it appears here, with its commission rate and anything still missing before its orders can be counted."
+            />
+          ) : (
+            <TableShell>
+              <thead>
+                <tr className="border-b border-line">
+                  <th className={thCls}>Shop</th>
+                  <th className={thCls}>Plan / trial</th>
+                  <th className={thCls}>Commission rate</th>
+                  <th className={thCls}>Ready?</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trialActivation.data.rows.map((r) => (
+                  <tr key={r.subscriptionId} className="border-b border-line/60 last:border-0">
+                    <td className={tdCls}>
+                      {r.tenantName ?? <TenantCell tenantId={r.tenantId} />}
+                      <span className="block text-xs text-muted">{r.subscriptionStatus}</span>
+                    </td>
+                    <td className={tdCls}>
+                      {r.planName ?? "Plan not recorded"}
+                      <span className="block text-xs text-muted">
+                        {r.trialEndsAtUtc
+                          ? `Trial ends ${karachiDate(r.trialEndsAtUtc)}`
+                          : "Trial dates not set"}
+                      </span>
+                    </td>
+                    <td className={tdCls}>
+                      {r.effectiveRatePercent != null
+                        ? `${formatRatePercent(r.effectiveRatePercent)} (${r.effectiveRateSource})`
+                        : "No rate anywhere"}
+                      {r.effectiveRatePercent ? (
+                        <span className="block text-xs text-muted">
+                          {rateExample(r.effectiveRatePercent)}
+                        </span>
+                      ) : null}
+                      {(r.branchRates ?? []).map((b) => (
+                        <span key={b.branchId} className="block text-xs text-muted">
+                          {b.branchName ?? "A branch"}: {formatRatePercent(b.ratePercent)} (branch rate)
+                        </span>
+                      ))}
+                    </td>
+                    <td className={tdCls}>
+                      {r.ready ? (
+                        <Badge tone="success">Ready</Badge>
+                      ) : (
+                        <Badge tone="warning">Not ready</Badge>
+                      )}
+                      {r.blockers.map((b) => (
+                        <span key={b} className="block text-xs text-muted">
+                          {trialBlockerLabel(b)}
+                        </span>
+                      ))}
+                      <span className="block text-xs text-muted">
+                        Acknowledgement: {r.consentRecorded ? "recorded for this rate" : "not recorded for this rate"} ·
+                        Mode: {r.enablementMode}
+                        {r.disclosureReady && !r.ready
+                          ? " · Disclosure ready — still blocked above"
+                          : ""}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </TableShell>
           )}
         </SectionCard>
       ) : null}

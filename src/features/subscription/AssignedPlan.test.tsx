@@ -37,3 +37,28 @@ describe("AssignedPlanNotice setup-pending (D3)", () => {
     expect(note.textContent?.match(/contact support/gi)).toHaveLength(1);
   });
 });
+
+describe("AssignedPlanNotice trial commission disclosure (CT-03 on DP surface)", () => {
+  it("assigned trial states commission may still apply — never silent", () => {
+    render(
+      <MemoryRouter>
+        <AssignedPlanNotice
+          facts={{ planName: "Basic", status: "Trialing", amountDue: 0, periodEndsAtUtc: "2027-01-27T00:00:00Z" }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/free trial on/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Commission on completed orders may still apply during the trial/),
+    ).toBeInTheDocument();
+  });
+
+  it("assigned Active plan carries no trial commission line", () => {
+    render(
+      <MemoryRouter>
+        <AssignedPlanNotice facts={{ planName: "Basic", status: "Active", amountDue: 0 }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText(/may still apply during the trial/)).not.toBeInTheDocument();
+  });
+});

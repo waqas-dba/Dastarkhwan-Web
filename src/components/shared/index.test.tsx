@@ -100,6 +100,9 @@ describe("P0 header/scope + card contract", () => {
     expect(stat.className).toContain("mb-section");
     expect(screen.getByLabelText("Careful").className).toContain("mb-6");
     expect(screen.getByLabelText("Careful").className).not.toContain("mb-3");
+    // P3/DS-02: warning tint is the soft token, not an ad-hoc alpha.
+    expect(screen.getByLabelText("Careful").className).toContain("bg-warning-soft");
+    expect(screen.getByLabelText("Careful").className).not.toContain("bg-warning/10");
     expect(screen.getByLabelText("Delete").className).toContain("border-danger/40");
   });
 

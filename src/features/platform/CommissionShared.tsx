@@ -207,10 +207,13 @@ export function CommissionRateCard({
               now — {rateExample(state.current.ratePercent)}.
               {state.current.ratePercent === 0 ? (
                 <span className="block text-muted">
-                  0% is set on purpose: free. It stops the rate from any wider level applying.
+                  0% is set on purpose: free at this level. It stops the rate from any wider
+                  level applying.
                   {scope.kind === "tenant"
                     ? " A branch with its own special rate still pays that branch rate."
-                    : ""}
+                    : scope.kind === "platform"
+                      ? " A shop or branch with its own special rate still pays that rate."
+                      : ""}
                 </span>
               ) : null}
               <span className="block text-xs text-muted">

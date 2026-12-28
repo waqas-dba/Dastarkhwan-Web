@@ -47,6 +47,7 @@ const state = vi.hoisted(() => ({
   alerts: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   history: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   commissionSummary: null as Record<string, unknown> | null,
+  commissionDisclosure: null as Record<string, unknown> | null,
   agreement: null as Record<string, unknown> | null,
   planChangeWarnings: null as string[] | null,
   commissionStatements: [] as Record<string, unknown>[],
@@ -117,6 +118,15 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/subscription/commission/statements/"))
       return { statement: state.commissionStatements[0], branchBands: [], adjustments: [] };
     if (path.startsWith("/subscription/commission/accruals")) return page([]);
+    if (path === "/subscription/commission/disclosure")
+      return state.commissionDisclosure ?? {
+        effectiveRatePercent: 3, effectiveRateSource: "Plan",
+        disclosureText: "Commission of 3% is counted on each completed order.",
+        disclosureVersion: 1, consentRecorded: true,
+        consentRecordedAtUtc: iso(-1), enablementMode: "None",
+        isTrialing: false, branchRates: [], needsReacknowledgement: false,
+        consentRatePercent: 3, consentRateSource: "Plan", hasAnyConsent: true,
+      };
     if (path === "/subscription/plan-change" && method === "DELETE") {
       if (state.current) {
         state.current = { ...state.current, pendingPlanChangeStatus: null, pendingPlanName: null };
@@ -180,6 +190,7 @@ beforeEach(() => {
   state.alerts = page([]);
   state.history = page([]);
   state.commissionSummary = null;
+  state.commissionDisclosure = null;
   state.agreement = null;
   state.planChangeWarnings = null;
   state.commissionStatements = [];
@@ -727,11 +738,53 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
   });
 });
 
-describe("commission tab permission gating (BILL-10, mock API)", () => {
-  it("subscription.view holder gets a Commission tab", async () => {
+describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
+  it("subscription.view holder gets a Commission tab when Live", async () => {
     state.current = activeSub();
+    state.commissionSummary = {
+      currency: "PKR", enablementMode: "Live", effectiveRatePercent: 3,
+      effectiveRateSource: "Plan", currentPeriod: null, accruedUnbilled: 0,
+      outstandingCommission: 0, outstandingSubscription: 0, commissionCreditBalance: 0,
+      overpaymentCreditBalance: 0, openExceptionCount: 0, nextStatementAtUtc: null,
+      paused: false, hasCommissionHistory: true,
+    };
     renderPage();
     expect(await screen.findByRole("tab", { name: "Commission" })).toBeInTheDocument();
+  });
+
+  it("dark with no history: no Commission tab at all (CT-07 born-dark absent)", async () => {
+    state.current = activeSub();
+    renderPage();
+    expect(await screen.findByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("dark trialling without acknowledgement: no tab, but consent recovery card on overview", async () => {
+    state.current = activeSub({ status: "Trialing" });
+    state.commissionSummary = {
+      currency: "PKR", enablementMode: "None", effectiveRatePercent: 3,
+      effectiveRateSource: "Plan", currentPeriod: null, accruedUnbilled: 0,
+      outstandingCommission: 0, outstandingSubscription: 0, commissionCreditBalance: 0,
+      overpaymentCreditBalance: 0, openExceptionCount: 0, nextStatementAtUtc: null,
+      paused: false, hasCommissionHistory: false, consentRecorded: false,
+      consentNeedsReacknowledgement: false, isTrialing: true,
+    };
+    state.commissionDisclosure = {
+      effectiveRatePercent: 3, effectiveRateSource: "Plan",
+      disclosureText: "Commission of 3% is counted on each completed order during the trial.",
+      disclosureVersion: 1, consentRecorded: false, consentRecordedAtUtc: null,
+      enablementMode: "None", isTrialing: true,
+      branchRates: [{ branchId: "b1", branchName: "Main branch", ratePercent: 5 }],
+      needsReacknowledgement: false, consentRatePercent: null,
+      consentRateSource: null, hasAnyConsent: false,
+    };
+    renderPage();
+    expect(await screen.findByText("How commission works for your shop")).toBeInTheDocument();
+    expect(screen.getByText(/Main branch pays 5%/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "I understand" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument();
   });
 
   it("branch manager (no subscription.view) gets no commission surface at all", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import CommissionTab from "./CommissionTab";
 import { PlanCard } from "./PlanCard";
@@ -8,7 +8,15 @@ import {
   planCommissionLine as pricingCommissionLine,
   trialCommissionLine as pricingTrialCommissionLine,
 } from "@/features/marketing/pricing";
-import { statementState, type CommissionStatement } from "./commission";
+import {
+  branchRatesLine,
+  commissionTabVisible,
+  rateChangeNotice,
+  statementBadge,
+  statementState,
+  type CommissionStatement,
+  type CommissionSummary,
+} from "./commission";
 
 /**
  * BILL-10 tenant commission UI — MOCK-API evidence only (fake
@@ -21,10 +29,12 @@ const state = vi.hoisted(() => ({
   statements: [] as Record<string, unknown>[],
   detail: null as Record<string, unknown> | null,
   accruals: [] as Record<string, unknown>[],
+  disclosure: null as Record<string, unknown> | null,
+  disclosurePosts: [] as string[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiRequest: vi.fn(async (path: string) => {
+  apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: { kind?: string } }) => {
     if (path === "/subscription/commission/summary") {
       if (state.summaryError) throw state.summaryError;
       return state.summary;
@@ -32,6 +42,14 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/subscription/commission/statements?"))
       return { items: state.statements, totalCount: state.statements.length, page: 1, pageSize: 20 };
     if (path.startsWith("/subscription/commission/statements/")) return state.detail;
+    if (path === "/subscription/commission/disclosure") {
+      if (options?.method === "POST") {
+        state.disclosurePosts.push(options.body?.kind ?? "");
+        if (state.disclosure) state.disclosure = { ...state.disclosure, consentRecorded: true };
+        return {};
+      }
+      return state.disclosure;
+    }
     if (path.startsWith("/subscription/commission/accruals"))
       return { items: state.accruals, totalCount: state.accruals.length, page: 1, pageSize: 20 };
     throw new Error(`unexpected ${path}`);
@@ -119,6 +137,17 @@ beforeEach(() => {
   state.statements = [];
   state.detail = null;
   state.accruals = [];
+  state.disclosure = {
+    effectiveRatePercent: 3,
+    effectiveRateSource: "Plan",
+    disclosureText: "Commission of 3% is counted on each completed order.",
+    disclosureVersion: 1,
+    consentRecorded: true,
+    consentRecordedAtUtc: iso(-1),
+    enablementMode: "Live",
+    isTrialing: false,
+  };
+  state.disclosurePosts = [];
 });
 
 describe("tenant commission summary (mock API)", () => {
@@ -173,10 +202,12 @@ describe("tenant commission summary (mock API)", () => {
   it("explicit 0% is free, said plainly with its source and the branch hedge", async () => {
     state.summary = summary({ effectiveRatePercent: 0, effectiveRateSource: "Tenant" });
     renderTab();
-    expect(await screen.findByText(/No commission — your rate is 0%/)).toBeInTheDocument();
-    // Tenant-level 0% is not absolute: a branch rate outranks it.
+    expect(await screen.findByText(/Your shop rate is 0%/)).toBeInTheDocument();
+    // Tenant-level 0% is not absolute: a branch rate outranks it,
+    // and the heading must not claim "No commission" outright.
+    expect(screen.queryByText(/No commission — your rate is 0%/)).not.toBeInTheDocument();
     expect(
-      screen.getByText(/You pay no commission on completed orders, unless a special rate is set for a branch/),
+      screen.getByText(/You pay no commission on completed orders at this rate, unless a special rate is set for a branch/),
     ).toBeInTheDocument();
     expect(screen.getByText(/special rate for your shop/)).toBeInTheDocument();
   });
@@ -631,16 +662,24 @@ describe("public pricing commission line (D8)", () => {
       expect(pricingCommissionLine(r)).toBe(planCommissionLine(r));
   });
 
-  it("trial commission line: only a set rate above 0, identical in both copies", () => {
-    const sentence =
-      "Commission is still counted on completed orders during the free trial and billed later — you do not pay it now.";
-    expect(trialCommissionLine(3)).toBe(sentence);
-    // Explicit 0 needs no accrual warning; null promises neither way.
-    expect(trialCommissionLine(0)).toBeNull();
-    expect(trialCommissionLine(null)).toBeNull();
-    expect(trialCommissionLine(undefined)).toBeNull();
+  it("trial commission line: never silent, effective-rate aware, identical in both copies (CT-03)", () => {
+    // Set rate names itself with a worked example; no false
+    // "you do not pay it now" promise (a bill can fall due
+    // during a long trial).
+    expect(trialCommissionLine(3)).toContain("Commission of 3%");
+    expect(trialCommissionLine(3)).toContain("Rs 30 on a Rs 1,000 order");
+    expect(trialCommissionLine(3)).toContain("bill can arrive and fall due during a long trial");
+    expect(trialCommissionLine(3)).not.toContain("you do not pay it now");
+    // Explicit 0 and missing rate both speak — silence was the hole.
+    expect(trialCommissionLine(0)).toContain("this plan sets no commission");
+    expect(trialCommissionLine(0, "Tenant")).toContain("your commission rate is 0%");
+    expect(trialCommissionLine(null)).toContain("may still apply");
+    expect(trialCommissionLine(undefined)).toContain("may still apply");
+    expect(trialCommissionLine(null, "Missing")).toContain("may still apply");
     for (const r of [null, undefined, 0, 3, 2.5])
       expect(pricingTrialCommissionLine(r)).toBe(trialCommissionLine(r));
+    for (const src of ["Branch", "Tenant", "Plan", "Platform", "Missing"])
+      expect(pricingTrialCommissionLine(3, src)).toBe(trialCommissionLine(3, src));
   });
 
   it("plan card renders the line only when a rate is set", () => {
@@ -656,5 +695,166 @@ describe("public pricing commission line (D8)", () => {
     render(<PlanCard plan={{ ...base, commissionRatePercent: null }} cycle={0} ctaLabel={null} />);
     expect(screen.queryByText(/Commission:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No commission/)).not.toBeInTheDocument();
+  });
+});
+
+
+describe("CT-07 trial subtotal, badges, tab visibility (D-176)", () => {
+  it("trial subtotal rows + COD distinction render from server fields", async () => {
+    state.summary = summary({
+      trialAccruedUnbilled: 450,
+      trialStatemented: 900,
+      hasCommissionHistory: true,
+      consentRecorded: true,
+    });
+    renderTab();
+    expect(
+      await screen.findByText("Of that, from your free trial (not on a bill yet)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("From your free trial, already on bills")).toBeInTheDocument();
+    expect(screen.getByText(/Cash you collect from customers on delivery \(COD\) is your money/)).toBeInTheDocument();
+  });
+
+  it("statementBadge: overdue wins, part-paid needs a payment, settled is null", () => {
+    const base = statement() as unknown as CommissionStatement;
+    const now = new Date();
+    expect(statementBadge({ ...base, dueAtUtc: iso(-1), invoicePaid: 100, outstanding: 800 }, now)).toBe("overdue");
+    expect(statementBadge({ ...base, dueAtUtc: iso(5), invoicePaid: 100, outstanding: 800 }, now)).toBe("part-paid");
+    expect(statementBadge({ ...base, dueAtUtc: iso(5), invoicePaid: 0, outstanding: 900 }, now)).toBeNull();
+    expect(statementBadge({ ...base, dueAtUtc: iso(-1), outstanding: 0 }, now)).toBeNull();
+    expect(statementBadge({ ...base, invoiceId: null, dueAtUtc: iso(-1) }, now)).toBeNull();
+  });
+
+  it("commissionTabVisible: dark+no history absent, history/Live visible, loading hidden, error reachable", () => {
+    const dark = summary({ enablementMode: "None", hasCommissionHistory: false }) as unknown as CommissionSummary;
+    const darkHistory = summary({ enablementMode: "None", hasCommissionHistory: true }) as unknown as CommissionSummary;
+    const live = summary() as unknown as CommissionSummary;
+    expect(commissionTabVisible(dark, "ready")).toBe(false);
+    expect(commissionTabVisible(darkHistory, "ready")).toBe(true);
+    expect(commissionTabVisible(live, "ready")).toBe(true);
+    expect(commissionTabVisible(null, "loading")).toBe(false);
+    expect(commissionTabVisible(null, "error")).toBe(true);
+    expect(commissionTabVisible(null, "ready")).toBe(false);
+  });
+
+  it("disclosure card asks once and records acknowledgement", async () => {
+    state.disclosure = { ...(state.disclosure as object), consentRecorded: false };
+    renderTab();
+    const btn = await screen.findByRole("button", { name: "I understand" });
+    expect(screen.getByText(/Commission of 3% is counted/)).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(await screen.findByText(/Your rate: 3%/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(state.disclosurePosts).toContain("MerchantAcknowledgement"));
+  });
+});
+
+describe("CT fix cycle 1 consent binding (mock API)", () => {
+  it("rate-change notice names old vs new, incl. missing -> set", () => {
+    expect(rateChangeNotice({
+      effectiveRatePercent: 3, effectiveRateSource: "Platform",
+      disclosureText: "", disclosureVersion: 1, consentRecorded: false,
+      enablementMode: "None", isTrialing: true,
+      needsReacknowledgement: true, consentRatePercent: null,
+      consentRateSource: "Missing", hasAnyConsent: true,
+    })).toContain("no rate was set when you last confirmed, and the rate is now 3%");
+    expect(rateChangeNotice({
+      effectiveRatePercent: 5, effectiveRateSource: "Tenant",
+      disclosureText: "", disclosureVersion: 1, consentRecorded: false,
+      enablementMode: "Live", isTrialing: false,
+      needsReacknowledgement: true, consentRatePercent: 3,
+      consentRateSource: "Plan", hasAnyConsent: true,
+    })).toContain("the rate was 3% when you last confirmed, and the rate is now 5%");
+    // Fix cycle 2 branch-only change: shop rate unchanged, so the
+    // notice names the branch change, never "was 3% / now 3%".
+    const branchOnly = rateChangeNotice({
+      effectiveRatePercent: 3, effectiveRateSource: "Plan",
+      disclosureText: "", disclosureVersion: 1, consentRecorded: false,
+      enablementMode: "Live", isTrialing: true,
+      branchRates: [{ branchId: "b1", branchName: "Main branch", ratePercent: 7 }],
+      needsReacknowledgement: true, consentRatePercent: 3,
+      consentRateSource: "Plan", hasAnyConsent: true,
+    });
+    expect(branchOnly).toContain("A branch special rate has changed");
+    expect(branchOnly).toContain("your shop rate is still 3%");
+    expect(branchOnly).not.toContain("rate was 3%");
+    // Missing shop rate + branch-only change says so plainly.
+    expect(rateChangeNotice({
+      effectiveRatePercent: null, effectiveRateSource: "Missing",
+      disclosureText: "", disclosureVersion: 1, consentRecorded: false,
+      enablementMode: "None", isTrialing: true,
+      branchRates: [{ branchId: "b1", branchName: "Main branch", ratePercent: 7 }],
+      needsReacknowledgement: true, consentRatePercent: null,
+      consentRateSource: "Missing", hasAnyConsent: true,
+    })).toContain("your shop still has no rate set");
+  });
+
+  it("branch rates line + trial line branch suffix, both copies identical", () => {
+    const branches = [{ branchId: "b1", branchName: "Main branch", ratePercent: 5 }];
+    expect(branchRatesLine(branches)).toContain("Main branch pays 5%");
+    expect(trialCommissionLine(3, "Plan", branches)).toContain(
+      "Branch special rates: Main branch pays 5%");
+    expect(pricingTrialCommissionLine(3, "Plan", branches)).toBe(
+      trialCommissionLine(3, "Plan", branches));
+    expect(pricingTrialCommissionLine(null, "Missing", branches)).toBe(
+      trialCommissionLine(null, "Missing", branches));
+    // Fix cycle 2: shop 0% + positive branch rate — scoped zero,
+    // never "no commission is counted" beside a counting branch.
+    const zeroBranch = trialCommissionLine(0, "Tenant", branches);
+    expect(zeroBranch).toContain("your shop commission rate is 0%");
+    expect(zeroBranch).toContain(
+      "except at branches with their own special rate");
+    expect(zeroBranch).toContain("Main branch pays 5%");
+    expect(zeroBranch).not.toContain(
+      "your commission rate is 0%, so no commission is counted");
+    expect(pricingTrialCommissionLine(0, "Tenant", branches)).toBe(zeroBranch);
+    // All-zero branch rates keep the plain absolute wording.
+    expect(trialCommissionLine(0, "Tenant", [
+      { branchName: "Main branch", ratePercent: 0 },
+    ])).toContain("your commission rate is 0%");
+  });
+
+  it("tab visible with open exceptions even dark with no history flag", () => {
+    const dark = summary({
+      enablementMode: "None", hasCommissionHistory: false, openExceptionCount: 1,
+    }) as unknown as CommissionSummary;
+    expect(commissionTabVisible(dark, "ready")).toBe(true);
+  });
+
+  it("disclosure card re-asks on rate change with branch rates shown", async () => {
+    state.summary = summary({ enablementMode: "Live", hasCommissionHistory: true });
+    state.disclosure = {
+      effectiveRatePercent: 5, effectiveRateSource: "Tenant",
+      disclosureText: "Commission of 5% is counted on each completed order.",
+      disclosureVersion: 1, consentRecorded: false, consentRecordedAtUtc: null,
+      enablementMode: "Live", isTrialing: true,
+      branchRates: [{ branchId: "b1", branchName: "Main branch", ratePercent: 7 }],
+      needsReacknowledgement: true, consentRatePercent: 3,
+      consentRateSource: "Plan", hasAnyConsent: true,
+    };
+    renderTab();
+    expect(await screen.findByText("Your commission rate has changed")).toBeInTheDocument();
+    expect(screen.getByText(/rate was 3%.*rate is now 5%/)).toBeInTheDocument();
+    expect(screen.getByText(/Main branch pays 7%/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "I understand" }));
+    await waitFor(() =>
+      expect(state.disclosurePosts).toEqual(["MerchantAcknowledgement"]));
+  });
+
+  it("disclosure card branch-only change: terms heading, shop rate still named", async () => {
+    state.summary = summary({ enablementMode: "Live", hasCommissionHistory: true });
+    state.disclosure = {
+      effectiveRatePercent: 3, effectiveRateSource: "Plan",
+      disclosureText: "Commission of 3% is counted on each completed order.",
+      disclosureVersion: 1, consentRecorded: false, consentRecordedAtUtc: null,
+      enablementMode: "Live", isTrialing: true,
+      branchRates: [{ branchId: "b1", branchName: "Main branch", ratePercent: 7 }],
+      needsReacknowledgement: true, consentRatePercent: 3,
+      consentRateSource: "Plan", hasAnyConsent: true,
+    };
+    renderTab();
+    expect(await screen.findByText("Your commission terms have changed")).toBeInTheDocument();
+    expect(screen.queryByText("Your commission rate has changed")).not.toBeInTheDocument();
+    expect(screen.getByText(/A branch special rate has changed.*your shop rate is still 3%/)).toBeInTheDocument();
+    expect(screen.getByText(/Main branch pays 7%/)).toBeInTheDocument();
   });
 });

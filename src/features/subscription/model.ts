@@ -738,16 +738,54 @@ export function planCommissionLine(rate: number | null | undefined): string | nu
 }
 
 /**
- * Trial disclosure (D3, §12.3 gate 5): commission accrues during the
- * trial and is billed later; no commission payment is due during the
- * trial. Only a set rate above 0 gets the sentence — explicit 0 needs
- * no warning, and a null rate must not promise either way (D8: a
- * standard/special rate may still govern the shop).
+ * Trial disclosure (CT-03, D-176): effective-rate aware and never
+ * silent. A resolved rate above 0 names itself; explicit 0 says no
+ * commission (with the special-rate caveat when only the plan leg
+ * is known); a missing/unknown rate warns that commission may
+ * still apply instead of implying the trial is commission-free —
+ * the old plan-rate-only hole. Never promises "you do not pay it
+ * now": a statement period can end mid-trial, so a bill can arrive
+ * and fall due during a long trial (Collection Option A, normal
+ * cycle). `source` is the effective-rate source when known
+ * (Branch | Tenant | Plan | Platform | Missing); omit it when only
+ * the plan rate is known (public pricing / plan cards).
  */
-export function trialCommissionLine(rate: number | null | undefined): string | null {
-  return rate != null && Number.isFinite(rate) && rate > 0
-    ? "Commission is still counted on completed orders during the free trial and billed later — you do not pay it now."
-    : null;
+export function trialCommissionLine(
+  rate: number | null | undefined,
+  source?: string | null,
+  branchRates?: Array<{ branchName?: string | null; ratePercent: number }> | null,
+): string {
+  const branchSuffix =
+    branchRates && branchRates.length > 0
+      ? ` Branch special rates: ${branchRates
+          .map((b) => `${b.branchName ?? "A branch"} pays ${Number(b.ratePercent.toFixed(4)).toString()}%`)
+          .join("; ")} — orders at those branches pay that branch rate instead.`
+      : "";
+  const effective = source != null && source !== "" && source !== "Missing";
+  if (rate == null || !Number.isFinite(rate) || rate < 0) {
+    return `Free trial means no plan price during the trial. Commission on completed orders may still apply during the trial at the rate Dastarkhwan sets for your shop, billed on the normal statement cycle — a bill can arrive during a long trial.${branchSuffix}`;
+  }
+  if (rate === 0) {
+    // Fix cycle 2: shop-level 0% beside a positive branch special
+    // rate must not claim no commission is counted and then list
+    // branch rates that do count — scope the zero to the shop.
+    const branchCounts =
+      branchRates?.some((b) => b.ratePercent > 0) ?? false;
+    if (effective && branchCounts)
+      return `Free trial means no plan price during the trial, and your shop commission rate is 0%, so no commission is counted on completed orders during the trial — except at branches with their own special rate; orders at those branches are counted at that branch rate, unless Dastarkhwan changes your shop rate and tells you first.${branchSuffix}`;
+    return effective
+      ? `Free trial means no plan price during the trial, and your commission rate is 0%, so no commission is counted on completed orders during the trial unless Dastarkhwan changes your rate and tells you first.${branchSuffix}`
+      : `Free trial means no plan price during the trial, and this plan sets no commission — unless Dastarkhwan sets a special rate for your shop or a branch, which would also count during the trial.${branchSuffix}`;
+  }
+  const example = exampleCommission(rate);
+  const exampleText = `Rs ${example.toLocaleString("en-PK", {
+    minimumFractionDigits: Number.isInteger(example) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+  const caveat = effective
+    ? ""
+    : " Your shop's rate can differ if Dastarkhwan sets a special rate for your shop or a branch.";
+  return `Free trial means no plan price during the trial. Commission of ${formatRatePercent(rate)} is still counted on the full total of each completed order during the trial (${exampleText} on a Rs 1,000 order), billed on the normal statement cycle — a bill can arrive and fall due during a long trial, and paying it does not end or extend your trial.${caveat}${branchSuffix}`;
 }
 
 /** Where the tenant's rate comes from, in plain words. Never the

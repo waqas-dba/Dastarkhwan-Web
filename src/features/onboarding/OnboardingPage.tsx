@@ -17,7 +17,7 @@ import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalo
 import { subscriptionApi, type AssignmentResult } from "@/features/subscription/api";
 import { AssignedPlanNotice, assignmentFacts } from "@/features/subscription/AssignedPlan";
 import { setupPlanSatisfied, usePlanGate } from "@/features/subscription/gate";
-import { isPendingReview, money } from "@/features/subscription/model";
+import { isPendingReview, money, trialCommissionLine } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
 import { CHANNELS, cashSentence, channelAvailability, impliedCash, type ChannelId } from "./channels";
 import { CITY_NAMES, lookupCity } from "./cities";
@@ -2999,6 +2999,7 @@ function FinishStep({
           <p className="mt-1 text-sm text-muted">
             When the trial ends, we will ask you to pay for this plan to keep your shop open. See “Plan &amp; bills” any time.
           </p>
+          <p className="mt-1 text-sm text-muted">{trialCommissionLine(null)}</p>
         </SectionCard>
       ) : s && subState === "active" ? (
         <SectionCard variant="stat" className="mb-4">

@@ -64,6 +64,9 @@ vi.mock("./commission", async (importOriginal) => {
     listCommissionBranches: vi.fn(),
     previewCommission: vi.fn(),
     convertCommissionCredit: vi.fn(),
+    getCommissionDashboard: vi.fn(),
+    listTrialActivation: vi.fn(),
+    downloadCommissionDashboardCsv: vi.fn(),
   };
 });
 
@@ -92,6 +95,8 @@ const api = commissionApi as unknown as {
   listCommissionAccruals: Mock; previewCommission: Mock;
   convertCommissionCredit: Mock; getCommissionRateHistory: Mock;
   listCommissionBranches: Mock;
+  getCommissionDashboard: Mock; listTrialActivation: Mock;
+  downloadCommissionDashboardCsv: Mock;
 };
 const TENANT = "11111111-2222-3333-4444-555555555555";
 const page = <T,>(items: T[], totalCount = items.length) => ({
@@ -219,6 +224,23 @@ beforeEach(() => {
     { branchId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Main Branch" },
     { branchId: "cccccccc-cccc-cccc-cccc-cccccccccccc", name: null },
   ]);
+  // CT-04/CT-06 defaults: empty aggregates + no trial shops.
+  api.getCommissionDashboard.mockResolvedValue({
+    currency: "PKR",
+    accruedTrial: 0, accruedNonTrial: 0, accruedTotal: 0,
+    statementedTrial: 0, statementedNonTrial: 0,
+    unstatementedTrial: 0, unstatementedNonTrial: 0,
+    reversalTotal: 0, manualAdjustmentNet: 0, invoicedTotal: 0,
+    paidTotal: 0, outstandingTotal: 0, overdueTotal: 0,
+    openExceptionCount: 0, statementCount: 0, tenantCount: 0,
+    byStore: [], byPlan: [], byPeriod: [],
+    generatedAtUtc: new Date().toISOString(), overdueInvoiceCount: 0,
+    liveTenantCount: 0, trialTenantCount: 0,
+  });
+  api.listTrialActivation.mockResolvedValue({
+    rows: [], missingRateCount: 0, readyCount: 0, flagOnForAny: false,
+    generatedAtUtc: new Date().toISOString(), disclosureReadyCount: 0,
+  });
 });
 
 describe("rate entry guard (0.03-vs-3% trap)", () => {
@@ -234,7 +256,11 @@ describe("rate entry guard (0.03-vs-3% trap)", () => {
     const zero = checkRateInput("0");
     expect(zero.value).toBe(0);
     expect(zero.needsConfirm).toBe(true);
-    expect(zero.warning).toMatch(/free/);
+    expect(zero.warning).toMatch(/free at this level/);
+    // Fix cycle 2: 0% at one level is not "no commission at all" —
+    // a branch special rate still counts.
+    expect(zero.warning).toMatch(/branch with its own special rate still pays/);
+    expect(zero.warning).not.toMatch(/no commission at all/);
   });
   it("confirms very high rates, rejects >100 and >4dp", () => {
     expect(checkRateInput("40").needsConfirm).toBe(true);
@@ -2410,5 +2436,83 @@ describe("BILL-12 P2 fixes (mock API)", () => {
         /this shop pays no commission, unless a special rate is set for a branch/,
       ),
     ).toBeTruthy();
+  });
+});
+
+
+describe("CT-04/CT-06 dashboard + trial readiness (real BE payload shape)", () => {
+  // Fix cycle 1 P1-1 cross-seam fixture: field names verbatim
+  // from CommissionDashboardDto / CommissionTrialActivationDto
+  // (camelCase web JSON), pinned on the BE side by
+  // DashboardActivationDisclosure_PayloadKeysMatchFeContract.
+  const dashboardPayload = {
+    currency: "PKR",
+    accruedTrial: 900, accruedNonTrial: 2100, accruedTotal: 3000,
+    statementedTrial: 600, statementedNonTrial: 2100,
+    unstatementedTrial: 300, unstatementedNonTrial: 0,
+    reversalTotal: 50, manualAdjustmentNet: -20,
+    invoicedTotal: 2700, paidTotal: 1800, outstandingTotal: 900,
+    overdueTotal: 400, openExceptionCount: 2, statementCount: 3,
+    tenantCount: 4,
+    byStore: [{
+      tenantId: TENANT, tenantName: "Khan Foods", accruedTrial: 900,
+      accruedNonTrial: 2100, outstanding: 900, orderCount: 40,
+      statemented: 2700,
+    }],
+    byPlan: [{
+      planName: "Growth", accruedTrial: 900, accruedNonTrial: 2100,
+      orderCount: 40,
+    }],
+    byPeriod: [{
+      period: "2026-12", grossCommission: 2700, trialGrossCommission: 600,
+      preCreditNet: 2650, statementCount: 3, nonTrialGrossCommission: 2100,
+    }],
+    generatedAtUtc: "2026-12-28T10:00:00Z", overdueInvoiceCount: 1,
+    liveTenantCount: 3, trialTenantCount: 1,
+  };
+  const activationPayload = {
+    rows: [{
+      tenantId: TENANT, tenantName: "Khan Foods", subscriptionId: "sub1",
+      subscriptionStatus: "Trialing", trialEndsAtUtc: "2027-01-03T00:00:00Z",
+      effectiveRatePercent: null, effectiveRateSource: "Missing",
+      enablementMode: "None", consentRecorded: false,
+      blockers: ["MissingRate", "NoConsent", "NotLiveEnabled", "FlagOff"],
+      ready: false, planName: "Growth",
+      trialStartedAtUtc: "2026-12-20T00:00:00Z",
+      branchRates: [{ branchId: "br1", branchName: "Main branch", ratePercent: 5 }],
+      disclosureReady: false,
+    }],
+    missingRateCount: 1, readyCount: 0, flagOnForAny: false,
+    generatedAtUtc: "2026-12-28T10:00:00Z", disclosureReadyCount: 0,
+  };
+
+  it("renders server trial/paid totals (never undefined as Rs 0) and blockers", async () => {
+    granted = new Set([P.commissionManage]);
+    api.getCommissionDashboard.mockResolvedValue(dashboardPayload);
+    api.listTrialActivation.mockResolvedValue(activationPayload);
+    wrap(<CommissionPage />);
+    expect(await screen.findByText("Commission totals (trial and paid plans)")).toBeInTheDocument();
+    expect((await screen.findAllByText("Khan Foods")).length).toBeGreaterThanOrEqual(2);
+    // Real money from the payload, not Rs 0 from undefined fields.
+    expect(screen.getAllByText(/900/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/2,100/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/No commission rate anywhere/)).toBeInTheDocument();
+    expect(screen.getByText(/Not switched Live/)).toBeInTheDocument();
+    expect(screen.getByText(/Main branch: 5% \(branch rate\)/)).toBeInTheDocument();
+    expect(screen.getByText("Not ready")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Download commission report/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("seam validation refuses the old FE-invented shape instead of Rs 0", () => {
+    const { assertCommissionDashboard, assertTrialActivation } =
+      commissionApi as unknown as typeof import("./commission");
+    expect(() => assertCommissionDashboard({ trialAccrued: 900 })).toThrow(/refusing to show it as zero/);
+    expect(assertCommissionDashboard(dashboardPayload).accruedTrial).toBe(900);
+    expect(() => assertTrialActivation({
+      rows: [{ subscriptionStatus: "Trialing", ready: true, blockers: ["FlagOff"] }],
+    })).toThrow(/Ready with blockers/);
+    expect(assertTrialActivation(activationPayload).rows[0]?.ready).toBe(false);
   });
 });

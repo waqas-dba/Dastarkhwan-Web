@@ -25,6 +25,12 @@ import { sortPlansStartHereFirst } from "./entitlements";
 // when a subscription.view holder opens it (branch managers have no
 // commission surface and never download it).
 const CommissionTab = lazy(() => import("./CommissionTab"));
+// Fix cycle 1 P1-2: consent recovery card, same lazy chunk,
+// rendered on the overview while the tab is absent dark when a
+// trial acknowledgement is missing or the rate changed.
+const CommissionDisclosureCard = lazy(() =>
+  import("./CommissionTab").then((m) => ({ default: m.DisclosureCard })),
+);
 import { SubscriptionStatusPanel } from "./SubscriptionStatusPanel";
 import {
   FORM_DRAFT_TTL,
@@ -225,6 +231,33 @@ export default function SubscriptionPage() {
     queryKey: qk.subscriptionHistory,
     queryFn: subscriptionApi.history,
   });
+  // CT-07 (D-176 ruling 4): Commission tab absent while dark —
+  // visible only when Live for this shop or issued history/debt
+  // exists. Hidden while loading (no flash-then-vanish), shown on
+  // error so a real bill is never hidden by a failed read. Same
+  // query key the lazy tab
+  // uses, so opening it reuses this summary.
+  const commissionSummary = useQuery({
+    queryKey: ["subscription", "commission", "summary"],
+    queryFn: subscriptionApi.commissionSummaryLite,
+    enabled: canView,
+    retry: false,
+  });
+  const showCommissionTab =
+    canView &&
+    (commissionSummary.isError ||
+      commissionSummary.data?.enablementMode === "Live" ||
+      commissionSummary.data?.hasCommissionHistory === true ||
+      (commissionSummary.data?.openExceptionCount ?? 0) > 0);
+  // Consent recovery reachable while dark: trialling without a
+  // bound acknowledgement, or any rate change since consent.
+  const showConsentRecovery =
+    canView &&
+    !showCommissionTab &&
+    commissionSummary.data != null &&
+    (commissionSummary.data.consentNeedsReacknowledgement === true ||
+      (commissionSummary.data.isTrialing === true &&
+        commissionSummary.data.consentRecorded !== true));
   const [historyOpen, setHistoryOpen] = useState(false);
   // P1 real tabs (was anchor chips): status + next action stay above
   // the tabs; each tab is one job. Panel CTAs switch tabs.
@@ -433,7 +466,7 @@ export default function SubscriptionPage() {
   const tab: SubTab =
     rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
       ? rawTab
-      : rawTab === "commission" && canView
+      : rawTab === "commission" && showCommissionTab
         ? "commission"
         : "plan";
   const setTab = (next: SubTab) => {
@@ -1276,6 +1309,13 @@ export default function SubscriptionPage() {
         <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
       )}
       {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+      {showConsentRecovery ? (
+        <div className="mb-4">
+          <Suspense fallback={null}>
+            <CommissionDisclosureCard />
+          </Suspense>
+        </div>
+      ) : null}
 
       <Tabs
         idPrefix="plan-bills"
@@ -1299,9 +1339,10 @@ export default function SubscriptionPage() {
             ariaLabel: unpaidInvoices.length > 0 ? `Pay a bill (${unpaidInvoices.length} open)` : "Pay a bill",
           },
           { value: "bills" as const, label: "Bills" },
-          // Permission-true: no subscription.view (branch manager) =
-          // no Commission tab at all, not a disabled one.
-          ...(canView ? [{ value: "commission" as const, label: "Commission" }] : []),
+          // Permission-true + contextual (CT-07): no
+          // subscription.view (branch manager) or commission dark
+          // with no history = no Commission tab at all.
+          ...(showCommissionTab ? [{ value: "commission" as const, label: "Commission" }] : []),
           { value: "payments" as const, label: "Payments" },
           { value: "history" as const, label: "History" },
         ]}
@@ -1320,7 +1361,7 @@ export default function SubscriptionPage() {
         )
       ) : null}
       {effectiveTab === "pay" ? howToPaySection : null}
-      {effectiveTab === "commission" && canView ? (
+      {effectiveTab === "commission" && showCommissionTab ? (
         <Suspense
           fallback={
             <SectionCard ariaLabel="Commission">

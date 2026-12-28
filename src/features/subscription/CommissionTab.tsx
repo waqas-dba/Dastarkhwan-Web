@@ -10,14 +10,18 @@
  * and paying reuses the existing Pay-a-bill flow.
  */
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { EmptyState, ErrorState, SectionCard, problemMessage } from "@/components/shared";
 import type { InvoiceDto, ManualPayment } from "./api";
 import {
+  branchRatesLine,
   channelLabel,
   commissionApi,
+  rateChangeNotice,
+  statementBadge,
   statementKindLabel,
   statementState,
   type CommissionStatement,
@@ -104,10 +108,10 @@ function RateCard({ summary }: { summary: CommissionSummary }) {
   if (rate === 0) {
     return (
       <div>
-        <p className="text-base font-semibold">No commission — your rate is 0%</p>
+        <p className="text-base font-semibold">Your shop rate is 0%</p>
         <p className="mt-1 text-sm text-muted">
-          You pay no commission on completed orders, unless a special rate is set for a
-          branch. {source}
+          You pay no commission on completed orders at this rate, unless a special rate is
+          set for a branch; that branch&apos;s orders are counted at the branch rate. {source}
         </p>
       </div>
     );
@@ -265,6 +269,16 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
           ) : live ? (
             <Row label="Worked out, not on a bill yet">{money(0, cur)}</Row>
           ) : null}
+          {(summary.trialAccruedUnbilled ?? 0) > 0 ? (
+            <Row label="Of that, from your free trial (not on a bill yet)">
+              {money(summary.trialAccruedUnbilled ?? 0, cur)}
+            </Row>
+          ) : null}
+          {(summary.trialStatemented ?? 0) > 0 ? (
+            <Row label="From your free trial, already on bills">
+              {money(summary.trialStatemented ?? 0, cur)}
+            </Row>
+          ) : null}
           <Row label="Commission bills still to pay" strong={summary.outstandingCommission > 0}>
             {money(summary.outstandingCommission, cur)}
           </Row>
@@ -284,6 +298,8 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
               ? "Other amounts not yet on a bill are also counted in that total, so it can be less than this period's commission. "
               : ""}
           Commission bills and plan bills are always separate — paying one never pays the other.
+          Cash you collect from customers on delivery (COD) is your money — it is not this
+          commission, and collecting it does not pay a commission bill.
         </p>
         {(summary.outstandingCommission > 0 || summary.outstandingSubscription > 0) && canPay ? (
           <Button className="mt-2" onClick={() => onPayBill(null)}>
@@ -380,6 +396,7 @@ function AccrualList({ statementId, branchId, branchName }: {
               {a.rateSource === "RecoveryOverride"
                 ? " · rate set by Dastarkhwan for this order"
                 : ""}
+              {a.isTrialAtCompletion ? " · during your free trial" : ""}
               {!statementId ? (a.statementId ? " · already on a bill" : " · not on a bill yet") : ""}
             </p>
           </li>
@@ -417,6 +434,7 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">
           {statementKindLabel(s.kind)} · {karachiDate(s.periodStartUtc)} – {karachiDate(s.periodEndUtc)}
+          {s.statementNumber ? <> · Statement {s.statementNumber}</> : null}
         </h3>
         <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
       </div>
@@ -457,6 +475,11 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
 
       <dl className="mt-3 border-t border-line pt-2 text-base">
         <Row label={`Commission on ${s.accrualCount} completed orders`}>{money(s.grossCommission, cur)}</Row>
+        {(s.trialGrossCommission ?? 0) > 0 ? (
+          <Row label="Of that, from your free trial">
+            {money(s.trialGrossCommission ?? 0, cur)}
+          </Row>
+        ) : null}
         {s.reversalTotal > 0 ? (
           <Row label="Refunds given back">−{money(s.reversalTotal, cur)}</Row>
         ) : null}
@@ -597,6 +620,7 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
                       <span className="font-medium">{statementKindLabel(s.kind)}</span>{" "}
                       <span className="text-sm text-muted">
                         {karachiDate(s.periodStartUtc)} – {karachiDate(s.periodEndUtc)}
+                        {s.statementNumber ? <> · Statement {s.statementNumber}</> : null}
                         {s.invoiceNumber ? <> · Bill {s.invoiceNumber}</> : null}
                         {state === "to-pay" && s.dueAtUtc ? <> · pay by {karachiDate(s.dueAtUtc)}</> : null}
                       </span>
@@ -608,7 +632,14 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
                       {state === "pending-issuance" ? (
                         <Badge tone="warning">Bill being prepared</Badge>
                       ) : state === "to-pay" ? (
-                        <Badge tone="warning">{money(s.outstanding, s.currency)} to pay</Badge>
+                        <>
+                          {statementBadge(s) === "overdue" ? (
+                            <Badge tone="danger">Overdue</Badge>
+                          ) : statementBadge(s) === "part-paid" ? (
+                            <Badge tone="info">Part-paid</Badge>
+                          ) : null}
+                          <Badge tone="warning">{money(s.outstanding, s.currency)} to pay</Badge>
+                        </>
                       ) : state === "settled" ? (
                         <Badge tone="success">Paid</Badge>
                       ) : (
@@ -714,6 +745,79 @@ function SettlementHistory({
   );
 }
 
+/** CT-03 acknowledgement card (fix cycle 1 P1-2): bound consent —
+ *  shows when never acknowledged for the rate shown now, with a
+ *  rate-change notice naming old vs new rate and every branch
+ *  special rate. Exported so Plan & bills overview can render it
+ *  while the Commission tab is absent dark (consent recovery must
+ *  stay reachable); the tab renders it too. A failed read shows
+ *  error + retry instead of vanishing. */
+export function DisclosureCard() {
+  const queryClient = useQueryClient();
+  const disclosure = useQuery({
+    queryKey: ["subscription", "commission", "disclosure"],
+    queryFn: commissionApi.disclosure,
+  });
+  const record = useMutation({
+    mutationFn: () => commissionApi.recordDisclosure("MerchantAcknowledgement"),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["subscription", "commission", "disclosure"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["subscription", "commission", "summary"],
+      });
+    },
+  });
+  if (disclosure.isLoading) return null;
+  if (disclosure.isError || !disclosure.data)
+    return (
+      <SectionCard ariaLabel="Commission terms">
+        <h2 className="mb-1 text-base font-semibold">How commission works for your shop</h2>
+        <ErrorState
+          message={`Your commission terms could not be loaded. Nothing has changed — please try again. ${problemMessage(disclosure.error)}`}
+          onRetry={() => void disclosure.refetch()}
+        />
+      </SectionCard>
+    );
+  const d = disclosure.data;
+  if (d.consentRecorded) return null;
+  const notice = rateChangeNotice(d);
+  const branchLine = branchRatesLine(d.branchRates);
+  // Fix cycle 2: a branch-only (or source-only) re-ask leaves the
+  // shop rate unchanged — the heading must not claim it changed.
+  const shopRateChanged =
+    (d.consentRatePercent ?? null) !== (d.effectiveRatePercent ?? null);
+  return (
+    <SectionCard ariaLabel="Commission terms">
+      <h2 className="mb-1 text-base font-semibold">
+        {notice
+          ? shopRateChanged
+            ? "Your commission rate has changed"
+            : "Your commission terms have changed"
+          : "How commission works for your shop"}
+      </h2>
+      {notice ? (
+        <p className="mb-1 text-sm font-medium" role="alert">{notice}</p>
+      ) : null}
+      <p className="text-sm text-muted">{d.disclosureText}</p>
+      {branchLine ? <p className="mt-1 text-sm text-muted">{branchLine}</p> : null}
+      <Button
+        className="mt-2"
+        disabled={record.isPending}
+        onClick={() => record.mutate()}
+      >
+        {record.isPending ? "Please wait…" : "I understand"}
+      </Button>
+      {record.isError ? (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          That did not save — please try again. {problemMessage(record.error)}
+        </p>
+      ) : null}
+    </SectionCard>
+  );
+}
+
 export default function CommissionTab(props: CommissionTabProps) {
   const summary = useQuery({
     queryKey: ["subscription", "commission", "summary"],
@@ -765,6 +869,7 @@ export default function CommissionTab(props: CommissionTabProps) {
         </SectionCard>
       ) : null}
 
+      {live || summary.data?.hasCommissionHistory ? <DisclosureCard /> : null}
       <StatementsCard canPay={props.canPay} onPayBill={props.onPayBill} />
       <SettlementHistory
         payments={props.payments}

@@ -315,6 +315,34 @@ export const subscriptionApi = {
    *  billing facts; safe for staff without subscription.view. */
   kitchenBoardAccess: () =>
     apiRequest<KitchenBoardAccess>(`${base}/kitchen-board-access`),
+  /** CT-03 (D-176): record commission disclosure consent. The
+   *  server derives rate/source/text; client sends only the kind.
+   *  Idempotent per kind+version+rate+episode. */
+  commissionDisclosure: () =>
+    apiRequest<{
+      effectiveRatePercent?: number | null;
+      effectiveRateSource: string;
+      branchRates?: Array<{
+        branchId: string;
+        branchName?: string | null;
+        ratePercent: number;
+      }> | null;
+      consentRecorded: boolean;
+      needsReacknowledgement?: boolean;
+    }>(`${base}/commission/disclosure`),
+  recordCommissionDisclosure: (kind: string) =>
+    apiRequest(`${base}/commission/disclosure`, { method: "POST", body: { kind } }),
+  /** CT-07 (D-176): minimal summary read for Commission tab
+   *  visibility while dark (full figures live in the lazy tab). */
+  commissionSummaryLite: () =>
+    apiRequest<{
+      enablementMode: string;
+      hasCommissionHistory?: boolean;
+      openExceptionCount?: number;
+      consentRecorded?: boolean;
+      consentNeedsReacknowledgement?: boolean;
+      isTrialing?: boolean;
+    }>(`${base}/commission/summary`),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;
    *  nothing renews until that invoice is paid and verified. Also the path

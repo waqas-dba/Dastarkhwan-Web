@@ -3,7 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
-import { money, subscriptionStatusName } from "./model";
+import { money, subscriptionStatusName, trialCommissionLine } from "./model";
 import type { AssignmentResult } from "./api";
 
 /**
@@ -134,6 +134,14 @@ export function AssignedPlanNotice({
             : `This plan period ends on ${formatDate(facts.periodEndsAtUtc)}.`
           : "See Plan & bills for your plan dates and bills."}
       </p>
+      {status === "Trialing" ? (
+        // CT-03 (D-176) on the DP assigned-plan surface: a granted
+        // trial still states the commission position — never silent.
+        // Rate is not known here, so the missing-rate warning is the
+        // truthful line; the Commission tab carries the exact rate
+        // and records acknowledgement.
+        <p className="mt-1 text-sm text-muted">{trialCommissionLine(null)}</p>
+      ) : null}
       {facts.message?.trim() ? <p className="mt-1 text-sm text-muted">{facts.message}</p> : null}
     </SectionCard>
   );

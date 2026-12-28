@@ -618,7 +618,9 @@ export function SectionCard({
   const variants = {
     default: "border-line bg-surface shadow-card",
     stat: "border-line bg-surface",
-    warning: "border-warning/50 bg-warning/10",
+    // DS-02 soft token (AA-checked light+dark in design-tokens.test.ts),
+    // same tint as Alert warning — never an ad-hoc alpha.
+    warning: "border-warning/50 bg-warning-soft",
     danger: "border-danger/40 bg-surface",
     // The one emphasised card (e.g. Finish this order): brand edge,
     // restored from the hand-rolled border-2 it replaced.

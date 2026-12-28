@@ -323,6 +323,7 @@ vi.mock("@/lib/api/client", () => ({
     if (path === "/subscription/plans" && opts?.method === "POST") {
       throw new ApiProblem(400, "subscription.self_selection_retired", "Initial plan selection is retired.");
     }
+    if (path === "/subscription/commission/disclosure") return {};
     if (path.startsWith("/subscription/plans")) {
       if (state.plans) return { items: state.plans, totalCount: state.plans.length };
       return {
