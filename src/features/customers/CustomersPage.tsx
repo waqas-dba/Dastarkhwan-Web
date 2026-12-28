@@ -39,9 +39,13 @@ export function canSeeCustomers(
 export function customersScope(
   isBranchOnly: boolean,
   branchName: string | undefined,
+  /** J-05: the only branch's name for a single-branch shop — the scope
+   *  line names it instead of saying "All branches". */
+  singleBranchName?: string,
 ): string {
-  return isBranchOnly
-    ? `Show branch: ${branchName ?? "your branch"}`
+  if (isBranchOnly) return `Show branch: ${branchName ?? "your branch"}`;
+  return singleBranchName
+    ? `Show branch: ${singleBranchName}`
     : "Show branch: All branches";
 }
 
@@ -62,6 +66,7 @@ export function CustomersPage() {
     branchId
       ? branchCtx.branches.find((b) => b.branchId === branchId)?.name
       : undefined,
+    branchCtx.branches.length === 1 ? branchCtx.branches[0]?.name : undefined,
   );
   // Filters + master–detail selection live in the URL, so Back and
   // refresh restore the exact list view (canonical detail route

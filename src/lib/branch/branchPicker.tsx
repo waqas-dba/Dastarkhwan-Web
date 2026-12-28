@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared";
 import { useBranch } from "./BranchContext";
 import { isClosedBranchStatus } from "./branchState";
+import { resolveBranchIdParam } from "./branchScope";
 
 /**
  * One branch picker source (B3, UX-012/029): the three settings pickers
@@ -128,6 +129,18 @@ export function useSyncedBranchPicker(
     // authorized/selectWorking read at sync time; param+options trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fixedBranchId, paramId, options.length]);
+
+  // Stale ?branchId= in the URL (deleted branch / old link): the
+  // resolved branch already ignores it — replace the URL too, with
+  // the only branch at one branch, else drop the param, so the
+  // address never names a ghost branch.
+  const urlParamId = params.get("branchId");
+  useEffect(() => {
+    if (fixedBranchId || !urlParamId || options.length === 0) return;
+    if (options.some((b) => b.id === urlParamId)) return;
+    setParam(resolveBranchIdParam(urlParamId, options));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixedBranchId, urlParamId, options.length]);
 
   // Shell switcher moved while this picker page is open: the picker
   // (and its deep-link param) follows the new working branch — unless

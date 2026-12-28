@@ -301,8 +301,11 @@ export function TablesPage() {
           ) : null}
           {activeBranch && branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled === false ? (
             <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-              Eating in is turned off at this branch, so tables cannot be opened here. Turn on
-              dine-in for the branch to use tables.
+              Eating in is turned off at this branch, so tables cannot be opened here.{" "}
+              <Link className="font-semibold underline" to={`/app/store/branches/${activeBranch}/ways-to-order`}>
+                Turn on dine-in for the branch
+              </Link>{" "}
+              to use tables.
             </p>
           ) : null}
           {branches.isLoading || tables.isLoading || sessions.isLoading ? <SkeletonPage /> : null}

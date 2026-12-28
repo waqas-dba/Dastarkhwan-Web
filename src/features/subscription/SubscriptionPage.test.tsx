@@ -47,6 +47,8 @@ const state = vi.hoisted(() => ({
   alerts: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   history: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   commissionSummary: null as Record<string, unknown> | null,
+  agreement: null as Record<string, unknown> | null,
+  planChangeWarnings: null as string[] | null,
   commissionStatements: [] as Record<string, unknown>[],
   calls: [] as { path: string; method: string; body?: unknown }[],
 }));
@@ -136,7 +138,10 @@ vi.mock("@/lib/api/client", () => ({
       if (state.current) state.current = { ...state.current, cancelAtUtc: null };
       return state.current;
     }
-    if (path === "/subscription/plan-change" || path === "/subscription/renewals" || path === "/subscription/cancellation")
+    if (path === "/subscription/agreement") return state.agreement;
+    if (path === "/subscription/plan-change" && method === "POST")
+      return { ...(state.current ?? {}), planChangeWarnings: state.planChangeWarnings };
+    if (path === "/subscription/renewals" || path === "/subscription/cancellation")
       return state.current ?? {};
     throw new Error(`unexpected ${method} ${path}`);
   }),
@@ -186,6 +191,8 @@ beforeEach(() => {
   state.alerts = page([]);
   state.history = page([]);
   state.commissionSummary = null;
+  state.agreement = null;
+  state.planChangeWarnings = null;
   state.commissionStatements = [];
   state.calls = [];
 });
@@ -515,6 +522,41 @@ describe("optional reason on cancel / plan change", () => {
     expect(state.calls.find((c) => c.path === "/subscription/plan-change")?.body).toEqual({
       planVersionId: "ver-starter", billingCycle: 0, atNextRenewal: true, reason: "Smaller shop now",
     });
+  });
+
+  it("J-09: own agreed terms are shown read-only on My plan", async () => {
+    state.current = activeSub();
+    state.agreement = {
+      id: "a1", agreedPrice: 1000, currency: "PKR", billingCycle: 0,
+      terms: "Rs. 1,000 a month fixed while this agreement runs.",
+      validFromUtc: iso(-5), validUntilUtc: null, renewalBehaviour: 0,
+      status: 0, createdAtUtc: iso(-5),
+    };
+    renderPage();
+    expect(await screen.findByText("Your agreed terms")).toBeInTheDocument();
+    expect(screen.getByText(/Rs\. 1,000 a month fixed/)).toBeInTheDocument();
+    expect(screen.getByText(/agreed price stays at renewal/)).toBeInTheDocument();
+  });
+
+  it("J-09: no agreement recorded shows no agreed-terms block", async () => {
+    state.current = activeSub();
+    renderPage();
+    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(screen.queryByText("Your agreed terms")).not.toBeInTheDocument();
+  });
+
+  it("J-08: plan-change loss warnings are said plainly at scheduling", async () => {
+    state.current = activeSub();
+    state.planChangeWarnings = [
+      "Deals are not included in the new plan: deals you already made keep working, but you will not be able to create new deals.",
+      "Phone alerts are not included in the new plan: alerts inside the app keep working, but new-order alerts will not reach your phone.",
+    ];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save plan change" }));
+    expect(await screen.findByText(/Plan change saved/)).toBeInTheDocument();
+    expect(screen.getByText(/Deals are not included in the new plan/)).toBeInTheDocument();
+    expect(screen.getByText(/Phone alerts are not included in the new plan/)).toBeInTheDocument();
   });
 
   it("saved cancellation reason is shown back while cancellation stands", async () => {

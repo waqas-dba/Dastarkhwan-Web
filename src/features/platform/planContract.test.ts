@@ -11,6 +11,7 @@ import {
   featureUsageText,
   mandatoryCustomFeatures,
   mandatoryFeatures,
+  missingEntitlementFeatures,
   missingMandatoryKeys,
   updateFeatureBody,
   updateDraftBody,
@@ -110,12 +111,43 @@ describe("plan payloads match backend shape", () => {
     expect(updateDraftBody(validForm(), features)).not.toHaveProperty("code");
   });
 
-  it("omits switched-off booleans, empty limits and inactive features", () => {
+  it("J-07: switched-off booleans are sent as explicit offs; empty limits and inactive features omitted", () => {
     const form = validForm();
     form.choices["ordering.delivery"] = { included: false, limit: "", unlimited: false };
     form.choices["store.max_branches"] = { included: false, limit: "", unlimited: false };
     form.choices["old.feature"] = { included: true, limit: "", unlimited: false };
-    expect(choicesToEntitlements(form, features)).toEqual([]);
+    // Explicit off is a complete value for publish completeness; an
+    // omitted key would refuse as subscription.plan_incomplete.
+    expect(choicesToEntitlements(form, features)).toEqual([
+      { featureKey: "ordering.delivery", booleanValue: false, unlimited: false },
+    ]);
+    // Even a boolean never touched in the designer is sent off.
+    const untouched = validForm();
+    delete untouched.choices["ordering.delivery"];
+    expect(choicesToEntitlements(untouched, features)).toContainEqual({
+      featureKey: "ordering.delivery",
+      booleanValue: false,
+      unlimited: false,
+    });
+  });
+
+  it("J-07: missingEntitlementFeatures names catalogue settings with no explicit value", () => {
+    expect(
+      missingEntitlementFeatures(
+        [{ featureKey: "ordering.delivery", booleanValue: false, unlimited: false }],
+        features,
+      ).map((f) => f.key),
+    ).toEqual(["store.max_branches"]);
+    // Explicit 0 counts as set; inactive features never count.
+    expect(
+      missingEntitlementFeatures(
+        [
+          { featureKey: "ordering.delivery", booleanValue: false, unlimited: false },
+          { featureKey: "store.max_branches", numericValue: 0, unlimited: false },
+        ],
+        features,
+      ),
+    ).toEqual([]);
   });
 
   it("unlimited numeric entitlement carries no numeric value", () => {

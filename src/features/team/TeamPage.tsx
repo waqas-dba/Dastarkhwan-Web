@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { resolveBranchIdParam } from "@/lib/branch/branchScope";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -84,8 +85,26 @@ export default function TeamPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const branchCtx = useBranch();
-  const fixedBranchId = searchParams.get("branchId") ?? undefined;
+  const branchOptions = branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
+  const paramBranchId = searchParams.get("branchId") ?? undefined;
+  // Stale ?branchId=: at one branch it resolves to that branch;
+  // unknown against the authorized list it is dropped (whole team),
+  // never a ghost filter. No param stays whole-team (no fixed branch
+  // is invented in the URL).
+  const fixedBranchId = paramBranchId
+    ? (resolveBranchIdParam(paramBranchId, branchOptions) ?? undefined)
+    : undefined;
   const fixedBranchName = branchCtx.branches.find((b) => b.branchId === fixedBranchId)?.name;
+  const onlyBranch = branchOptions.length === 1 ? branchOptions[0]! : null;
+  useEffect(() => {
+    if (!paramBranchId || branchOptions.length === 0) return;
+    if (paramBranchId === fixedBranchId) return;
+    const next = new URLSearchParams(searchParams);
+    if (fixedBranchId) next.set("branchId", fixedBranchId);
+    else next.delete("branchId");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramBranchId, fixedBranchId, branchOptions.length]);
   const canSeeActivity = canTenant(PERM.accessAuditRead) || canTenant(PERM.tenantsAuditRead);
   const teamTabs = [
     { value: "employees", label: "Employees" },
@@ -106,10 +125,20 @@ export default function TeamPage() {
     <div>
       <PageHeader
         title="Team"
-        subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
-        scope={fixedBranchId ? `Show branch: ${fixedBranchName ?? "one branch"} only` : "Whole business — every branch"}
+        subtitle={
+          onlyBranch
+            ? "Add employees, choose their job, and share their activation link. Your plan sets how many employees this branch may have."
+            : "Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
+        }
+        scope={
+          onlyBranch
+            ? `Show branch: ${onlyBranch.name}`
+            : fixedBranchId
+              ? `Show branch: ${fixedBranchName ?? "one branch"} only`
+              : "Whole business — every branch"
+        }
       />
-      {fixedBranchId ? (
+      {fixedBranchId && !onlyBranch ? (
         <p className="mb-3 text-sm text-muted">
           Showing one branch.{" "}
           <Link className="font-semibold text-brand underline" to="/app/team">

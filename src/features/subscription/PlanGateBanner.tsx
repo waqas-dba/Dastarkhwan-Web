@@ -28,7 +28,13 @@ export function PlanGateBanner() {
       role="status"
       className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4"
     >
-      <p className="font-semibold">Your shop is {PLAN_PAUSED_WORDS.label.toLowerCase()}</p>
+      <p className="font-semibold">
+        {gate.state === "suspended"
+          ? "Your plan is paused by Dastarkhwan"
+          : gate.state === "ended"
+            ? "Your plan has ended"
+            : `Your shop is ${PLAN_PAUSED_WORDS.label.toLowerCase()}`}
+      </p>
       <p className="mt-1 text-sm text-muted">{PLAN_GATE_MESSAGE[gate.state]}</p>
       {canViewPlan ? (
         <Link
@@ -39,7 +45,9 @@ export function PlanGateBanner() {
             ? "See plan & bills"
             : gate.state === "pending-payment"
               ? "See how to pay"
-              : "Choose a plan"}
+              : gate.state === "suspended"
+                ? "See plan & bills"
+                : "Choose a plan"}
         </Link>
       ) : (
         <p className="mt-1 flex min-h-touch lg:min-h-control items-center text-sm font-medium">

@@ -62,11 +62,11 @@ vi.mock("@/lib/push/pushClient", async (importOriginal) => {
   };
 });
 
-function renderCard(plane: "tenant" | "platform" = "tenant") {
+function renderCard(plane: "tenant" | "platform" = "tenant", attempt = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <PhoneAlertsSection plane={plane} userId="u1" tenantId="t1" businessName="Test Shop" />
+      <PhoneAlertsSection plane={plane} userId="u1" tenantId="t1" businessName="Test Shop" attempt={attempt} />
     </QueryClientProvider>,
   );
 }
@@ -93,31 +93,48 @@ describe("PhoneAlertsSection states", () => {
     expect(await screen.findByText(/cannot show phone alerts/)).toBeInTheDocument();
   });
 
-  it("provider not configured: nothing to turn on, no fake switch", async () => {
+  it("provider not configured: absent ordinary, attempt explains, no fake switch", async () => {
     state.status = baseStatus({ configured: false, firebase: null });
-    renderCard();
-    expect(await screen.findByText(/not set up yet/)).toBeInTheDocument();
+    const { unmount } = renderCard();
+    await waitFor(() =>
+      expect(screen.queryByText("Alerts on this phone")).not.toBeInTheDocument(),
+    );
+    unmount();
+    renderCard("tenant", true);
+    expect(await screen.findByText(/not switched on for businesses yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Turn on alerts/ })).not.toBeInTheDocument();
   });
 
-  it("flag off (born dark): honest pause copy, setup still offered", async () => {
+  it("flag off (born dark): absent ordinary, attempt explains with no turn-on", async () => {
     state.status = baseStatus({ flagEnabled: false });
-    renderCard();
+    const { unmount } = renderCard();
+    await waitFor(() =>
+      expect(screen.queryByText("Alerts on this phone")).not.toBeInTheDocument(),
+    );
+    unmount();
+    renderCard("tenant", true);
     expect(await screen.findByText(/not switched on for businesses yet/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Turn on alerts on this phone/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Turn on alerts/ })).not.toBeInTheDocument();
   });
 
-  it("not in plan: plan copy + in-app alerts, registration still allowed", async () => {
+  it("not in plan: absent ordinary; attempt explains, no registration offered", async () => {
     state.status = baseStatus({ entitled: false });
-    renderCard();
+    const { unmount } = renderCard();
+    await waitFor(() =>
+      expect(screen.queryByText("Alerts on this phone")).not.toBeInTheDocument(),
+    );
+    unmount();
+    renderCard("tenant", true);
     expect(await screen.findByText(/Your plan does not include phone alerts/)).toBeInTheDocument();
-    expect(screen.getByText(/alerts inside Dastarkhwan still work/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Turn on alerts on this phone/ }));
-    await waitFor(() => expect(state.enableCalls).toBe(1));
+    expect(screen.getByText(/Alerts inside Dastarkhwan still work/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Turn on alerts/ })).not.toBeInTheDocument();
+    expect(state.enableCalls).toBe(0);
+  });
+
+  it("not in plan but this phone registered: section stays so it can be turned off", async () => {
+    state.status = baseStatus({ entitled: false, thisDeviceRegistered: true, deviceCount: 1 });
+    renderCard();
     expect(await screen.findByRole("button", { name: /Turn off on this phone/ })).toBeInTheDocument();
-    // Test alert is honestly unavailable while sending is paused.
-    expect(screen.getByRole("button", { name: /Send a test alert/ })).toBeDisabled();
-    expect(screen.getByText(/cannot be sent while your plan/)).toBeInTheDocument();
   });
 
   it("permission denied: browser-settings guidance, no prompt button", async () => {

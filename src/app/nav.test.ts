@@ -168,3 +168,70 @@ describe("navigation state and active location", () => {
     expect(parseCollapsedNavGroups(serializeCollapsedNavGroups(["Shop", "Gone"]))).toEqual(["Shop"]);
   });
 });
+
+import { attemptNav, mobileBarTabs as barWithCtx, searchableNav as searchableWithCtx } from "./nav";
+
+describe("J-06 entitlement-true ordinary nav (five states)", () => {
+  const basicCtx = {
+    entitlementsKnown: true,
+    hasEntitlement: (k: string) =>
+      ["ordering.delivery", "ordering.dine_in", "store.digital_menu", "catalog.deals"].includes(k),
+    branchCount: 1,
+    hasGrandfathered: () => false as boolean | undefined,
+  };
+  it("not-included absent from ordinary nav, included present, branch-prices hidden at 1", () => {
+    const labels = visibleNav(() => true, () => true, basicCtx).map((i) => i.label);
+    expect(labels).not.toContain("Look & colours");
+    expect(labels).not.toContain("Own web address");
+    expect(labels).not.toContain("Branch prices");
+    expect(labels).toContain("Deals");
+    expect(labels).toContain("Delivery board");
+    expect(labels).toContain("Menu builder");
+  });
+  it("attempt-by-name search still finds not-included; ordinary search does not list them", () => {
+    expect(searchNav(attemptNav(() => true), "colours").map((i) => i.label)).toContain("Look & colours");
+    expect(searchableWithCtx(() => true, () => true, basicCtx).map((i) => i.label)).not.toContain("Look & colours");
+  });
+  it("unknown verdict and grandfathered data keep the home", () => {
+    const unknown = visibleNav(() => true, () => true, { branchCount: null }).map((i) => i.label);
+    expect(unknown).toContain("Look & colours");
+    expect(unknown).toContain("Branch prices");
+    const grandfathered = visibleNav(() => true, () => true, {
+      ...basicCtx,
+      hasGrandfathered: () => true,
+    }).map((i) => i.label);
+    expect(grandfathered).toContain("Own web address");
+    const unchecked = visibleNav(() => true, () => true, {
+      ...basicCtx,
+      hasGrandfathered: () => undefined,
+    }).map((i) => i.label);
+    expect(unchecked).toContain("Own web address");
+  });
+  it("delivery settings, tables & QR and preview menu follow the plan; attempt search finds them", () => {
+    const ctx = { ...basicCtx, hasEntitlement: (k: string) => k === "store.digital_menu" };
+    const labels = visibleNav(() => true, () => true, ctx).map((i) => i.label);
+    expect(labels).not.toContain("Delivery settings");
+    expect(labels).not.toContain("Tables & QR");
+    expect(labels).toContain("Preview menu");
+    const noMenu = visibleNav(() => true, () => true, { ...basicCtx, hasEntitlement: () => false }).map((i) => i.label);
+    expect(noMenu).not.toContain("Preview menu");
+    expect(searchNav(attemptNav(() => true), "delivery settings").map((i) => i.label)).toContain("Delivery settings");
+    expect(searchNav(attemptNav(() => true), "tables").map((i) => i.label)).toContain("Tables & QR");
+    expect(searchNav(attemptNav(() => true), "advanced reports").map((i) => i.label)).toContain("Advanced reports");
+    expect(searchNav(attemptNav(() => true), "phone alerts").map((i) => i.label)).toContain("Phone alerts");
+    expect(searchNav(attemptNav(() => true), "printing").map((i) => i.label)).toContain("Printing on this device");
+  });
+  it("born-dark flags hide ordinary search rows; unknown flags keep them", () => {
+    const off = searchableWithCtx(() => true, () => true, { flagsKnown: true, isFlagOn: () => false }).map((i) => i.label);
+    expect(off).not.toContain("Printing on this device");
+    expect(off).not.toContain("Phone alerts");
+    const unknown = searchableWithCtx(() => true, () => true, {}).map((i) => i.label);
+    expect(unknown).toContain("Printing on this device");
+  });
+  it("mobile bar refills from included jobs when delivery/tables not included", () => {
+    const ctx = { ...basicCtx, hasEntitlement: () => false };
+    const labels = barWithCtx(() => true, () => true, ctx).map((i) => i.label);
+    expect(labels).not.toContain("Delivery board");
+    expect(labels.length).toBeGreaterThan(0);
+  });
+});

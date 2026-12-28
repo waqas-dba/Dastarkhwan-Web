@@ -56,3 +56,18 @@ describe("planGateState (D-146F: no plan, no operations)", () => {
     expect(planGateState(sub(6), now)).toBe("ended");
   });
 });
+
+import { PLAN_GATE_MESSAGE } from "./gate";
+
+describe("J-08 expiry vs suspension copy stays separated", () => {
+  it("suspension names Dastarkhwan and contact, not plan choice", () => {
+    expect(PLAN_GATE_MESSAGE.suspended).toContain("paused by Dastarkhwan");
+    expect(PLAN_GATE_MESSAGE.suspended).toContain("not the same as your plan ending");
+    expect(PLAN_GATE_MESSAGE.suspended).toContain("contact Dastarkhwan");
+  });
+  it("expiry lets placed orders and cash finish", () => {
+    expect(PLAN_GATE_MESSAGE.ended).toContain("plan has ended");
+    expect(PLAN_GATE_MESSAGE.ended).toContain("already placed can still be finished");
+    expect(PLAN_GATE_MESSAGE.ended).toContain("cash collected");
+  });
+});

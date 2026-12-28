@@ -65,7 +65,27 @@ export interface CurrentSubscription {
   /** B3: this shop already used its one free trial in an earlier episode,
    *  so no trial starts on this one — copy must not promise one. */
   trialAlreadyUsed?: boolean;
+  /** J-08: plain-words entitlement-loss warnings, populated only on
+   *  the plan-change scheduling response that caused the loss. */
+  planChangeWarnings?: string[] | null;
   [key: string]: unknown;
+}
+
+/** J-09: the shop's own active private agreement (GET
+ *  /subscription/agreement, subscription.view; null when none).
+ *  Enums numeric: billingCycle 0=Monthly 1=Annual; renewalBehaviour
+ *  0=KeepAgreedPrice 1=FollowCatalogue; status 0=Active. */
+export interface SubscriptionAgreementDto {
+  id: string;
+  agreedPrice: number;
+  currency: string;
+  billingCycle: number | string;
+  terms: string;
+  validFromUtc: string;
+  validUntilUtc?: string | null;
+  renewalBehaviour: number | string;
+  status: number | string;
+  createdAtUtc: string;
 }
 export interface InvoiceDto {
   id: string;
@@ -194,6 +214,12 @@ export const subscriptionApi = {
     return items;
   },
   current: () => apiRequest<CurrentSubscription>(`${base}/current`),
+  /** J-09: own active agreement or null — the route carries no
+   *  tenant id, so it can only ever answer for the caller's shop. */
+  agreement: async (): Promise<SubscriptionAgreementDto | null> =>
+    (await apiRequest<SubscriptionAgreementDto | null>(`${base}/agreement`, {
+      allowNull: true,
+    })) ?? null,
   /** G-08 non-billing operations check for staff without
    *  subscription.view (manager): tolerant of boolean or object shapes
    *  ({entitled|operationsEntitled|isEntitled, reason?}). A 404 (endpoint
@@ -255,7 +281,7 @@ export const subscriptionApi = {
   renew: () => apiRequest<InvoiceDto>(`${base}/renewals`, { method: "POST" }),
   /** ChangePlanRequest — changes apply at the next renewal, never mid-period. */
   planChange: (planVersionId: string, billingCycle: number, reason: string | null) =>
-    apiRequest(`${base}/plan-change`, {
+    apiRequest<CurrentSubscription>(`${base}/plan-change`, {
       method: "POST",
       body: { planVersionId, billingCycle, atNextRenewal: true, reason },
     }),

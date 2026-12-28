@@ -22,6 +22,8 @@ import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { planGateState } from "@/features/subscription/gate";
+import { useNavVisibility } from "@/features/subscription/navVisibility";
+import { navItemInOrdinaryNav } from "@/app/nav";
 import { storeApi } from "./api";
 import { BeforeYouOpen } from "./BeforeYouOpen";
 import { checklistComplete, storeChecklist } from "./completeness";
@@ -40,6 +42,14 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
+  const navVisibility = useNavVisibility();
+  // Quick links follow the same contextual rule as nav: known
+  // not-included destinations are absent here too; unknown keeps them.
+  const quickVisible = (entitlement?: string) =>
+    navItemInOrdinaryNav(
+      { to: "", label: "", icon: undefined as never, entitlement },
+      navVisibility,
+    );
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
@@ -223,29 +233,37 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
             <Link to="/app/store?tab=details" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Shop profile
             </Link>
-            <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
+            {quickVisible("store.digital_menu") ? (
+              <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Online shop
             </Link>
-            <Link to="/app/store?tab=look" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
+            ) : null}
+            {quickVisible("storefront.customization") ? (
+              <Link to="/app/store?tab=look" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Look &amp; colours
             </Link>
+            ) : null}
             <Link to="/app/store?tab=policies" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Privacy &amp; terms
             </Link>
-            <Link to="/app/store?tab=delivery" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
+            {quickVisible("ordering.delivery") ? (
+              <Link to="/app/store?tab=delivery" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Delivery settings
             </Link>
+            ) : null}
             <Link to="/app/store?tab=tax" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Tax &amp; charges
             </Link>
-            <Link to="/app/store?tab=tables-qr" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
+            {quickVisible("ordering.dine_in") ? (
+              <Link to="/app/store?tab=tables-qr" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
               Tables &amp; QR
             </Link>
+            ) : null}
           </div>
         </SectionCard>
       ) : null}
 
-      {canManage && statusName === "Active" && !s.isPublic ? (
+      {canManage && statusName === "Active" && !s.isPublic && quickVisible("store.digital_menu") ? (
         <SectionCard title="Your shop is hidden from customers" ariaLabel="Show shop online">
           <p className="mb-3 text-sm text-muted">
             Your shop is open, but customers cannot see it online yet.

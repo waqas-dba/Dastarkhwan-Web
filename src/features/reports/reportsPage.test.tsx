@@ -21,7 +21,14 @@ vi.mock("@/features/orders/api", () => ({
 }));
 vi.mock("@/features/store-admin/api", () => ({
   downloadCsv: vi.fn(),
-  storeApi: { listBranches: vi.fn(async () => ({ items: [] })) },
+  storeApi: {
+    listBranches: vi.fn(async () => ({
+      items: [
+        { id: "b1", name: "Main" },
+        { id: "b2", name: "City" },
+      ],
+    })),
+  },
 }));
 vi.mock("@/features/store-admin/planEntitlements", () => ({
   usePlanEntitlements: () => ({
@@ -40,7 +47,10 @@ vi.mock("@/lib/branch/BranchContext", () => ({
   useBranch: () => ({
     hasTenantWideAccess: true,
     isBranchOnly: false,
-    branches: [],
+    branches: [
+      { branchId: "b1", name: "Main" },
+      { branchId: "b2", name: "City" },
+    ],
     selectedBranchId: null,
     selectedBranch: null,
   }),
@@ -65,11 +75,11 @@ const summaryDto = {
   countByChannel: [],
 };
 
-function wrap() {
+function wrap(path = "/app/reports") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <ReportsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -92,9 +102,19 @@ describe("advanced reports entitlement (reports.advanced)", () => {
     expect(state.summary).toHaveBeenCalled();
   });
 
-  it("known not entitled: no detailed fetch, one plain note, summary + download stay", async () => {
+  it("known not entitled, ordinary page: upsell card absent, summary + download stay", async () => {
     state.planHasAdvanced = false;
     wrap();
+    expect(await screen.findByText("Orders")).toBeTruthy();
+    expect(screen.queryByText(/Advanced reports are not included in your plan/)).toBeNull();
+    expect(screen.queryByText("Sales each day")).toBeNull();
+    expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
+    expect(state.report).not.toHaveBeenCalled();
+  });
+
+  it("known not entitled, attempt deep link: explains with the upgrade path", async () => {
+    state.planHasAdvanced = false;
+    wrap("/app/reports?advanced=1");
     expect(await screen.findByText(/Advanced reports are not included in your plan/)).toBeTruthy();
     expect(screen.getByText(/basic summary above and downloading your orders keep working/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "See plans" })).toBeTruthy();

@@ -88,9 +88,9 @@ export const PLAN_GATE_MESSAGE: Record<Exclude<PlanGateState, "loading" | "entit
   "pending-payment":
     "Your plan is chosen but not paid yet. Building your menu, opening your shop and taking orders start when your payment is checked and confirmed. You can still look at everything here.",
   suspended:
-    "Your plan is paused. Building your menu, opening your shop and taking orders are paused with it. You can still look at everything here.",
+    "Your plan is paused by Dastarkhwan — this is not the same as your plan ending, and choosing or paying for another plan will not restart it. Building your menu, opening your shop and taking new orders are paused. Please contact Dastarkhwan to restart it. You can still look at everything here.",
   ended:
-    "Your plan has ended. Building your menu, opening your shop and taking orders need a plan. You can still look at everything here.",
+    "Your plan has ended. Building your menu, opening your shop and taking new orders need a plan. Orders already placed can still be finished and their cash collected, and everything you saved stays saved. Choose a plan to open again.",
 };
 
 export interface PlanGate {

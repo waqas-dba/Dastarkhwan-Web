@@ -22,6 +22,7 @@ import { qk } from "@/lib/api/queryKeys";
 import { formatDateTime, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { branchScopeLine, showBranchSelector } from "@/lib/branch/branchScope";
 import { storeApi } from "@/features/store-admin/api";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
@@ -99,6 +100,17 @@ function DeliveryBoard() {
   const branchOptions = branchCtx.isBranchOnly
     ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
     : (branches.data?.items ?? []);
+  // J-06 state 2: delivery included but turned off at this branch is a
+  // setup action, not an empty board that reads as "no orders".
+  const settingsBranchId =
+    effectiveBranchId || (branchOptions.length === 1 ? branchOptions[0]!.id : "");
+  const deliverySettings = useQuery({
+    queryKey: qk.deliverySettings(settingsBranchId),
+    queryFn: () => deliveryApi.getSettings(settingsBranchId),
+    enabled: !!settingsBranchId && can(PERM.ordersView),
+    retry: false,
+    staleTime: 60_000,
+  });
   const board = useQuery({
     queryKey: qk.deliveryBoard(effectiveBranchId || "all"),
     queryFn: () => deliveryApi.board(effectiveBranchId || undefined),
@@ -214,14 +226,14 @@ function DeliveryBoard() {
   // Scope = board query truth: the filtered branch, or every branch
   // when the filter is empty (branch-only staff are narrowed by the
   // server to their selected branch, named here).
-  const scopeName =
-    branchOptions.find((b) => b.id === effectiveBranchId)?.name ??
-    (branchCtx.isBranchOnly ? branchCtx.selectedBranch?.name : undefined);
+  const scopeOptions = branchOptions.length
+    ? branchOptions
+    : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
   const header = (
     <PageHeader
       title="Delivery orders"
       subtitle="Orders to deliver and who is taking them."
-      scope={`Show branch: ${scopeName ?? "All branches"}`}
+      scope={branchScopeLine("Show branch", scopeOptions, effectiveBranchId)}
     />
   );
   if (board.isLoading)
@@ -246,6 +258,21 @@ function DeliveryBoard() {
   return (
     <div>
       {header}
+      {deliverySettings.data && !deliverySettings.data.enabled ? (
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          Delivery is turned off at this branch, so no delivery orders can come in.{" "}
+          {canTenant(PERM.storeManage) || can(PERM.branchesManage) ? (
+            <Link
+              className="font-semibold underline"
+              to={`/app/store?tab=delivery&branchId=${settingsBranchId}`}
+            >
+              Turn on delivery
+            </Link>
+          ) : (
+            "Ask the owner to turn on delivery."
+          )}
+        </p>
+      ) : null}
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -288,7 +315,7 @@ function DeliveryBoard() {
         </div>
       ) : null}
 
-      {branchOptions.length > 1 ? (
+      {showBranchSelector(branchOptions.length) ? (
         <Field label="Show branch" htmlFor="boardBranch">
           <Select id="boardBranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
             {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}

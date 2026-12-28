@@ -6,6 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
 import { Checklist, ChecklistSummary, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { ApiProblem } from "@/lib/api/problem";
@@ -16,7 +17,7 @@ import { storeApi, tenantApi } from "@/features/store-admin/api";
 import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { entitlementView } from "@/features/subscription/entitlements";
+import { entitlementView, isStartHerePlan, sortPlansStartHereFirst, START_HERE_LINE } from "@/features/subscription/entitlements";
 import { isPendingReview, money, planCommissionLine, planPriceForCycle, trialCommissionLine } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
 import { CHANNELS, cashSentence, channelAvailability, impliedCash, planChannelSummary, type ChannelId } from "./channels";
@@ -958,7 +959,12 @@ function OnboardingWizard() {
       // mirror over it (D1 follow-up).
       businessNameTouched.current = true;
       baseline.current.businessName = bizName;
-      const existingStore = store.data ?? savedStoreRef.current;
+      // J-02: a retry after a lost response must adopt the store that
+      // already saved, never create a second one.
+      const existingStore =
+        store.data ??
+        savedStoreRef.current ??
+        (await storeApi.getStore().catch(() => null));
       if (existingStore) {
         await storeApi.updateProfile({
           name: shopName,
@@ -1435,7 +1441,8 @@ function OnboardingWizard() {
           <p className="mb-1 mt-2 font-medium">Where is your branch on the map?</p>
           <p className="mb-2 text-sm text-muted">
             Put the pin where your branch is. The pin is needed before your branch can open, and
-            delivery distance is measured from it. Inside the map you can search for the place, or
+            delivery distance is measured from it in a straight line on the map, not by road.
+            If you move the pin later, circle delivery areas move with it. Inside the map you can search for the place, or
             tap “Locate me” — your location is asked only if you tap that, and you can always tap
             the map yourself instead.
           </p>
@@ -1549,43 +1556,77 @@ function OnboardingWizard() {
                     landmark: branch?.address?.landmark ?? null,
                     postalCode: branch?.address?.postalCode ?? null,
                   };
-                  if (branch) {
-                    // Re-entering the step: update the saved branch instead
-                    // of creating a second one.
-                    await storeApi.updateBranch(branch.id, {
-                      name: branchName.trim(),
-                      phone: branch.phone ?? (phone.trim() || store.data?.phone || null),
-                      whatsAppNumber:
-                        branch.whatsAppNumber ??
-                        (whatsApp.trim() || store.data?.whatsAppNumber || null),
-                      email: branch.email ?? null,
-                      timezone: branch.timezone || "Asia/Karachi",
-                    });
-                    await storeApi.updateAddress(branch.id, address);
-                    await storeApi.updateLocation(branch.id, pin.latitude, pin.longitude);
-                  } else {
-                    await storeApi.createBranch({
-                      name: branchName.trim(),
-                      code: null,
-                      // Branch-own contact is required before the branch
-                      // can open (no shop-number fallback): give the
-                      // branch its own copy of the numbers just
-                      // collected — copies are separate, editing one
-                      // later never changes the other.
-                      phone: phone.trim() || store.data?.phone || null,
-                      whatsAppNumber:
-                        whatsApp.trim() ||
-                        store.data?.whatsAppNumber ||
-                        (isValidWhatsAppNumber(phone) ? phone.trim() : null),
-                      email: null,
-                      address,
-                      latitude: pin.latitude,
-                      longitude: pin.longitude,
-                      timezone: "Asia/Karachi",
-                    });
+                  // J-02: fresh-read before creating — if an earlier
+                  // attempt already saved the main branch (lost response,
+                  // leave-and-resume), adopt and update it instead of
+                  // creating a duplicate.
+                  let targetBranch =
+                    branch ??
+                    mainBranch(
+                      (await storeApi.listBranches().catch(() => null))?.items,
+                    );
+                  if (!targetBranch) {
+                    // J-02 ensure endpoint: store + main branch exactly
+                    // once, in one server step. A shop stranded without
+                    // a branch gains its main branch here; a retry after
+                    // a lost response returns the same rows, never a
+                    // second branch. Without the plan's branch
+                    // entitlement nothing is created (403
+                    // store.branches_not_entitled, named below) and
+                    // this step resumes after the plan step.
+                    const ensureBody = {
+                      name: store.data?.name ?? (storeName.trim() || branchName.trim()),
+                      slug: store.data?.slug ?? null,
+                      branchName: branchName.trim(),
+                      branchCode: null,
+                    };
+                    let ensured;
+                    try {
+                      ensured = await storeApi.ensureStoreWithMainBranch(ensureBody);
+                    } catch (e) {
+                      // A parallel attempt won the unique race: the
+                      // resume contract is that one retry returns the
+                      // winner's store + main branch.
+                      if (!(e instanceof ApiProblem) || e.code !== "store.concurrency_conflict")
+                        throw e;
+                      ensured = await storeApi.ensureStoreWithMainBranch(ensureBody);
+                    }
+                    savedStoreRef.current = ensured.store;
+                    targetBranch = ensured.mainBranch;
+                    await queryClient.invalidateQueries({ queryKey: ["store"] });
                   }
+                  await storeApi.updateBranch(targetBranch.id, {
+                    name: branchName.trim(),
+                    // Branch-own contact is required before the branch
+                    // can open (no shop-number fallback): give the
+                    // branch its own copy of the numbers just
+                    // collected — copies are separate, editing one
+                    // later never changes the other. Numbers the
+                    // branch already has are kept, never overwritten.
+                    phone: targetBranch.phone ?? (phone.trim() || store.data?.phone || null),
+                    whatsAppNumber:
+                      targetBranch.whatsAppNumber ??
+                      (whatsApp.trim() ||
+                        store.data?.whatsAppNumber ||
+                        (isValidWhatsAppNumber(phone) ? phone.trim() : null)),
+                    email: targetBranch.email ?? null,
+                    timezone: targetBranch.timezone || "Asia/Karachi",
+                  });
+                  await storeApi.updateAddress(targetBranch.id, address);
+                  await storeApi.updateLocation(targetBranch.id, pin.latitude, pin.longitude);
                   await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
-                }, 5);
+                }, 5, undefined, (e) => {
+                  // Plain words naming the plan (the server refusal is
+                  // generic): no branch entitlement, nothing created,
+                  // and the fixing step is the plan step behind us.
+                  if (e instanceof ApiProblem && e.code === "store.branches_not_entitled") {
+                    const planName = gate.subscription?.planName;
+                    return planName
+                      ? `Your ${planName} plan does not include a branch yet, so your main branch was not created. Go back to “Choose your plan” and pick a plan that includes a branch, then come back here — everything you wrote is kept.`
+                      : "Your shop has no plan that includes a branch yet, so your main branch was not created. Go back to “Choose your plan” first, then come back here — everything you wrote is kept.";
+                  }
+                  return undefined;
+                });
               }}
             >
               {busy ? "Please wait…" : "Continue"}
@@ -1699,8 +1740,7 @@ function OnboardingWizard() {
         <section>
           <h1 className="mb-2 text-xl font-semibold">How can customers order?</h1>
           <p className="mb-4 text-muted">
-            Tap the ways that suit your shop. If a way is not in your plan, it says so on its
-            card — before you save, not after.
+            Tap the ways that suit your shop. Only ways in your plan are shown.
           </p>
           {channelsUnknown ? (
             <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -1711,7 +1751,23 @@ function OnboardingWizard() {
           {/* D4d picture cards: one tap per way, consequence in plain
               words, cash implied by the choice (sentence below). */}
           <div className="grid gap-3 sm:grid-cols-2">
-            {CHANNELS.map((channel) => {
+            {CHANNELS.filter((channel) => {
+              // Contextual visibility: a way the plan is known not to
+              // include is absent — unless it is saved ON, when its
+              // card stays so it can be turned off (visibility follows
+              // the saved state, so turning it off here never makes
+              // the card vanish before Save). Unknown keeps every card.
+              if (channelPlan[channel.id] !== "not-included") return true;
+              const savedOn =
+                channel.id === "delivery"
+                  ? deliverySettings.data?.enabled === true
+                  : channel.id === "takeaway"
+                    ? branch?.takeawayEnabled === true
+                    : channel.id === "dineIn"
+                      ? branch?.dineInEnabled === true
+                      : branch?.whatsAppOrderingEnabled === true;
+              return savedOn || channels[channel.id];
+            }).map((channel) => {
               const availability = channelPlan[channel.id];
               const checked = channels[channel.id];
               // Not in plan + off: cannot turn on (the backend
@@ -1821,7 +1877,7 @@ function OnboardingWizard() {
                   <Field
                     label="How far do you deliver? (km)"
                     htmlFor="obRadius"
-                    helper="A circle around your branch pin. Customers farther than this cannot order delivery. Later, in Delivery settings, you can change this circle into an exact drawn shape."
+                    helper="A circle around your branch pin, measured in a straight line on the map, not by road. Customers farther than this cannot order delivery. Later, in Delivery settings, you can change this circle into an exact drawn shape."
                     error={errors.obRadius}
                   >
                     <Input
@@ -2989,6 +3045,10 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
   const [selected, setSelected] = useState<string | null>(null);
   const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
+  // D1: choosing with the trial unticked is a one-way door (once the
+  // Pending subscription exists there is no tick to go back to), so
+  // it is confirmed first with a real way back to the tick box.
+  const [confirmNoTrial, setConfirmNoTrial] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -3006,7 +3066,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
     .sort((a, b) => b.submittedAtUtc.localeCompare(a.submittedAtUtc))[0];
   const paymentsKnown = payments.isFetched && !payments.isError;
 
-  const purchasable = (plans.data ?? []).filter((p) => p.publishedVersionId);
+  const purchasable = sortPlansStartHereFirst((plans.data ?? []).filter((p) => p.publishedVersionId));
   const current = gate.subscription;
   // Choosing is only possible with NO subscription (POST /subscription/plans
   // refuses when one exists) or changing at renewal from an entitled one
@@ -3014,6 +3074,12 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   // X" for an unpaid/paused plan promised what the backend always refuses.
   const canChoose = !current || gate.entitled;
   const chosen = purchasable.find((p) => p.publishedVersionId === selected) ?? null;
+  // The plan already chosen (Pending): its trial length from the same
+  // catalogue, so copy can tell "plan has no trial" apart from
+  // "trial exists but was not ticked" (D1).
+  const currentPlanTrialDays = current
+    ? (purchasable.find((p) => p.id === current.planId)?.trialDays ?? null)
+    : null;
   const isCurrentChoice = !!chosen && !!current && chosen.id === current.planId;
 
   const choose = async () => {
@@ -3126,7 +3192,11 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
               <p className="mt-1 text-sm text-muted">
                 {current.trialAlreadyUsed
                   ? "Your shop already had its free trial, so there is no trial this time. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
-                  : "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
+                  : currentPlanTrialDays != null && currentPlanTrialDays > 0
+                    ? `This plan has a free ${currentPlanTrialDays}-day trial, but it was not ticked when you chose the plan, so no trial started. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here — or, if you wanted the free trial, contact support before you pay.`
+                    : currentPlanTrialDays === 0
+                      ? "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
+                      : "No free trial is running on this choice, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link to="/app/subscription">
@@ -3243,6 +3313,9 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                   {plan.description ? (
                     <span className="mt-1 block text-sm text-muted">{plan.description}</span>
                   ) : null}
+                  {isStartHerePlan(plan.entitlements) ? (
+                    <span className="mt-1 block text-sm font-medium text-brand-deep">{START_HERE_LINE}</span>
+                  ) : null}
                   {planCommissionLine(plan.commissionRatePercent) ? (
                     <span className="mt-1 block text-sm font-medium">
                       {planCommissionLine(plan.commissionRatePercent)}
@@ -3253,8 +3326,12 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                       ? price === 0
                         ? "Your shop already had its free trial, so there is no trial this time. No plan price, so no payment is due for the plan."
                         : `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
-                      : trialDays > 0
-                        ? `${price === 0 ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, no plan price.` : `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`}${trialCommissionLine(plan.commissionRatePercent) ? ` ${trialCommissionLine(plan.commissionRatePercent)}` : ""}`
+                      : trialDays > 0 && current
+                        ? // A subscription already exists: no tick box is
+                          // offered on this screen, so never say "tick below".
+                          `Free trial: ${trialDays} days on this plan (once per shop). It starts only when it is ticked while choosing the plan.`
+                        : trialDays > 0
+                          ? `${price === 0 ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, no plan price.` : `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`}${trialCommissionLine(plan.commissionRatePercent) ? ` ${trialCommissionLine(plan.commissionRatePercent)}` : ""}`
                         : price === 0
                           ? "No free trial and no plan price, so no payment is due for the plan."
                           : "No free trial — your shop opens after your first payment is confirmed."}
@@ -3322,7 +3399,16 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
           Back
         </Button>
         {chosen && !isCurrentChoice && canChoose ? (
-          <Button size="lg" variant="outline" disabled={busy} onClick={() => void choose()}>
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              if (!current && !startTrial && (chosen.trialDays ?? 0) > 0)
+                setConfirmNoTrial(true);
+              else void choose();
+            }}
+          >
             {busy
               ? "Please wait…"
               : current
@@ -3348,6 +3434,46 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
               : "Continue opens when your plan is on again. Without a plan, your branch, menu and shop opening stay paused."}
         </p>
       ) : null}
+      <Dialog
+        open={confirmNoTrial && !!chosen}
+        onClose={() => setConfirmNoTrial(false)}
+        title="Start without the free trial?"
+        size="sm"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                // Way back to the tick: close and tick it, so the box
+                // below visibly shows the choice just made. Nothing
+                // is chosen until they tap Choose again.
+                setConfirmNoTrial(false);
+                setStartTrial(true);
+              }}
+            >
+              Go back — tick the free trial
+            </Button>
+            <Button
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                setConfirmNoTrial(false);
+                void choose();
+              }}
+            >
+              Continue without trial
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm leading-snug text-ink">
+          {chosen
+            ? `You have not ticked the free trial. ${chosen.name} can start free for ${chosen.trialDays} days first (once per shop, no payment today) if you tick the box. If you continue without ticking, no trial starts and your shop opens only after your payment is checked and confirmed — the tick cannot be added afterwards.`
+            : ""}
+        </p>
+      </Dialog>
     </section>
   );
 }

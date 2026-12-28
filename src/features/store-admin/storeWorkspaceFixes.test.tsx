@@ -49,6 +49,8 @@ vi.mock("@/lib/auth/useSession", () => ({
     canAll: () => true,
   }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
+  // Nav visibility: unknown plan verdict keeps every tab.
+  useHasTenantScope: () => false,
 }));
 
 vi.mock("@/lib/api/client", () => ({

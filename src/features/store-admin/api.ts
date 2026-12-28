@@ -179,10 +179,37 @@ export interface BranchHours {
 
 const base = "/store";
 
+/** POST /store/onboarding/ensure-store-with-main-branch (J-02): the
+ *  resumable onboarding step — store AND main branch exactly once.
+ *  An existing store/branch comes back as-is (first write wins, later
+ *  names ignored), a store stranded without a branch gains its main
+ *  branch, and a fresh tenant gets both in one transaction. Creating
+ *  the branch still needs the plan's branch entitlement; without it
+ *  nothing is created and the refusal is 403
+ *  store.branches_not_entitled, so the step resumes after plan choice.
+ *  A unique race answers store.concurrency_conflict — retrying returns
+ *  the winner's rows. */
+export interface StoreWithMainBranchDto {
+  store: StoreDto;
+  mainBranch: BranchDto;
+  storeCreated: boolean;
+  branchCreated: boolean;
+}
+
 export const storeApi = {
   getStore: () => apiRequest<StoreDto>(base),
   createStore: (body: { name: string; slug?: string | null }) =>
     apiRequest<StoreDto>(base, { method: "POST", body }),
+  ensureStoreWithMainBranch: (body: {
+    name: string;
+    slug?: string | null;
+    branchName?: string | null;
+    branchCode?: string | null;
+  }) =>
+    apiRequest<StoreWithMainBranchDto>(`${base}/onboarding/ensure-store-with-main-branch`, {
+      method: "POST",
+      body,
+    }),
   updateProfile: (body: Record<string, unknown>) =>
     apiRequest<StoreDto>(`${base}/profile`, { method: "PUT", body }),
   /** Branding replace; showCover null/omitted keeps the current choice. */

@@ -24,12 +24,12 @@ import {
  * SettingsPage applies that gate). Branch on/off, logo and footer
  * live in the branch Printers tab, not here.
  *
- * The `printing.enabled` release flag gates real print documents and
- * branch printer-settings changes, never this screen: paper width is
- * a choice on this device and test print is local, so both stay
- * available (and labelled) while printing is off for the business —
- * the plain note says so, instead of this screen promising printing
- * that orders will refuse.
+ * Contextual visibility (owner 2026-12-28): while the born-dark
+ * `printing.enabled` flag is known OFF this section is absent from
+ * ordinary Settings; only an attempt (typed search / deep link,
+ * ?section=printing) lands here and explains. A loading verdict
+ * renders nothing yet; an unreadable verdict (error) keeps the
+ * section with its plain unchecked note — unknown never hides.
  *
  * Honest limits, in plain words: the browser always opens its print
  * window (no silent printing from a normal page), the printer is
@@ -69,7 +69,7 @@ function WidthChoice({
   );
 }
 
-export function PrintingSection() {
+export function PrintingSection({ attempt = false }: { attempt?: boolean } = {}) {
   const { prefs, setPrefs } = usePrinterPrefs();
   const printingFlag = usePrintingFlag();
   const flagMessage =
@@ -77,6 +77,23 @@ export function PrintingSection() {
       ? printingFlagMessage(printingFlag.state)
       : null;
   const [note, setNote] = useState<string | null>(null);
+  if (printingFlag.state === "loading") return null;
+  if (printingFlag.state === "off" && !attempt) return null;
+  if (printingFlag.state === "off") {
+    return (
+      <SectionCard ariaLabel="Printing on this device" className="mb-6">
+        <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+          <Printer className="h-5 w-5 text-brand" aria-hidden />
+          Printing on this device
+        </h2>
+        <p className="text-sm text-muted" role="note">
+          Printing is not switched on for this business yet, so paper size and test print
+          are not shown. When printing is switched on, this is where this device&apos;s
+          paper size is chosen.
+        </p>
+      </SectionCard>
+    );
+  }
 
   const testPrint = async (kind: "receipt" | "kitchen") => {
     setNote(null);

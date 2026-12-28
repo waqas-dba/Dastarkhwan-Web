@@ -18,6 +18,7 @@ import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { currencyLabel } from "@/lib/format";
+import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 
 /**
  * Delivery settings for one branch (whole-business store.manage):
@@ -184,6 +185,19 @@ function BranchDeliverySettings({
     );
 
   const notInPlan = plan.known && !plan.has("ordering.delivery");
+  // Contextual visibility: delivery not in the plan and currently off
+  // means no ordinary form at all — this surface is only reached by
+  // attempt (typed search / deep link) and explains instead. Delivery
+  // already ON without the entitlement keeps its form so it can be
+  // turned off (grandfathered), with the note below.
+  if (notInPlan && !saved.enabled) {
+    return (
+      <NotInPlanExplain
+        title="Delivery is not in your plan"
+        body="Your plan does not include delivery ordering, so delivery on/off, the fee and delivery areas are not shown. Customers can still order in the ways your plan includes."
+      />
+    );
+  }
   const hasActiveZone = (saved.zones ?? []).some((z) => z.isActive);
 
   const save = async () => {
@@ -226,6 +240,8 @@ function BranchDeliverySettings({
         canOpenBoundary={canTenant(PERM.storeManage)}
         canOpenDelivery={canTenant(PERM.storeManage)}
         canOpenDineIn={can(PERM.tablesManage) || canTenant(PERM.storeManage)}
+        deliveryNotInPlan={notInPlan}
+        dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
       />
       {msg ? (
         <div className="mb-3">
@@ -248,7 +264,7 @@ function BranchDeliverySettings({
       />
       {notInPlan ? (
         <p className="mt-1 text-sm text-muted">
-          Delivery is not in your plan — it cannot be turned on.{" "}
+          Delivery is not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan.{" "}
           <Link className="font-semibold text-brand" to="/app/subscription">
             See plans
           </Link>

@@ -32,6 +32,7 @@ import {
   requirementMet,
   routeRequirement,
   searchNav,
+  attemptNav,
   searchableNav,
   visibleNav,
   type NavItem,
@@ -43,6 +44,7 @@ import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shar
 import { Input, Select } from "@/components/ui/input";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
+import { useNavVisibility } from "@/features/subscription/navVisibility";
 import { SkipLink, useFocusMainOnRouteChange } from "./shared";
 import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
@@ -574,14 +576,18 @@ function TenantShellInner() {
     if (!pushUserId) return;
     void revokePushBindingForOtherUser("tenant", pushUserId, pushTenantId);
   }, [pushUserId, pushTenantId]);
-  const visible = visibleNav(can, canTenant);
-  const searchable = searchableNav(can, canTenant);
+  // J-06: ordinary nav is entitlement-true; typed search is the
+  // attempt surface (landing page explains + routes to Plan & bills).
+  const navVisibility = useNavVisibility();
+  const visible = visibleNav(can, canTenant, navVisibility);
+  const searchable = searchableNav(can, canTenant, navVisibility);
+  const attempt = attemptNav(can, canTenant);
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
   // plus a labelled "More" button that opens a sheet with everything else
   // the person may open (permission-true, same rules as the sidebar).
-  const barItems = mobileBarTabs(can, canTenant);
-  const morePinned = mobileMorePinned(can, canTenant);
-  const moreItems = mobileMoreRest(can, canTenant);
+  const barItems = mobileBarTabs(can, canTenant, navVisibility);
+  const morePinned = mobileMorePinned(can, canTenant, navVisibility);
+  const moreItems = mobileMoreRest(can, canTenant, navVisibility);
   const currentBusiness =
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
@@ -817,7 +823,7 @@ function TenantShellInner() {
     <div className="workspace-shell flex min-h-screen bg-warm">
       <SkipLink />
       {matches.length > 0 ? <ScrollRestoration /> : null}
-      <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchable} />
+      <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchable} attemptItems={attempt} />
       <aside
         className={cn(
           "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface md:flex",
@@ -1154,12 +1160,12 @@ function TenantShellInner() {
                     />
                   </div>
                   {moreQuery.trim() ? (
-                    searchNav(searchable, moreQuery).length === 0 ? (
+                    searchNav(attempt, moreQuery).length === 0 ? (
                       <p className="px-3 py-3 text-sm text-muted" role="status">
                         No screen matches “{moreQuery}”.
                       </p>
                     ) : (
-                      <NavList items={searchNav(searchable, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" collapsible={false} onNavigate={() => setMenuOpen(false)} />
+                      <NavList items={searchNav(attempt, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" collapsible={false} onNavigate={() => setMenuOpen(false)} />
                     )
                   ) : (
                     <>

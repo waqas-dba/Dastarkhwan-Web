@@ -31,6 +31,7 @@ vi.mock("./api", () => ({
   listPlanVersions: vi.fn(),
   listPlans: vi.fn(),
   publishPlan: vi.fn(),
+  listPlanPinnedCounts: vi.fn(async () => []),
   setPlanStatus: vi.fn(),
   updatePlanDraft: vi.fn(),
 }));

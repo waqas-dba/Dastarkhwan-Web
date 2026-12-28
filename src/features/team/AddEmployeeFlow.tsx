@@ -36,7 +36,9 @@ const STEPS = ["Branch", "Their details", "Job", "Check and add"] as const;
  * Add-employee flow (D-154): choose branch → name/email/mobile (validated
  * exactly like the backend) → branch job → check summary → create → share
  * the one-time activation link. Branch jobs only — Owner and whole-business
- * jobs are never given here, at any level of access.
+ * jobs are never given here, at any level of access. At one branch there
+ * is no branch choice to make (D5): the flow opens on their details, with
+ * no one-option radio and no Branch step.
  */
 export function AddEmployeeDialog({
   tenantId,
@@ -53,7 +55,8 @@ export function AddEmployeeDialog({
 }) {
   const { access } = usePermissions();
   const queryClient = useQueryClient();
-  const [step, setStep] = useState(0);
+  const singleBranch = branches.length === 1;
+  const [step, setStep] = useState(singleBranch ? 1 : 0);
   const [branchId, setBranchId] = useState(
     initialBranchId && branches.some((b) => b.branchId === initialBranchId)
       ? initialBranchId
@@ -186,11 +189,14 @@ export function AddEmployeeDialog({
           </Button>
       ) : step === 1 ? (
           <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => setStep(0)}>
-              Back
-            </Button>
+            {!singleBranch ? (
+              <Button variant="outline" className="flex-1" onClick={() => setStep(0)}>
+                Back
+              </Button>
+            ) : null}
             <Button
               className="flex-1"
+              disabled={usageBlocked}
               onClick={() => {
                 if (detailsOk()) setStep(2);
               }}
@@ -222,7 +228,11 @@ export function AddEmployeeDialog({
           </div>
       )}
       >
-      <JourneyBar label="Add employee steps" steps={STEPS} current={step} />
+      <JourneyBar
+        label="Add employee steps"
+        steps={singleBranch ? STEPS.slice(1) : STEPS}
+        current={singleBranch ? step - 1 : step}
+      />
       {err ? (
         <div className="mb-3">
           <ErrorState message={err} />
@@ -262,7 +272,7 @@ export function AddEmployeeDialog({
             <p className="mb-3 text-sm text-muted" role="status">
               {usageState === "unlimited"
                 ? `No employee limit on your plan for ${branch.name}.`
-                : `${usage.data.used} of ${usage.data.limit} employee places used at ${branch.name} — ${usage.data.remaining ?? Math.max(0, (usage.data.limit ?? 0) - usage.data.used)} still free.`}
+                : `${usage.data.used} of ${usage.data.limit} employee place${usage.data.limit === 1 ? "" : "s"} used at ${branch.name} — ${usage.data.remaining ?? Math.max(0, (usage.data.limit ?? 0) - usage.data.used)} still free.`}
             </p>
           ) : null}
           {branch && usage.isError ? (
@@ -299,6 +309,34 @@ export function AddEmployeeDialog({
             They will work at <strong>{branch?.name}</strong>. Write their real name, email and
             mobile — they will use the email or mobile to sign in.
           </p>
+          {usageBlocked && branch ? (
+            <div
+              className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm"
+              role="alert"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+              <span>
+                {usageState === "not-configured" ? (
+                  employeeLimitNotSetUpMessage(branch.name)
+                ) : (
+                  <>
+                    Your employee limit for {branch.name} has been reached, so nobody can be
+                    added there.{" "}
+                    {singleBranch
+                      ? "Ask the owner about the plan under Plan & bills."
+                      : "Go back and choose another branch, or ask the owner about the plan under Plan & bills."}
+                  </>
+                )}
+              </span>
+            </div>
+          ) : null}
+          {singleBranch && branch && usage.isSuccess && !usageBlocked ? (
+            <p className="mb-3 text-sm text-muted" role="status">
+              {usageState === "unlimited"
+                ? `No employee limit on your plan for ${branch.name}.`
+                : `${usage.data.used} of ${usage.data.limit} employee place${usage.data.limit === 1 ? "" : "s"} used at ${branch.name} — ${usage.data.remaining ?? Math.max(0, (usage.data.limit ?? 0) - usage.data.used)} still free.`}
+            </p>
+          ) : null}
           <Field label="Their full name" htmlFor="employee-name" example="Ali Raza" error={fieldErrors.displayName}>
             <Input
               id="employee-name"

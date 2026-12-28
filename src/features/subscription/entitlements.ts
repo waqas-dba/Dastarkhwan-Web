@@ -68,6 +68,14 @@ export interface EntitlementView {
   isOverride: boolean;
 }
 
+/** "branches" → "branch", "delivery areas" → "delivery area",
+ *  "employees" → "employee" — the unit the backend sends is plural,
+ *  so a limit of 1 must not read "Up to 1 branches" (D2). */
+function singularUnit(unit: string): string {
+  if (/branches$/i.test(unit)) return unit.replace(/branches$/i, "branch");
+  return unit.replace(/s$/i, "");
+}
+
 export function entitlementView(e: Entitlement): EntitlementView {
   const label = e.featureName?.trim() || featureLabel(e.featureKey);
   const isOverride = e.source === "Override";
@@ -83,9 +91,52 @@ export function entitlementView(e: Entitlement): EntitlementView {
       ? {
           label,
           state: "limit",
-          text: unit ? `Up to ${e.numericValue} ${unit}` : `Up to ${e.numericValue}`,
+          text: unit
+            ? `Up to ${e.numericValue} ${e.numericValue === 1 ? singularUnit(unit) : unit}`
+            : `Up to ${e.numericValue}`,
           isOverride,
         }
       : { label, state: "not-included", text: "Not included", isOverride };
   return { label, state: "unset", text: "Not set up yet", isOverride };
+}
+
+/**
+ * J-03 Basic-first presentation, derived ONLY from the plan's own
+ * entitlement data (never the plan name). The start-here line claims
+ * "1 branch, 1 delivery area — everything you need to open and take
+ * orders", so EVERY part of that claim must hold in the data: exactly
+ * 1 branch and 1 delivery area, the online menu on, every way to
+ * order on (dine-in, takeaway, WhatsApp, delivery — the approved
+ * Basic contents), and room for at least one employee per branch.
+ * A 1/1 plan missing any essential (menu off, a channel off, no
+ * employees) gets no framing — card claims always match plan data,
+ * and choosing stays an explicit tap (D-146F).
+ */
+const START_HERE_ESSENTIAL_ON = [
+  "store.digital_menu",
+  "ordering.dine_in",
+  "ordering.takeaway",
+  "ordering.whatsapp",
+  "ordering.delivery",
+] as const;
+
+export function isStartHerePlan(entitlements: Entitlement[] | null | undefined): boolean {
+  const find = (key: string) => (entitlements ?? []).find((e) => e.featureKey === key);
+  if (find("store.max_branches")?.numericValue !== 1) return false;
+  if (find("delivery.max_zones_per_branch")?.numericValue !== 1) return false;
+  if (!START_HERE_ESSENTIAL_ON.every((key) => find(key)?.booleanValue === true)) return false;
+  const employees = find("store.max_employees_per_branch");
+  return !!employees && (employees.unlimited === true || (employees.numericValue ?? 0) > 0);
+}
+
+export const START_HERE_LINE =
+  "Start here — 1 branch, 1 delivery area. Everything you need to open and take orders; move to a bigger plan when you grow.";
+
+/** Stable Basic-first order for plan lists; other plans keep API order. */
+export function sortPlansStartHereFirst<T extends { entitlements?: Entitlement[] }>(
+  plans: readonly T[],
+): T[] {
+  return [...plans].sort(
+    (a, b) => Number(isStartHerePlan(b.entitlements)) - Number(isStartHerePlan(a.entitlements)),
+  );
 }

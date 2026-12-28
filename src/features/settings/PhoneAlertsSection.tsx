@@ -26,11 +26,20 @@ import {
  * the platform My profile dialog (the existing account-settings home —
  * zero new navigation either way).
  *
- * Honest state machine, in order: iOS-not-installed guidance,
- * unsupported browser, loading/error, provider not configured, flag
- * off, plan does not include phone alerts (registration still allowed,
- * in-app Alerts still work — owner ruling: entitlement gates ALL
- * business push at send time), permission denied/default (permission
+ * Contextual visibility (owner 2026-12-28): on the tenant plane, when
+ * the provider is not configured, the born-dark flag is off, or the
+ * plan does not include phone alerts, this section is ABSENT from
+ * ordinary Settings; only an attempt (typed search / deep link,
+ * ?section=phone-alerts) lands here and explains — with no turn-on
+ * offered. That supersedes the earlier registration-always-allowed
+ * presentation (the backend still allows registration and entitlement
+ * still gates ALL business push at send time; a phone already
+ * registered keeps this section so it can be turned off). In-app
+ * Alerts always still work. The platform plane is unchanged.
+ *
+ * Honest state machine, in order: loading/error (unknown never
+ * hides), the contextual gate above, iOS-not-installed guidance,
+ * unsupported browser, permission denied/default (permission
  * is only ever requested from the Turn on tap), on this device with
  * device count + business line, category toggles for eligible
  * categories only, security always-on row, test alert with honest
@@ -42,11 +51,14 @@ export function PhoneAlertsSection({
   userId,
   tenantId = null,
   businessName = null,
+  attempt = false,
 }: {
   plane: PushPlane;
   userId: string;
   tenantId?: string | null;
   businessName?: string | null;
+  /** Deep-link / typed-search attempt: explain instead of absent. */
+  attempt?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [env, setEnv] = useState<PushEnvironment>(() => detectPushEnvironment());
@@ -73,9 +85,9 @@ export function PhoneAlertsSection({
     queryKey: ["notifications", "push-status", plane, userId, tenantId],
     queryFn: () => fetchPushStatus(plane, { userId, tenantId }),
     retry: false,
-    // No status call from a browser that cannot do push at all, and no
-    // iOS guidance journey should depend on the server answering.
-    enabled: env.supported && !(env.isIos && !env.installed),
+    // Status is read even on a browser that cannot do push: the
+    // contextual gate (configured / flag / plan) must be known before
+    // this section may show at all on the tenant plane.
   });
   const status = statusQuery.data;
 
@@ -177,6 +189,56 @@ export function PhoneAlertsSection({
     </p>
   );
 
+  if (statusQuery.isLoading) {
+    // Ordinary Settings shows nothing until the verdict is known (no
+    // born-dark flash); an attempt says it is checking.
+    if (plane === "tenant" && !attempt) return null;
+    return (
+      <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
+        {heading}
+        {intro}
+        <p className="text-sm text-muted" role="status">
+          Checking phone alerts…
+        </p>
+      </SectionCard>
+    );
+  }
+
+  if (statusQuery.isError || !status) {
+    return (
+      <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
+        {heading}
+        {intro}
+        <ErrorState
+          message="Phone alerts could not be checked just now. Nothing was changed."
+          onRetry={() => void refetch()}
+        />
+      </SectionCard>
+    );
+  }
+
+  // Contextual gate (tenant plane): not configured / flag off / not in
+  // plan = absent ordinary, explain on attempt. A phone already
+  // registered keeps the full section so it can be turned off.
+  const gatedOff =
+    plane === "tenant" &&
+    (!status.configured || !status.firebase || !status.flagEnabled || !status.entitled) &&
+    !status.thisDeviceRegistered;
+  if (gatedOff && !attempt) return null;
+  if (gatedOff) {
+    return (
+      <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
+        {heading}
+        {intro}
+        <p className="text-sm text-ink" role="note">
+          {!status.entitled
+            ? "Your plan does not include phone alerts, so no alert will buzz this phone — including plan, bill and safety alerts. Alerts inside Dastarkhwan still work. To get phone alerts, choose a plan that includes them under Plan & bills — ask the owner if you cannot see that page."
+            : "Phone alerts are not switched on for businesses yet, so there is nothing to turn on. Alerts inside Dastarkhwan still work — new orders also sound while Dastarkhwan is open, if sound is on."}
+        </p>
+      </SectionCard>
+    );
+  }
+
   // iOS: web push only works from the Home Screen app. Guidance first,
   // before any unsupported/permission wording that would mislead.
   if (env.isIos && !env.installed) {
@@ -205,31 +267,6 @@ export function PhoneAlertsSection({
           This browser cannot show phone alerts. Try a recent Chrome or Edge on Android, or
           Safari from the Home Screen on iPhone. Alerts inside Dastarkhwan still work here.
         </p>
-      </SectionCard>
-    );
-  }
-
-  if (statusQuery.isLoading) {
-    return (
-      <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
-        {heading}
-        {intro}
-        <p className="text-sm text-muted" role="status">
-          Checking phone alerts…
-        </p>
-      </SectionCard>
-    );
-  }
-
-  if (statusQuery.isError || !status) {
-    return (
-      <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
-        {heading}
-        {intro}
-        <ErrorState
-          message="Phone alerts could not be checked just now. Nothing was changed."
-          onRetry={() => void refetch()}
-        />
       </SectionCard>
     );
   }

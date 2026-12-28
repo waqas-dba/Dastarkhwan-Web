@@ -12,6 +12,7 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { showBranchSelector } from "@/lib/branch/branchScope";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi, staffMenuItems, type MenuItemDto } from "@/features/catalog/api";
 import { ApiProblem } from "@/lib/api/problem";
@@ -510,13 +511,15 @@ export default function NewOrderPage() {
         </SectionCard>
 
         <SectionCard ariaLabel="Order details" className="mb-0">
-          <Field label="Working branch" htmlFor="noBranch">
-            <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => changeBranch(e.target.value)}>
-              {branchOptions.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </Select>
-          </Field>
+          {showBranchSelector(branchOptions.length) ? (
+            <Field label="Working branch" htmlFor="noBranch">
+              <Select id="noBranch" value={branch?.id ?? ""} onChange={(e) => changeBranch(e.target.value)}>
+                {branchOptions.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="How did it come?" htmlFor="noChannel">
               <Select id="noChannel" value={channel} onChange={(e) => changeChannelOrType(e.target.value, orderType)}>

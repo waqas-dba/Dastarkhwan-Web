@@ -16,17 +16,22 @@ export function NavSearch({
   open,
   onClose,
   items,
+  attemptItems,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Ordinary (entitlement-true) list shown before typing. */
   items: NavItem[];
+  /** J-06 attempt-by-name list: typed search also finds not-included
+   *  features; their pages explain and route to Plan & bills. */
+  attemptItems?: NavItem[];
 }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const results = searchNav(items, query);
+  const results = searchNav(query.trim() ? (attemptItems ?? items) : items, query);
 
   useModalBehaviour(open, onClose, panelRef);
 

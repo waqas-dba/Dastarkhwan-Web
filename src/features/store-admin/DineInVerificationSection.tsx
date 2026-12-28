@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { ErrorState, Field, SaveStatus, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { GeoConcepts } from "./GeoConcepts";
+import { usePlanEntitlements } from "./planEntitlements";
 import {
   isValidPolygon,
   polygonProblem,
@@ -158,6 +159,7 @@ export function DineInVerificationSection({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
+  const plan = usePlanEntitlements();
   const query = useQuery({
     queryKey: qk.dineInVerification(branchId),
     queryFn: () => storeApi.getDineInVerification(branchId),
@@ -298,6 +300,8 @@ export function DineInVerificationSection({
         canOpenBoundary={canManageShop}
         canOpenDelivery={canManageShop}
         canOpenDineIn={canManage}
+        deliveryNotInPlan={plan.known && !plan.has("ordering.delivery")}
+        dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
       />
 
       {msg ? (

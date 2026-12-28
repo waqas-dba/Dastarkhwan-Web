@@ -123,6 +123,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   const restored = restoredRef.current;
   const [restoredDraft, setRestoredDraft] = useState(!!restored.name || !!restored.city);
   const [open, setOpen] = useState(false);
+  const [showLimitNote, setShowLimitNote] = useState(false);
   const [step, setStep] = useState(() => Math.min(2, Math.max(0, Number(restored.step) || 0)));
   const [name, setName] = useState(restored.name ?? "");
   const [code, setCode] = useState(restored.code ?? "");
@@ -357,14 +358,25 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         title="Branches"
         subtitle={
           data.isUnlimited
-            ? `${data.branchCount} branches — no limit on your plan`
-            : `${data.branchCount} of ${data.branchLimit ?? 0} branches on your plan`
+            ? `${data.branchCount} branch${data.branchCount === 1 ? "" : "es"} — no limit on your plan`
+            : `${data.branchCount} of ${data.branchLimit ?? 0} branch${data.branchLimit === 1 ? "" : "es"} on your plan`
         }
         action={
-          canManage && !atLimit ? (
-            <Button onClick={() => setOpen(true)}>
-              <Plus className="h-5 w-5" aria-hidden /> Add a branch
-            </Button>
+          canManage ? (
+            atLimit ? (
+              // J-06: at-limit is tappable-to-explain, never a dead control.
+              <Button
+                variant="outline"
+                aria-expanded={showLimitNote}
+                onClick={() => setShowLimitNote((v) => !v)}
+              >
+                <Plus className="h-5 w-5" aria-hidden /> Add a branch
+              </Button>
+            ) : (
+              <Button onClick={() => setOpen(true)}>
+                <Plus className="h-5 w-5" aria-hidden /> Add a branch
+              </Button>
+            )
           ) : undefined
         }
       />
@@ -389,10 +401,12 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             See plans
           </Link>
         </div>
-      ) : canManage && !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
+      ) : canManage && showLimitNote && !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          You have used all {data.branchLimit} branch{data.branchLimit === 1 ? "" : "es"} in your plan. To add
-          another branch, move to a bigger plan.{" "}
+          You have used all {data.branchLimit} branch{data.branchLimit === 1 ? "" : "es"} in your plan
+          ({data.branchCount} of {data.branchLimit} used). Your branch, menu and orders stay as they
+          are. To add another branch, move to a bigger plan — check each plan's branch limit
+          before you choose.{" "}
           <Link className="font-semibold underline" to="/app/subscription">
             See plans
           </Link>

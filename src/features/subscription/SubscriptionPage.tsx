@@ -18,6 +18,7 @@ import { ImageUpload } from "@/features/media/ImageUpload";
 import { ProofLink } from "@/features/media/ProofLink";
 import { subscriptionApi, SUBSCRIPTION_PAGE_SIZE, type PlanDto } from "./api";
 import { EntitlementList, PlanCard } from "./PlanCard";
+import { sortPlansStartHereFirst } from "./entitlements";
 
 // BILL-10: the Commission tab is its own lazy chunk — it loads only
 // when a subscription.view holder opens it (branch managers have no
@@ -188,6 +189,14 @@ export default function SubscriptionPage() {
   });
   const noSubscription = current.isError && isNoCurrentSubscription(current.error);
   const sub = noSubscription ? null : (current.data ?? null);
+  // J-09: the shop's own private agreement, read-only here. Only with
+  // subscription.view (the endpoint's permission) and a current plan;
+  // null = no agreement recorded, shown as nothing extra.
+  const agreement = useQuery({
+    queryKey: qk.subscriptionAgreement,
+    queryFn: subscriptionApi.agreement,
+    enabled: canView && !!sub,
+  });
   const status = sub ? subscriptionStatusName(displaySubscriptionStatus(sub)) : "";
 
   const plans = useQuery({
@@ -473,7 +482,7 @@ export default function SubscriptionPage() {
         </p>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {allPlans.map((plan) => {
+        {sortPlansStartHereFirst(allPlans).map((plan) => {
           const isCurrent = mode === "change" && !!sub && plan.id === sub.planId;
           const sameCycle = isCurrent && cycle === Number(sub?.billingCycle ?? 0);
           // Match the pending target by ID, never by name — two plans
@@ -781,6 +790,35 @@ export default function SubscriptionPage() {
       ) : (
         <EntitlementList entitlements={sub.entitlements ?? []} />
       )}
+      {canView && agreement.isError ? (
+        <div className="mt-4">
+          <ErrorState
+            message="Your agreed terms could not be loaded just now."
+            onRetry={() => void agreement.refetch()}
+          />
+        </div>
+      ) : canView && agreement.data ? (
+        <div className="mt-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
+          <h3 className="font-semibold">Your agreed terms</h3>
+          <p className="mt-1 break-words">{agreement.data.terms}</p>
+          <p className="mt-1">
+            Agreed price:{" "}
+            <strong>
+              {money(agreement.data.agreedPrice, agreement.data.currency)}{" "}
+              {Number(agreement.data.billingCycle) === 1 ? "per year" : "per month"}
+            </strong>
+            {" · "}
+            {agreement.data.validUntilUtc
+              ? `runs until ${formatDate(agreement.data.validUntilUtc)}`
+              : "runs until it is ended"}
+            {". "}
+            {agreement.data.renewalBehaviour === 1 ||
+            agreement.data.renewalBehaviour === "FollowCatalogue"
+              ? "At renewal, your price follows the plan's normal price."
+              : "This agreed price stays at renewal while the agreement runs."}
+          </p>
+        </div>
+      ) : null}
       {sub.pendingPlanChangeStatus ? (
         <div className="mt-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
           <p className="break-words">
@@ -1147,8 +1185,15 @@ export default function SubscriptionPage() {
         destructive: false,
         action: "change",
         run: async (): Promise<string> => {
-          await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, reason.trim() || null);
-          return `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}`;
+          const saved = await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, reason.trim() || null);
+          // J-08: losses the change does not block (deals, advanced
+          // reports, phone alerts) are named by the server on this
+          // response — repeat them plainly now, at scheduling time.
+          const warnings = saved?.planChangeWarnings ?? [];
+          return (
+            `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}` +
+            (warnings.length > 0 ? ` Please note: ${warnings.join(" ")}` : "")
+          );
         },
       };
     }

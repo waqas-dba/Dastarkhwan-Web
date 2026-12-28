@@ -131,9 +131,14 @@ describe("DeliveryZones list", () => {
     renderZones();
     expect(await screen.findByText("City centre")).toBeTruthy();
     expect(screen.getByText(/1 of 1 delivery area used/)).toBeTruthy();
-    // Three-gate plan refusal: no disabled tease — the action is
-    // absent and the note names the limit and the route.
-    expect(screen.queryByRole("button", { name: /Add delivery area/ })).toBeNull();
+    // J-04 one-area panel: singular heading, straight-line words, and
+    // the polygon area keeps its edit home (any-one-zone shape).
+    expect(screen.getByRole("heading", { name: "Your delivery area" })).toBeTruthy();
+    expect(screen.getByText(/straight line on the map, not by road/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Edit/ })).toBeTruthy();
+    // Second-zone attempt is tappable and explains with effective state.
+    expect(screen.queryByRole("button", { name: /^Add delivery area/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Add another area/ }));
     expect(
       screen.getByText(
         /used the 1 delivery area in your plan \(1 of 1 used\)\. Delete it, or choose a bigger plan for more areas\./,

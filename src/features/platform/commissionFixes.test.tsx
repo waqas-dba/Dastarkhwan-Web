@@ -65,6 +65,10 @@ vi.mock("./api", () => ({
   reactivateSubscription: vi.fn(),
   recordCashPayment: vi.fn(),
   setOverrides: vi.fn(),
+  getTenantAgreement: vi.fn(async () => null),
+  listTenantAgreementHistory: vi.fn(async () => []),
+  recordTenantAgreement: vi.fn(),
+  endTenantAgreement: vi.fn(),
   suspendSubscription: vi.fn(),
   tenantLifecycle: vi.fn(),
 }));

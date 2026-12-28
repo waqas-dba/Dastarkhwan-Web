@@ -464,7 +464,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
         kind: "ended",
         tone: "warning",
         heading: "Your plan has ended",
-        body: `Your shop is paused — menu, opening and orders need a plan. Choose a plan to open again.${restrictedNote}`,
+        body: `Your shop is paused for new orders — menu, opening and new orders need a plan. Orders already placed can still be finished and their cash collected. Choose a plan to open again.${restrictedNote}`,
         cta: manageCta("Choose a plan", "choose-plan"),
       };
     }

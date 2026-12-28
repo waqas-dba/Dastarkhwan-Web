@@ -1,6 +1,6 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Search, SlidersHorizontal } from "lucide-react";
@@ -17,6 +17,7 @@ import { formatDateTime, pkr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { branchScopeLine, resolveBranchIdParam, showBranchSelector } from "@/lib/branch/branchScope";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
@@ -64,14 +65,29 @@ export default function OrdersPage() {
   // Branch-only staff work in their selected authorized branch; "all
   // branches" is only for whole-business access.
   const paramBranch = params.get("branchId") ?? "";
-  const effectiveBranchId = branchCtx.isBranchOnly
-    ? branchCtx.branches.some((b) => b.branchId === paramBranch)
-      ? paramBranch
-      : (branchCtx.selectedBranchId ?? "")
-    : paramBranch;
   const branchOptions = branchCtx.isBranchOnly
     ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
     : (branches.data?.items ?? []);
+  // A stale ?branchId= (deleted branch / old link) never filters to a
+  // ghost while the scope line names a real branch: at one branch it
+  // resolves to that branch, otherwise it is dropped. Judged only
+  // against the authoritative list (authorized branches, or the
+  // loaded whole-shop list) — never a not-yet-loaded guess.
+  const effectiveBranchId = branchCtx.isBranchOnly
+    ? branchCtx.branches.some((b) => b.branchId === paramBranch)
+      ? paramBranch
+      : (branchCtx.selectedBranchId ?? branchOptions[0]?.id ?? "")
+    : (resolveBranchIdParam(paramBranch || null, branchOptions) ?? "");
+  useEffect(() => {
+    if (!paramBranch || branchOptions.length === 0) return;
+    if (paramBranch === effectiveBranchId) return;
+    const next = new URLSearchParams(params);
+    if (effectiveBranchId) next.set("branchId", effectiveBranchId);
+    else next.delete("branchId");
+    setParams(next, { replace: true });
+    // params identity changes each render; the stale check is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramBranch, effectiveBranchId, branchOptions.length]);
   const filters: OrderFilters = {
     status: params.get("status") ?? undefined,
     channel: params.get("channel") ?? undefined,
@@ -161,7 +177,7 @@ export default function OrdersPage() {
       <PageHeader
         title="Orders"
         subtitle="Tap an order to see it and take action."
-        scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`}
+        scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
         action={
           <div className="flex flex-wrap gap-2">
             {/* MVP-06: the CSV carries customer names, phones and amounts,
@@ -236,7 +252,7 @@ export default function OrdersPage() {
       {filtersOpen ? (
         <div id="order-filters" className="mb-4 border border-line bg-surface p-3 rounded-card">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
+            {showBranchSelector(branchOptions.length) ? (
               <FilterField label="Show branch" htmlFor="ordersBranch">
               <Select id="ordersBranch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touch lg:min-h-control">
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}

@@ -78,6 +78,7 @@ export function DeliveryZones({
   });
   const [editing, setEditing] = useState<DeliveryZone | "new" | null>(null);
   const [viewingMap, setViewingMap] = useState(false);
+  const [showUpgrade, setShowUpgrade] = useState(false);
   const [deleting, setDeleting] = useState<DeliveryZone | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -98,6 +99,13 @@ export function DeliveryZones({
     );
   const { zones, allowance, maxPolygonPoints, maxZoneRadiusMeters } = zonesQuery.data;
   const addAllowed = canAddZone(allowance);
+  // J-04: a one-area plan (Basic) sees a one-area panel, not multi-area
+  // management. The entitlement counts areas only, so the one area may
+  // be a circle OR a drawn shape — its edit home stays either way.
+  // Over-limit saved areas (downgrade) keep the full list: grandfathered
+  // data is never hidden or deleted.
+  const oneAreaPlan =
+    allowance.configured && !allowance.unlimited && allowance.limit === 1 && zones.length <= 1;
   const hasPin = branchLatitude != null && branchLongitude != null;
 
   const toggle = async (zone: DeliveryZone, isActive: boolean) => {
@@ -116,11 +124,24 @@ export function DeliveryZones({
 
   return (
     <div className="mt-5">
-      <h3 className="mb-1 text-base font-semibold">Your delivery areas</h3>
+      <h3 className="mb-1 text-base font-semibold">
+        {oneAreaPlan ? "Your delivery area" : "Your delivery areas"}
+      </h3>
       <p className="mb-2 text-sm text-muted">
-        Customers can order inside any active area. Start with a simple circle — how far you
-        deliver from your branch. Drawn areas are the advanced way, for exact shapes.{" "}
-        {allowanceText(allowance)}
+        {oneAreaPlan ? (
+          <>
+            Your plan includes 1 delivery area for this branch, with one flat delivery fee.
+            A simple circle is the easy start — how far you deliver from your branch, measured
+            in a straight line on the map, not by road. A drawn shape is fine too if you need
+            exact edges. {allowanceText(allowance)}
+          </>
+        ) : (
+          <>
+            Customers can order inside any active area. Start with a simple circle — how far
+            you deliver from your branch, measured in a straight line on the map, not by road.
+            Drawn areas are the advanced way, for exact shapes. {allowanceText(allowance)}
+          </>
+        )}
       </p>
       {readOnly ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -181,11 +202,21 @@ export function DeliveryZones({
             <Plus className="h-4 w-4" aria-hidden /> Add delivery area
           </Button>
         ) : null}
+        {!readOnly && !addAllowed && allowance.configured ? (
+          <Button
+            variant="outline"
+            disabled={busy}
+            aria-expanded={showUpgrade}
+            onClick={() => setShowUpgrade((v) => !v)}
+          >
+            <Plus className="h-4 w-4" aria-hidden /> Add another area
+          </Button>
+        ) : null}
         <Button variant="outline" disabled={busy} onClick={() => setViewingMap(true)}>
-          <MapIcon className="h-4 w-4" aria-hidden /> View areas on map
+          <MapIcon className="h-4 w-4" aria-hidden /> {oneAreaPlan ? "View area on map" : "View areas on map"}
         </Button>
       </div>
-      {!readOnly && !addAllowed ? (
+      {!readOnly && !addAllowed && (!allowance.configured || showUpgrade) ? (
         <p className="mt-2 text-sm font-medium text-warning" role="note">
           {allowance.configured
             ? allowance.limit === 1

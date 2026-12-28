@@ -55,22 +55,17 @@ describe("PrintingSection printing flag", () => {
     await waitFor(() => expect(state.testPrints).toEqual(["receipt"]));
   });
 
-  it("flag off: plain note, width choice and test print still work and are labelled", async () => {
+  it("flag off: absent ordinary; attempt explains with no controls", async () => {
     state.flagState = "off";
-    render(<MemoryRouter><PrintingSection /></MemoryRouter>);
+    const { unmount } = render(<MemoryRouter><PrintingSection /></MemoryRouter>);
+    expect(screen.queryByText("Printing on this device")).not.toBeInTheDocument();
+    unmount();
+    render(<MemoryRouter><PrintingSection attempt /></MemoryRouter>);
     expect(
-      screen.getByText(/Printing is turned off for this business/),
+      screen.getByText(/Printing is not switched on for this business yet/),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Paper size and test print on this device still work/),
-    ).toBeInTheDocument();
-    const width = screen.getAllByRole("button", { name: "58mm paper" })[0]!;
-    expect(width).not.toBeDisabled();
-    fireEvent.click(width);
-    expect(width).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: /Test receipt/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Test kitchen ticket/ }));
-    await waitFor(() => expect(state.testPrints).toEqual(["receipt", "kitchen"]));
+    expect(screen.queryByRole("button", { name: "58mm paper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Test receipt/ })).not.toBeInTheDocument();
   });
 
   it("flag error: unchecked wording, test print still works", async () => {

@@ -2,9 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, useBlocker, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { PERM } from "@/lib/permissions";
-import { requirementMet } from "@/app/nav";
+import { navItemInOrdinaryNav, requirementMet, type NavItem } from "@/app/nav";
+import { useNavVisibility } from "@/features/subscription/navVisibility";
+import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { resolveBranchIdParam } from "@/lib/branch/branchScope";
 import { qk } from "@/lib/api/queryKeys";
 import { SkeletonPage } from "@/components/ui/misc";
 import {
@@ -64,6 +67,22 @@ export default function StoreWorkspacePage() {
   const branchCtx = useBranch();
   const [params, setParams] = useSearchParams();
   const visibleTabs = groupedStoreTabs(STORE_TABS.filter((t) => requirementMet(can, canTenant, t.requirement)));
+  // Contextual visibility: a tab the plan does not include leaves the
+  // ordinary tab strip (grandfathered domain keeps its home); a
+  // deep-linked / typed-search attempt still lands and explains below.
+  // Unknown verdicts keep every tab.
+  const navVisibility = useNavVisibility();
+  const tabEntitlement: Partial<Record<StoreTabKey, Pick<NavItem, "entitlement" | "grandfatheredBy">>> = {
+    online: { entitlement: "store.digital_menu" },
+    look: { entitlement: "storefront.customization" },
+    domain: { entitlement: "store.custom_domain", grandfatheredBy: "domains" },
+    delivery: { entitlement: "ordering.delivery" },
+    "tables-qr": { entitlement: "ordering.dine_in" },
+    boundary: { entitlement: "ordering.dine_in" },
+  };
+  const ordinaryTabs = visibleTabs.filter((t) =>
+    navItemInOrdinaryNav({ to: "", label: t.label, icon: undefined as never, ...tabEntitlement[t.key] }, navVisibility),
+  );
   const requested = storeTab(params.get("tab"));
   const active: StoreTabKey | null =
     requested?.key ?? (visibleTabs[0]?.key ?? null);
@@ -101,6 +120,27 @@ export default function StoreWorkspacePage() {
   }
 
   const [pendingTab, setPendingTab] = useState<StoreTabKey | null>(null);
+
+  // Stale ?branchId=: at one branch the editing branch is that
+  // branch whatever the param says; unknown against the authorized
+  // list it is dropped. The URL is replaced so tab pages reading
+  // the param (delivery, tables, orders & payments) agree with the
+  // scope line instead of editing a ghost branch.
+  const branchOptions = branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
+  const paramBranchId = params.get("branchId");
+  const resolvedBranchId = resolveBranchIdParam(
+    paramBranchId ?? branchCtx.selectedBranchId,
+    branchOptions,
+  );
+  useEffect(() => {
+    if (!paramBranchId || branchOptions.length === 0) return;
+    if (paramBranchId === resolvedBranchId) return;
+    const next = new URLSearchParams(params);
+    if (resolvedBranchId) next.set("branchId", resolvedBranchId);
+    else next.delete("branchId");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramBranchId, resolvedBranchId, branchOptions.length]);
 
   if (params.get("tab") === "orders-payments")
     return <Navigate to={TAX_SETTINGS_URL} replace />;
@@ -151,7 +191,7 @@ export default function StoreWorkspacePage() {
           <DeliverySettings
             embedded
             mode="all"
-            initialBranchId={params.get("branchId") ?? undefined}
+            initialBranchId={resolvedBranchId ?? undefined}
             onDirtyChange={props.onDirtyChange}
           />
         );
@@ -165,7 +205,7 @@ export default function StoreWorkspacePage() {
   };
 
   const activeTab = STORE_TABS.find((t) => t.key === active);
-  const editingBranchId = params.get("branchId") ?? branchCtx.selectedBranchId;
+  const editingBranchId = resolvedBranchId;
   const editingBranchName = editingBranchId
     ? branchCtx.branches.find((b) => b.branchId === editingBranchId)?.name
     : undefined;
@@ -182,7 +222,11 @@ export default function StoreWorkspacePage() {
         ? TABLES_GROUP
         : null;
   const subTabs = subTabKeys
-    ? visibleTabs.filter((t) => subTabKeys.includes(t.key))
+    ? visibleTabs.filter(
+        (t) =>
+          subTabKeys.includes(t.key) &&
+          (ordinaryTabs.some((o) => o.key === t.key) || t.key === active),
+      )
     : [];
   const headerTitle =
     active && STOREFRONT_GROUP.includes(active)
@@ -241,6 +285,17 @@ export default function StoreWorkspacePage() {
         />
       ) : null}
 
+      {activeVisible && active && (active === "online" || active === "tables-qr" || active === "boundary") &&
+      !ordinaryTabs.some((t) => t.key === active) ? (
+        <NotInPlanExplain
+          title={`${activeTab?.label ?? "This"} is not in your plan`}
+          body={
+            active === "online"
+              ? "Your plan does not include the online menu, so customers cannot browse or order from your online shop. Anything already set up here stays saved."
+              : "Your plan does not include dine-in ordering at tables, so table setup, QR codes and the building area are paused. Anything already set up here stays saved."
+          }
+        />
+      ) : null}
       {!activeVisible ? (
         <AccessDeniedState />
       ) : (

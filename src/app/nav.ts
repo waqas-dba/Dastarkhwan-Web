@@ -139,6 +139,50 @@ export interface NavItem {
   /** Search-only destination (an inner sub-tab): findable by its plain
    *  words in nav search, never a duplicate sidebar/More row. */
   searchOnly?: boolean;
+  /** J-06 five-state visibility: plan entitlement that must be included
+   *  for this item to sit in ordinary nav. Known not-included = absent
+   *  from nav; search-by-name / deep link still lands on the page,
+   *  which explains and routes to Plan & bills. Unknown verdict keeps
+   *  the item (never false-hide, never false-entitle). */
+  entitlement?: string;
+  /** Born-dark release flag that must be on for ordinary nav
+   *  (printing.enabled, notifications.push_delivery). Known off =
+   *  absent; typed search / deep link still lands and explains. */
+  flag?: string;
+  /** Existing configured data keeps its home even when the entitlement
+   *  is not included (grandfathered deals / own web address). */
+  grandfatheredBy?: "deals" | "domains";
+  /** Branch-prices home only exists with a real branch choice (J-05). */
+  hideWhenSingleBranch?: boolean;
+}
+
+/** Entitlement/branch facts ordinary-nav visibility is allowed to use.
+ *  All optional: absent facts mean unknown, and unknown never hides. */
+export interface NavVisibilityContext {
+  /** True only when an entitled plan's entitlements were read. A paused
+   *  / ended / unreadable plan is state 5 (data stays viewable), so it
+   *  never hides nav either. */
+  entitlementsKnown?: boolean;
+  hasEntitlement?: (featureKey: string) => boolean;
+  /** Known branch count; null/undefined = not known yet. */
+  branchCount?: number | null;
+  /** True = grandfathered data exists, false = known none,
+   *  undefined = not checked yet (keep the item). */
+  hasGrandfathered?: (kind: "deals" | "domains") => boolean | undefined;
+  /** True only when evaluated flags were read; unknown never hides. */
+  flagsKnown?: boolean;
+  isFlagOn?: (flagKey: string) => boolean;
+}
+
+export function navItemInOrdinaryNav(item: NavItem, ctx?: NavVisibilityContext): boolean {
+  if (!ctx) return true;
+  if (item.hideWhenSingleBranch && ctx.branchCount != null && ctx.branchCount <= 1) return false;
+  if (item.entitlement && ctx.entitlementsKnown && ctx.hasEntitlement && !ctx.hasEntitlement(item.entitlement)) {
+    if (item.grandfatheredBy && ctx.hasGrandfathered?.(item.grandfatheredBy) !== false) return true;
+    return false;
+  }
+  if (item.flag && ctx.flagsKnown && ctx.isFlagOn && !ctx.isFlagOn(item.flag)) return false;
+  return true;
 }
 
 export const NAV: NavItem[] = [
@@ -159,6 +203,7 @@ export const NAV: NavItem[] = [
   { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
   {
     to: "/app/delivery",
+    entitlement: "ordering.delivery",
     label: "Delivery board",
     icon: Bike,
     group: "Daily work",
@@ -167,6 +212,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/tables",
+    entitlement: "ordering.dine_in",
     label: "Tables now",
     icon: LayoutGrid,
     group: "Daily work",
@@ -184,6 +230,7 @@ export const NAV: NavItem[] = [
 
   {
     to: "/app/menu/builder",
+    entitlement: "store.digital_menu",
     label: "Menu builder",
     icon: ListTree,
     group: "Menu",
@@ -200,6 +247,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/addons",
+    entitlement: "store.digital_menu",
     label: "Extra choices",
     icon: Layers,
     group: "Menu",
@@ -208,6 +256,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/deals",
+    entitlement: "catalog.deals", grandfatheredBy: "deals",
     label: "Deals",
     icon: Percent,
     group: "Menu",
@@ -216,6 +265,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/branch-prices",
+    hideWhenSingleBranch: true,
     label: "Branch prices",
     icon: Tags,
     group: "Menu",
@@ -224,6 +274,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/preview",
+    entitlement: "store.digital_menu",
     label: "Preview menu",
     icon: Eye,
     group: "Menu",
@@ -232,6 +283,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/menu/import",
+    entitlement: "store.digital_menu",
     label: "Import & export",
     icon: Upload,
     group: "Menu",
@@ -240,6 +292,7 @@ export const NAV: NavItem[] = [
   },
 
   { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Insights", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
+  { to: "/app/reports?advanced=1", label: "Advanced reports", icon: TrendingUp, searchOnly: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
   { to: "/app/customers", label: "Customers", icon: Users, group: "Insights", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
 
   {
@@ -255,13 +308,13 @@ export const NAV: NavItem[] = [
     synonyms: ["shop overview", "my shop", "shop status", "before you open"],
   },
   { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
-  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, searchOnly: true, activeTabs: ["online", "look", "domain", "policies"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
-  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] },
+  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, searchOnly: true, entitlement: "store.digital_menu", activeTabs: ["online", "look", "domain", "policies"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
+  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
   { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "printer", "printers", "print receipt", "kitchen ticket"] },
-  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
-  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=boundary", label: "Building area", icon: SquareDashed, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
+  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, entitlement: "ordering.delivery", group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
+  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, entitlement: "ordering.dine_in", group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
+  { to: "/app/store?tab=boundary", label: "Building area", icon: SquareDashed, searchOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
   { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "orders & payments"] },
 
   {
@@ -275,6 +328,8 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, group: "Business", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
+  { to: "/app/settings?section=phone-alerts", label: "Phone alerts", icon: Bell, searchOnly: true, entitlement: "notifications.push_alerts", flag: "notifications.push_delivery", synonyms: ["phone alerts", "push alerts", "alerts on this phone", "notifications on phone"] },
+  { to: "/app/settings?section=printing", label: "Printing on this device", icon: Receipt, searchOnly: true, flag: "printing.enabled", requirement: { anyOf: [PERM.ordersView, PERM.kitchenView] }, synonyms: ["printing", "printer", "paper size", "test print", "receipt printer"] },
   { to: "/app/settings", label: "Settings", icon: SettingsIcon, synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
 ];
 
@@ -369,15 +424,32 @@ export function serializeCollapsedNavGroups(groups: string[]): string {
 export function visibleNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
 ): NavItem[] {
   return NAV.filter(
-    (item) => !item.searchOnly && requirementMet(can, canTenant, item.requirement),
+    (item) =>
+      !item.searchOnly &&
+      requirementMet(can, canTenant, item.requirement) &&
+      navItemInOrdinaryNav(item, ctx),
   );
 }
 
 /** Nav search destinations: visible nav plus search-only tab deep
  *  links, all permission-true. Sidebar/More keep using visibleNav. */
 export function searchableNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
+): NavItem[] {
+  return NAV.filter(
+    (item) => requirementMet(can, canTenant, item.requirement) && navItemInOrdinaryNav(item, ctx),
+  );
+}
+
+/** Attempt-by-name search (J-06): typing the thing by name still finds
+ *  it even when the plan does not include it — the landing page explains
+ *  and routes to Plan & bills. Permission still hides absolutely. */
+export function attemptNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
@@ -408,8 +480,9 @@ export const MOBILE_BAR_SLOTS = 4;
 export function mobileBarTabs(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
 ): NavItem[] {
-  const visible = new Map(visibleNav(can, canTenant).map((i) => [i.to, i]));
+  const visible = new Map(visibleNav(can, canTenant, ctx).map((i) => [i.to, i]));
   const team = visible.get("/app/team");
   const centreCandidates: (NavItem | undefined)[] = [
     visible.get("/app/orders/new"),
@@ -441,9 +514,10 @@ export function mobileBarTabs(
 export function mobileMoreNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
 ): NavItem[] {
-  const bar = new Set(mobileBarTabs(can, canTenant).map((i) => i.to));
-  return visibleNav(can, canTenant).filter((i) => !bar.has(i.to));
+  const bar = new Set(mobileBarTabs(can, canTenant, ctx).map((i) => i.to));
+  return visibleNav(can, canTenant, ctx).filter((i) => !bar.has(i.to));
 }
 
 /** Plan & bills is pinned at the top of the phone More sheet for
@@ -454,15 +528,17 @@ export function mobileMoreNav(
 export function mobileMorePinned(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
 ): NavItem[] {
-  return mobileMoreNav(can, canTenant).filter((i) => i.to === "/app/subscription");
+  return mobileMoreNav(can, canTenant, ctx).filter((i) => i.to === "/app/subscription");
 }
 
 export function mobileMoreRest(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
 ): NavItem[] {
-  return mobileMoreNav(can, canTenant).filter((i) => i.to !== "/app/subscription");
+  return mobileMoreNav(can, canTenant, ctx).filter((i) => i.to !== "/app/subscription");
 }
 
 /** Searchable navigation over VISIBLE items only (permission-true: a

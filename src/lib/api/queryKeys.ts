@@ -47,6 +47,7 @@ export const qk = {
   customer: (id: string) => ["orders", "customers", id] as const,
   reports: (kind: string, qs: string) => ["orders", "reports", kind, qs] as const,
   subscriptionCurrent: ["subscription", "current"] as const,
+  subscriptionAgreement: ["subscription", "agreement"] as const,
   subscriptionInvoices: ["subscription", "invoices"] as const,
   subscriptionPayments: ["subscription", "payments"] as const,
   subscriptionInstructions: ["subscription", "payment-instructions"] as const,

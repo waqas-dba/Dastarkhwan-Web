@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   failOrderTransition: false,
   failDeliveryTransition: false,
   branchOnly: false,
+  deliveryEnabled: true,
+  deliveryInPlan: true,
   holdOrderId: null as string | null,
   release: null as null | (() => void),
   calls: [] as { path: string; options?: { method?: string; body?: unknown } }[],
@@ -71,7 +73,7 @@ vi.mock("@/lib/api/client", () => ({
       if (options?.method === "PUT") return { branchId: "b1", ...(options.body as object) };
       return {
         branchId: "b1",
-        enabled: true,
+        enabled: state.deliveryEnabled,
         deliveryFeeAmount: state.fee,
         deliveryRadiusKm: 5,
         deliveryAreaType: "radius",
@@ -153,7 +155,7 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path === "/subscription/current") {
-      return { entitlements: [{ featureKey: "ordering.delivery", booleanValue: true }] };
+      return { entitlements: [{ featureKey: "ordering.delivery", booleanValue: state.deliveryInPlan }] };
     }
     throw new Error(`unexpected ${path}`);
   }),
@@ -217,6 +219,8 @@ beforeEach(() => {
   state.holdOrderId = null;
   state.release = null;
   state.branchOnly = false;
+  state.deliveryEnabled = true;
+  state.deliveryInPlan = true;
   state.calls = [];
 });
 
@@ -494,5 +498,26 @@ describe("delivery settings", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save delivery on\/off & fee/ }));
     expect(await screen.findByText(/delivery fee cannot be less than 0/)).toBeInTheDocument();
     expect(state.calls.some((c) => c.options?.method === "PUT")).toBe(false);
+  });
+});
+
+describe("delivery settings contextual visibility", () => {
+  it("not in plan and off: ordinary form absent, attempt explains", async () => {
+    state.permissions = [...state.permissions, "subscription.view"];
+    state.deliveryInPlan = false;
+    state.deliveryEnabled = false;
+    renderPage("/app/store?tab=delivery");
+    expect(await screen.findByText("Delivery is not in your plan")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Delivery fee/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save delivery/ })).toBeNull();
+  });
+
+  it("not in plan but on: form stays so delivery can be turned off", async () => {
+    state.permissions = [...state.permissions, "subscription.view"];
+    state.deliveryInPlan = false;
+    state.deliveryEnabled = true;
+    renderPage("/app/store?tab=delivery");
+    expect(await screen.findByText(/It is on now — you can turn it off/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Delivery fee/)).toBeInTheDocument();
   });
 });

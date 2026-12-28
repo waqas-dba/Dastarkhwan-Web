@@ -96,6 +96,43 @@ export interface TenantSubscriptionDto {
   pendingChangeAtUtc?: string | null;
   pendingChangeRequestedAtUtc?: string | null;
   pendingPlanChangeStatus?: string | null;
+  /** J-08: plain-words entitlement-loss warnings, populated only on
+   *  the scheduling/override response that caused the loss. */
+  planChangeWarnings?: string[] | null;
+}
+
+/** J-09 explicit private agreement (Commercial Terms). Enums numeric:
+ *  billingCycle 0=Monthly 1=Annual; renewalBehaviour 0=KeepAgreedPrice
+ *  1=FollowCatalogue; status 0=Active 1=Ended 2=Superseded. */
+export interface SubscriptionAgreementDto {
+  id: string;
+  tenantId: string;
+  subscriptionId: string;
+  planId: string;
+  planVersionId: string;
+  agreedPrice: number;
+  currency: string;
+  billingCycle: number | string;
+  terms: string;
+  validFromUtc: string;
+  validUntilUtc?: string | null;
+  renewalBehaviour: number | string;
+  status: number | string;
+  createdBy?: string | null;
+  createdAtUtc: string;
+  endedAtUtc?: string | null;
+  endReason?: string | null;
+}
+
+export interface RecordAgreementBody {
+  /** Null keeps the subscription's current price. */
+  agreedPrice: number | null;
+  terms: string;
+  reason: string;
+  validFromUtc?: string | null;
+  validUntilUtc?: string | null;
+  /** 0 = keep agreed price at renewal, 1 = follow catalogue price. */
+  renewalBehaviour: 0 | 1;
 }
 
 export interface PlatformTenantStoreDto {
@@ -654,11 +691,40 @@ export function updatePlanDraft(planId: string, body: ReturnType<typeof updateDr
   });
 }
 
+/** Publish requires a complete draft: every plan setting needs an
+ *  explicit value (on, off, a number, or unlimited). There is no
+ *  acknowledgement / partial-publish path — an incomplete draft is
+ *  refused (subscription.plan_incomplete) naming what is missing. */
 export function publishPlan(planId: string, effectiveAtUtc: string) {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/publish`, {
     auth: "platform",
     body: { effectiveAtUtc },
   });
+}
+
+/** J-07 pinned-version counts: current subscriptions pinned to each
+ *  published version. Publishing does not move pinned shops — they
+ *  move at renewal or by override. status numeric (1=Published). */
+export interface PlanPinnedVersionCountDto {
+  planId: string;
+  planVersionId: string;
+  versionNumber: number;
+  status: number | string;
+  effectiveAtUtc?: string | null;
+  isCurrentEffective: boolean;
+  subscriptionCount: number;
+}
+
+export async function listPlanPinnedCounts(
+  planId: string,
+): Promise<PlanPinnedVersionCountDto[]> {
+  const raw = await apiRequest<unknown>(
+    `/platform/subscriptions/plans/${planId}/pinned-counts`,
+    { auth: "platform" },
+  );
+  return Array.isArray(raw)
+    ? (raw as PlanPinnedVersionCountDto[])
+    : list<PlanPinnedVersionCountDto>(raw).items;
 }
 
 export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
@@ -809,11 +875,56 @@ export function assignPlan(tenantId: string, body: AssignPlanBody) {
   });
 }
 
+/** J-09 Commercial Terms (platform.subscriptions.manage): the
+ *  tenant's active agreement, or null when none is recorded. */
+export async function getTenantAgreement(
+  tenantId: string,
+): Promise<SubscriptionAgreementDto | null> {
+  return (
+    (await apiRequest<SubscriptionAgreementDto | null>(
+      `/platform/subscriptions/${tenantId}/agreement`,
+      { auth: "platform", allowNull: true },
+    )) ?? null
+  );
+}
+
+export async function listTenantAgreementHistory(
+  tenantId: string,
+): Promise<SubscriptionAgreementDto[]> {
+  const raw = await apiRequest<unknown>(
+    `/platform/subscriptions/${tenantId}/agreement/history`,
+    { auth: "platform" },
+  );
+  return Array.isArray(raw)
+    ? (raw as SubscriptionAgreementDto[])
+    : list<SubscriptionAgreementDto>(raw).items;
+}
+
+/** Record (or replace) the agreement. Reason required server-side;
+ *  replacing keeps the old row as history. A changed price applies
+ *  from the next invoice. */
+export function recordTenantAgreement(tenantId: string, body: RecordAgreementBody) {
+  return apiRequest<SubscriptionAgreementDto>(
+    `/platform/subscriptions/${tenantId}/agreement`,
+    { auth: "platform", body },
+  );
+}
+
+/** End the active agreement (reason required). Renewals follow the
+ *  plan's normal catalogue price from then on. */
+export function endTenantAgreement(tenantId: string, reason: string) {
+  return apiRequest<SubscriptionAgreementDto>(
+    `/platform/subscriptions/${tenantId}/agreement/end`,
+    { auth: "platform", body: { reason } },
+  );
+}
+
 export type EntitlementOverride = EntitlementInput;
 
-/** PUT {overrides, reason} — replace-all on the backend (P-9). */
+/** PUT {overrides, reason} — replace-all on the backend (P-9). The
+ *  response summary may carry planChangeWarnings (J-08). */
 export function setOverrides(tenantId: string, entitlements: EntitlementOverride[], reason?: string, forceDowngrade = false) {
-  return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/overrides`, {
+  return apiRequest<TenantSubscriptionDto>(`/platform/subscriptions/${tenantId}/overrides`, {
     auth: "platform",
     method: "PUT",
     body: { overrides: entitlements, reason: reason?.trim() || null, forceDowngrade },

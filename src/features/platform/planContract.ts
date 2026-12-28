@@ -22,9 +22,13 @@
  *   replaces the draft wholesale, entitlements included. Needs a draft.
  * - CreateNextDraft: no body; copies the newest version into a new draft.
  *   Refused while a draft already exists.
- * - Publish: { effectiveAtUtc } required, not in the past; draft must not
- *   reference an inactive feature. Published versions are immutable —
- *   changes go through a new draft version.
+ * - Publish: { effectiveAtUtc } required date, not in the past;
+ *   draft must not reference an inactive feature. J-07: every
+ *   registry key needs an explicit value (on/off, a number, or
+ *   unlimited) or publishing refuses subscription.plan_incomplete
+ *   naming the missing keys — there is no acknowledgement or
+ *   partial/private publish path. Published versions are immutable
+ *   — changes go through a new draft version.
  * - SetPlanStatus: only Inactive or Archived (Draft/Published are refused;
  *   use draft editing + publish). Archive is refused while current
  *   subscriptions use the plan.
@@ -406,7 +410,15 @@ export function hasErrors(errors: PlanFormErrors): boolean {
   return Object.keys(errors).length > 0;
 }
 
-/** Form choices → backend entitlement list (only what the plan includes). */
+/** Form choices → backend entitlement list.
+ *  J-07 publish completeness: every on/off feature the system reads is
+ *  sent with an EXPLICIT value — switched off is sent as off, never
+ *  omitted. An omitted key is "no value set", and publishing refuses
+ *  it (subscription.plan_incomplete) because buyers would hit a
+ *  fail-closed refusal that reads as breakage, not a plan boundary.
+ *  A numeric limit left empty is still omitted (empty means "not set
+ *  yet" in the designer; the publish step names it and the admin
+ *  sets a number or unlimited before publishing can succeed). */
 export function choicesToEntitlements(form: PlanForm, features: FeatureDto[]): EntitlementInput[] {
   const out: EntitlementInput[] = [];
   for (const f of features) {
@@ -415,9 +427,10 @@ export function choicesToEntitlements(form: PlanForm, features: FeatureDto[]): E
     // the whole save) — never send one, even if an old draft held it.
     if (f.isKnownKey === false) continue;
     const choice = form.choices[f.key];
-    if (!choice) continue;
     if (featureTypeName(f.type) === "Boolean") {
-      if (choice.included) out.push({ featureKey: f.key, booleanValue: true, unlimited: false });
+      out.push({ featureKey: f.key, booleanValue: choice?.included === true, unlimited: false });
+    } else if (!choice) {
+      continue;
     } else if (choice.unlimited && f.unlimitedAllowed) {
       out.push({ featureKey: f.key, unlimited: true });
     } else if (choice.limit.trim()) {
@@ -425,6 +438,21 @@ export function choicesToEntitlements(form: PlanForm, features: FeatureDto[]): E
     }
   }
   return out;
+}
+
+/** J-07: catalogue features with NO explicit value in this entitlement
+ *  list — the set publishing will refuse as incomplete (the backend
+ *  checks its full registry; this mirrors it from the catalogue the
+ *  designer can see, so the publish step can name them before the
+ *  server has to). Explicit off / 0 counts as set. */
+export function missingEntitlementFeatures(
+  entitlements: EntitlementInput[] | null | undefined,
+  features: FeatureDto[],
+): FeatureDto[] {
+  const present = new Set((entitlements ?? []).map((e) => e.featureKey));
+  return features.filter(
+    (f) => f.active && f.isKnownKey !== false && !present.has(f.key),
+  );
 }
 
 /** Backend entitlements → form choices (for editing a draft). */

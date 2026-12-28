@@ -31,6 +31,8 @@ const DETAIL_FIRST_CODES = new Set([
   "subscription.feature_duplicate",
   "subscription.feature_in_use",
   "subscription.mandatory_feature_missing",
+  // J-07: the detail names every plan setting with no value.
+  "subscription.plan_incomplete",
   "subscription.invalid_override",
 ]);
 

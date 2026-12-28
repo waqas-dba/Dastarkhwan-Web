@@ -49,6 +49,9 @@ import { branchChecklist, checklistComplete } from "./completeness";
 import { formatClock } from "@/features/storefront/orderType";
 import { shopStatusWords } from "@/lib/shopStatus";
 import { PrinterSettings } from "@/features/printing/PrinterSettings";
+import { useNavVisibility } from "@/features/subscription/navVisibility";
+import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
+import { usePrintingFlag } from "@/features/printing/printingFlag";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -101,6 +104,28 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     canSeePeople,
     // Print-settings write gate: store.manage or branches.manage here.
     canManagePrinters: canManage,
+  });
+  // Contextual visibility: Delivery areas / Table setup leave the
+  // ordinary tab strip when the plan is known not to include them, and
+  // Printers leaves it while printing is known off (born-dark flag).
+  // Permission-hidden tabs still redirect to Basics; a deep-linked
+  // plan/flag tab still lands (attempt) and explains. Unknown verdicts
+  // keep every tab.
+  const navVisibility = useNavVisibility();
+  const printingFlag = usePrintingFlag();
+  const knownNotInPlan = (key: string) =>
+    Boolean(
+      navVisibility.entitlementsKnown &&
+        navVisibility.hasEntitlement &&
+        !navVisibility.hasEntitlement(key),
+    );
+  const deliveryNotInPlan = knownNotInPlan("ordering.delivery");
+  const dineInNotInPlan = knownNotInPlan("ordering.dine_in");
+  const ordinarySections = sections.filter((t) => {
+    if (t.key === "delivery") return !deliveryNotInPlan;
+    if (t.key === "tables-qr") return !dineInNotInPlan;
+    if (t.key === "printers") return printingFlag.state !== "off";
+    return true;
   });
   const creationNotice = location.state as { branchCreated?: boolean; copyFailed?: string[] } | null;
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
@@ -275,7 +300,13 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         label="Branch settings"
         variant="filled"
         className="mb-4"
-        items={sections.map((t) => ({
+        items={ordinarySections
+          .concat(
+            sections.filter(
+              (t) => t.key === activeSection && !ordinarySections.some((o) => o.key === t.key),
+            ),
+          )
+          .map((t) => ({
           value: t.key,
           ariaLabel: dirtyTabs[t.key] ? `${t.label} (unsaved changes)` : t.label,
           label: (
@@ -284,11 +315,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
               {dirtyTabs[t.key] ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
             </>
           ),
-        }))}
+          }))}
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Each tab saves separately. Find table QR codes in Shop → Tables &amp; QR.</p>
+      <p className="mb-3 text-sm text-muted">
+        Each tab saves separately.
+        {!dineInNotInPlan ? " Find table QR codes in Shop → Tables & QR." : ""}
+      </p>
       {busy ? (
         <div className="mb-3"><SaveStatus state="saving" /></div>
       ) : anyDirty ? (
@@ -361,6 +395,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 onDirtyChange={(d) => reportDirty("ways-to-order", d)}
               />
             ) : key === "delivery" ? (
+              deliveryNotInPlan ? (
+                <NotInPlanExplain
+                  title="Delivery is not in your plan"
+                  body="Your plan does not include delivery ordering, so delivery areas for this branch are not shown."
+                />
+              ) : (
               <SectionCard title="Delivery settings">
                 <p className="mb-3 text-sm text-muted">
                   Delivery on/off, fee and areas are managed in Shop → Delivery settings — one home for every branch.
@@ -369,6 +409,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   Managed in Shop → Delivery settings
                 </Link>
               </SectionCard>
+              )
             ) : key === "printers" ? (
               <PrinterSettings
                 branchId={id}
@@ -395,6 +436,11 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   onDirtyChange={(d) => reportDirty("orders-payments", d)}
                 />
               </Suspense>
+            ) : dineInNotInPlan ? (
+              <NotInPlanExplain
+                title="Tables & QR is not in your plan"
+                body="Your plan does not include dine-in ordering at tables, so table setup and QR codes for this branch are not shown. Anything already set up stays saved."
+              />
             ) : (
               <SectionCard title={`Tables & QR at ${b.name}`}>
               <div className="space-y-3">
@@ -727,6 +773,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
 }
 
 function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirtyChange }: { b: BranchDto; canManage: boolean; canManageShop: boolean; canManageTables: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+  const plan = usePlanEntitlements();
   const a = b.address ?? {};
   const [form, setForm] = useState({
     country: a.country ?? "PK",
@@ -811,6 +858,8 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
           canOpenBoundary={canManageShop}
           canOpenDelivery={canManageShop}
           canOpenDineIn={canManageTables || canManageShop}
+          deliveryNotInPlan={plan.known && !plan.has("ordering.delivery")}
+          dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -880,7 +929,9 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
       <p className="mb-2 text-sm text-muted">
         Put the pin on your branch — it is needed before the branch can open, and delivery
-        distance is measured from it. Delivery on/off and fee are in{" "}
+        distance is measured from it in a straight line on the map, not by road. If you move
+        this pin, circle delivery areas move with it; drawn areas stay where you drew them —
+        check your delivery area after moving the pin. Delivery on/off and fee are in{" "}
         {canManageShop ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
             Shop → Delivery settings
@@ -1436,14 +1487,24 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
   const plan = usePlanEntitlements();
-  // M8: a channel the plan lacks cannot be turned ON (the whole save is
-  // refused); turning OFF is always allowed, so never disable an on switch.
+  // Contextual visibility: a channel the plan is known not to include
+  // is absent here — unless it is saved ON, when its switch stays so it
+  // can be turned off (turning off is always allowed; it cannot be
+  // turned on again without the plan). Visibility follows the SAVED
+  // state, so turning it off in the draft never makes the row vanish
+  // before Save. Unknown plan keeps every switch.
+  const savedOn = {
+    takeaway: b.takeawayEnabled,
+    dineIn: b.dineInEnabled,
+    whatsApp: b.whatsAppOrderingEnabled,
+  };
   const channelRow = (
     key: "takeaway" | "dineIn" | "whatsApp",
     featureKey: string,
     label: string,
   ) => {
     const notInPlan = plan.known && !plan.has(featureKey);
+    if (notInPlan && !savedOn[key] && !ch[key]) return null;
     return (
       <div key={key}>
         <Switch
@@ -1454,7 +1515,8 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         />
         {notInPlan ? (
           <p className="-mt-1 mb-2 text-sm text-muted">
-            Not in your plan — it cannot be turned on.{" "}
+            Not in your plan. It is on now — you can turn it off, but you cannot turn it on
+            again with your plan.{" "}
             <Link className="font-semibold text-brand" to="/app/subscription">
               See plans
             </Link>
@@ -1463,6 +1525,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
       </div>
     );
   };
+  const deliveryNotInPlan = plan.known && !plan.has("ordering.delivery");
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
@@ -1473,6 +1536,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         .
       </p>
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
+      {!deliveryNotInPlan || deliveryEnabled ? (
       <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
         Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it and the fee in{" "}
         {canManageShop ? (
@@ -1485,6 +1549,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         , and draw delivery areas on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />.
       </p>
+      ) : null}
       {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
       {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers send their placed order on WhatsApp")}
       {ch.dineIn ? (

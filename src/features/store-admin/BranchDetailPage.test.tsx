@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BranchDetailPage from "./BranchDetailPage";
@@ -10,6 +10,9 @@ const fx = vi.hoisted(() => ({
   dineIn: true,
   takeaway: true,
   delivery: true,
+  entitlements: null as null | { featureKey: string; booleanValue: boolean }[],
+  printingFlag: true,
+  whatsAppOrdering: true,
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -21,7 +24,7 @@ vi.mock("@/lib/auth/useSession", () => ({
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string) => {
     if (path === "/feature-flags/evaluated")
-      return { tenantId: "t1", environment: "Production", generation: 1, flags: { "printing.enabled": true } };
+      return { tenantId: "t1", environment: "Production", generation: 1, flags: { "printing.enabled": fx.printingFlag } };
     if (path === "/store") {
       return {
         id: "s1",
@@ -53,7 +56,7 @@ vi.mock("@/lib/api/client", () => ({
         timezone: "Asia/Karachi",
         dineInEnabled: fx.dineIn,
         takeawayEnabled: fx.takeaway,
-        whatsAppOrderingEnabled: true,
+        whatsAppOrderingEnabled: fx.whatsAppOrdering,
         status: 1,
         cashAtCounterEnabled: true,
         cashOnDeliveryEnabled: true,
@@ -82,7 +85,8 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path.startsWith("/subscription")) {
       return {
-        entitlements: [
+        status: 1,
+        entitlements: fx.entitlements ?? [
           { featureKey: "ordering.takeaway", booleanValue: true },
           { featureKey: "ordering.delivery", booleanValue: true },
           { featureKey: "ordering.dine_in", booleanValue: true },
@@ -113,6 +117,9 @@ beforeEach(() => {
   fx.dineIn = true;
   fx.takeaway = true;
   fx.delivery = true;
+  fx.entitlements = null;
+  fx.printingFlag = true;
+  fx.whatsAppOrdering = true;
 });
 
 describe("branch WhatsApp warning (warning only, never a hard block)", () => {
@@ -195,5 +202,30 @@ describe("sticky save bar compensation + City helper wiring (Phase 0+1 review)",
     const city = await screen.findByLabelText("City");
     expect(city.getAttribute("aria-describedby")).toBe("city-help");
     expect(document.getElementById("known-cities")!.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("branch workspace contextual visibility", () => {
+  it("not-in-plan delivery/tables tabs and flag-off printers absent; off channels absent, on channel keeps turn-off", async () => {
+    fx.entitlements = [{ featureKey: "ordering.takeaway", booleanValue: true }];
+    fx.printingFlag = false;
+    fx.dineIn = true; // saved on, not in plan: switch stays to turn off
+    fx.takeaway = true;
+    fx.delivery = false;
+    fx.whatsAppOrdering = false;
+    renderPage();
+    await screen.findByRole("tab", { name: /Ways to order/i });
+    await waitFor(() =>
+      expect(screen.queryByRole("tab", { name: /^Delivery areas/ })).toBeNull(),
+    );
+    expect(screen.queryByRole("tab", { name: /^Table setup/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /^Printers/ })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    await screen.findByText(/Choose how customers can order/i);
+    expect(screen.getByRole("switch", { name: /Takeaway/ })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /Dine-in/ })).toBeInTheDocument();
+    expect(screen.getAllByText(/It is on now — you can turn it off/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("switch", { name: /WhatsApp ordering/ })).toBeNull();
+    expect(screen.queryByText(/Delivery is turned off/)).toBeNull();
   });
 });

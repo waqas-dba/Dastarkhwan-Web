@@ -13,6 +13,7 @@ import { ORDER_STATUS } from "@/lib/enums";
 import { dineInTableLabel, orderTypeLabel } from "./model";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { showBranchSelector } from "@/lib/branch/branchScope";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
@@ -148,7 +149,7 @@ export default function KitchenPage() {
                 : "Working branch: none found yet"}
           </p>
         </div>
-        {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
+        {showBranchSelector(Math.max(namedBranches.length, derivedBranchIds.length)) ? (
           <div>
             <label htmlFor="kitchenBranch" className="mb-1 block text-sm font-semibold text-white">Working branch</label>
           <Select

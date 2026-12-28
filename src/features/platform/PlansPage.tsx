@@ -24,10 +24,12 @@ import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { money } from "@/features/subscription/model";
 import { featureLabel } from "@/features/subscription/entitlements";
+import { ApiProblem } from "@/lib/api/problem";
 import {
   createPlan,
   createPlanDraft,
   listFeatures,
+  listPlanPinnedCounts,
   listPlanVersions,
   listPlans,
   listPlansPage,
@@ -45,6 +47,7 @@ import {
   hasErrors,
   mandatoryCustomFeatures,
   mandatoryFeatures,
+  missingEntitlementFeatures,
   missingMandatoryKeys,
   planStatusName,
   planVisibilityName,
@@ -70,6 +73,35 @@ const PLANS_PAGE_SIZE = 20;
 const STEPS = ["Plan basics", "Price & trial", "Features & limits", "Check & save"] as const;
 
 type WizardMode = { kind: "create" } | { kind: "edit"; plan: PlanDto };
+
+/** J-07 publish completeness: name every plan setting with no value,
+ *  in plain words. Publishing requires complete explicit values —
+ *  there is no "publish anyway" acknowledgement; an unset setting is
+ *  refused for every shop on the plan, so each one must be set
+ *  (on, off, a number, or unlimited) before publishing. */
+export function IncompletePublishNotice({
+  missingNames,
+  refusal,
+}: {
+  missingNames: string[];
+  /** The server's plan_incomplete refusal, when it named keys the
+   *  catalogue mirror could not see. */
+  refusal?: string | null;
+}) {
+  if (missingNames.length === 0 && !refusal) return null;
+  return (
+    <div className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm text-ink" role="alert">
+      <p className="font-semibold">Some plan settings have no value yet — this plan cannot be published yet.</p>
+      {missingNames.length > 0 ? (
+        <p className="mt-1">
+          Not set: {missingNames.join(", ")}. Set each one — on, off, a number, or unlimited —
+          then publish. A setting left unset is refused for every shop on this plan.
+        </p>
+      ) : null}
+      {refusal ? <p className="mt-1">{refusal}</p> : null}
+    </div>
+  );
+}
 
 /**
  * Subscription plans. The form mirrors the backend contract exactly
@@ -137,17 +169,44 @@ export default function PlansPage() {
   const [publishDate, setPublishDate] = useState("");
   const todayStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD local
   const publishDatePast = !!publishDate && publishDate < todayStr;
+  // J-07: publish gets its own confirm so missing settings can be
+  // named in it. publishRefusal holds the server's plan_incomplete
+  // words when it names keys the catalogue mirror could not see.
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
+  const [publishRefusal, setPublishRefusal] = useState<string | null>(null);
   const publishMut = useMutation({
-    mutationFn: (planId: string) =>
+    mutationFn: (args: { planId: string }) =>
       // Backend refuses an effective date in the past: a future date means
       // local midnight that day; today (or empty) means right now, never
       // today's already-past midnight.
-      publishPlan(planId, publishDate && publishDate > todayStr
-        ? new Date(`${publishDate}T00:00:00`).toISOString()
-        : new Date().toISOString()),
-    onSuccess: () =>
-      done(publishDate ? `Plan published. It goes live on ${publishDate}.` : "Plan published. It is live now."),
-    onError: failed,
+      publishPlan(
+        args.planId,
+        publishDate && publishDate > todayStr
+          ? new Date(`${publishDate}T00:00:00`).toISOString()
+          : new Date().toISOString(),
+      ),
+    onSuccess: () => {
+      setPublishConfirmOpen(false);
+      setPublishRefusal(null);
+      done(publishDate ? `Plan published. It goes live on ${publishDate}.` : "Plan published. It is live now.");
+    },
+    onError: (err) => {
+      if (err instanceof ApiProblem && err.code === "subscription.plan_incomplete") {
+        setPublishRefusal(errText(err));
+        setPublishConfirmOpen(true);
+        setError(null);
+        return;
+      }
+      setPublishConfirmOpen(false);
+      failed(err);
+    },
+  });
+  // J-07 pinned counts for the selected plan (platform admin only —
+  // same permission as the rest of this page's plan reads).
+  const pinnedCounts = useQuery({
+    queryKey: ["platform", "plans", selected, "pinned-counts"],
+    queryFn: () => listPlanPinnedCounts(selected),
+    enabled: !!selected,
   });
   const statusMut = useMutation({
     mutationFn: (args: { planId: string; status: "Inactive" | "Archived" }) =>
@@ -177,6 +236,17 @@ export default function PlansPage() {
   const selectedPlan = (plans.data?.items ?? []).find((p) => p.id === selected);
   const selectedStatus = selectedPlan ? planStatusName(selectedPlan.status) : null;
   const hasDraft = !!selectedPlan?.draftVersion;
+  // J-07: draft settings with no explicit value, named plainly before
+  // publishing is attempted (server refusal remains the authority).
+  const draftMissingNames = selectedPlan?.draftVersion
+    ? missingEntitlementFeatures(
+        selectedPlan.draftVersion.entitlements,
+        features.data?.items ?? [],
+      ).map((f) => f.name || featureLabel(f.key))
+    : [];
+  const pinnedByVersion = new Map(
+    (pinnedCounts.data ?? []).map((c) => [c.planVersionId, c]),
+  );
   const newestPublished = (versions.data ?? []).find((v) => planStatusName(v.status) === "Published");
   const liveFrom = newestPublished?.effectiveAtUtc ? new Date(newestPublished.effectiveAtUtc) : null;
   const notYetLive = !!liveFrom && liveFrom.getTime() > Date.now();
@@ -313,7 +383,7 @@ export default function PlansPage() {
                     <Button
                       size="sm"
                       variant={selected === p.id ? "primary" : "outline"}
-                      onClick={() => { setSelected(selected === p.id ? "" : p.id); setPublishDate(""); }}
+                      onClick={() => { setSelected(selected === p.id ? "" : p.id); setPublishDate(""); setPublishRefusal(null); }}
                     >
                       <Settings2 className="h-4 w-4" aria-hidden /> {selected === p.id ? "Selected" : "Manage"}
                     </Button>
@@ -362,16 +432,7 @@ export default function PlansPage() {
                     variant="outline"
                     className="w-full sm:w-auto"
                     disabled={publishDatePast}
-                    onClick={() =>
-                      setConfirm({
-                        title: publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?",
-                        body: publishDate
-                          ? "The draft is published but shops cannot buy it until that date. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal after it goes live. To change one shop now, set a custom override on that business's Subscription tab."
-                          : "The draft becomes the live version straight away for new shops. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal — publishing does not change them today. To change one shop now, set a custom override on that business's Subscription tab.",
-                        label: publishDate ? "Publish from that date" : "Publish now",
-                        run: () => publishMut.mutate(selectedPlan.id),
-                      })
-                    }
+                    onClick={() => { setPublishRefusal(null); setPublishConfirmOpen(true); }}
                   >
                     <Rocket className="h-4 w-4" aria-hidden /> Publish draft
                   </Button>
@@ -437,7 +498,25 @@ export default function PlansPage() {
             ) : null}
           </div>
 
+          {hasDraft && draftMissingNames.length > 0 ? (
+            <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              This draft has plan settings with no value yet: {draftMissingNames.join(", ")}.
+              Publishing will be refused until each one is set (on, off, a number, or unlimited).
+              Edit the draft and set every one, then publish.
+            </p>
+          ) : null}
+
           <h3 className="mb-2 text-sm font-semibold text-ink">Versions</h3>
+          <p className="mb-2 text-sm text-muted">
+            “Shops on this version” counts current subscriptions pinned to each published
+            version. Publishing a new version does not move those shops — they move at renewal,
+            or sooner only by a custom override on the business.
+            {pinnedCounts.isError
+              ? " The counts could not be loaded just now."
+              : pinnedCounts.isLoading
+                ? " Loading the counts…"
+                : ""}
+          </p>
           {versions.isLoading ? (
             <Skeleton className="h-16 w-full" />
           ) : versions.isError ? (
@@ -453,6 +532,7 @@ export default function PlansPage() {
                   <th className={thCls}>Trial / grace</th>
                   <th className={thCls}>Status</th>
                   <th className={thCls}>Live from</th>
+                  <th className={thCls}>Shops on this version</th>
                 </tr>
               </thead>
               <tbody>
@@ -466,7 +546,13 @@ export default function PlansPage() {
                         aria-expanded={expandedVersion === v.id}
                         onClick={() => setExpandedVersion(expandedVersion === v.id ? null : v.id)}
                       >
-                        {v.entitlements?.length ?? 0} included — {expandedVersion === v.id ? "hide" : "see which"}
+                        {(v.entitlements ?? []).filter(
+                          (e) =>
+                            e.unlimited ||
+                            e.booleanValue === true ||
+                            (e.numericValue != null && e.numericValue > 0),
+                        ).length}{" "}
+                        included — {expandedVersion === v.id ? "hide" : "see which"}
                       </button>
                     </td>
                     <td className={tdCls}>
@@ -483,11 +569,31 @@ export default function PlansPage() {
                       </Badge>
                     </td>
                     <td className={tdCls}>{v.effectiveAtUtc ? formatDate(v.effectiveAtUtc) : "—"}</td>
+                    <td className={tdCls}>
+                      {planStatusName(v.status) !== "Published" ? (
+                        <span className="text-muted">—</span>
+                      ) : pinnedCounts.isLoading ? (
+                        <span className="text-muted">Loading…</span>
+                      ) : pinnedCounts.isError ? (
+                        <span className="text-muted">Could not load</span>
+                      ) : (
+                        <>
+                          <span className="font-medium">
+                            {pinnedByVersion.get(v.id)?.subscriptionCount ?? 0}
+                          </span>
+                          {pinnedByVersion.get(v.id)?.isCurrentEffective ? (
+                            <span className="block text-xs text-muted">
+                              New shops and renewals use this version
+                            </span>
+                          ) : null}
+                        </>
+                      )}
+                    </td>
                   </tr>,
                   ...(expandedVersion === v.id
                     ? [
                         <tr key={`${v.id}-features`} className="border-b border-line/60 bg-brand-soft/30">
-                          <td className={tdCls} colSpan={6}>
+                          <td className={tdCls} colSpan={7}>
                             {(v.entitlements ?? []).length === 0 ? (
                               <span className="text-muted">This version includes no features.</span>
                             ) : (
@@ -535,11 +641,32 @@ export default function PlansPage() {
       ) : null}
 
       <ConfirmDialog
+        open={publishConfirmOpen && !!selectedPlan}
+        title={publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?"}
+        body={
+          publishDate
+            ? "The draft is published but shops cannot buy it until that date. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal after it goes live. To change one shop now, set a custom override on that business's Subscription tab."
+            : "The draft becomes the live version straight away for new shops. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal — publishing does not change them today. To change one shop now, set a custom override on that business's Subscription tab."
+        }
+        confirmLabel={publishDate ? "Publish from that date" : "Publish now"}
+        busy={publishMut.isPending}
+        confirmDisabled={draftMissingNames.length > 0 || !!publishRefusal}
+        onClose={() => { setPublishConfirmOpen(false); setPublishRefusal(null); }}
+        onConfirm={() =>
+          selectedPlan && publishMut.mutate({ planId: selectedPlan.id })
+        }
+      >
+        <IncompletePublishNotice
+          missingNames={draftMissingNames}
+          refusal={publishRefusal}
+        />
+      </ConfirmDialog>
+      <ConfirmDialog
         open={!!confirm}
         title={confirm?.title ?? ""}
         body={confirm?.body ?? ""}
         confirmLabel={confirm?.label ?? "Confirm"}
-        busy={publishMut.isPending || statusMut.isPending}
+        busy={statusMut.isPending}
         onClose={() => setConfirm(null)}
         onConfirm={() => confirm?.run()}
       />
@@ -576,6 +703,9 @@ export function PlanWizard({
   );
   const [errors, setErrors] = useState<PlanFormErrors>({});
   const [publishNow, setPublishNow] = useState(isCreate);
+  // J-07: on/off features always save an explicit on/off now, so
+  // only numeric limits left empty can still be unset at publish
+  // time — and publishing is blocked until each one is set.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [dialogSuccess, setDialogSuccess] = useState<string | null>(null);
   const [newFeatureOpen, setNewFeatureOpen] = useState(false);
@@ -761,6 +891,12 @@ export function PlanWizard({
   const includedCount = activeFeatures.filter(
     (f) => f.isKnownKey !== false && choiceIncludes(f, form.choices[f.key]),
   ).length;
+  // J-07: settings that would still have no value in the saved draft.
+  const wizardMissingNames = missingEntitlementFeatures(
+    // The exact list the save will send, so this can never drift.
+    createPlanBody(form, activeFeatures).entitlements,
+    activeFeatures,
+  ).map((f) => f.name || featureLabel(f.key));
 
   return (
     <Dialog
@@ -1232,6 +1368,14 @@ export function PlanWizard({
             </span>
             <Switch checked={publishNow} onChange={setPublishNow} label="Publish straight away" />
           </div>
+          {publishNow ? (
+            <IncompletePublishNotice missingNames={wizardMissingNames} />
+          ) : wizardMissingNames.length > 0 ? (
+            <p className="rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              This draft has plan settings with no value yet: {wizardMissingNames.join(", ")}.
+              It can be saved as a draft, but publishing will be refused until each one is set.
+            </p>
+          ) : null}
           {!isCreate ? (
             <p className="text-sm text-muted">
               Either way, shops already on this plan keep their current features and limits until
@@ -1273,8 +1417,18 @@ export function PlanWizard({
           <Button
             type="button"
             className="w-full sm:w-auto"
-            disabled={saveMut.isPending || featuresBlocked}
-            title={featuresBlocked ? "Wait for features to load first" : undefined}
+            disabled={
+              saveMut.isPending ||
+              featuresBlocked ||
+              (publishNow && wizardMissingNames.length > 0)
+            }
+            title={
+              featuresBlocked
+                ? "Wait for features to load first"
+                : publishNow && wizardMissingNames.length > 0
+                  ? "Set every missing plan setting first, or save as a draft only"
+                  : undefined
+            }
             onClick={() => {
               const ok = [validateStep(0), validateStep(1), validateStep(2)];
               const firstBad = ok.findIndex((v) => !v);

@@ -72,6 +72,12 @@ export default function SettingsPage() {
   const deletionPending = deletionRequest.data?.status === 0;
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [nameBusy, setNameBusy] = useState(false);
+  useEffect(() => {
+    if (requestedSection !== "phone-alerts" && requestedSection !== "printing") return;
+    document
+      .getElementById(`settings-${requestedSection}`)
+      ?.scrollIntoView({ block: "start" });
+  }, [requestedSection]);
   const unsavedDialog = useUnsavedGuard(
     (!!currentPw || !!newPw || !!confirmPw || nameDraft !== null) && !pwBusy && !nameBusy,
   );
@@ -175,7 +181,7 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Your personal account, password, screen appearance, order alert sound, phone alerts, and printing on this device."
+        subtitle="Your personal account, password, screen appearance and this device's settings."
         scope="My account"
       />
       {unsavedDialog}
@@ -267,12 +273,15 @@ export default function SettingsPage() {
 
       {receivesOrderAlerts ? <OrderSoundSection /> : null}
 
-      {/* Phone alerts sit beside New order sound. Shown to every signed-in
-          person (kitchen-only and billing/safety roles included): the
-          server's eligible categories decide which toggles exist, and
-          the card states plan/flag limits honestly instead of hiding. */}
+      {/* Phone alerts sit beside New order sound, for every signed-in
+          person whose plan/flag allows them (kitchen-only and
+          billing/safety roles included). Contextual visibility: flag
+          off / not in plan = absent ordinary; ?section=phone-alerts
+          (typed search / deep link) is the attempt that explains. */}
+      <div id="settings-phone-alerts" className="scroll-mt-28 sm:scroll-mt-4">
       <Suspense fallback={null}>
       <PhoneAlertsSection
+        attempt={requestedSection === "phone-alerts"}
         plane="tenant"
         userId={account?.id ?? user?.id ?? ""}
         tenantId={getSessionTenantId()}
@@ -282,8 +291,13 @@ export default function SettingsPage() {
         }
       />
       </Suspense>
+      </div>
 
-      {canPrint ? <PrintingSection /> : null}
+      {canPrint ? (
+        <div id="settings-printing" className="scroll-mt-28 sm:scroll-mt-4">
+          <PrintingSection attempt={requestedSection === "printing"} />
+        </div>
+      ) : null}
 
       <AppearanceSection />
 

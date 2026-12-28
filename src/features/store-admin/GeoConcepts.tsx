@@ -7,7 +7,11 @@ import { branchTabUrl } from "./branchTabs";
  * pin, whole-shop building boundary, delivery areas, dine-in location
  * check. Shown wherever one of them is edited, with a link to each
  * one's own home — permission-true: a home this person may not open is
- * named in words, never linked into a refusal.
+ * named in words, never linked into a refusal. Contextual too: a place
+ * whose feature the plan does not include (delivery areas, building
+ * area, dine-in check) is absent from these cross-links — the current
+ * place always stays, so an attempt surface can still explain itself.
+ * Unknown verdicts keep every card.
  */
 export type GeoConceptKey = "pin" | "boundary" | "delivery" | "dine-in";
 
@@ -18,6 +22,8 @@ export function GeoConcepts({
   canOpenBoundary = false,
   canOpenDelivery = false,
   canOpenDineIn = false,
+  deliveryNotInPlan = false,
+  dineInNotInPlan = false,
 }: {
   branchId: string;
   current: GeoConceptKey;
@@ -25,8 +31,12 @@ export function GeoConcepts({
   canOpenBoundary?: boolean;
   canOpenDelivery?: boolean;
   canOpenDineIn?: boolean;
+  /** Known plan verdicts from the caller; false also means unknown,
+   *  and unknown never hides a card. */
+  deliveryNotInPlan?: boolean;
+  dineInNotInPlan?: boolean;
 }) {
-  const cards: {
+  const allCards: {
     key: GeoConceptKey;
     icon: typeof MapPin;
     title: string;
@@ -77,10 +87,18 @@ export function GeoConcepts({
       closedWords: "Set in Shop → Tables & QR, for this branch.",
     },
   ];
+  const cards = allCards.filter((c) => {
+    if (c.key === current || c.key === "pin") return true;
+    if (c.key === "delivery") return !deliveryNotInPlan;
+    return !dineInNotInPlan;
+  });
+  if (cards.length <= 1) return null;
   return (
     <div className="mb-4">
       <p className="mb-2 text-sm font-semibold text-ink">
-        Four different map places — each is set in its own home:
+        {cards.length === 4
+          ? "Four different map places — each is set in its own home:"
+          : "Different map places — each is set in its own home:"}
       </p>
       <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (

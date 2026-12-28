@@ -40,6 +40,8 @@ const state = vi.hoisted(() => ({
   zoneAllowance: { configured: true, unlimited: false, limit: 3, used: 0, overLimit: false } as Record<string, unknown>,
   slugTaken: false,
   storeCreateError: null as Error | null,
+  ensureError: null as Error | null,
+  ensureConflictOnce: false,
   variants: [] as Record<string, unknown>[],
   calls: [] as { path: string; method?: string; body?: Record<string, unknown> }[],
 }));
@@ -85,6 +87,31 @@ vi.mock("@/lib/api/client", () => ({
         throw new ApiProblem(409, "store.slug_taken", "That menu address is already taken. Try 'khan-kitchen-2'.");
       state.storeExists = true;
       return { id: "s1", name: body.name ?? "Shop", slug: body.slug ?? "shop", isPublic: true, businessType: null };
+    }
+    if (path === "/store/onboarding/ensure-store-with-main-branch" && opts?.method === "POST") {
+      // J-02 backend contract: exactly-once store + main branch; an
+      // existing branch comes back as-is, refusal creates nothing.
+      if (state.ensureConflictOnce) {
+        state.ensureConflictOnce = false;
+        throw new ApiProblem(409, "store.concurrency_conflict", "Someone else just saved this. Try again.");
+      }
+      if (state.ensureError) throw state.ensureError;
+      const existing = state.branches.find((b) => b.isMain) ?? state.branches[0];
+      const mainBranch = existing ?? {
+        id: "b1", name: body.branchName ?? "Main Branch", code: "main-branch", isMain: true,
+        phone: null, whatsAppNumber: null, email: null, address: {},
+        latitude: null, longitude: null, timezone: "Asia/Karachi",
+        dineInEnabled: false, takeawayEnabled: false, whatsAppOrderingEnabled: false,
+        status: 0,
+      };
+      if (!existing) state.branches = [mainBranch];
+      state.storeExists = true;
+      return {
+        store: { id: "s1", name: body.name ?? "Shop", slug: body.slug ?? "shop", isPublic: true, status: 0 },
+        mainBranch,
+        storeCreated: false,
+        branchCreated: !existing,
+      };
     }
     if (path === "/store/profile") {
       if (typeof body.phone === "string") state.storePhone = body.phone;
@@ -406,6 +433,8 @@ function resetWizardState() {
     state.zoneAllowance = { configured: true, unlimited: false, limit: 3, used: 0, overLimit: false };
     state.slugTaken = false;
     state.storeCreateError = null;
+    state.ensureError = null;
+    state.ensureConflictOnce = false;
     state.variants = [];
     state.calls = [];
     // The wizard runs signed-in; tenant-scoped reads wait for a scoped
@@ -498,6 +527,14 @@ describe("onboarding wizard resume", () => {
     const box = await screen.findByLabelText(/Start my free 14-day trial now/);
     expect(box).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
+    // D1: unticked trial is confirmed first — nothing is chosen yet.
+    expect(
+      await screen.findByText(/You have not ticked the free trial/),
+    ).toBeInTheDocument();
+    expect(
+      state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST"),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Continue without trial" }));
     await waitFor(() =>
       expect(
         state.calls.some(
@@ -508,6 +545,38 @@ describe("onboarding wizard resume", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("D1: way back from the unticked-trial confirm ticks the box, chooses nothing yet", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("radio", { name: /Starter/ }));
+    const box = await screen.findByLabelText(/Start my free 14-day trial now/);
+    expect(box).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Go back — tick the free trial/ }),
+    );
+    await waitFor(() => expect(box).toBeChecked());
+    expect(
+      state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST"),
+    ).toBe(false);
+  });
+
+  it("D1: pending after unticked trial says the trial exists but was not ticked", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    // Pending on Starter (trialDays 14 in the catalogue fixture),
+    // trial never ticked and never used before.
+    state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 0, entitlements: [] };
+    renderWizard();
+    expect(
+      await screen.findByText(/has a free 14-day trial, but it was not ticked/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/This plan has no free trial/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tick below to start free/)).not.toBeInTheDocument();
   });
 
   it("Rs 0 plan with no trial never says the shop opens after payment (BILL-12 P2)", async () => {
@@ -890,7 +959,7 @@ describe("onboarding wizard resume", () => {
     expect(
       (await screen.findAllByText(/put the pin on the map where your branch is/)).length,
     ).toBeGreaterThan(0);
-    expect(state.calls.some((c) => c.path === "/store/branches" && c.method === "POST")).toBe(false);
+    expect(state.calls.some((c) => c.path === "/store/onboarding/ensure-store-with-main-branch")).toBe(false);
     // Typed city centres the shared editor (search/locate/manual tap
     // live inside it — proven in MapEditorDialog.test).
     fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Lahore" } });
@@ -905,8 +974,65 @@ describe("onboarding wizard resume", () => {
     expect(await screen.findByText(/Pin is set/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
-    const create = state.calls.find((c) => c.path === "/store/branches" && c.method === "POST");
-    expect(create?.body).toMatchObject({ latitude: 31.52, longitude: 74.36 });
+    // J-02: store + main branch ensured in one exactly-once step, then
+    // address + pin saved on the returned branch. No direct branch
+    // creation from the wizard any more.
+    const ensure = state.calls.find(
+      (c) => c.path === "/store/onboarding/ensure-store-with-main-branch" && c.method === "POST",
+    );
+    expect(ensure?.body).toMatchObject({ branchName: "Main Branch" });
+    expect(state.calls.some((c) => c.path === "/store/branches" && c.method === "POST")).toBe(false);
+    const location = state.calls.find((c) => c.path === "/store/branches/b1/location");
+    expect(location?.body).toMatchObject({ latitude: 31.52, longitude: 74.36 });
+    const address = state.calls.find((c) => c.path === "/store/branches/b1/address");
+    expect(address?.body).toMatchObject({
+      address: { city: "Lahore", district: "Lahore", province: "Punjab", street: "Main Road" },
+    });
+  });
+
+  it("J-02: plan without a branch — refusal names the plan, nothing created, step kept", async () => {
+    entitledSetup();
+    state.branches = [];
+    state.ensureError = new ApiProblem(
+      403,
+      "store.branches_not_entitled",
+      "Your plan does not include branches yet. Choose a plan first, then finish setting up your shop.",
+    );
+    renderWizard();
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/^District/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/Province/), { target: { value: "Punjab" } });
+    fireEvent.change(screen.getByLabelText(/^Street/), { target: { value: "Main Road" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put the pin on the map" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use this pin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText(/Your Starter plan does not include a branch yet/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/Choose your plan/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    expect(state.branches).toEqual([]);
+  });
+
+  it("J-02: a concurrency race on ensure retries once and adopts the winner", async () => {
+    entitledSetup();
+    state.branches = [];
+    state.ensureConflictOnce = true;
+    renderWizard();
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/^District/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/Province/), { target: { value: "Punjab" } });
+    fireEvent.change(screen.getByLabelText(/^Street/), { target: { value: "Main Road" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put the pin on the map" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use this pin" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
+    expect(
+      state.calls.filter((c) => c.path === "/store/onboarding/ensure-store-with-main-branch"),
+    ).toHaveLength(2);
+    expect(state.branches).toHaveLength(1);
   });
 
   it("UX-006: city not found still opens the map for manual pin, with honest note", async () => {
@@ -924,7 +1050,7 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByText(/No pin yet/)).toBeInTheDocument();
   });
 
-  it("UX-007/D4d: step 6 cards disable ways not in the plan and says so before Save", async () => {
+  it("contextual: step 6 shows only ways in the plan", async () => {
     entitledSetup();
     state.subscription = {
       id: "sub1", planId: "plan1", planName: "Starter", status: 1,
@@ -937,12 +1063,12 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Takeaway/ })).not.toBeDisabled();
-    // Delivery false, dine-in + WhatsApp absent: all refused by the
-    // backend gate, so all disabled + annotated here.
+    // Delivery false, dine-in + WhatsApp absent from the plan: their
+    // cards are absent here, not disabled teasers.
     for (const name of [/Delivery/, /Dine-in/, /WhatsApp/]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
-    expect(screen.getAllByText(/Not in your plan — you cannot turn this on/)).toHaveLength(3);
+    expect(screen.queryByText(/Not in your plan/)).not.toBeInTheDocument();
   });
 
   it("UX-007: a way already on but not in the plan can still be turned off", async () => {
@@ -964,7 +1090,8 @@ describe("onboarding wizard resume", () => {
     expect(dineIn).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/It is on now — you can turn it off/)).toBeInTheDocument();
     fireEvent.click(dineIn);
-    // Once off it cannot be turned back on with this plan.
+    // Once off it cannot be turned back on with this plan — and the
+    // card stays visible (saved-on) instead of vanishing before Save.
     expect(screen.getByRole("button", { name: /Dine-in/ })).toBeDisabled();
   });
 

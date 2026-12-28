@@ -4,7 +4,7 @@ import { AlertTriangle, Bike, CheckCircle2, ClipboardList, Mail, MessageCircle, 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
-import { entitlementView } from "@/features/subscription/entitlements";
+import { entitlementView, isStartHerePlan, sortPlansStartHereFirst, START_HERE_LINE } from "@/features/subscription/entitlements";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { entitlementIncluded, formatPlanMoney, isBuyable, planCommissionLine, planCta, publicEntitlements, trialCommissionLine } from "./pricing";
 
@@ -148,6 +148,9 @@ function PlanCard({ plan }: { plan: PlanDto }) {
         ) : null}
       </h2>
       {plan.description ? <p className="mb-3 text-muted">{plan.description}</p> : null}
+      {isStartHerePlan(plan.entitlements) ? (
+        <p className="mb-3 text-sm font-medium">{START_HERE_LINE}</p>
+      ) : null}
       {buyable ? (
         <p className="mb-3">
           <span className="text-2xl font-bold">{formatPlanMoney(plan.monthlyPrice!, plan.currency)}</span> <span className="text-muted">/ month</span>
@@ -224,7 +227,7 @@ export function PricingPage() {
         <p className="text-muted">Prices are being updated. Please check again in a little while, or talk to us.</p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-3">
-        {(plans.data ?? []).map((p) => (
+        {sortPlansStartHereFirst(plans.data ?? []).map((p) => (
           <PlanCard key={p.id} plan={p} />
         ))}
       </div>

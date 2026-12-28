@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
@@ -11,6 +11,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { formatDate, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { branchScopeLine, resolveBranchIdParam, showBranchSelector } from "@/lib/branch/branchScope";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
 import { downloadCsv, storeApi } from "@/features/store-admin/api";
@@ -87,12 +88,25 @@ export default function ReportsPage() {
   const branchOptions = branchCtx.isBranchOnly
     ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
     : (branches.data?.items ?? []);
+  // Stale ?branchId= resolves like Orders: one branch → that branch,
+  // unknown against the loaded list → dropped, never a ghost filter
+  // under a scope line naming a real branch.
   const effectiveBranchId = branchCtx.isBranchOnly
     ? branchCtx.branches.some((b) => b.branchId === branchId)
       ? branchId
-      : (branchCtx.selectedBranchId ?? "")
-    : branchId;
+      : (branchCtx.selectedBranchId ?? branchOptions[0]?.id ?? "")
+    : (resolveBranchIdParam(branchId || null, branchOptions) ?? "");
+  useEffect(() => {
+    if (!branchId || branchOptions.length === 0) return;
+    if (branchId === effectiveBranchId) return;
+    const next = new URLSearchParams(params);
+    if (effectiveBranchId) next.set("branchId", effectiveBranchId);
+    else next.delete("branchId");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, effectiveBranchId, branchOptions.length]);
   const branch = effectiveBranchId ? effectiveBranchId : undefined;
+  const branchCount = Math.max(branchOptions.length, branchCtx.branches.length);
   // reports.advanced (owner 2026-12-20): the five detailed reports
   // below need the plan's advanced-reports feature. The basic summary
   // and the orders download are never gated. Pre-gate only on a
@@ -114,7 +128,7 @@ export default function ReportsPage() {
   const branchReport = useQuery({
     queryKey: ["orders", "reports", "branches", from, to],
     queryFn: () => ordersApi.report("branches", from, to) as Promise<BranchRow[]>,
-    enabled: rangeValid && allowed && !branch && !advancedKnownNotEntitled,
+    enabled: rangeValid && allowed && !branch && branchCount > 1 && !advancedKnownNotEntitled,
   });
   const payMethods = useQuery({
     queryKey: ["orders", "reports", "payment-methods", from, to, branch ?? ""],
@@ -136,6 +150,11 @@ export default function ReportsPage() {
       query.error instanceof ApiProblem && query.error.code === "orders.reports_not_entitled",
   );
   const advancedNotEntitled = advancedKnownNotEntitled || advancedRefused;
+  // Contextual visibility: the advanced-reports upsell is absent from
+  // the ordinary page. It explains only on attempt — typed search /
+  // deep link (?advanced=1) — or when the server itself refused the
+  // detailed reports (plan unreadable here, verdict from the API).
+  const advancedAttempt = params.get("advanced") === "1" || advancedRefused;
   // B7: staff-activity rows carry displayName from the server; the team
   // list join stays as fallback, then the short id.
   const tenant = useCurrentTenant();
@@ -175,7 +194,7 @@ export default function ReportsPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Reports" scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`} />
+        <PageHeader title="Reports" scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)} />
         <EmptyState
           kind="blocked" title="Reports are for the owner, managers and cashiers"
           body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
@@ -187,7 +206,7 @@ export default function ReportsPage() {
     <div>
       <PageHeader
         title="Reports"
-        scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`}
+        scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
         subtitle="How your shop is doing — shown only to the owner, managers and cashiers. All numbers come from your real orders, counted in Pakistan time."
         action={
           can(PERM.ordersView) && rangeValid ? (
@@ -242,7 +261,7 @@ export default function ReportsPage() {
             </div>
           </>
         ) : null}
-        {branchOptions.length > 0 ? (
+        {showBranchSelector(branchOptions.length) ? (
           <div className="w-52">
             <Field label="Show branch" htmlFor="rbranch">
               <Select id="rbranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
@@ -255,9 +274,11 @@ export default function ReportsPage() {
           </div>
         ) : (
           <p className="self-end pb-2 text-sm text-muted">
-            {branchCtx.selectedBranch
-              ? `Showing ${branchCtx.selectedBranch.name}.`
-              : "Showing all branches together."}
+            {branchOptions.length === 1
+              ? `Showing ${branchOptions[0]!.name}.`
+              : branchCtx.selectedBranch
+                ? `Showing ${branchCtx.selectedBranch.name}.`
+                : "Showing all branches together."}
           </p>
         )}
       </FilterBar>
@@ -358,7 +379,7 @@ export default function ReportsPage() {
         </>
       ) : null}
 
-      {advancedNotEntitled ? (
+      {advancedNotEntitled && advancedAttempt ? (
         <SectionCard ariaLabel="Advanced reports" className="mb-6">
           <h2 className="mb-1 text-base font-semibold">Advanced reports</h2>
           <p className="text-sm text-muted">
@@ -377,7 +398,7 @@ export default function ReportsPage() {
             )}
           </p>
         </SectionCard>
-      ) : (
+      ) : advancedNotEntitled ? null : (
         <>
       <SectionCard ariaLabel="Daily sales" className="mb-6">
         <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
@@ -500,7 +521,7 @@ export default function ReportsPage() {
             </ul>
           ) : null}
         </SectionCard>
-        {!branch ? (
+        {!branch && branchCount > 1 ? (
           <SectionCard ariaLabel="Branches compared" className="mb-0">
             <h2 className="mb-1 text-base font-semibold">Branches compared</h2>
             <p className="mb-3 text-sm text-muted">

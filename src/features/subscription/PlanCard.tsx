@@ -2,7 +2,7 @@ import { CheckCircle2, Star, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
 import type { PlanDto } from "./api";
-import { entitlementView, type Entitlement } from "./entitlements";
+import { entitlementView, isStartHerePlan, START_HERE_LINE, type Entitlement } from "./entitlements";
 import { money, planCommissionLine, planPriceForCycle } from "./model";
 
 /**
@@ -109,6 +109,9 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
         ) : null}
       </div>
       {plan.description ? <p className="mt-1 break-words text-sm text-muted">{plan.description}</p> : null}
+      {isStartHerePlan(plan.entitlements) ? (
+        <p className="mt-1 text-sm font-medium text-brand-deep">{START_HERE_LINE}</p>
+      ) : null}
       {comingSoon ? (
         <p className="mt-2 text-base font-medium">This plan is not ready to choose yet.</p>
       ) : otherCycleOnly ? (

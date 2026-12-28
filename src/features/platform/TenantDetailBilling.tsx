@@ -20,6 +20,7 @@ import { featureTypeName, planStatusName } from "./planContract";
 import { Card, errText, tdCls, thCls, TableShell } from "./shared";
 import { knownFeatureKey } from "./featureKeys";
 import MoneyCorrectionCard from "./MoneyCorrectionCard";
+import CommercialTermsCard from "./CommercialTermsCard";
 import TenantCommissionCard, { type CommissionBranch } from "./TenantCommissionCard";
 import { invoicePurposeLabel } from "./dues";
 
@@ -447,7 +448,16 @@ export default function TenantDetailBilling({
   }
   const overridesMut = useMutation({
     mutationFn: (entitlements: EntitlementOverride[]) => setOverrides(tenantId, entitlements, overrideReason, forceDowngrade),
-    onSuccess: () => { preloadedFor.current = null; done(`Custom feature overrides saved for ${tenantName}.`); },
+    onSuccess: (saved) => {
+      preloadedFor.current = null;
+      // J-08: entitlement-loss warnings ride the scheduling response —
+      // say them plainly now, not after the shop notices.
+      const warnings = saved?.planChangeWarnings ?? [];
+      done(
+        `Custom feature overrides saved for ${tenantName}.` +
+          (warnings.length > 0 ? ` Please note: ${warnings.join(" ")}` : ""),
+      );
+    },
     onError: failed,
   });
   function saveOverrides() {
@@ -560,6 +570,33 @@ export default function TenantDetailBilling({
           </p>
         )}
       </Card>
+
+      {canSubs ? (
+        <CommercialTermsCard
+          key={tenantId}
+          tenantId={tenantId}
+          tenantName={tenantName}
+          hasCurrentSubscription={hasCurrentSubscription}
+          subscriptionPrice={
+            subscription
+              ? {
+                  subscriptionId: subscription.id,
+                  planId: subscription.planId,
+                  planVersionId: subscription.planVersionId,
+                  billingCycle: subscription.billingCycle,
+                  agreedPrice: subscription.agreedPrice,
+                  currency: subscription.currency,
+                }
+              : null
+          }
+          active={active}
+          notify={notify}
+          onChanged={() => {
+            void qc.invalidateQueries({ queryKey: ["platform", "tenant", tenantId] });
+            void qc.invalidateQueries({ queryKey: ["platform", "tenants"] });
+          }}
+        />
+      ) : null}
 
       {canSubs ? (
         <TenantInvoicesCard

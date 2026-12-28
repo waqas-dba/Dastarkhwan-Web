@@ -147,6 +147,10 @@ vi.mock("./api", () => ({
   reactivateSubscription: (...args: unknown[]) => reactivateMock(...args),
   recordCashPayment: (...args: unknown[]) => recordCashMock(...args),
   setOverrides: vi.fn(async () => ({})),
+  getTenantAgreement: vi.fn(async () => null),
+  listTenantAgreementHistory: vi.fn(async () => []),
+  recordTenantAgreement: vi.fn(),
+  endTenantAgreement: vi.fn(),
   suspendSubscription: (...args: unknown[]) => suspendSubscriptionMock(...args),
   tenantLifecycle: (...args: unknown[]) => tenantLifecycleMock(...args),
 }));

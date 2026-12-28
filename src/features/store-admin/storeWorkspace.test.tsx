@@ -35,6 +35,8 @@ vi.mock("@/lib/auth/useSession", () => ({
     canAll: () => true,
   }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
+  // J-06 nav visibility: unknown plan verdict keeps every tab.
+  useHasTenantScope: () => false,
   useTenantSession: () => ({ isSignedIn: true, user: { id: "u1" }, accessToken: "t" }),
 }));
 

@@ -23,7 +23,7 @@ export default function NotificationsPage() {
   // Same working-branch scope as the shell badge and dashboard count:
   // explicit branchId in the read AND in the key, so switching branch
   // never shows the previous branch's alerts from cache.
-  const { selectedBranchId, selectedBranch } = useBranch();
+  const { selectedBranchId, selectedBranch, branches } = useBranch();
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -69,7 +69,7 @@ export default function NotificationsPage() {
       <PageHeader
         title="Order alerts"
         subtitle="New, cancelled, rejected and ready orders, rider and cash alerts."
-        scope={selectedBranch ? `Working branch: ${selectedBranch.name}` : "Working branch: All branches"}
+        scope={`Working branch: ${selectedBranch?.name ?? (branches.length === 1 ? branches[0]!.name : "All branches")}`}
         action={
           <Button variant="outline" className="min-h-touch lg:min-h-control" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
