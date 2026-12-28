@@ -298,6 +298,49 @@ describe("readinessResumeStep (OB-03 backend-derived resume)", () => {
     expect(readinessResumeStep(readiness({ nextStep: "something.new" }), "t1")).toBeNull();
   });
 
+  it("D1: plan leg satisfied (restricted) skips step 3 — ready when nothing else missing", () => {
+    const req = (key: string, state: string) => ({ key, state, label: key, missingCodes: [] });
+    const restricted = readiness({
+      nextStep: "plan.entitled",
+      requirements: [
+        req("store.contact", "satisfied"),
+        req("plan.entitled", "missing"),
+        req("branch.exists", "satisfied"),
+        req("menu.published", "satisfied"),
+        req("store.active", "satisfied"),
+      ],
+    });
+    expect(readinessResumeStep(restricted, "t1", { planLegSatisfied: true })).toEqual({
+      kind: "ready",
+    });
+    // Without the caller fact the plan leg still speaks (unpaid etc.).
+    expect(readinessResumeStep(restricted, "t1")).toEqual({ kind: "step", step: 3 });
+  });
+
+  it("D1: plan leg satisfied still lands on the next genuinely missing leg", () => {
+    const req = (key: string, state: string) => ({ key, state, label: key, missingCodes: [] });
+    const restricted = readiness({
+      nextStep: "plan.entitled",
+      requirements: [
+        req("plan.entitled", "missing"),
+        req("branch.hours", "missing"),
+        req("menu.published", "missing"),
+      ],
+    });
+    expect(readinessResumeStep(restricted, "t1", { planLegSatisfied: true })).toEqual({
+      kind: "step",
+      step: 5,
+    });
+  });
+
+  it("D1: plan leg satisfied with no requirement list falls back, never claims ready", () => {
+    expect(
+      readinessResumeStep(readiness({ nextStep: "plan.entitled" }), "t1", {
+        planLegSatisfied: true,
+      }),
+    ).toBeNull();
+  });
+
   it("no business yet lands on step 1", () => {
     expect(readinessResumeStep(
       readiness({ tenantId: null, nextStep: "business.created" }), undefined))
@@ -354,6 +397,22 @@ describe("setupProgress (MVP-03: completed legs, not step number)", () => {
     const p = setupProgress(null, "t1", facts());
     expect([...p.doneSteps].sort()).toEqual([1, 2, 3]);
     expect(p.percent).toBe(38);
+  });
+
+  it("D1: restricted counts the plan leg done in progress", () => {
+    const p = setupProgress(
+      readiness([
+        req("store.contact", "satisfied"),
+        req("plan.entitled", "missing"),
+        req("branch.exists", "satisfied"),
+      ]),
+      "t1",
+      facts(),
+      { planLegSatisfied: true },
+    );
+    expect(p.doneCount).toBe(3);
+    expect(p.percent).toBe(100);
+    expect([...p.doneSteps].sort()).toEqual([2, 3, 4]);
   });
 
   it("foreign-tenant readiness never drives progress", () => {

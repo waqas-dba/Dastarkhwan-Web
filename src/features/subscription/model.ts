@@ -119,7 +119,8 @@ export function isNoCurrentSubscription(err: unknown): boolean {
 export function canRequestRenewalBill(status: string | number): boolean {
   return ["Pending", "Trialing", "Active", "PastDue"].includes(subscriptionStatusName(status));
 }
-/** S-7: plan change is accepted only from these statuses, at next renewal. */
+/** S-7: plan change is accepted only from these statuses (upgrade on
+ *  verified payment, downgrade at renewal, cycle preserved). */
 export function canChangePlan(status: string | number): boolean {
   return ["Active", "Trialing", "PastDue"].includes(subscriptionStatusName(status));
 }
@@ -139,6 +140,39 @@ export function planPriceForCycle(
 ): number | null {
   const v = cycle === 1 ? plan.annualPrice : plan.monthlyPrice;
   return v ?? null;
+}
+
+export type PlanChangeDirection = "upgrade" | "downgrade" | "same";
+
+/** Billing cycle index (0=Monthly, 1=Yearly/Annual) from either the
+ *  numeric enum or its name. A plan change never changes the cycle
+ *  (the backend refuses it), so every price/direction comparison is
+ *  inside the shop's own cycle. */
+export function billingCycleIndex(cycle: string | number | null | undefined): number {
+  if (typeof cycle === "string") {
+    const name = cycle.trim().toLowerCase();
+    return name === "1" || name === "annual" || name === "yearly" ? 1 : 0;
+  }
+  return cycle === 1 ? 1 : 0;
+}
+
+/** Direction by price inside the shop's preserved billing cycle
+ *  (owner 2026-12-28): upgrade pays the FULL target price, no
+ *  proration/credit, renewal date preserved; downgrade schedules at
+ *  renewal, no refund. There is no cross-cycle comparison — the
+ *  cycle cannot change here. Backend direction, when sent, wins. */
+export function planChangeDirection(
+  currentPrice: number | null | undefined,
+  targetPrice: number | null | undefined,
+  backendDirection?: string | null,
+): PlanChangeDirection {
+  const d = backendDirection?.trim().toLowerCase();
+  if (d === "upgrade") return "upgrade";
+  if (d === "downgrade") return "downgrade";
+  if (currentPrice == null || targetPrice == null) return "same";
+  if (targetPrice > currentPrice + 0.005) return "upgrade";
+  if (targetPrice < currentPrice - 0.005) return "downgrade";
+  return "same";
 }
 
 /** A plan can be chosen when it has a published version and a price on
@@ -323,7 +357,7 @@ export type StatusPanelKind =
   | "no-view";
 
 export type StatusPanelCtaAction =
-  | "choose-plan"
+  | "retry-setup"
   | "how-to-pay"
   | "see-payment"
   | "tell-again"
@@ -358,6 +392,8 @@ export interface StatusPanelSubscription {
   pendingPlanName?: string | null;
   pendingChangeAtUtc?: string | null;
   pendingPlanChangeStatus?: string | null;
+  pendingChangeDirection?: string | null;
+  operationsRestricted?: boolean | null;
   trialAlreadyUsed?: boolean;
 }
 
@@ -387,6 +423,8 @@ export interface StatusPanelInput {
   canView: boolean;
   canManage: boolean;
   canSubmitPayment: boolean;
+  upgradeRestricted?: boolean;
+  upgradeAwaitingVerification?: boolean;
   /** A verified support phone/WhatsApp is configured (never invented). */
   supportAvailable?: boolean;
   now?: Date;
@@ -406,7 +444,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
   // status; only the action they cannot take is replaced with plain words.
   const restrictedNote = !input.canManage
     ? input.canSubmitPayment
-      ? " Choosing or changing the plan is the shop owner's job — your job includes paying bills."
+      ? " Changing the plan is the shop owner's job — your job includes paying bills."
       : " Ask the shop owner if this needs changing — your job does not include managing the plan."
     : "";
   // Paying is its own permission: a manage-only person must not be sent to
@@ -444,37 +482,27 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
 
   const sub = input.sub;
   if (!sub) {
-    // No purchasable plans beats "choose a plan" even when a plan ended:
-    // sending them to an empty catalogue is a dead end; contact is not.
-    if (input.noPlansAvailable) {
-      return {
-        ...base,
-        kind: "no-plans",
-        tone: "warning",
-        heading: input.endedEpisode ? "Your plan has ended" : "No plans are available right now",
-        body: input.endedEpisode
-          ? "Your shop is paused — menu, opening and orders need a plan, and no plan can be chosen here right now. Please contact Dastarkhwan and we will set your shop up again."
-          : "Plans may still be getting ready. Please contact Dastarkhwan and we will set your shop up.",
-        cta: input.supportAvailable ? { label: "Contact Dastarkhwan", action: "contact" } : null,
-      };
-    }
+    // No current subscription: the default plan is assigned by
+    // Dastarkhwan, never selected by the merchant. Setup-pending gets
+    // Retry setup; an ended episode can renew or retry setup — the
+    // server answers plainly either way, nothing is invented here.
     if (input.endedEpisode) {
       return {
         ...base,
         kind: "ended",
         tone: "warning",
         heading: "Your plan has ended",
-        body: `Your shop is paused for new orders — menu, opening and new orders need a plan. Orders already placed can still be finished and their cash collected. Choose a plan to open again.${restrictedNote}`,
-        cta: manageCta("Choose a plan", "choose-plan"),
+        body: `Your shop is paused for new orders — menu, opening and new orders need a plan. Orders already placed can still be finished and their cash collected. Renew below, or retry setup, to open again.${restrictedNote}`,
+        cta: manageCta("Retry setup", "retry-setup"),
       };
     }
     return {
       ...base,
       kind: "no-subscription",
       tone: "warning",
-      heading: "Your shop has no plan yet",
-      body: `Menu, opening your shop and taking orders need a plan. Choose a plan below to get started.${restrictedNote}`,
-      cta: manageCta("Choose a plan", "choose-plan"),
+      heading: "Your plan is being set up",
+      body: `Dastarkhwan gives your shop its starting plan — you do not need to choose one. Menu, opening your shop and taking orders start when your plan is on. If this does not clear, retry setup or contact support.${restrictedNote}`,
+      cta: manageCta("Retry setup", "retry-setup"),
     };
   }
 
@@ -554,8 +582,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       ...base,
       kind: "pending",
       tone: "warning",
-      heading: `${plan} is waiting to start`,
-      body: `Choose how to pay to start ${plan}.${due} Your plan starts when we confirm your payment.${payNote}`,
+      heading: `Your plan: ${plan} — payment pending`,
+      body: `Dastarkhwan set this plan up for your shop; being given it is not the same as paying for it.${due} Pay by bank transfer, JazzCash or Easypaisa and tell us — your plan starts when we confirm your payment. Opening your shop and putting your menu live wait until then.${payNote}`,
       cta: payCta("See how to pay", "how-to-pay"),
     };
   }
@@ -585,6 +613,19 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       status === "Trialing" && (sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)
         ? ` Your free trial of ${plan} ends ${formatDate(sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)}.`
         : "";
+    if (input.upgradeRestricted) {
+      return {
+        ...base,
+        kind: "pending-change",
+        tone: "warning",
+        heading: input.upgradeAwaitingVerification
+          ? `Upgrade to ${sub.pendingPlanName ?? "another plan"} — payment waiting for checking`
+          : `Upgrade to ${sub.pendingPlanName ?? "another plan"} — bill waiting to be paid`,
+        body: `${input.upgradeAwaitingVerification ? "Telling us you paid is not the same as the payment being checked — the upgrade is not active yet." : "The upgrade is not active yet."} Normal shop work is restricted until the upgrade bill is paid and we confirm it. Plan & bills and paying stay open${when ? `, and your renewal date stays ${formatDate(when)}` : ""}.${input.canManage ? " You can cancel the pending change below." : ""}`,
+        daysLeft: wholeDaysUntil(when, now),
+        cta: payCta("See how to pay", "how-to-pay") ?? { label: "See your plan", action: "view-plan" },
+      };
+    }
     // Once the renewal/plan-change bill is issued and payable, "no charge
     // today" is false — the bill is ready and paying it is the next step.
     if (input.hasPayableBill) {
@@ -619,7 +660,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: expiringSoon ? "warning" : "success",
       heading: `Free trial — ${plan}`,
       body: end
-        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill or choose a plan." : "Your shop is open — enjoy it."}${input.hasPayableBill ? payNote : restrictedNote}`
+        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill." : "Your shop is open — enjoy it."}${input.hasPayableBill ? payNote : restrictedNote}`
         : `Your free trial is running and your shop is open.${restrictedNote}`,
       daysLeft: days,
       expiringSoon,
@@ -653,8 +694,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
     kind: "ended",
     tone: "warning",
     heading: "Your plan has ended",
-    body: `Choose a plan to open your shop again.${restrictedNote}`,
-    cta: manageCta("Choose a plan", "choose-plan"),
+    body: `Renew below, or retry setup, to open your shop again.${restrictedNote}`,
+    cta: manageCta("Retry setup", "retry-setup"),
   };
 }
 

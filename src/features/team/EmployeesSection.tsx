@@ -670,7 +670,7 @@ export function EmployeeUsageCard({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
                 Your employee limit for this branch has been reached. Stop an employee’s login at this
-                branch, or choose a plan with more employees. {planLink}
+                branch, or see Plan & bills for a plan with more employees. {planLink}
               </span>
             </p>
           ) : null}

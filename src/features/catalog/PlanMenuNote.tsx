@@ -39,11 +39,13 @@ export function PlanMenuNote() {
       ? "You need an active plan before you can change your menu."
       : gate.state === "pending-payment"
         ? "Menu changes are paused until your plan payment is complete or verified."
-        : gate.state === "suspended"
-          ? "Your plan is paused, so menu changes are paused until it is turned back on."
-          : gate.state === "ended"
-            ? "Your plan has ended, so menu changes are paused until you renew."
-            : "Menu changes are paused right now because your plan is not active.";
+        : gate.state === "restricted"
+          ? "Menu changes are paused while your upgrade bill is waiting to be paid or checked."
+          : gate.state === "suspended"
+            ? "Your plan is paused, so menu changes are paused until it is turned back on."
+            : gate.state === "ended"
+              ? "Your plan has ended, so menu changes are paused until you renew."
+              : "Menu changes are paused right now because your plan is not active.";
   return (
     <div className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
       {message}

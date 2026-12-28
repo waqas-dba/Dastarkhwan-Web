@@ -9,10 +9,10 @@ describe("pricing honesty (M-1/M-2)", () => {
     expect(isBuyable(plan({ monthlyPrice: null, trialDays: 14 }))).toBe(false);
     expect(planCta(plan({ monthlyPrice: null, trialDays: 14 }))).toBe("Coming soon");
   });
-  it("trial CTA only when trialDays > 0", () => {
-    expect(planCta(plan({ monthlyPrice: 100, trialDays: 14 }))).toBe("Start free trial");
-    expect(planCta(plan({ monthlyPrice: 100, trialDays: 0 }))).toBe("Choose this plan");
-    expect(planCta(plan({ monthlyPrice: 100, trialDays: null }))).toBe("Choose this plan");
+  it("CTA never claims choice or a trial — Dastarkhwan sets up the starting plan", () => {
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: 14 }))).toBe("Set up your restaurant");
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: 0 }))).toBe("Set up your restaurant");
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: null }))).toBe("Set up your restaurant");
   });
   it("owner-created public features are shown (backend filters internal ones); numeric 0 is not included", () => {
     const p = plan({ entitlements: [

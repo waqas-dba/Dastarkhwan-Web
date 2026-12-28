@@ -14,16 +14,17 @@ test("login guard: deep link signed out lands on sign-in with returnTo", async (
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
 });
 
-test("marketing honesty: no free-start promise, plan step is named", async ({ page }) => {
+test("marketing honesty: no free-start or choose-your-plan promise; plan is set up for you", async ({ page }) => {
   await mockApi(page, state());
   await page.goto("/");
   // Redesign home CTA: setup + plans are named, no free-start promise.
   await expect(page.getByRole("button", { name: /See plans and prices/ })).toBeVisible();
   await expect(page.getByText(/Start free/)).toHaveCount(0);
+  await expect(page.getByText(/Choose this plan|Choose your plan/)).toHaveCount(0);
   await page.goto("/how-it-works");
-  await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Choose your plan and start/ })).toBeVisible();
-  await expect(page.getByText(/Some plans start with a free trial/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "We set up your plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Set up your restaurant/ }).first()).toBeVisible();
+  await expect(page.getByText(/Choose your plan|free trial/)).toHaveCount(0);
 });
 
 test("permission guard: unassigned screen is refused, nav hides it", async ({ page }) => {

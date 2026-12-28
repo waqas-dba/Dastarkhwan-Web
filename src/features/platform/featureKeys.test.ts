@@ -7,7 +7,7 @@ import {
 } from "./featureKeys";
 
 describe("known feature key catalogue", () => {
-  it("bundled fallback mirrors exactly the thirteen keys the backend reads, with their kinds", () => {
+  it("bundled fallback mirrors exactly the fourteen keys the backend reads, with their kinds", () => {
     // Backend registry: KnownEntitlementKeys.All (Subscription.Contracts).
     expect(BUNDLED_KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
       ["store.max_branches", "Numeric"],
@@ -23,11 +23,13 @@ describe("known feature key catalogue", () => {
       ["reports.advanced", "Boolean"],
       ["catalog.deals", "Boolean"],
       ["notifications.push_alerts", "Boolean"],
+      ["kitchen.display", "Boolean"],
     ]);
     // Plain names for the owner-added keys (2026-12-20/21).
     expect(knownFeatureKey("reports.advanced")?.name).toBe("Advanced reports");
     expect(knownFeatureKey("catalog.deals")?.name).toBe("Deals");
     expect(knownFeatureKey("notifications.push_alerts")?.name).toBe("Phone alerts");
+    expect(knownFeatureKey("kitchen.display")?.name).toBe("Kitchen board");
     // Every key has a plain name a non-technical operator can pick by.
     expect(BUNDLED_KNOWN_FEATURE_KEYS.every((k) => k.name.length > 3 && k.purpose.length > 10)).toBe(true);
   });

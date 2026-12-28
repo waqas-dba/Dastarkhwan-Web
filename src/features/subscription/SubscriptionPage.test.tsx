@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   agreement: null as Record<string, unknown> | null,
   planChangeWarnings: null as string[] | null,
   commissionStatements: [] as Record<string, unknown>[],
+  retryResult: null as Record<string, unknown> | null,
   calls: [] as { path: string; method: string; body?: unknown }[],
 }));
 
@@ -68,24 +69,12 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/subscription/plans") && method === "GET")
       return { items: state.plans, totalCount: state.plans.length, page: 1, pageSize: 50 };
     if (path === "/subscription/plans" && method === "POST") {
-      // Derive the created episode from the chosen plan (mock API):
-      // trial only when asked and offered; an Rs 0 plan starts
-      // active; anything else waits for payment confirmation.
-      const body = opts?.body as { planVersionId?: string; startTrial?: boolean } | undefined;
-      const plan = (state.plans as Record<string, unknown>[]).find(
-        (p) => p.publishedVersionId === body?.planVersionId,
-      ) ?? { id: "plan-growth", publishedVersionId: "ver-growth", name: "Growth", monthlyPrice: 2999, trialDays: 14 };
-      const trialing = Boolean(body?.startTrial && plan.trialDays);
-      state.current = {
-        id: "sub1", planId: plan.id, planVersionId: plan.publishedVersionId, planName: plan.name,
-        planVersion: 1,
-        status: trialing ? "Trialing" : plan.monthlyPrice === 0 ? "Active" : "Pending",
-        billingCycle: 0, agreedPrice: plan.monthlyPrice ?? 0, currency: "PKR",
-        startsAtUtc: new Date().toISOString(),
-        trialEndsAtUtc: trialing ? iso(14) : null, graceExtensionDays: 0,
-        entitlements: [],
-      };
-      return state.current;
+      // Initial self-selection is retired (owner 2026-12-28).
+      throw new ApiProblem(400, "subscription.self_selection_retired", "Initial plan selection is retired.");
+    }
+    if (path === "/subscription/default-assignment/retry" && method === "POST") {
+      if (state.retryResult?.current) state.current = state.retryResult.current as Record<string, unknown>;
+      return state.retryResult ?? { assignmentState: "setup_pending", message: null };
     }
     const paged = (list: { items: unknown[]; totalCount: number }) => {
       const q = new URLSearchParams(path.split("?")[1] ?? "");
@@ -194,6 +183,7 @@ beforeEach(() => {
   state.agreement = null;
   state.planChangeWarnings = null;
   state.commissionStatements = [];
+  state.retryResult = null;
   state.calls = [];
 });
 
@@ -215,46 +205,62 @@ describe("Plan & bills status panel", () => {
     expect(screen.getByText(/not confirmed yet/i)).toBeInTheDocument();
   });
 
-  it("no plan: choose-a-plan panel with plan cards, recommended + coming soon", async () => {
+  it("no plan: setup-pending truth with Retry setup, no selector, no trial tick", async () => {
     renderPage();
-    expect(await screen.findByText("Your shop has no plan yet")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Choose Growth" })).toBeInTheDocument();
-    expect(screen.getByText("Recommended")).toBeInTheDocument();
-    expect(screen.getByText("Coming soon")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Choose Pro" })).not.toBeInTheDocument();
-    expect(screen.getByText(/For busy shops/)).toBeInTheDocument();
+    expect((await screen.findAllByText("Your plan is being set up")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/being set up/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/you do not need to choose one/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose / })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/free trial/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Choose a plan" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    // No catalogue fetch for a plan-less shop, no self-selection POST.
+    expect(state.calls.some((c) => c.path.startsWith("/subscription/plans"))).toBe(false);
+    expect(screen.getAllByRole("button", { name: "Retry setup" }).length).toBeGreaterThan(0);
   });
 
-  it("trial is opt-in: untouched box sends startTrial false (D-146F)", async () => {
+  it("Retry setup assigns the default plan and shows it", async () => {
+    state.retryResult = {
+      assignmentState: "assigned", planName: "Basic", subscriptionStatus: "Pending",
+      amountDue: 1500, currency: "PKR", periodEndsAtUtc: iso(30), message: null,
+      current: {
+        id: "sub1", planId: "plan-basic", planVersionId: "ver-basic", planName: "Basic",
+        planVersion: 1, status: "Pending", billingCycle: 0, agreedPrice: 1500,
+        currency: "PKR", startsAtUtc: iso(0), currentPeriodEndsAtUtc: iso(30),
+        graceExtensionDays: 0, entitlements: [],
+      },
+    };
+    state.invoices = page([
+      {
+        id: "inv1", number: "INV-1", issuedAtUtc: iso(0), dueAtUtc: iso(30),
+        periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+        subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued", lines: [],
+      },
+    ]);
     renderPage();
-    const box = await screen.findByLabelText(/Start with a free trial/);
-    expect(box).not.toBeChecked();
-    fireEvent.click(await screen.findByRole("button", { name: "Choose Growth" }));
-    expect(await screen.findByText("Start Growth?")).toBeInTheDocument();
-    expect(screen.getByText(/No trial\. Bill:/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
-    await waitFor(() =>
-      expect(
-        state.calls.some(
-          (c) =>
-            c.path === "/subscription/plans" &&
-            c.method === "POST" &&
-            (c.body as { startTrial?: boolean } | undefined)?.startTrial === false,
-        ),
-      ).toBe(true),
-    );
+    const buttons = await screen.findAllByRole("button", { name: "Retry setup" });
+    fireEvent.click(buttons[buttons.length - 1]!);
+    expect(await screen.findByText(/Your plan is set up: Basic/)).toBeInTheDocument();
+    expect(
+      state.calls.some((c) => c.path === "/subscription/default-assignment/retry" && c.method === "POST"),
+    ).toBe(true);
+    expect(state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST")).toBe(false);
   });
 
-  it("choose flow asks to confirm before starting, then starts once", async () => {
+  it("assigned Pending: panel and plan section say assigned is not paid, amount + how to pay", async () => {
+    state.current = activeSub({ status: "Pending", planName: "Basic", agreedPrice: 1500 });
+    state.invoices = page([
+      {
+        id: "inv1", number: "INV-1", issuedAtUtc: iso(0), dueAtUtc: iso(30),
+        periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+        subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued", lines: [],
+      },
+    ]);
     renderPage();
-    // Trial only when the owner ticks the box (D-146F opt-in).
-    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
-    fireEvent.click(await screen.findByRole("button", { name: "Choose Growth" }));
-    expect(await screen.findByText("Start Growth?")).toBeInTheDocument();
-    expect(state.calls.filter((c) => c.path === "/subscription/plans" && c.method === "POST")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
-    expect(await screen.findByText(/Your free trial of Growth has started/)).toBeInTheDocument();
-    expect(state.calls.filter((c) => c.path === "/subscription/plans" && c.method === "POST")).toHaveLength(1);
+    expect(await screen.findByText(/Your plan: Basic — payment pending/)).toBeInTheDocument();
+    expect(screen.getAllByText(/not the same as paying for it/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1,500/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/bank transfer, JazzCash or Easypaisa/).length).toBeGreaterThan(0);
   });
 
   it("current plan card is marked with no redundant CTA; change needs confirm", async () => {
@@ -281,6 +287,58 @@ describe("pay-form guard (G3)", () => {
     expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tell us I paid" })).not.toBeInTheDocument();
+  });
+
+  it("D2: no payment details still shows the bill amount and due date, do-not-pay-yet", async () => {
+    // Shot 164: upgrade bill unpaid, instructions unconfigured — the
+    // Pay tab must not hide what is owed.
+    state.current = activeSub({
+      planName: "Basic",
+      agreedPrice: 1000,
+      pendingPlanChangeStatus: "Pending",
+      pendingPlanName: "Pro",
+      pendingChangeDirection: "Upgrade",
+      operationsRestricted: true,
+    });
+    state.instructions = [];
+    state.invoices = page([
+      {
+        id: "inv-upgrade", number: "INV-9", purpose: "PlanChange",
+        issuedAtUtc: iso(0), dueAtUtc: iso(7),
+        periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+        subtotal: 2000, total: 2000, paid: 0, outstanding: 2000, status: "Issued", lines: [],
+      },
+    ]);
+    renderPage();
+    await openTab(/Pay a bill/);
+    expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
+    expect(screen.getByText(/please do not pay yet/)).toBeInTheDocument();
+    expect(screen.getByText("Bill to pay")).toBeInTheDocument();
+    expect(screen.getByText("INV-9")).toBeInTheDocument();
+    expect(screen.getAllByText(/2,000/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/bill due/)).toBeInTheDocument();
+    expect(screen.getByText(/contact Dastarkhwan/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tell us I paid" })).not.toBeInTheDocument();
+  });
+
+  it("D2: instructions error still shows the bill amount, never hides it", async () => {
+    state.current = activeSub({ status: "Pending" });
+    state.instructionsError = new ApiProblem(500, "server.error", "Boom");
+    state.invoices = page([
+      {
+        id: "inv1", number: "INV-1", purpose: "Initial",
+        issuedAtUtc: iso(0), dueAtUtc: iso(7),
+        periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+        subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued", lines: [],
+      },
+    ]);
+    renderPage();
+    await openTab(/Pay a bill/);
+    expect(await screen.findByText(/could not load the payment details/i)).toBeInTheDocument();
+    expect(screen.getByText("Bill to pay")).toBeInTheDocument();
+    expect(screen.getAllByText(/1,500/).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
   });
 
   it("instructions error = error with retry, still no pay form", async () => {
@@ -340,7 +398,7 @@ describe("withdraw change / undo cancellation", () => {
     });
     renderPage();
     expect(await screen.findByText(/Changing to Starter/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Keep my current plan" }));
+    fireEvent.click(screen.getByRole("button", { name: /Cancel pending change/ }));
     expect(await screen.findByText("Keep your current plan?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, keep my current plan" }));
     expect(await screen.findByText(/plan change is withdrawn/)).toBeInTheDocument();
@@ -431,8 +489,9 @@ describe("pending change target matched by ID, not name", () => {
     const cards = screen.getAllByLabelText("Growth plan");
     expect(cards).toHaveLength(2);
     const [firstGrowth, secondGrowth] = cards as [HTMLElement, HTMLElement];
-    // First Growth (not the target) can still be chosen; second cannot.
-    expect(within(firstGrowth).getByRole("button", { name: "Change to Growth" })).toBeInTheDocument();
+    // One pending change at a time: no other change can be asked for.
+    expect(within(firstGrowth).queryByRole("button", { name: "Change to Growth" })).not.toBeInTheDocument();
+    expect(screen.getByText(/One plan change at a time/)).toBeInTheDocument();
     expect(within(secondGrowth).queryByRole("button", { name: "Change to Growth" })).not.toBeInTheDocument();
     expect(within(secondGrowth).getByText("Changing to this plan")).toBeInTheDocument();
   });
@@ -451,20 +510,74 @@ describe("pending change target matched by ID, not name", () => {
     expect(within(starter).getByText("Changing to this plan")).toBeInTheDocument();
   });
 
-  it("cycle-only pending change marks the current plan and blocks re-asking", async () => {
+  it("pending change marks the target and blocks re-asking; no cycle toggle exists", async () => {
     state.current = activeSub({
       pendingPlanChangeStatus: "Pending", pendingPlanId: "plan-growth",
       pendingPlanVersionId: "ver-growth", pendingPlanName: "Growth",
-      pendingBillingCycle: 1, pendingChangeAtUtc: iso(10),
+      pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
     const growth = await screen.findByLabelText("Growth plan");
     expect(within(growth).getByText("Your plan now")).toBeInTheDocument();
     expect(within(growth).getByText("Changing to this plan")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Pay yearly" }));
-    expect(screen.queryByRole("button", { name: "Change to yearly" })).not.toBeInTheDocument();
-    // Other plans can still be chosen instead.
-    expect(screen.getByRole("button", { name: "Change to Starter" })).toBeInTheDocument();
+    // The cycle is locked to the shop's own — no toggle, no cycle-only change.
+    expect(screen.queryByRole("button", { name: "Pay yearly" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay monthly" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change to (yearly|monthly)/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Your billing cycle stays monthly — contact support to change it/)).toBeInTheDocument();
+    // One pending change at a time: other plans wait too.
+    expect(screen.queryByRole("button", { name: "Change to Starter" })).not.toBeInTheDocument();
+  });
+
+  it("annual shop: yearly prices only, cycle locked, downgrade sends billingCycle 1", async () => {
+    state.current = activeSub({ billingCycle: 1, agreedPrice: 29990 });
+    renderPage();
+    expect(await screen.findByText(/Your billing cycle stays yearly — contact support to change it/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay monthly" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay yearly" })).not.toBeInTheDocument();
+    // Header truth: assigned plan, no trial, upgrade terms, downgrade at renewal.
+    expect(screen.getByText(/gave your shop its starting plan/)).toBeInTheDocument();
+    expect(screen.getByText(/do not start with a free trial/)).toBeInTheDocument();
+    expect(screen.getByText(/upgrade starts as soon as we confirm your payment/)).toBeInTheDocument();
+    expect(screen.getByText(/until then normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.getByText(/Downgrading starts at renewal/)).toBeInTheDocument();
+    expect(screen.queryByText(/never in the middle/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/only change monthly\/yearly/)).not.toBeInTheDocument();
+    // Starter card prices yearly (15,000), never its monthly 1,500.
+    const starter = screen.getByLabelText("Starter plan");
+    expect(within(starter).getByText(/15,000/)).toBeInTheDocument();
+    expect(within(starter).queryByText(/1,500(?!0)/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change to Starter" }));
+    expect(await screen.findByText("Change to Starter?")).toBeInTheDocument();
+    expect(screen.getByText(/15,000.*every year/)).toBeInTheDocument();
+    expect(screen.getAllByText(/no refund for the difference/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/subscription/plan-change" && c.method === "POST")).toBe(true),
+    );
+    expect(state.calls.find((c) => c.path === "/subscription/plan-change")?.body).toEqual({
+      planVersionId: "ver-starter", billingCycle: 1, atNextRenewal: true, reason: null,
+    });
+  });
+
+  it("annual shop upgrading: full yearly price, restriction named, cycle preserved", async () => {
+    state.current = activeSub({
+      planId: "plan-starter", planVersionId: "ver-starter", planName: "Starter",
+      billingCycle: 1, agreedPrice: 15000,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Growth" }));
+    expect(await screen.findByText("Upgrade to Growth?")).toBeInTheDocument();
+    expect(screen.getByText(/full Growth price — .*29,990.*every year/)).toBeInTheDocument();
+    expect(screen.getAllByText(/normal shop work is restricted/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/subscription/plan-change" && c.method === "POST")).toBe(true),
+    );
+    expect(state.calls.find((c) => c.path === "/subscription/plan-change")?.body).toMatchObject({
+      planVersionId: "ver-growth", billingCycle: 1,
+    });
+    expect(await screen.findByText(/Upgrade asked for/)).toBeInTheDocument();
   });
 });
 
@@ -576,7 +689,7 @@ describe("optional reason on cancel / plan change", () => {
 });
 
 describe("current plan load failure keeps the rest of the page (Scenario L)", () => {
-  it("bills/payments stay visible, no choose-plan, Try again recovers", async () => {
+  it("bills/payments stay visible, no plan selector, Try again recovers", async () => {
     state.currentError = new ApiProblem(500, "server.error", "Boom");
     state.invoices = page([
       {
@@ -598,8 +711,8 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     await openTab("Payments");
     expect(screen.getByText(/REF9/)).toBeInTheDocument();
     // Nothing implies there is no plan.
-    expect(screen.queryByText("Your shop has no plan yet")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Choose Growth" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Your plan is being set up")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose / })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Choose a plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "My plan" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your plan:/)).not.toBeInTheDocument();
@@ -639,8 +752,9 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     commissionRatePercent,
   });
 
-  it("price 0 + commission rate: card, confirm and result all disclose commission", async () => {
-    state.plans = [zeroPlan("ZeroPrice", 3)];
+  it("price 0 + commission rate: change card, confirm and result all disclose commission", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], zeroPlan("ZeroPrice", 3)];
     renderPage();
     const card = await screen.findByLabelText("ZeroPrice plan");
     expect(within(card).getByText(/Commission: 3% of each completed order \(Rs 30 on a Rs 1,000 order\)/)).toBeInTheDocument();
@@ -651,21 +765,22 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     ).toBeInTheDocument();
     expect(screen.queryByText(/does not cost anything|nothing to pay/i)).not.toBeInTheDocument();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroPrice" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Change to ZeroPrice" }));
     expect(
-      await screen.findByText(/ZeroPrice has no plan price\. Commission: 3% of each completed order \(Rs 30 on a Rs 1,000 order\)/),
+      await screen.findByText(/your plan is ZeroPrice \(no plan price\)\..*Commission: 3% of each completed order/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
     expect(
-      await screen.findByText(/Your ZeroPrice plan is active\. Commission: 3% of each completed order/),
+      await screen.findByText(/Plan change saved\. ZeroPrice will start .*Commission: 3% of each completed order/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
   });
 
   it("price 0 + explicit 0% rate: scoped no-plan-price / no-commission wording", async () => {
-    state.plans = [zeroPlan("TrulyFree", 0)];
+    state.current = activeSub();
+    state.plans = [PLANS[1], zeroPlan("TrulyFree", 0)];
     renderPage();
     const card = await screen.findByLabelText("TrulyFree plan");
     expect(
@@ -675,32 +790,24 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     ).toBeInTheDocument();
     expect(within(card).getByText("No plan price.")).toBeInTheDocument();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Choose TrulyFree" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Change to TrulyFree" }));
     expect(
-      await screen.findByText(
-        "TrulyFree has no plan price. No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.",
-      ),
+      await screen.findByText(/your plan is TrulyFree \(no plan price\)\..*No commission on this plan/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/nothing to pay/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
-    expect(
-      await screen.findByText(
-        /Your TrulyFree plan is active\. No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch\./,
-      ),
-    ).toBeInTheDocument();
   });
 
   it("price 0 + no rate set: no commission line and no absolute promise (D8)", async () => {
-    state.plans = [zeroPlan("NullRate", null)];
+    state.current = activeSub();
+    state.plans = [PLANS[1], zeroPlan("NullRate", null)];
     renderPage();
     const card = await screen.findByLabelText("NullRate plan");
     expect(within(card).getByText("No plan price.")).toBeInTheDocument();
     expect(within(card).queryByText(/Commission:/)).not.toBeInTheDocument();
     expect(within(card).queryByText(/No commission/)).not.toBeInTheDocument();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Choose NullRate" }));
-    expect(await screen.findByText("NullRate has no plan price.")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Change to NullRate" }));
+    expect(await screen.findByText(/your plan is NullRate \(no plan price\)/)).toBeInTheDocument();
     expect(screen.queryByText(/nothing to pay|does not cost anything/i)).not.toBeInTheDocument();
   });
 
@@ -710,7 +817,7 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Change to ZeroPrice" }));
     expect(
-      await screen.findByText(/your plan is ZeroPrice \(no plan price\)\. Commission: 3% of each completed order/),
+      await screen.findByText(/your plan is ZeroPrice \(no plan price\)\..*Commission: 3% of each completed order/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/\(free\)/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
@@ -720,9 +827,8 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
   });
 });
 
-describe("trial commission disclosure + paid-plan commission line (BILL-12 P2, mock API)", () => {
-  const trialSentence =
-    /Commission is still counted on completed orders during the free trial and billed later — you do not pay it now\./;
+
+describe("change-plan commission disclosure, no trial tick (mock API)", () => {
   const plan = (
     name: string,
     monthlyPrice: number,
@@ -735,90 +841,26 @@ describe("trial commission disclosure + paid-plan commission line (BILL-12 P2, m
     commissionRatePercent,
   });
 
-  it("Rs 0 + trial + rate: card and confirm state commission counts during trial, never payment due first", async () => {
-    state.plans = [plan("ZeroTrial", 0, 3)];
-    renderPage();
-    const card = await screen.findByLabelText("ZeroTrial plan");
-    // Unticked trial box: still no "payment is due first" on an Rs 0 plan.
-    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
-    expect(within(card).queryByText(/payment is due first/)).not.toBeInTheDocument();
-    expect(within(card).getByText(/no plan price either way/)).toBeInTheDocument();
-
-    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
-    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroTrial" }));
-    expect(await screen.findByText(/free trial for 14 days, and no plan price after that either\. Commission: 3%/)).toBeInTheDocument();
-    expect(screen.getAllByText(trialSentence).length).toBeGreaterThanOrEqual(2);
-
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
-    expect(
-      await screen.findByText(/Your free trial of ZeroTrial has started.*Commission is still counted on completed orders during the free trial/),
-    ).toBeInTheDocument();
-  });
-
-  it("Rs 0 + trial already used: card never says payment is due first", async () => {
-    state.plans = [plan("ZeroUsed", 0, 3)];
-    state.history = page([
-      {
-        id: "sub-old", planId: "plan-old", planName: "Starter", status: "Expired",
-        billingCycle: 0, agreedPrice: 1500, currency: "PKR",
-        startsAtUtc: iso(-60), currentPeriodEndsAtUtc: iso(-30),
-        graceExtensionDays: 0, entitlements: [], trialAlreadyUsed: true,
-      },
-    ]);
-    renderPage();
-    const card = await screen.findByLabelText("ZeroUsed plan");
-    expect(
-      await within(card).findByText(/Your shop already had its free trial\. No plan price — you pay commission/),
-    ).toBeInTheDocument();
-    expect(within(card).queryByText(/payment is due first/)).not.toBeInTheDocument();
-    // No trial is on offer, so no trial-accrual sentence either.
-    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
-  });
-
-  it("explicit 0% + trial: hedged no-commission line, no trial-accrual warning", async () => {
-    state.plans = [plan("ZeroFree", 0, 0)];
-    renderPage();
-    const card = await screen.findByLabelText("ZeroFree plan");
-    expect(
-      within(card).getByText(
-        "No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch.",
-      ),
-    ).toBeInTheDocument();
-    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
-    fireEvent.click(within(card).getByRole("button", { name: "Choose ZeroFree" }));
-    expect(await screen.findByText(/free trial for 14 days/)).toBeInTheDocument();
-    expect(screen.queryByText(trialSentence)).not.toBeInTheDocument();
-  });
-
-  it("paid plan + rate: confirm and result disclose commission and trial accrual", async () => {
-    state.plans = [plan("PaidRate", 1500, 3)];
+  it("change cards never offer a trial tick, even when the catalogue carries trial days", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], plan("PaidRate", 1500, 3)];
     renderPage();
     const card = await screen.findByLabelText("PaidRate plan");
-    expect(within(card).getByText(trialSentence)).toBeInTheDocument();
-    fireEvent.click(await screen.findByLabelText(/Start with a free trial/));
-    fireEvent.click(within(card).getByRole("button", { name: "Choose PaidRate" }));
-    expect(
-      await screen.findByText(/Free for 14 days\. Then .* every month.*Commission: 3% of each completed order/),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText(trialSentence).length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(screen.getByRole("button", { name: "Start this plan" }));
-    expect(
-      await screen.findByText(/Your free trial of PaidRate has started.*Commission: 3%.*Commission is still counted on completed orders during the free trial/),
-    ).toBeInTheDocument();
+    expect(within(card).getByText(/Commission: 3% of each completed order/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/free trial/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tick/i)).not.toBeInTheDocument();
   });
 
-  it("paid plan + no rate set: confirm shows no commission line and no trial sentence (D8)", async () => {
-    state.plans = [plan("PaidNull", 1500, null)];
+  it("paid plan + no rate set: change confirm shows no commission line (D8)", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], plan("PaidNull", 1500, null)];
     renderPage();
     const card = await screen.findByLabelText("PaidNull plan");
-    expect(within(card).queryByText(trialSentence)).not.toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "Choose PaidNull" }));
-    expect(await screen.findByText(/No trial\. Bill:/)).toBeInTheDocument();
+    expect(within(card).queryByText(/Commission:/)).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Change to PaidNull" }));
+    expect(await screen.findByText(/your plan is PaidNull/)).toBeInTheDocument();
     expect(screen.queryByText(/Commission:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No commission/)).not.toBeInTheDocument();
-    expect(screen.queryByText(trialSentence)).not.toBeInTheDocument();
   });
 
   it("change to a paid plan + rate: dialog and result disclose commission", async () => {
@@ -827,12 +869,77 @@ describe("trial commission disclosure + paid-plan commission line (BILL-12 P2, m
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Change to PaidRate" }));
     expect(
-      await screen.findByText(/your plan is PaidRate \(.* every month\)\. No charge today\. Commission: 3% of each completed order/),
+      await screen.findByText(/your plan is PaidRate \(.* every month\)\..*No charge today\..*Commission: 3% of each completed order/),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
     expect(
       await screen.findByText(/Plan change saved\. PaidRate will start .*no charge today\. Commission: 3% of each completed order/),
     ).toBeInTheDocument();
+  });
+
+  it("downgrade loss warnings from the server render generically, Kitchen board included", async () => {
+    state.current = activeSub();
+    state.plans = [PLANS[1], plan("Basic", 1000, null, 0)];
+    state.planChangeWarnings = [
+      "Kitchen board will stop when the new plan starts.",
+      "Deals will stop when the new plan starts.",
+    ];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Basic" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save plan change" }));
+    expect(
+      await screen.findByText(/Kitchen board will stop when the new plan starts\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Deals will stop/)).toBeInTheDocument();
+  });
+});
+
+
+describe("upgrade/downgrade truth (owner 2026-12-28)", () => {
+  it("upgrade confirm: full price, no proration/credit, renewal preserved, restriction plain", async () => {
+    state.current = activeSub({
+      planId: "plan-starter", planVersionId: "ver-starter", planName: "Starter", agreedPrice: 1500,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Growth" }));
+    expect(await screen.findByText("Upgrade to Growth?")).toBeInTheDocument();
+    expect(screen.getByText(/pay the full Growth price/)).toBeInTheDocument();
+    expect(screen.getAllByText(/no part-payment and no credit for time left/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/renewal date stays/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/normal shop work is restricted/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/upgrade is not active/)).toBeInTheDocument();
+    expect(screen.queryByText(/No charge today/)).not.toBeInTheDocument();
+  });
+
+  it("downgrade confirm: renewal date, current until then, no refund, nothing deleted", async () => {
+    state.current = activeSub();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
+    expect(await screen.findByText(/everything it includes stay yours until then/)).toBeInTheDocument();
+    expect(screen.getAllByText(/no refund for the difference/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/nothing you already have is deleted/)).toBeInTheDocument();
+  });
+
+  it("pending upgrade with unpaid plan-change bill: restricted state + cancel action", async () => {
+    state.current = activeSub({
+      planId: "plan-starter", planVersionId: "ver-starter", planName: "Starter", agreedPrice: 1500,
+      pendingPlanChangeStatus: "Pending", pendingPlanId: "plan-growth",
+      pendingPlanName: "Growth", pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
+      pendingChangeDirection: "Upgrade", pendingChangePrice: 2999,
+    });
+    state.invoices = page([
+      {
+        id: "inv-up", number: "UP-1", issuedAtUtc: iso(0), dueAtUtc: iso(10),
+        periodStartUtc: iso(0), periodEndUtc: iso(10), currency: "PKR",
+        subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued",
+        purpose: "PlanChange", lines: [],
+      },
+    ]);
+    renderPage();
+    expect(await screen.findByText(/bill waiting to be paid/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Normal shop work is restricted/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Cancel pending change/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change to / })).not.toBeInTheDocument();
   });
 });
 

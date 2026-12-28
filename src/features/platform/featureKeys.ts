@@ -162,6 +162,17 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     type: "Boolean",
     group: "Notifications",
   },
+  {
+    // Owner 2026-12-28: the fourteenth key. Basic does not include
+    // the kitchen board; absent/off fails closed for the board only —
+    // cooking from Orders and kitchen-ticket printing stay open.
+    key: "kitchen.display",
+    name: "Kitchen board",
+    purpose:
+      "Lets the shop use the kitchen board screen (the cooking queue). Without this, the board is not shown and its queue is refused; orders can still be cooked from the Orders screen and kitchen tickets can still print.",
+    type: "Boolean",
+    group: "Kitchen",
+  },
 ];
 
 /** Plain-words kind shown wherever a key/feature is selectable. */

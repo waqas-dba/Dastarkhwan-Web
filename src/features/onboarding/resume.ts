@@ -9,7 +9,7 @@ import type { OnboardingReadiness } from "./api";
 export const ONBOARDING_STEP_NAMES = [
   "Your shop",
   "Contact numbers",
-  "Choose your plan",
+  "Your plan",
   "Your main branch",
   "Opening hours",
   "Ways to order",
@@ -124,7 +124,7 @@ const UNKNOWN: ResumeResult = { kind: "unknown" };
  * The one resume derivation (UX-003/004): wizard entry, the dashboard
  * Continue-setup card and PlanStep's Continue all land on the first
  * step the saved records do not yet satisfy. Contacts (2) come before
- * plan (3) so leaving after step 1 never skips them. "Ready" is the
+ * your plan (3) so leaving after step 1 never skips them. "Ready" is the
  * truthful finish test (UX-002/008): entitled plan + contacts + main
  * branch complete + menu live with food on it + shop and main branch
  * open and public. Anything short of that resumes at its fixing step;
@@ -209,9 +209,9 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
       detail:
         facts.entitled === true
           ? "Your plan is on."
-          : "Your shop needs a plan that is on before it can open and take orders.",
+          : "Your shop needs a plan that is on before it can open and take orders. If payment is pending, opening waits until it is confirmed; if your plan is still being set up, retry setup or contact support.",
       fixStep: 3,
-      actionLabel: "Choose a plan",
+      actionLabel: "See your plan",
     },
     {
       id: "contacts",
@@ -320,9 +320,43 @@ const READINESS_STEP: Record<string, number> = {
   "storefront.visible": 8,
 };
 
+export interface ReadinessOptions {
+  /**
+   * The caller knows the plan leg is satisfied even though backend
+   * readiness reports it missing — the restricted state (plan on,
+   * normal work held by an unpaid upgrade bill). Restricted must
+   * not trigger the setup story: the plan leg is skipped and resume
+   * follows the next genuinely missing leg, or ready when none is
+   * (real-stack D1, 2026-12-28).
+   */
+  planLegSatisfied?: boolean;
+}
+
+/** The requirement resume should name as the next task, honouring a
+ *  caller-known satisfied plan leg. Null when readiness names none. */
+export function readinessNextRequirement(
+  readiness: OnboardingReadiness | null | undefined,
+  options: ReadinessOptions = {},
+) {
+  if (!readiness) return null;
+  if (options.planLegSatisfied && readiness.nextStep === "plan.entitled") {
+    return (
+      readiness.requirements.find(
+        (r) =>
+          r.key !== "plan.entitled" &&
+          READINESS_STEP[r.key] !== undefined &&
+          r.state !== "satisfied" &&
+          r.state !== "not_applicable",
+      ) ?? null
+    );
+  }
+  return readiness.requirements.find((r) => r.key === readiness.nextStep) ?? null;
+}
+
 export function readinessResumeStep(
   readiness: OnboardingReadiness | null | undefined,
   businessId: string | null | undefined,
+  options: ReadinessOptions = {},
 ): ResumeResult | null {
   if (!readiness || readiness.scope !== "tenant") return null;
   // No business yet: readiness describes the account leg only.
@@ -330,6 +364,14 @@ export function readinessResumeStep(
     return readiness.nextStep === "business.created" ? step(1) : null;
   }
   if (readiness.tenantId !== businessId) return null;
+  if (options.planLegSatisfied && readiness.nextStep === "plan.entitled") {
+    // Skip the plan leg only; every other leg still speaks. With no
+    // requirement list to check the rest against, fall back to the
+    // local derivation rather than claiming ready on a guess.
+    if (readiness.requirements.length === 0) return null;
+    const next = readinessNextRequirement(readiness, options);
+    return next ? step(READINESS_STEP[next.key]!) : { kind: "ready" };
+  }
   if (readiness.nextStep == null) {
     // Setup complete (activation legs satisfied too, or only trading
     // legs remain): land on the finish step, which says ready truthfully.
@@ -389,17 +431,23 @@ export function setupProgress(
   readiness: OnboardingReadiness | null | undefined,
   businessId: string | null | undefined,
   facts: ResumeFacts,
+  options: ReadinessOptions = {},
 ): SetupProgress {
   if (readiness && readiness.scope === "tenant" && (!businessId || readiness.tenantId === businessId)) {
     const legs = readiness.requirements.filter(
       (r) => REQUIREMENT_STEP[r.key] !== undefined && r.state !== "not_applicable",
     );
     if (legs.length > 0) {
-      const done = legs.filter((r) => r.state === "satisfied");
+      // Restricted: the plan leg counts done (plan is on) even when
+      // readiness reports it missing — see ReadinessOptions.
+      const legDone = (r: (typeof legs)[number]) =>
+        r.state === "satisfied" ||
+        (options.planLegSatisfied === true && r.key === "plan.entitled");
+      const done = legs.filter(legDone);
       const byStep = new Map<number, boolean>();
       for (const leg of legs) {
         const stepNo = REQUIREMENT_STEP[leg.key]!;
-        byStep.set(stepNo, (byStep.get(stepNo) ?? true) && leg.state === "satisfied");
+        byStep.set(stepNo, (byStep.get(stepNo) ?? true) && legDone(leg));
       }
       return {
         doneSteps: new Set([...byStep].filter(([, ok]) => ok).map(([n]) => n)),

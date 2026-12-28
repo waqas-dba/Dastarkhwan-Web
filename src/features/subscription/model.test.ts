@@ -22,6 +22,7 @@ import {
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
+  planChangeDirection,
   planPriceForCycle,
   subscriptionStatusLabel,
   deriveStatusPanel,
@@ -272,20 +273,22 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
     expect(settled.kind).toBe("active");
   });
 
-  it("no subscription: choose-a-plan; ended episode says ended", () => {
-    expect(deriveStatusPanel(owner).kind).toBe("no-subscription");
-    expect(deriveStatusPanel(owner).cta?.action).toBe("choose-plan");
+  it("no subscription: setup-pending with Retry setup; ended episode says ended", () => {
+    const p = deriveStatusPanel(owner);
+    expect(p.kind).toBe("no-subscription");
+    expect(p.heading).toContain("being set up");
+    expect(p.cta?.action).toBe("retry-setup");
+    expect(p.body).toContain("you do not need to choose one");
     const ended = deriveStatusPanel({ ...owner, endedEpisode: true });
     expect(ended.kind).toBe("ended");
     expect(ended.heading).toContain("has ended");
+    expect(ended.cta?.action).toBe("retry-setup");
   });
 
-  it("no plans available: honest panel, contact CTA only when configured", () => {
+  it("empty catalogue never changes the setup-pending panel (no selector exists)", () => {
     const p = deriveStatusPanel({ ...owner, noPlansAvailable: true });
-    expect(p.kind).toBe("no-plans");
-    expect(p.cta).toBeNull();
-    const withSupport = deriveStatusPanel({ ...owner, noPlansAvailable: true, supportAvailable: true });
-    expect(withSupport.cta?.action).toBe("contact");
+    expect(p.kind).toBe("no-subscription");
+    expect(p.cta?.action).toBe("retry-setup");
   });
 
   it("suspended: paused by Dastarkhwan, contact only when configured", () => {
@@ -306,6 +309,30 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
     expect(change.kind).toBe("pending-change");
     expect(change.heading).toContain("Changing to Pro");
     expect(change.body).toContain("no charge today");
+  });
+
+  it("direction: same-cycle price comparison only, backend direction wins", () => {
+    expect(planChangeDirection(1500, 2999)).toBe("upgrade");
+    expect(planChangeDirection(2999, 1500)).toBe("downgrade");
+    // Annual shop: annual prices compare directly, never monthly-equivalent.
+    expect(planChangeDirection(29990, 15000)).toBe("downgrade");
+    expect(planChangeDirection(15000, 29990)).toBe("upgrade");
+    expect(planChangeDirection(1500, 1500)).toBe("same");
+    expect(planChangeDirection(1500, 2999, "Downgrade")).toBe("downgrade");
+    expect(planChangeDirection(null, 2999)).toBe("same");
+  });
+
+  it("upgrade restricted panel: awaiting verification never implies active", () => {
+    const p = deriveStatusPanel({
+      ...owner,
+      sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2027-01-10T00:00:00Z" }),
+      hasPayableBill: true, upgradeRestricted: true, upgradeAwaitingVerification: true,
+    });
+    expect(p.heading).toContain("payment waiting for checking");
+    expect(p.body).toContain("not the same as the payment being checked");
+    expect(p.body).toContain("Normal shop work is restricted");
+    expect(p.body).toContain("Plan & bills and paying stay open");
+    expect(p.body).toContain("renewal date stays");
   });
 
   it("payment due outranks a scheduled cancellation", () => {
@@ -370,11 +397,11 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
     expect(submitOnlyNoPlan.body).toContain("your job includes paying bills");
   });
 
-  it("ended + no plans: contact panel wins over choose-a-plan to an empty catalogue", () => {
+  it("ended + empty catalogue: ended panel with Retry setup, never a selector", () => {
     const p = deriveStatusPanel({ ...owner, endedEpisode: true, noPlansAvailable: true, supportAvailable: true });
-    expect(p.kind).toBe("no-plans");
+    expect(p.kind).toBe("ended");
     expect(p.heading).toContain("has ended");
-    expect(p.cta?.action).toBe("contact");
+    expect(p.cta?.action).toBe("retry-setup");
     expect(latestEpisodeCanRenew([{ status: "Cancelled" }, { status: "Expired" }])).toBe(false);
     expect(latestEpisodeCanRenew([{ status: "Expired" }, { status: "Cancelled" }])).toBe(true);
     expect(latestEpisodeCanRenew([])).toBe(false);

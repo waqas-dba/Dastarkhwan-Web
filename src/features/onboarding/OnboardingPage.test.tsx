@@ -21,6 +21,9 @@ const state = vi.hoisted(() => ({
   storeStatus: 0 as string | number,
   storeIsPublic: true,
   payments: [] as unknown[],
+  invoices: [] as unknown[],
+  assignment: null as null | Record<string, unknown>,
+  retryResult: null as null | Record<string, unknown>,
   products: [] as Record<string, unknown>[],
   menu: null as null | {
     isPublished: boolean;
@@ -79,7 +82,10 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path === "/onboarding/business" && opts?.method === "POST") {
       state.tenants = [{ id: "t1", name: body.name, status: "Active", isOwner: true }];
-      return { tenantId: "t1", name: body.name, subscriptionStarted: false };
+      return {
+        tenantId: "t1", name: body.name, subscriptionStarted: false,
+        ...(state.assignment ?? { assignmentState: "setup_pending", message: null }),
+      };
     }
     if (path === "/store" && opts?.method === "POST") {
       if (state.storeCreateError) throw state.storeCreateError;
@@ -307,6 +313,16 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/subscription/payments")) {
       return { items: state.payments, totalCount: state.payments.length };
     }
+    if (path.startsWith("/subscription/invoices")) {
+      return { items: state.invoices, totalCount: state.invoices.length };
+    }
+    if (path === "/subscription/default-assignment/retry" && opts?.method === "POST") {
+      if (state.retryResult?.subscription) state.subscription = state.retryResult.subscription;
+      return state.retryResult ?? { assignmentState: "setup_pending", message: null };
+    }
+    if (path === "/subscription/plans" && opts?.method === "POST") {
+      throw new ApiProblem(400, "subscription.self_selection_retired", "Initial plan selection is retired.");
+    }
     if (path.startsWith("/subscription/plans")) {
       if (state.plans) return { items: state.plans, totalCount: state.plans.length };
       return {
@@ -418,6 +434,9 @@ function resetWizardState() {
     state.storeStatus = 0;
     state.storeIsPublic = true;
     state.payments = [];
+    state.invoices = [];
+    state.assignment = null;
+    state.retryResult = null;
     state.products = [];
     state.menu = null;
     state.delivery = null;
@@ -506,141 +525,106 @@ describe("onboarding wizard resume", () => {
     expect(state.calls.some((c) => c.path === "/store/profile")).toBe(false);
   });
 
-  it("resumes at the plan step (3) when the store exists but no plan is chosen (D-146F)", async () => {
+  it("resumes at Your plan (3) with setup-pending truth, no selector, no trial tick", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText("Your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(/Step 3 of 8/)).toBeInTheDocument();
-    expect(await screen.findByText(/Starter/)).toBeInTheDocument();
-    expect(screen.getByText(/start free for 14 days/)).toBeInTheDocument();
-    // Continue stays disabled until a plan is chosen and entitled.
+    expect(await screen.findByText(/Your plan is being set up/)).toBeInTheDocument();
+    expect(screen.getByText(/contact support/)).toBeInTheDocument();
+    // No plan selector and no trial tick anywhere.
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/trial/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose your plan/)).not.toBeInTheDocument();
+    // Continue stays closed with a plain reason; Retry setup is the action.
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry setup" })).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST")).toBe(false);
   });
 
-  it("trial is opt-in: untouched box sends startTrial false (D-146F)", async () => {
+  it("Retry setup heals setup-pending into the assigned plan", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
+    state.retryResult = {
+      assignmentState: "assigned", planName: "Basic", subscriptionStatus: "Active",
+      amountDue: 0, currency: "PKR", periodEndsAtUtc: "2027-01-27T00:00:00Z", message: null,
+      subscription: {
+        id: "sub1", planId: "plan-basic", planName: "Basic", status: 2,
+        agreedPrice: 0, currency: "PKR", currentPeriodEndsAtUtc: "2027-01-27T00:00:00Z",
+        entitlements: [],
+      },
+    };
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("radio", { name: /Starter/ }));
-    const box = await screen.findByLabelText(/Start my free 14-day trial now/);
-    expect(box).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
-    // D1: unticked trial is confirmed first — nothing is chosen yet.
-    expect(
-      await screen.findByText(/You have not ticked the free trial/),
-    ).toBeInTheDocument();
-    expect(
-      state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST"),
-    ).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Continue without trial" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry setup" }));
+    expect(await screen.findByText(/Your plan: Basic/)).toBeInTheDocument();
+    expect(screen.getByText(/No payment is due for this plan/)).toBeInTheDocument();
     await waitFor(() =>
-      expect(
-        state.calls.some(
-          (c) =>
-            c.path === "/subscription/plans" &&
-            c.method === "POST" &&
-            c.body?.startTrial === false,
-        ),
-      ).toBe(true),
+      expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled(),
     );
-  });
-
-  it("D1: way back from the unticked-trial confirm ticks the box, chooses nothing yet", async () => {
-    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
-    state.storeExists = true;
-    renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("radio", { name: /Starter/ }));
-    const box = await screen.findByLabelText(/Start my free 14-day trial now/);
-    expect(box).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Go back — tick the free trial/ }),
-    );
-    await waitFor(() => expect(box).toBeChecked());
     expect(
-      state.calls.some((c) => c.path === "/subscription/plans" && c.method === "POST"),
-    ).toBe(false);
+      state.calls.some((c) => c.path === "/subscription/default-assignment/retry" && c.method === "POST"),
+    ).toBe(true);
   });
 
-  it("D1: pending after unticked trial says the trial exists but was not ticked", async () => {
+  it("assigned Pending: amount due, how to pay, period end, what waits; Continue opens for setup", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
-    // Pending on Starter (trialDays 14 in the catalogue fixture),
-    // trial never ticked and never used before.
-    state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 0, entitlements: [] };
-    renderWizard();
-    expect(
-      await screen.findByText(/has a free 14-day trial, but it was not ticked/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/This plan has no free trial/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/tick below to start free/)).not.toBeInTheDocument();
-  });
-
-  it("Rs 0 plan with no trial never says the shop opens after payment (BILL-12 P2)", async () => {
-    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
-    state.storeExists = true;
-    state.plans = [
-      {
-        id: "plan-zero", code: "ZERO", name: "ZeroPrice", monthlyPrice: 0, annualPrice: 0,
-        currency: "PKR", trialDays: 0, recommended: false, publishedVersionId: "ver-zero",
-        entitlements: [], commissionRatePercent: 3,
-      },
+    state.subscription = {
+      id: "sub1", planId: "plan-basic", planName: "Basic", status: 0,
+      agreedPrice: 1500, currency: "PKR", currentPeriodEndsAtUtc: "2027-01-27T00:00:00Z",
+      entitlements: [],
+    };
+    state.invoices = [
+      { id: "inv1", number: "INV-1", outstanding: 1500, total: 1500, currency: "PKR", status: 1 },
     ];
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(
-      await screen.findByText(/No free trial and no plan price, so no payment is due for the plan\./),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/opens after your first payment is confirmed/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Your plan: Basic — payment pending/)).toBeInTheDocument();
+    expect(screen.getByText(/not the same as paying for it/)).toBeInTheDocument();
+    expect(await screen.findByText(/1,500 is due/)).toBeInTheDocument();
+    expect(screen.getAllByText(/bank transfer, JazzCash or Easypaisa/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/period ends on 27 Jan 2027/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Opening your shop and putting your menu live wait/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled();
+    // Continue lands on the branch step with the designed waiting banner.
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText(/plan payment is still pending/)).toBeInTheDocument();
   });
 
-  it("trial + commission rate states commission counts during the trial (BILL-12 P2)", async () => {
+  it("assigned Active free plan never says payment is due or opens after payment", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
-    state.plans = [
-      {
-        id: "plan-trial", code: "TRIAL", name: "TrialRate", monthlyPrice: 1500, annualPrice: 15000,
-        currency: "PKR", trialDays: 14, recommended: false, publishedVersionId: "ver-trial",
-        entitlements: [], commissionRatePercent: 3,
-      },
-      {
-        id: "plan-free", code: "FREE", name: "TrialFree", monthlyPrice: 0, annualPrice: 0,
-        currency: "PKR", trialDays: 14, recommended: false, publishedVersionId: "ver-free",
-        entitlements: [], commissionRatePercent: 0,
-      },
-    ];
+    state.subscription = {
+      id: "sub1", planId: "plan-basic", planName: "Basic", status: 2,
+      agreedPrice: 0, currency: "PKR", currentPeriodEndsAtUtc: "2027-01-27T00:00:00Z",
+      entitlements: [],
+    };
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    // Exactly one trial-accrual sentence: the rate-above-0 plan only,
-    // never the explicit-0% plan.
-    const sentences = await screen.findAllByText(
-      /Commission is still counted on completed orders during the free trial and billed later — you do not pay it now\./,
-    );
-    expect(sentences).toHaveLength(1);
-    expect(
-      screen.getByText(
-        /No commission on this plan, unless Dastarkhwan sets a special rate for your shop or a branch\./,
-      ),
-    ).toBeInTheDocument();
+    // Resume goes past Your plan when entitled; go back to step 3.
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Go to step 3: Your plan"));
+    expect(await screen.findByText(/Your plan: Basic — Active/)).toBeInTheDocument();
+    expect(screen.getByText(/No payment is due for this plan/)).toBeInTheDocument();
+    expect(screen.queryByText(/payment pending/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
 
-  it("pending (unpaid) plan: no plan-change offer the backend would refuse", async () => {
-    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
-    state.storeExists = true;
-    // Pending=0: chosen, no trial, unpaid. plan-change accepts only
-    // Active/Trialing/PastDue, and choosing a new plan refuses while a
-    // subscription exists — the step must say pay, not offer a swap.
-    state.subscription = { id: "sub1", planId: "other", planName: "Growth", status: 0, entitlements: [] };
+  it("business creation shows the assigned-plan truth right away (Pending)", async () => {
+    state.assignment = {
+      assignmentState: "assigned", planName: "Basic", subscriptionStatus: "Pending",
+      amountDue: 1500, currency: "PKR", periodEndsAtUtc: "2027-01-27T00:00:00Z",
+      message: null, subscriptionStarted: true,
+    };
     renderWizard();
-    expect(await screen.findByText(/payment is still needed/)).toBeInTheDocument();
-    const starter = await screen.findByRole("radio", { name: /Starter/ });
-    fireEvent.click(starter);
-    expect(screen.queryByRole("button", { name: /Change to Starter/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Choose Starter/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.change(await screen.findByLabelText(/Business name/), {
+      target: { value: "Khan Foods" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText(/Your plan: Basic — payment pending/)).toBeInTheDocument();
+    expect(screen.getByText(/1,500 is due/)).toBeInTheDocument();
   });
 
   it("shows the verify-email screen (with resend) when the email is unconfirmed", async () => {
@@ -917,7 +901,7 @@ describe("onboarding wizard resume", () => {
     // Expired (5): entitled=false even though the shop looks open.
     state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 5, entitlements: [] };
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" })).toBeInTheDocument();
+    expect(await screen.findByText("Your plan", { selector: "h1" })).toBeInTheDocument();
     expect(screen.queryByText("Your restaurant is ready!")).not.toBeInTheDocument();
   });
 
@@ -943,7 +927,7 @@ describe("onboarding wizard resume", () => {
     ];
     state.storeExists = true;
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" })).toBeInTheDocument();
+    expect(await screen.findByText("Your plan", { selector: "h1" })).toBeInTheDocument();
     expect(screen.queryByText(/Only the owner sets up/)).not.toBeInTheDocument();
   });
 
@@ -996,7 +980,7 @@ describe("onboarding wizard resume", () => {
     state.ensureError = new ApiProblem(
       403,
       "store.branches_not_entitled",
-      "Your plan does not include branches yet. Choose a plan first, then finish setting up your shop.",
+      "Your plan is not on yet, so your main branch was not created.",
     );
     renderWizard();
     expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
@@ -1008,9 +992,9 @@ describe("onboarding wizard resume", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Use this pin" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(
-      await screen.findByText(/Your Starter plan does not include a branch yet/),
+      await screen.findByText(/Your Starter plan is not on yet, so your main branch was not created/),
     ).toBeInTheDocument();
-    expect(screen.getAllByText(/Choose your plan/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Choose your plan/)).not.toBeInTheDocument();
     expect(screen.getByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
     expect(state.branches).toEqual([]);
   });
@@ -1109,15 +1093,14 @@ describe("onboarding wizard resume", () => {
     expect(screen.queryByText(/Not in your plan/)).not.toBeInTheDocument();
   });
 
-  it("UX-007: step 3 plan card states channel inclusions plainly", async () => {
+  it("step 3 is assigned-plan truth only — no catalogue cards, no channel selector", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     state.storeExists = true;
     renderWizard();
-    expect(await screen.findByText("Choose your plan", { selector: "h1" })).toBeInTheDocument();
-    expect(
-      await screen.findByText(/Customers can order by: Takeaway, Delivery\./),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Not in this plan: Dine-in, WhatsApp\./)).toBeInTheDocument();
+    expect(await screen.findByText("Your plan", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.queryByText(/Customers can order by:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(state.calls.some((c) => c.path.startsWith("/subscription/plans"))).toBe(false);
   });
 
   it("carried fix: adoption retry after an unplaced-read error still adopts the food", async () => {

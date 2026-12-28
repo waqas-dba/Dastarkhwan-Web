@@ -16,11 +16,13 @@ const state = vi.hoisted(() => ({
   store: null as null | Record<string, unknown>,
   branches: [] as Record<string, unknown>[],
   subscription: null as unknown,
+  invoices: [] as unknown[],
   menu: { id: "menu1", name: "Main", isPublished: true, status: 1 } as Record<string, unknown>,
   menuItems: [{ id: "item1", productId: "p1", sectionId: "sec1" }] as unknown[],
   hoursError: false,
   deliveryError: false,
   readiness: null as null | Record<string, unknown>,
+  selectedBranch: null as null | Record<string, unknown>,
 }));
 
 const completeBranch = (extra: Record<string, unknown> = {}) => ({
@@ -100,8 +102,8 @@ vi.mock("@/lib/auth/session", () => ({
 vi.mock("@/lib/branch/BranchContext", () => ({
   useBranch: () => ({
     branches: [],
-    selectedBranch: null,
-    selectedBranchId: null,
+    selectedBranch: state.selectedBranch,
+    selectedBranchId: (state.selectedBranch?.id as string | undefined) ?? null,
     selectBranch: vi.fn(),
     hasTenantWideAccess: true,
     isBranchOnly: false,
@@ -195,6 +197,7 @@ vi.mock("@/features/subscription/api", () => ({
       return state.subscription;
     }),
     operationsEntitled: vi.fn(async () => null),
+    invoices: vi.fn(async () => state.invoices),
   },
 }));
 
@@ -239,11 +242,13 @@ describe("dashboard Continue setup (UX-003)", () => {
       status: 1,
       entitlements: [],
     };
+    state.invoices = [];
     state.menu = { id: "menu1", name: "Main", isPublished: true, status: 1 };
     state.menuItems = [{ id: "item1", productId: "p1", sectionId: "sec1" }];
     state.hoursError = false;
     state.deliveryError = false;
     state.readiness = null;
+    state.selectedBranch = null;
   });
 
   it("ready shop sees no setup card", async () => {
@@ -262,7 +267,7 @@ describe("dashboard Continue setup (UX-003)", () => {
   it("stopped before plan: card names step 3 of 8", async () => {
     state.subscription = null;
     renderDashboard();
-    expect(await screen.findByText(/Step 3 of 8 — Choose your plan\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 3 of 8 — Your plan\./)).toBeInTheDocument();
   });
 
   it("stopped before first food: card names step 7 of 8", async () => {
@@ -338,5 +343,104 @@ describe("dashboard Continue setup (UX-003)", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("downgrade bill open: renewal copy, never a false upgrade restriction", async () => {
+    state.subscription = {
+      id: "sub1", planId: "plan-growth", planName: "Growth", status: "Active",
+      agreedPrice: 2999, currency: "PKR", billingCycle: 0,
+      currentPeriodEndsAtUtc: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Starter",
+      pendingChangeDirection: "Downgrade", operationsRestricted: false,
+      entitlements: [],
+    };
+    state.invoices = [
+      { id: "inv1", number: "INV-1", purpose: "PlanChange", outstanding: 1500, currency: "PKR", status: "Issued" },
+    ];
+    renderDashboard();
+    expect(await screen.findByText(/Plan change waiting: Starter starts at renewal/)).toBeInTheDocument();
+    expect(screen.queryByText(/Normal shop work is restricted/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Upgrade to Starter/)).not.toBeInTheDocument();
+  });
+
+  it("upgrade direction pending: restriction copy even before the flag lands", async () => {
+    state.subscription = {
+      id: "sub1", planId: "plan-starter", planName: "Starter", status: "Active",
+      agreedPrice: 1500, currency: "PKR", billingCycle: 0,
+      currentPeriodEndsAtUtc: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Growth",
+      pendingChangeDirection: "Upgrade", operationsRestricted: false,
+      entitlements: [],
+    };
+    state.invoices = [
+      { id: "inv1", number: "INV-1", purpose: "PlanChange", outstanding: 2999, currency: "PKR", status: "Issued" },
+    ];
+    renderDashboard();
+    expect(await screen.findByText(/Upgrade to Growth is not active yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
+  });
+
+  it("D1: restricted open shop gets no setup story, even when readiness names the plan leg", async () => {
+    // Shot 165: fully set-up open shop, upgrade bill unpaid. Backend
+    // readiness reports plan.entitled missing; the dashboard must not
+    // turn restriction into "Finish setting up / Choose a plan".
+    state.subscription = {
+      id: "sub1", planId: "plan-basic", planName: "Basic", status: "Active",
+      agreedPrice: 1000, currency: "PKR", billingCycle: 0,
+      currentPeriodEndsAtUtc: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro",
+      pendingChangeDirection: "Upgrade", operationsRestricted: true,
+      entitlements: [],
+    };
+    state.invoices = [
+      { id: "inv1", number: "INV-1", purpose: "PlanChange", outstanding: 2000, currency: "PKR", status: "Issued" },
+    ];
+    state.selectedBranch = completeBranch();
+    const req = (key: string, reqState: string, label: string) => ({
+      key, state: reqState, label, missingCodes: [],
+    });
+    state.readiness = {
+      tenantId: "t1",
+      scope: "tenant",
+      setupComplete: false,
+      nextStep: "plan.entitled",
+      requirements: [
+        req("store.contact", "satisfied", "Contact numbers"),
+        req("plan.entitled", "missing", "Choose a plan that is on"),
+        req("branch.exists", "satisfied", "Your main branch"),
+        req("menu.published", "satisfied", "Menu live"),
+        req("store.active", "satisfied", "Shop open"),
+        req("branch.active", "satisfied", "Branch open"),
+      ],
+      warnings: [],
+      branches: [],
+    };
+    renderDashboard();
+    expect(await screen.findByText(/active — upgrade waiting/)).toBeInTheDocument();
+    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.getByText("Upgrade waiting")).toBeInTheDocument();
+    expect(screen.queryByText(/Finish setting up your restaurant/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 3 of 8/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose a plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Paused — plan needed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("operationsRestricted: plan reads active — upgrade waiting, never ended", async () => {
+    state.subscription = {
+      id: "sub1", planId: "plan-starter", planName: "Starter", status: "Active",
+      agreedPrice: 1500, currency: "PKR", billingCycle: 0,
+      currentPeriodEndsAtUtc: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Growth",
+      pendingChangeDirection: "Upgrade", operationsRestricted: true,
+      entitlements: [],
+    };
+    state.invoices = [
+      { id: "inv1", number: "INV-1", purpose: "PlanChange", outstanding: 2999, currency: "PKR", status: "Issued" },
+    ];
+    renderDashboard();
+    expect(await screen.findByText(/active — upgrade waiting/)).toBeInTheDocument();
+    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.queryByText(/— ended/)).not.toBeInTheDocument();
   });
 });

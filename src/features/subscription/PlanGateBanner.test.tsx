@@ -44,10 +44,11 @@ beforeEach(() => {
 });
 
 describe("PlanGateBanner permission behaviour (G6)", () => {
-  it("owner with manage gets a 44px link to choose a plan", async () => {
+  it("owner with manage gets a 44px Retry-setup link when no plan yet", async () => {
     state.permissions = ["subscription.view", "subscription.manage"];
     renderBanner();
-    const link = await screen.findByRole("link", { name: "Choose a plan" });
+    const link = await screen.findByRole("link", { name: "Retry setup in Plan & bills" });
+    expect(screen.getByText("Your plan is being set up")).toBeInTheDocument();
     expect(link.getAttribute("href")).toBe("/app/subscription");
     expect(link.className).toContain("min-h-touch");
   });
@@ -63,7 +64,24 @@ describe("PlanGateBanner permission behaviour (G6)", () => {
     renderBanner();
     expect(await screen.findByText(/ask the shop owner/i)).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(screen.getByText(/Your shop is paused/)).toBeInTheDocument();
+    expect(screen.getByText("Your plan is being set up")).toBeInTheDocument();
+  });
+
+  it("upgrade restricted banner shows even while entitled", async () => {
+    state.permissions = ["subscription.view", "subscription.manage"];
+    state.current = {
+      id: "s1", planId: "p1", planVersionId: "v1", planName: "Basic", planVersion: 1,
+      status: "Active", billingCycle: 0, agreedPrice: 1500, currency: "PKR",
+      startsAtUtc: new Date(Date.now() - 86400000).toISOString(),
+      currentPeriodEndsAtUtc: new Date(Date.now() + 86400000 * 10).toISOString(),
+      graceExtensionDays: 0, entitlements: [],
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Growth",
+      operationsRestricted: true,
+    };
+    renderBanner();
+    expect(await screen.findByText(/Upgrade waiting — normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.getByText(/not the same as it being checked/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See how to pay" })).toBeInTheDocument();
   });
 
   it("hidden when entitled and on the Plan & bills page itself", async () => {

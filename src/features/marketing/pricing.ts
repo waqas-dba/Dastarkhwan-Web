@@ -20,7 +20,9 @@ export function isBuyable(plan: PlanDto): boolean {
 
 export function planCta(plan: PlanDto): string {
   if (!isBuyable(plan)) return "Coming soon";
-  return plan.trialDays != null && plan.trialDays > 0 ? "Start free trial" : "Choose this plan";
+  // Merchants never select a starting plan (owner 2026-12-28):
+  // Dastarkhwan gives each new shop its plan at setup.
+  return "Set up your restaurant";
 }
 
 /** Every entitlement the backend sent is public by construction. */

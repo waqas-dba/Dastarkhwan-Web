@@ -228,6 +228,26 @@ describe("J-06 entitlement-true ordinary nav (five states)", () => {
     const unknown = searchableWithCtx(() => true, () => true, {}).map((i) => i.label);
     expect(unknown).toContain("Printing on this device");
   });
+  it("Kitchen board verdict matrix: only not_included hides ordinary nav; attempt search still finds it", () => {
+    for (const state of ["included", "paused", "legacy_included", undefined]) {
+      const ctx = { ...basicCtx, kitchenBoardState: state };
+      expect(visibleNav(() => true, () => true, ctx).map((i) => i.label), String(state)).toContain("Kitchen");
+      expect(barWithCtx(canFor(KITCHEN), canFor(KITCHEN), ctx).map((i) => i.label), String(state)).toContain("Kitchen");
+    }
+    const gated = { ...basicCtx, kitchenBoardState: "not_included" };
+    expect(visibleNav(() => true, () => true, gated).map((i) => i.label)).not.toContain("Kitchen");
+    expect(barWithCtx(canFor(KITCHEN), canFor(KITCHEN), gated).map((i) => i.label)).not.toContain("Kitchen");
+    expect(mobileMoreNav(() => true, () => true, gated).map((i) => i.label)).not.toContain("Kitchen");
+    expect(searchableWithCtx(() => true, () => true, gated).map((i) => i.label)).not.toContain("Kitchen");
+    // Attempt by name still finds it (landing page explains + upgrade).
+    expect(searchNav(attemptNav(() => true), "kitchen").map((i) => i.label)).toContain("Kitchen");
+    // No permission hides absolutely, verdict or not.
+    expect(visibleNav(canFor(CASHIER), canFor(CASHIER), { ...basicCtx, kitchenBoardState: "included" }).map((i) => i.label)).not.toContain("Kitchen");
+    expect(searchNav(attemptNav(canFor(CASHIER)), "kitchen").map((i) => i.label)).not.toContain("Kitchen");
+    // Generic entitlement absence must NOT hide Kitchen (legacy/paused safety):
+    // basicCtx has no kitchen.display, yet with no verdict it stays.
+    expect(visibleNav(() => true, () => true, basicCtx).map((i) => i.label)).toContain("Kitchen");
+  });
   it("mobile bar refills from included jobs when delivery/tables not included", () => {
     const ctx = { ...basicCtx, hasEntitlement: () => false };
     const labels = barWithCtx(() => true, () => true, ctx).map((i) => i.label);

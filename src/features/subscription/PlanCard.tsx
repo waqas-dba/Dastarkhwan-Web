@@ -6,19 +6,17 @@ import { entitlementView, isStartHerePlan, START_HERE_LINE, type Entitlement } f
 import { money, planCommissionLine, planPriceForCycle } from "./model";
 
 /**
- * Plan card for Plan & bills choose/change (G9), following the onboarding
- * plan-step pattern (name, Recommended badge, price for the chosen cycle,
- * trial terms in plain words, what it includes) — replicated locally
- * rather than extracted into a shared component: the onboarding card is a
- * single <button role="radio">, and this card needs its own expandable
- * "What's included" and call-to-action, which cannot nest inside that
- * button. Extracting would have meant reshaping the verified onboarding
- * step for no user gain; the visual pattern and wording match instead.
+ * Plan card for Plan & bills change/upgrade (G9): name, Recommended
+ * badge, price for the shop's own (locked) billing cycle, what it
+ * includes. Initial plan selection is retired (owner 2026-12-28) and
+ * a plan change never changes the cycle, so the other cycle's price
+ * is never shown as an offer.
  *
- * Everything shown comes from the plans API: prices, description, trial
- * days, includes, and the Recommended badge (backend flag only — never
- * invented). A plan with no purchasable version yet, or no price for the
- * chosen cycle, is "Coming soon" with no call-to-action.
+ * Everything shown comes from the plans API: price, description,
+ * includes, and the Recommended badge (backend flag only — never
+ * invented). A plan with no purchasable version yet is "Coming soon"
+ * with no call-to-action; a plan priced only on the other cycle says
+ * so plainly, also with no call-to-action.
  */
 
 export function EntitlementState({ e }: { e: Entitlement }) {
@@ -50,7 +48,7 @@ export function EntitlementList({ entitlements }: { entitlements: Entitlement[] 
   if (entitlements.length === 0) {
     return (
       <p className="text-sm text-muted">
-        The list of what this plan includes is not set up yet — please ask Dastarkhwan before choosing it.
+        The list of what this plan includes is not set up yet — please ask Dastarkhwan before changing to it.
       </p>
     );
   }
@@ -65,9 +63,9 @@ export function EntitlementList({ entitlements }: { entitlements: Entitlement[] 
 
 export interface PlanCardProps {
   plan: PlanDto;
-  /** 0 = monthly, 1 = yearly. */
+  /** The shop's locked cycle: 0 = monthly, 1 = yearly. */
   cycle: number;
-  /** This is the shop's current plan (same cycle handled by the caller). */
+  /** This is the shop's current plan. */
   isCurrent?: boolean;
   /** A pending change already targets this plan. */
   isPendingTarget?: boolean;
@@ -113,24 +111,19 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
         <p className="mt-1 text-sm font-medium text-brand-deep">{START_HERE_LINE}</p>
       ) : null}
       {comingSoon ? (
-        <p className="mt-2 text-base font-medium">This plan is not ready to choose yet.</p>
+        <p className="mt-2 text-base font-medium">This plan is not ready to change to yet.</p>
       ) : otherCycleOnly ? (
         <p className="mt-2 text-base font-medium">
-          {money(otherPrice, plan.currency)}{" "}
-          <span className="text-sm text-muted">/ {cycle === 1 ? "month" : "year"}</span>
+          Only offered paying {cycle === 1 ? "monthly" : "yearly"}
           <span className="block text-sm font-normal text-muted">
-            Only offered paying {cycle === 1 ? "monthly" : "yearly"} — switch above to choose it.
+            Your billing cycle stays {cycle === 1 ? "yearly" : "monthly"}, so this plan cannot
+            be changed to here — contact support if you need it.
           </span>
         </p>
       ) : (
         <p className="mt-2">
           <span className="text-xl font-bold">{money(price, plan.currency)}</span>{" "}
           <span className="text-sm text-muted">/ {cycleWord}</span>
-          {otherPrice != null ? (
-            <span className="block text-sm text-muted">
-              or {money(otherPrice, plan.currency)} / {cycle === 1 ? "month" : "year"}
-            </span>
-          ) : null}
         </p>
       )}
       {planCommissionLine(plan.commissionRatePercent) ? (

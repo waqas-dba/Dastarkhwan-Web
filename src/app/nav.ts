@@ -172,11 +172,23 @@ export interface NavVisibilityContext {
   /** True only when evaluated flags were read; unknown never hides. */
   flagsKnown?: boolean;
   isFlagOn?: (flagKey: string) => boolean;
+  /** Kitchen board verdict (kitchen.display) from its dedicated
+   *  endpoint, readable without subscription.view. Only a known
+   *  "not_included" hides Kitchen; included / paused /
+   *  legacy_included / unknown (undefined) keep it visible. */
+  kitchenBoardState?: string;
 }
 
 export function navItemInOrdinaryNav(item: NavItem, ctx?: NavVisibilityContext): boolean {
   if (!ctx) return true;
   if (item.hideWhenSingleBranch && ctx.branchCount != null && ctx.branchCount <= 1) return false;
+  // Kitchen board: the dedicated verdict is the ONLY hider. The
+  // generic entitlement list must not hide it — a legacy pinned
+  // version has no kitchen.display value (legacy_included keeps the
+  // board), a paused plan keeps data viewable, and an unknown/error
+  // verdict never hides.
+  if (item.entitlement === "kitchen.display")
+    return ctx.kitchenBoardState !== "not_included";
   if (item.entitlement && ctx.entitlementsKnown && ctx.hasEntitlement && !ctx.hasEntitlement(item.entitlement)) {
     if (item.grandfatheredBy && ctx.hasGrandfathered?.(item.grandfatheredBy) !== false) return true;
     return false;
@@ -200,7 +212,7 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", entitlement: "kitchen.display", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
   {
     to: "/app/delivery",
     entitlement: "ordering.delivery",

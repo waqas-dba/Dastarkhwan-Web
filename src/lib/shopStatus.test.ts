@@ -32,6 +32,25 @@ describe("shopStatusWords (UX-010 one vocabulary)", () => {
     });
   });
 
+  it("D1: upgrade-restricted reads Upgrade waiting, never plan needed", () => {
+    const words = shopStatusWords({
+      status: "Active",
+      planPaused: true,
+      upgradeRestricted: true,
+      subject: "branch",
+    });
+    expect(words).toMatchObject({ key: "upgrade-waiting", label: "Upgrade waiting" });
+    expect(words.helper).toMatch(/plan is on/);
+    expect(words.helper).not.toMatch(/Choose or pay for a plan/);
+    // Lifecycle still wins over the restriction axis.
+    expect(
+      shopStatusWords({ status: "Suspended", upgradeRestricted: true }).key,
+    ).toBe("paused-by-you");
+    expect(shopStatusWords({ status: "Draft", upgradeRestricted: true }).key).toBe(
+      "not-open-yet",
+    );
+  });
+
   it("self-paused and plan-paused never share a headline", () => {
     expect(shopStatusWords({ status: "Suspended" }).label).not.toBe(PLAN_PAUSED_WORDS.label);
     expect(PLAN_PAUSED_WORDS.label).toBe("Paused — plan needed");

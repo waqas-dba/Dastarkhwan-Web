@@ -18,6 +18,7 @@ import { ImageUpload } from "@/features/media/ImageUpload";
 import { ProofLink } from "@/features/media/ProofLink";
 import { subscriptionApi, SUBSCRIPTION_PAGE_SIZE, type PlanDto } from "./api";
 import { EntitlementList, PlanCard } from "./PlanCard";
+import { AssignedPlanNotice } from "./AssignedPlan";
 import { sortPlansStartHereFirst } from "./entitlements";
 
 // BILL-10: the Commission tab is its own lazy chunk — it loads only
@@ -36,6 +37,7 @@ import {
 import {
   alertBillPaid,
   anyPlanPurchasable,
+  billingCycleIndex,
   latestEpisodeCanRenew,
   auditOperationLabel,
   canChangePlan,
@@ -61,12 +63,12 @@ import {
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
+  planChangeDirection,
   planCommissionLine,
   planPriceForCycle,
   subscriptionStatusLabel,
   subscriptionStatusName,
   todayInputValue,
-  trialCommissionLine,
   type StatusPanelCtaAction,
 } from "./model";
 
@@ -151,7 +153,6 @@ function ShowMore({
 }
 
 type ConfirmState =
-  | { kind: "choose"; plan: PlanDto }
   | { kind: "change"; plan: PlanDto }
   | { kind: "withdraw" }
   | { kind: "withdraw-payment"; paymentId: string; amount: string }
@@ -202,8 +203,9 @@ export default function SubscriptionPage() {
   const plans = useQuery({
     queryKey: qk.plans,
     queryFn: subscriptionApi.plans,
-    // Only fetched where cards can actually be offered (G14).
-    enabled: !current.isLoading && (noSubscription || (!!sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc)),
+    // Only fetched where change cards can actually be offered (G14).
+    // Initial selection is retired: no catalogue for a plan-less shop.
+    enabled: !current.isLoading && (!!sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc),
   });
   const invoices = useQuery({
     queryKey: qk.subscriptionInvoices,
@@ -304,8 +306,10 @@ export default function SubscriptionPage() {
   }, [restoredPayDraft, payForm.invoiceId, payForm.amount, invoices.data]);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
-  const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
-  const [cycle, setCycle] = useState(0);
+  // The billing cycle is locked to the shop's own cycle: the backend
+  // refuses a cycle change with a plan change, so no toggle is offered
+  // and every price/direction below is that cycle only.
+  const cycle = billingCycleIndex(sub?.billingCycle);
   const payKey = useRef<string>(newIdempotencyKey());
 
   const run = async (action: string, fn: () => Promise<string>): Promise<boolean> => {
@@ -349,7 +353,7 @@ export default function SubscriptionPage() {
   // The page still renders — honest load-error panel with Try again,
   // plus every section that does not depend on the current plan
   // (messages, how to pay, bills, payments, history), each with its own
-  // error/retry. Choose-plan / your-plan / change-plan stay hidden:
+  // error/retry. Your-plan / change-plan stay hidden:
   // showing them would falsely imply there is no plan.
   const currentLoadError = current.isError && !noSubscription;
 
@@ -364,7 +368,6 @@ export default function SubscriptionPage() {
   const selectedInvoice = unpaidInvoices.find((i) => i.id === payForm.invoiceId) ?? null;
   const allPlans = plans.data ?? [];
   const purchasablePlans = allPlans.filter((p) => p.publishedVersionId && planPriceForCycle(p, cycle) != null);
-  const trialAlreadyUsed = Boolean(sub?.trialAlreadyUsed) || historyItems.some((h) => h.trialAlreadyUsed);
   const minPaidDate = todayInputValue(new Date(Date.now() - 364 * 86_400_000));
 
   // G3: the pay form exists only when the backend gave real account
@@ -382,6 +385,23 @@ export default function SubscriptionPage() {
   const referenceError = payForm.reference ? paymentReferenceError(payForm.reference) : null;
   const dateError = paidDateError(payForm.paidDate);
 
+  // Upgrade restriction (owner 2026-12-28): explicit backend flag, or
+  // an upgrade-direction pending change with an unpaid plan-change
+  // bill. Unknown direction + no flag = no invented restriction.
+  const planChangeInvoices = unpaidInvoices.filter(
+    (i) => (i.purpose ?? "").toLowerCase() === "planchange",
+  );
+  const pendingDirection = sub?.pendingPlanChangeStatus
+    ? planChangeDirection(sub.agreedPrice, sub.pendingChangePrice, sub.pendingChangeDirection)
+    : "same";
+  const upgradeRestricted = Boolean(
+    sub?.pendingPlanChangeStatus &&
+      (sub.operationsRestricted === true ||
+        (pendingDirection === "upgrade" && planChangeInvoices.length > 0)),
+  );
+  const upgradeAwaitingVerification =
+    upgradeRestricted && planChangeInvoices.some((i) => pendingInvoices.has(i.id));
+
   const panel = deriveStatusPanel({
     sub,
     loadError: currentLoadError,
@@ -391,14 +411,16 @@ export default function SubscriptionPage() {
       ? { amount: Number(unpaidInvoices[0].outstanding), currency: unpaidInvoices[0].currency }
       : null,
     endedEpisode: noSubscription && historyItems.length > 0,
-    noPlansAvailable: plans.isSuccess ? !anyPlanPurchasable(allPlans) : null,
+    noPlansAvailable: null,
     canView,
     canManage,
     canSubmitPayment: canSubmit,
     supportAvailable,
+    upgradeRestricted,
+    upgradeAwaitingVerification,
   });
   // Avoid a wrong first heading while history/plans settle the no-plan rows.
-  const panelSettling = noSubscription && (history.isLoading || plans.isPending);
+  const panelSettling = noSubscription && history.isLoading;
 
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -420,11 +442,23 @@ export default function SubscriptionPage() {
     else params.set("tab", next);
     setSearchParams(params, { replace: true });
   };
+  const retrySetup = () =>
+    run("retry-setup", async () => {
+      const result = await subscriptionApi.retryDefaultAssignment();
+      if (result.assignmentState === "setup_pending")
+        return result.message?.trim()
+          ? result.message
+          : "Your plan is still being set up. Please try again in a little while, or contact support.";
+      return result.planName
+        ? `Your plan is set up: ${result.planName}. ${result.message?.trim() ?? ""}`.trim()
+        : "Your plan is set up.";
+    });
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
-    else if (action === "choose-plan" || action === "view-plans") {
+    else if (action === "retry-setup") void retrySetup();
+    else if (action === "view-plans") {
       setTab("plan");
-      setTimeout(() => scrollTo(noSubscription ? "choose-plan" : "change-plan"), 0);
+      setTimeout(() => scrollTo("change-plan"), 0);
     } else if (action === "how-to-pay" || action === "tell-again") {
       setTab("pay");
       setTimeout(() => scrollTo("how-to-pay"), 0);
@@ -450,89 +484,47 @@ export default function SubscriptionPage() {
     setTimeout(() => scrollTo("how-to-pay"), 0);
   };
 
-  const cycleToggle = (
-    <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Pay monthly or yearly">
-      <Button variant={cycle === 0 ? "primary" : "outline"} aria-pressed={cycle === 0} disabled={busy !== null} onClick={() => setCycle(0)}>
-        Pay monthly
-      </Button>
-      <Button variant={cycle === 1 ? "primary" : "outline"} aria-pressed={cycle === 1} disabled={busy !== null} onClick={() => setCycle(1)}>
-        Pay yearly
-      </Button>
-    </div>
+  const cycleLockedNote = (
+    <p className="mb-3 text-sm font-medium" role="note">
+      Your billing cycle stays {cycle === 1 ? "yearly" : "monthly"} — contact support to change
+      it. Prices below are {cycle === 1 ? "per year" : "per month"}.
+    </p>
   );
 
-  const planCards = (mode: "choose" | "change") => {
+  // Change/upgrade cards only. Initial plan selection is retired —
+  // new shops are given the default plan, so there is no selector
+  // and no trial tick anywhere on this page.
+  const planCards = () => {
     if (plans.isPending) return <SectionSkeleton label="plans" />;
     if (plans.isError)
       return <ErrorState message={problemMessage(plans.error)} onRetry={() => void plans.refetch()} />;
     if (allPlans.length === 0)
       return (
         <p className="text-sm text-warning">
-          No plan can be chosen right now — plans may still be getting ready. Please contact
-          Dastarkhwan and we will set your shop up.
+          No other plan is available right now. Please contact Dastarkhwan if you need to change.
         </p>
       );
     return (
       <>
       {purchasablePlans.length === 0 && anyPlanPurchasable(allPlans) ? (
         <p className="mb-3 text-sm text-warning">
-          No plan can be chosen paying {cycle === 1 ? "yearly" : "monthly"} right now — the plans
-          below are only offered paying {cycle === 1 ? "monthly" : "yearly"}. Switch above to
-          choose one.
+          No plan can be changed to paying {cycle === 1 ? "yearly" : "monthly"} right now — the
+          plans below are only offered paying {cycle === 1 ? "monthly" : "yearly"}, and your
+          billing cycle stays {cycle === 1 ? "yearly" : "monthly"}. Please contact support if
+          you need to change.
         </p>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {sortPlansStartHereFirst(allPlans).map((plan) => {
-          const isCurrent = mode === "change" && !!sub && plan.id === sub.planId;
-          const sameCycle = isCurrent && cycle === Number(sub?.billingCycle ?? 0);
+          const isCurrent = !!sub && plan.id === sub.planId;
           // Match the pending target by ID, never by name — two plans
           // can share a name. Version ID is only the fallback for older
-          // backend payloads without pendingPlanId. A cycle-only change
-          // (pendingPlanId === current plan) marks the current card.
+          // backend payloads without pendingPlanId.
           const isPendingTarget =
-            mode === "change" &&
             !!sub?.pendingPlanChangeStatus &&
             (sub.pendingPlanId
               ? plan.id === sub.pendingPlanId
               : !!sub.pendingPlanVersionId && plan.publishedVersionId === sub.pendingPlanVersionId);
-          // Rs 0 is only the plan price: with a commission rate the
-          // card must not promise the plan "does not cost anything"
-          // (the commission line above this note carries the rate);
-          // with no rate set, "no plan price" is all that is true —
-          // a standard/special rate may still govern this shop. An
-          // Rs 0 plan never says payment is due first / opens after
-          // payment, trial or not: nothing is due. A trial on a
-          // rate-above-0 plan states commission still counts during
-          // the trial and is billed later (D3); explicit 0 and null
-          // rates get no such sentence.
-          const freePlan = planPriceForCycle(plan, cycle) === 0;
-          const trialLine =
-            plan.trialDays && !trialAlreadyUsed
-              ? trialCommissionLine(plan.commissionRatePercent)
-              : null;
-          const trialSuffix = trialLine ? ` ${trialLine}` : "";
-          const noPriceNote =
-            (plan.commissionRatePercent ?? 0) > 0
-              ? "No plan price — you pay commission on completed orders instead, unless Dastarkhwan sets a special rate for your shop or a branch."
-              : "No plan price.";
-          const note =
-            mode === "choose"
-              ? plan.trialDays
-                ? trialAlreadyUsed
-                  ? freePlan
-                    ? `Your shop already had its free trial. ${noPriceNote}`
-                    : "Your shop already had its free trial, so payment is due first."
-                  : startTrial
-                    ? freePlan
-                      ? `Free for ${plan.trialDays} days first — no payment now, and no plan price after that either.${trialSuffix}`
-                      : `Free for ${plan.trialDays} days first — no payment now.${trialSuffix}`
-                    : freePlan
-                      ? `Tick below to start with the free trial — no plan price either way.${trialSuffix}`
-                      : `Tick below to start with the free trial — otherwise payment is due first.${trialSuffix}`
-                : freePlan
-                  ? noPriceNote
-                  : "No free trial — your shop opens after your first payment is confirmed."
-              : null;
           return (
             <PlanCard
               key={plan.id}
@@ -540,20 +532,20 @@ export default function SubscriptionPage() {
               cycle={cycle}
               isCurrent={isCurrent}
               isPendingTarget={isPendingTarget}
-              note={note}
+              note={
+                planPriceForCycle(plan, cycle) === 0
+                  ? (plan.commissionRatePercent ?? 0) > 0
+                    ? "No plan price — you pay commission on completed orders instead, unless Dastarkhwan sets a special rate for your shop or a branch."
+                    : "No plan price."
+                  : null
+              }
               busy={busy !== null}
               ctaLabel={
-                !canManage || isPendingTarget || sameCycle
+                !canManage || isPendingTarget || isCurrent || !!sub?.pendingPlanChangeStatus
                   ? null
-                  : mode === "choose"
-                    ? `Choose ${plan.name}`
-                    : isCurrent
-                      ? cycle === 1
-                        ? "Change to yearly"
-                        : "Change to monthly"
-                      : `Change to ${plan.name}`
+                  : `Change to ${plan.name}`
               }
-              onChoose={(p) => openConfirm(mode === "choose" ? { kind: "choose", plan: p } : { kind: "change", plan: p })}
+              onChoose={(p) => openConfirm({ kind: "change", plan: p })}
             />
           );
         })}
@@ -655,58 +647,40 @@ export default function SubscriptionPage() {
     </SectionCard>
   );
 
-  const choosePlanSection = (
-    <SectionCard ariaLabel="Choose your plan" id="choose-plan" className="scroll-mt-20">
-      <h2 className="mb-2 text-base font-semibold">Choose your plan</h2>
-      <p className="mb-3 text-sm text-muted">
-        Your shop does not have an active plan right now. Choose a plan below — a free trial or a
-        plan with no plan price can begin at once; otherwise we will make a bill, and your plan
-        starts when we confirm your payment.
-      </p>
-      {canManage ? (
-        <div className="space-y-3">
-          {cycleToggle}
-          {planCards("choose")}
-          {allPlans.some((p) => p.trialDays) && !trialAlreadyUsed ? (
-            <label className="flex min-h-touch lg:min-h-control items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="h-5 w-5 shrink-0"
-                checked={startTrial}
-                disabled={busy !== null}
-                onChange={(e) => setStartTrial(e.target.checked)}
-              />
-              Start with a free trial where the plan offers one (once per shop)
-            </label>
-          ) : null}
-          {latestEpisodeCanRenew(historyItems) ? (
-            <div className="border-t border-line pt-3">
-              <p className="mb-2 text-sm text-muted">
-                Had a plan before that ended? You can get a renewal bill for it instead. The bill is
-                priced at the plan&apos;s current price.
-              </p>
-              <Button
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("renew", async () => {
-                    await subscriptionApi.renew();
-                    return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
-                  })
-                }
-              >
-                {busy === "renew" ? "Please wait…" : "Get my renewal bill"}
-              </Button>
-            </div>
-          ) : null}
+  const noPlanSection = (
+    <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
+      <h2 className="mb-2 text-base font-semibold">Your plan</h2>
+      <AssignedPlanNotice
+        facts={{ assignmentState: "setup_pending" }}
+        onRetry={canManage ? () => void retrySetup() : undefined}
+        retryBusy={busy === "retry-setup"}
+        showPayLink={false}
+      />
+      {!canManage ? (
+        <p className="mt-3 text-sm text-muted">
+          Ask the shop owner to retry setup — your job does not include managing the plan.
+        </p>
+      ) : null}
+      {latestEpisodeCanRenew(historyItems) ? (
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="mb-2 text-sm text-muted">
+            Had a plan before that ended? You can get a renewal bill for it instead. The bill is
+            priced at the plan&apos;s current price.
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy !== null || !canManage}
+            onClick={() =>
+              void run("renew", async () => {
+                await subscriptionApi.renew();
+                return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
+              })
+            }
+          >
+            {busy === "renew" ? "Please wait…" : "Get my renewal bill"}
+          </Button>
         </div>
-      ) : (
-        <div className="space-y-3">
-          {cycleToggle}
-          {planCards("choose")}
-          <p className="text-sm text-muted">Ask the shop owner to choose a plan — your job does not include managing the plan.</p>
-        </div>
-      )}
+      ) : null}
     </SectionCard>
   );
 
@@ -823,10 +797,16 @@ export default function SubscriptionPage() {
         <div className="mt-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
           <p className="break-words">
             You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
-            at renewal{(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
-            {unpaidInvoices.length > 0
-              ? " The bill for the new plan is ready in the “Pay a bill” tab — pay it and tell us, and the change goes ahead at renewal."
-              : ""}
+            {pendingDirection === "upgrade"
+              ? ` — an upgrade. Your renewal date stays${(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : " the same"}.`
+              : ` at renewal${(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. ${sub.planName} and everything it includes stay yours until then, and there is no refund for the difference. Nothing you already have is deleted if the new plan allows less — adding more may be refused until you are within the new limit.`}
+            {upgradeRestricted
+              ? upgradeAwaitingVerification
+                ? " Your payment is waiting for checking — telling us you paid is not the same as it being confirmed, and the upgrade is not active yet. Normal shop work is restricted until we confirm it; Plan & bills and paying stay open."
+                : " The upgrade bill is waiting to be paid. Normal shop work is restricted until it is paid and we confirm it; Plan & bills and paying stay open."
+              : unpaidInvoices.length > 0
+                ? " The bill for the new plan is ready in the “Pay a bill” tab — pay it and tell us, and the change goes ahead at renewal."
+                : ""}
           </p>
           {unpaidInvoices.length > 0 && canSubmit ? (
             <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => { setTab("pay"); setTimeout(() => scrollTo("how-to-pay"), 0); }}>
@@ -840,7 +820,7 @@ export default function SubscriptionPage() {
               disabled={busy !== null}
               onClick={() => openConfirm({ kind: "withdraw" })}
             >
-              Keep my current plan
+              Cancel pending change — keep my current plan
             </Button>
           ) : null}
         </div>
@@ -902,22 +882,26 @@ export default function SubscriptionPage() {
       <SectionCard ariaLabel="Change your plan" id="change-plan" className="mt-4 scroll-mt-20">
         <h2 className="mb-2 text-base font-semibold">Change your plan</h2>
         <p className="mb-3 text-sm text-muted">
-          A change starts when your current paid time ends
-          {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)
-            ? ` — from ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)}`
-            : " — at your next renewal"}
-          , never in the middle.{" "}
+          Dastarkhwan gave your shop its starting plan — new shops do not choose a plan and do
+          not start with a free trial.{" "}
+          {sub.pendingPlanChangeStatus
+            ? "One plan change at a time: a change is already waiting — cancel it above before asking for another."
+            : "Upgrading: you pay the full new plan price (no part-payment and no credit for time left), and the upgrade starts as soon as we confirm your payment — until then normal shop work is restricted (Plan & bills and paying stay open) and your renewal date stays the same. Downgrading starts at renewal"}
+          {!sub.pendingPlanChangeStatus
+            ? (sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)
+              ? ` on ${formatDate(sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)}, with no refund for the difference.`
+              : ", with no refund for the difference."
+            : ""}{" "}
           {sub.pendingPlanChangeStatus && unpaidInvoices.length > 0
             ? "The bill for your new plan is ready in the “Pay a bill” tab."
-            : "There is no charge today."}{" "}
-          You can also keep the same plan and only change monthly/yearly.
+            : ""}
           {!canManage ? " Ask the shop owner to make a change — your job does not include managing the plan." : ""}
         </p>
-        {cycleToggle}
+        {cycleLockedNote}
         {plans.isSuccess && !anyPlanPurchasable(allPlans) ? (
           <p className="mb-3 text-sm text-warning">No other plan can be chosen right now. Please contact Dastarkhwan if you need to change.</p>
         ) : null}
-        {planCards("change")}
+        {planCards()}
       </SectionCard>
     ) : null;
 
@@ -929,6 +913,46 @@ export default function SubscriptionPage() {
         steps={["Pay the bill", "Tell us you paid", "We check and confirm"]}
         current={pendingInvoices.size > 0 ? 2 : selectedInvoice ? 1 : 0}
       />
+      {/* D2: the bill truth stands on its own — amount and due date
+          show even when payment instructions are not set up yet, so
+          "pay the full bill in Pay a bill" never lands on a tab that
+          hides what is owed. Do-not-pay-yet lives below. */}
+      {invoices.isLoading ? (
+        <SectionSkeleton label="your bills" />
+      ) : invoices.isError ? (
+        <div className="mb-3">
+          <ErrorState
+            message="We could not load your bills, so please do not pay yet. Check your connection and try again."
+            onRetry={() => void invoices.refetch()}
+          />
+        </div>
+      ) : unpaidInvoices.length === 0 ? (
+        <p className="mb-3 text-sm text-muted">No bill is waiting to be paid right now.</p>
+      ) : (
+        <div className="mb-4">
+          <h3 className="mb-2 font-semibold">
+            {unpaidInvoices.length === 1 ? "Bill to pay" : "Bills to pay"}
+          </h3>
+          <ul className="space-y-2">
+            {unpaidInvoices.map((i) => (
+              <li
+                key={i.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2 text-sm"
+              >
+                <span className="min-w-0 break-words">
+                  Bill <bdi className="font-semibold">{i.number}</bdi>
+                  {invoicePurposeLabel(i.purpose) ? ` (${invoicePurposeLabel(i.purpose)})` : ""}
+                  {" · "}bill due {formatDate(i.dueAtUtc)}
+                  {pendingInvoices.has(i.id) ? " · payment waiting for checking" : ""}
+                </span>
+                <span className="font-semibold">
+                  <bdi>{money(i.outstanding, i.currency)}</bdi> to pay
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {instructions.isLoading ? (
         <SectionSkeleton label="payment details" />
       ) : instructions.isError ? (
@@ -941,7 +965,23 @@ export default function SubscriptionPage() {
       ) : activeInstructions.length === 0 ? (
         <p className="mb-3 text-sm text-muted">
           Payment details are not available right now, so please do not pay yet.
- Please contact Dastarkhwan and we will tell you how to pay.
+          {unpaidInvoices.length > 0
+            ? " The bill above is still yours to pay once we tell you how — it does not go away."
+            : ""}{" "}
+          Please contact Dastarkhwan and we will tell you how to pay.
+          {contactHref ? (
+            <>
+              {" "}
+              <a
+                href={contactHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-control"
+              >
+                Contact Dastarkhwan
+              </a>
+            </>
+          ) : null}
         </p>
       ) : (
         <ul className="mb-4 space-y-2">
@@ -1112,58 +1152,6 @@ export default function SubscriptionPage() {
 
   const confirmConfig = (() => {
     if (!confirm) return null;
-    if (confirm.kind === "choose") {
-      const plan = confirm.plan;
-      const price = planPriceForCycle(plan, cycle);
-      const cycleWord = cycle === 1 ? "year" : "month";
-      const trial = Boolean(plan.trialDays) && startTrial && !trialAlreadyUsed;
-      const free = price === 0;
-      // Commitment point: when the plan sets a commission rate
-      // (incl. explicit 0) the line is disclosed here and in the
-      // result, paid plan or Rs 0 alike; when it sets none, no line
-      // is shown (D8) and no absolute promise is made, since a
-      // standard/special rate may still govern this shop. A chosen
-      // trial on a rate-above-0 plan also states commission counts
-      // during the trial and is billed later (D3).
-      const commissionLine = planCommissionLine(plan.commissionRatePercent);
-      const commissionSuffix = commissionLine ? ` ${commissionLine}` : "";
-      const trialLine = trial ? trialCommissionLine(plan.commissionRatePercent) : null;
-      const trialSuffix = trialLine ? ` ${trialLine}` : "";
-      const methodsPhrase = offeredMethods.length
-        ? `you pay by ${offeredMethods.map(paymentMethodLabel).join(", ")} and tell us here`
-        : "you pay using the payment details on this page and tell us here";
-      return {
-        title: `Start ${plan.name}?`,
-        body: free
-          ? trial
-            ? `${plan.name}: free trial for ${plan.trialDays} days, and no plan price after that either.${commissionSuffix}${trialSuffix}`
-            : `${plan.name} has no plan price.${commissionSuffix}`
-          : trial
-            ? `Free for ${plan.trialDays} days. Then ${money(price, plan.currency)} every ${cycleWord} — ${methodsPhrase}.${commissionSuffix}${trialSuffix}`
-            : plan.trialDays && trialAlreadyUsed
-              ? `No trial this time (already used). Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`
-              : plan.trialDays && !startTrial
-                ? `No trial. Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`
-                : `Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.${commissionSuffix}`,
-        confirmLabel: "Start this plan",
-        reasonLabel: null as string | null,
-        destructive: false,
-        action: "choose",
-        run: async (): Promise<string> => {
-          const created = await subscriptionApi.choosePlan(String(plan.publishedVersionId), cycle, startTrial);
-          const createdStatus = subscriptionStatusName(created.status);
-          return createdStatus === "Trialing"
-            ? `Your free trial of ${created.planName} has started${created.trialEndsAtUtc ? ` — it ends on ${formatDate(created.trialEndsAtUtc)}` : ""}.${commissionSuffix}${trialSuffix}`
-            : createdStatus === "Active"
-              ? `Your ${created.planName} plan is active.${commissionSuffix}`
-              : price === 0
-                ? `Plan chosen — ${created.planName} has no plan price.${commissionSuffix}`
-                : created.trialAlreadyUsed
-                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — open the “Pay a bill” tab to pay and tell us, and your ${created.planName} plan starts when we confirm your payment.${commissionSuffix}`
-                  : `Plan chosen. Open the “Pay a bill” tab to pay and tell us — your ${created.planName} plan starts when we confirm your payment.${commissionSuffix}`;
-        },
-      };
-    }
     if (confirm.kind === "change") {
       const plan = confirm.plan;
       const price = planPriceForCycle(plan, cycle);
@@ -1174,12 +1162,16 @@ export default function SubscriptionPage() {
       // shows whenever it sets one (incl. explicit 0).
       const commissionLine = planCommissionLine(plan.commissionRatePercent);
       const commissionSuffix = commissionLine ? ` ${commissionLine}` : "";
+      const direction = planChangeDirection(sub?.agreedPrice, price);
+      const priceText = price === 0 ? "no plan price" : `${money(price, plan.currency)} every ${cycleWord}`;
       return {
-        title: `Change to ${plan.name}?`,
+        title: direction === "upgrade" ? `Upgrade to ${plan.name}?` : `Change to ${plan.name}?`,
         body:
-          price === 0
-            ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (no plan price).${commissionSuffix} No charge today.`
-            : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${money(price, plan.currency)} every ${cycleWord}). No charge today.${commissionSuffix}`,
+          direction === "upgrade"
+            ? `You pay the full ${plan.name} price — ${priceText}. There is no part-payment and no credit for time left on ${sub?.planName ?? "your current plan"}, and your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}. A bill for the full amount will be ready to pay; until it is paid and we confirm it, normal shop work is restricted (Plan & bills and paying stay open) and the upgrade is not active. You can cancel the pending change.${commissionSuffix}`
+            : direction === "downgrade"
+              ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${priceText}). ${sub?.planName ?? "Your current plan"} and everything it includes stay yours until then. There is no refund for the difference, and nothing you already have is deleted if ${plan.name} allows less — adding more may be refused until you are within the new limit. No charge today.${commissionSuffix}`
+              : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${priceText}). No charge today.${commissionSuffix}`,
         confirmLabel: "Save plan change",
         reasonLabel: "Why are you changing?" as string | null,
         destructive: false,
@@ -1190,8 +1182,11 @@ export default function SubscriptionPage() {
           // reports, phone alerts) are named by the server on this
           // response — repeat them plainly now, at scheduling time.
           const warnings = saved?.planChangeWarnings ?? [];
+          const direction = planChangeDirection(sub?.agreedPrice, price);
           return (
-            `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}` +
+            (direction === "upgrade"
+              ? `Upgrade asked for. Pay the full ${plan.name} bill in the “Pay a bill” tab and tell us — the upgrade is not active until we confirm your payment, and normal shop work is restricted until then. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}.${commissionSuffix}`
+              : `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}`) +
             (warnings.length > 0 ? ` Please note: ${warnings.join(" ")}` : "")
           );
         },
@@ -1289,12 +1284,8 @@ export default function SubscriptionPage() {
         className="mb-4"
         items={[
           // Tabs match rendered sections only: while the current plan
-          // failed to load, neither My plan nor Choose a plan is shown.
-          ...(sub
-            ? [{ value: "plan" as const, label: "My plan" }]
-            : currentLoadError
-              ? []
-              : [{ value: "plan" as const, label: "Choose a plan" }]),
+          // failed to load, My plan is not shown.
+          ...(currentLoadError ? [] : [{ value: "plan" as const, label: "My plan" }]),
           {
             value: "pay" as const,
             label: (
@@ -1325,7 +1316,7 @@ export default function SubscriptionPage() {
             {changePlanSection}
           </>
         ) : (
-          choosePlanSection
+          noPlanSection
         )
       ) : null}
       {effectiveTab === "pay" ? howToPaySection : null}
@@ -1340,7 +1331,7 @@ export default function SubscriptionPage() {
         >
           <CommissionTab
             canPay={canSubmit}
-            isAnnual={Number(sub?.billingCycle ?? 0) === 1}
+            isAnnual={cycle === 1}
             payments={paymentItems}
             invoices={invoiceItems}
             settlementState={

@@ -21,6 +21,7 @@ import { roleDescription, roleLabel } from "@/lib/rolePresentation";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { teamApi, type AuditEntryDto, type RoleDto } from "./api";
 import { EmployeesSection } from "./EmployeesSection";
+import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
 import {
   auditActionLabel,
   canAssignRole,
@@ -106,6 +107,12 @@ export default function TeamPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramBranchId, fixedBranchId, branchOptions.length]);
   const canSeeActivity = canTenant(PERM.accessAuditRead) || canTenant(PERM.tenantsAuditRead);
+  // Kitchen hint: people hold a kitchen job but the plan does not
+  // include the kitchen board — say so where jobs are managed.
+  const kitchenAccess = useKitchenBoardAccess(true, false);
+  const kitchenJobPeople = (roles.data ?? [])
+    .filter((r) => r.permissions?.includes(PERM.kitchenView))
+    .reduce((n, r) => n + (r.memberCount ?? 0), 0);
   const teamTabs = [
     { value: "employees", label: "Employees" },
     ...(canReadRoles ? [{ value: "jobs", label: "Jobs (roles)" }] : []),
@@ -155,6 +162,16 @@ export default function TeamPage() {
         value={teamTab}
         onChange={setTeamTab}
       />
+      {kitchenAccess.notIncluded && kitchenJobPeople > 0 ? (
+        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          {kitchenJobPeople} {kitchenJobPeople === 1 ? "person has" : "people have"} a kitchen
+          job, but your plan does not include the Kitchen board, so they will not see that
+          screen. Cooking can still be done from Orders.{" "}
+          <Link className="font-semibold text-brand underline" to="/app/subscription">
+            See plans in Plan &amp; bills
+          </Link>
+        </p>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 

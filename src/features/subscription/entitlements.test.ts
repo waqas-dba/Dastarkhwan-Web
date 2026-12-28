@@ -87,13 +87,17 @@ describe("owner-added entitlement keys (2026-12-20)", () => {
   it("plain names for advanced reports and deals", () => {
     expect(featureLabel("reports.advanced")).toBe("Advanced reports");
     expect(featureLabel("catalog.deals")).toBe("Deals");
+    expect(featureLabel("kitchen.display")).toBe("Kitchen board");
+    expect(entitlementView({ featureKey: "kitchen.display", booleanValue: false })).toMatchObject({
+      label: "Kitchen board", state: "not-included",
+    });
     expect(entitlementView({ featureKey: "catalog.deals", booleanValue: false }).state).toBe(
       "not-included",
     );
   });
 });
 
-import { isStartHerePlan, sortPlansStartHereFirst } from "./entitlements";
+import { isStartHerePlan, sortPlansStartHereFirst, START_HERE_LINE } from "./entitlements";
 
 describe("J-03 start-here framing from plan data only", () => {
   const basic = [
@@ -138,6 +142,10 @@ describe("J-03 start-here framing from plan data only", () => {
         withValue("store.max_employees_per_branch", { numericValue: undefined, unlimited: true }),
       ),
     ).toBe(true);
+  });
+  it("Kitchen board is not a Basic essential: off/absent still start-here, line never claims it", () => {
+    expect(isStartHerePlan([...basic, { featureKey: "kitchen.display", booleanValue: false }])).toBe(true);
+    expect(START_HERE_LINE.toLowerCase()).not.toContain("kitchen");
   });
   it("sort is stable Basic-first, others keep API order", () => {
     const a = { id: "a", entitlements: [{ featureKey: "store.max_branches", numericValue: 3 }] };

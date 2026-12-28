@@ -13,6 +13,7 @@
  *   Closed lifecycle  -> "Closed forever" (terminal, never reopens)
  *   Draft lifecycle   -> "Not open yet"
  *   Suspended         -> "Paused by you" (the owner paused it)
+ *   upgrade unpaid    -> "Upgrade waiting" (plan is on; work restricted)
  *   no entitled plan  -> "Paused — plan needed"
  *   outside hours     -> "Closed — outside hours"
  *   inside hours      -> "Open now"
@@ -27,6 +28,7 @@ export type ShopStatusKey =
   | "open-hours-unknown"
   | "closed-outside-hours"
   | "paused-by-you"
+  | "upgrade-waiting"
   | "paused-plan"
   | "not-open-yet"
   | "closed-forever"
@@ -61,6 +63,10 @@ export interface ShopStatusInput {
   /** True only when known: no entitled plan pauses operations.
    *  Undefined = not checked on this surface, never assumed. */
   planPaused?: boolean;
+  /** True only when known: an unpaid upgrade bill restricts normal
+   *  work while the current plan itself stays on. Never the
+   *  plan-needed story — the shop has a plan and is set up. */
+  upgradeRestricted?: boolean;
   /** True/false when opening hours are known; null/undefined when
    *  they could not be checked. */
   withinHours?: boolean | null;
@@ -71,6 +77,7 @@ export interface ShopStatusInput {
 export function shopStatusWords({
   status,
   planPaused,
+  upgradeRestricted,
   withinHours,
   subject = "shop",
 }: ShopStatusInput): ShopStatusWords {
@@ -98,6 +105,15 @@ export function shopStatusWords({
         tone: "warning",
       };
     case "Active":
+      if (upgradeRestricted) {
+        return {
+          key: "upgrade-waiting",
+          label: "Upgrade waiting",
+          helper:
+            "Your plan is on and your shop is set up. Normal shop work is restricted until the upgrade bill is paid and we confirm it — see Plan & bills.",
+          tone: "warning",
+        };
+      }
       if (planPaused) {
         return {
           key: "paused-plan",

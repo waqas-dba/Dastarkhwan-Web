@@ -232,7 +232,7 @@ export function PhoneAlertsSection({
         {intro}
         <p className="text-sm text-ink" role="note">
           {!status.entitled
-            ? "Your plan does not include phone alerts, so no alert will buzz this phone — including plan, bill and safety alerts. Alerts inside Dastarkhwan still work. To get phone alerts, choose a plan that includes them under Plan & bills — ask the owner if you cannot see that page."
+            ? "Your plan does not include phone alerts, so no alert will buzz this phone — including plan, bill and safety alerts. Alerts inside Dastarkhwan still work. To get phone alerts, see Plan & bills for a plan that includes them — ask the owner if you cannot see that page."
             : "Phone alerts are not switched on for businesses yet, so there is nothing to turn on. Alerts inside Dastarkhwan still work — new orders also sound while Dastarkhwan is open, if sound is on."}
         </p>
       </SectionCard>
@@ -323,8 +323,8 @@ export function PhoneAlertsSection({
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Your plan does not include phone alerts, so no alert will buzz this phone — including
           plan, bill and safety alerts. You can still set this phone up, and alerts inside
-          Dastarkhwan still work. To get phone alerts, choose a plan that includes them under
-          Plan &amp; bills — ask the owner if you cannot see that page.
+          Dastarkhwan still work. To get phone alerts, see Plan &amp; bills for a plan that includes them —
+          ask the owner if you cannot see that page.
         </p>
       ) : null}
 

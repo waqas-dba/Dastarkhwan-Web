@@ -727,6 +727,89 @@ export async function listPlanPinnedCounts(
     : list<PlanPinnedVersionCountDto>(raw).items;
 }
 
+/** Default plan for new shops (owner 2026-12-28): the platform
+ *  selects it; merchants never select a starting plan. Changing it
+ *  affects new shops only — existing shops keep their plan. */
+export interface DefaultPlanFeature { key: string; name: string; value: unknown }
+export interface DefaultPlanCurrent {
+  planId: string;
+  planName: string;
+  /** Null when the plan currently has no published, already-effective
+   *  version — render plainly, never as version/price zero. */
+  versionId: string | null;
+  versionNumber: number | null;
+  price: number | null;
+  currency: string | null;
+  billingCycle: string | number;
+  isPrivate: boolean;
+  eligible: boolean;
+  eligibilityIssues: string[];
+  changedByName?: string | null;
+  changedAtUtc?: string | null;
+  reason?: string | null;
+  concurrencyToken?: string | null;
+  commissionRatePercent?: number | null;
+  /** Version-level config (owner 2026-12-28): whether the configured
+   *  version is still the plan's current published version. Defensive
+   *  optional shapes — absent means unknown, never warn on a guess. */
+  isCurrentPublishedVersion?: boolean | null;
+  currentPublishedVersionId?: string | null;
+  currentPublishedVersionNumber?: number | null;
+}
+export interface EligibleDefaultPlan {
+  planId: string;
+  planName: string;
+  versionId: string;
+  versionNumber: number;
+  price: number;
+  currency: string;
+  billingCycle: string | number;
+  isPrivate: boolean;
+  commissionRatePercent?: number | null;
+  /** Each eligible entry is one published/active VERSION. */
+  isCurrentPublishedVersion?: boolean | null;
+  features: DefaultPlanFeature[];
+}
+export interface DefaultPlanState {
+  current: DefaultPlanCurrent | null;
+  eligiblePlans: EligibleDefaultPlan[];
+  history: {
+    oldPlanName?: string | null;
+    newPlanName?: string | null;
+    oldVersionNumber?: number | null;
+    newVersionNumber?: number | null;
+    changedByName?: string | null;
+    reason?: string | null;
+    changedAtUtc: string;
+  }[];
+  attention: {
+    assignmentFailures: {
+      tenantId: string;
+      tenantName?: string | null;
+      reason?: string | null;
+      occurredAtUtc: string;
+    }[];
+    planLessTenantCount: number;
+  };
+}
+
+export function getDefaultPlan() {
+  return apiRequest<DefaultPlanState>("/platform/subscription/default-plan", { auth: "platform" });
+}
+
+export function setDefaultPlan(body: {
+  planId: string;
+  versionId: string;
+  reason: string;
+  concurrencyToken?: string | null;
+}) {
+  return apiRequest<DefaultPlanState>("/platform/subscription/default-plan", {
+    auth: "platform",
+    method: "PUT",
+    body,
+  });
+}
+
 export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/status/${status}`, {
     auth: "platform",

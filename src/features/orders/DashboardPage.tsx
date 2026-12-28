@@ -22,7 +22,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, PageHeader, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
-import { elapsedLabel, pkr } from "@/lib/format";
+import { elapsedLabel, formatDate, pkr } from "@/lib/format";
 import { isEscalated } from "./urgency";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
@@ -32,7 +32,10 @@ import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
-import { usePlanGate } from "@/features/subscription/gate";
+import { setupPlanSatisfied, usePlanGate } from "@/features/subscription/gate";
+import { AssignedPlanNotice } from "@/features/subscription/AssignedPlan";
+import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
+import { money } from "@/features/subscription/model";
 import { deliveryApi } from "@/features/delivery/api";
 import { qk } from "@/lib/api/queryKeys";
 import { getSessionTenantId } from "@/lib/auth/session";
@@ -42,6 +45,7 @@ import {
   deriveResumeStep,
   firstIncompleteBranchStep,
   mainBranch,
+  readinessNextRequirement,
   readinessResumeStep,
 } from "@/features/onboarding/resume";
 import { onboardingApi } from "@/features/onboarding/api";
@@ -146,8 +150,13 @@ export default function DashboardPage() {
   const contactsOk =
     !!store.data && (!!store.data.phone?.trim() || !!store.data.whatsAppNumber?.trim());
   const setupGate = usePlanGate(canSeeShopCard && contactsOk);
+  // D1: restricted (unpaid upgrade bill) means the plan is ON — it
+  // satisfies the setup plan leg and must not trigger the
+  // onboarding-needed story for a set-up, open shop. Operations
+  // stay paused via the gate/banner; setup truth is separate.
+  const setupPlanOn = setupPlanSatisfied(setupGate.state);
   const setupMainBranch = mainBranch(branches.data?.items);
-  const setupBranchReads = canSeeShopCard && contactsOk && setupGate.entitled && !!setupMainBranch;
+  const setupBranchReads = canSeeShopCard && contactsOk && setupPlanOn === true && !!setupMainBranch;
   const setupHours = useQuery({
     queryKey: ["store", "branches", setupMainBranch?.id, "hours"],
     queryFn: () => storeApi.getHours(setupMainBranch!.id),
@@ -224,6 +233,42 @@ export default function DashboardPage() {
     queryFn: subscriptionApi.alertsUnread,
     enabled: canTenant(PERM.subscriptionView),
   });
+
+  // Assigned-plan summary (owner 2026-12-28): same truth as Plan &
+  // bills, compact. Only for subscription.view holders.
+  const planSummaryGate = usePlanGate(canTenant(PERM.subscriptionView));
+  const kitchenAccess = useKitchenBoardAccess();
+  const planInvoices = useQuery({
+    queryKey: ["subscription", "invoices"],
+    queryFn: subscriptionApi.invoices,
+    enabled:
+      canTenant(PERM.subscriptionView) &&
+      (planSummaryGate.state === "pending-payment" ||
+        !!planSummaryGate.subscription?.pendingPlanChangeStatus),
+    retry: false,
+  });
+  const [planRetryBusy, setPlanRetryBusy] = useState(false);
+  const [planRetryNote, setPlanRetryNote] = useState<string | null>(null);
+  const retryPlanSetup = async () => {
+    setPlanRetryBusy(true);
+    setPlanRetryNote(null);
+    try {
+      const result = await subscriptionApi.retryDefaultAssignment();
+      setPlanRetryNote(
+        result.assignmentState === "setup_pending"
+          ? (result.message?.trim() ??
+            "Your plan is still being set up. Please try again in a little while, or contact support.")
+          : result.planName
+            ? `Your plan is set up: ${result.planName}.`
+            : "Your plan is set up.",
+      );
+      await queryClient.invalidateQueries({ queryKey: ["subscription"] });
+    } catch (e) {
+      setPlanRetryNote(problemMessage(e));
+    } finally {
+      setPlanRetryBusy(false);
+    }
+  };
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -313,7 +358,9 @@ export default function DashboardPage() {
   )?.tenantId;
   const setupResult =
     ownerSetup && (noTenantYet || canSeeShopCard)
-      ? (readinessResumeStep(onboardingStatus.data?.readiness, ownerBusinessId) ??
+      ? (readinessResumeStep(onboardingStatus.data?.readiness, ownerBusinessId, {
+          planLegSatisfied: setupGate.state === "restricted",
+        }) ??
         deriveResumeStep({
           hasBusiness: myTenants.data.some((t) => t.isOwner),
           store:
@@ -323,7 +370,7 @@ export default function DashboardPage() {
             store.error.code === "store.not_found"
               ? null
               : undefined),
-          entitled: setupGate.state === "loading" ? null : setupGate.entitled,
+          entitled: setupPlanOn,
           branches: branches.data?.items ?? null,
           // A failed read is unknown, never known-missing: isFetched
           // is also true after an error, and []/null here nagged a
@@ -346,12 +393,9 @@ export default function DashboardPage() {
         }))
       : ({ kind: "unknown" } as const);
   const setupStep = setupResult.kind === "step" ? setupResult.step : null;
-  const readinessNextLabel =
-    onboardingStatus.data?.readiness?.nextStep != null
-      ? onboardingStatus.data.readiness.requirements.find(
-          (r) => r.key === onboardingStatus.data!.readiness!.nextStep,
-        )?.label
-      : undefined;
+  const readinessNextLabel = readinessNextRequirement(onboardingStatus.data?.readiness, {
+    planLegSatisfied: setupGate.state === "restricted",
+  })?.label;
   const onboardingIncomplete = setupStep !== null;
   const menuNotLive =
     canSeeShopCard && !!menu.data && !menu.data.isPublished && setupResult.kind === "ready";
@@ -393,7 +437,10 @@ export default function DashboardPage() {
   const branchWords = selectedBranch
     ? shopStatusWords({
         status: selectedBranch.status,
-        planPaused: setupGate.state === "loading" ? undefined : !setupGate.entitled,
+        // Restricted is "Upgrade waiting", never "Paused — plan
+        // needed": the plan is on (D1).
+        planPaused: setupPlanOn === null ? undefined : !setupPlanOn,
+        upgradeRestricted: setupGate.state === "restricted",
         subject: "branch",
       })
     : null;
@@ -819,6 +866,88 @@ export default function DashboardPage() {
             </Link>
           ) : null}
 
+          {canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading" ? (
+            <SectionCard ariaLabel="Your plan">
+              <h2 className="mb-2 flex items-center gap-2 text-base font-bold">
+                <CreditCard className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Your plan
+              </h2>
+              {planSummaryGate.subscription ? (
+                <>
+                  <p className="text-base">
+                    <strong>{planSummaryGate.subscription.planName}</strong>
+                    {" — "}
+                    {planSummaryGate.state === "pending-payment"
+                      ? "payment pending (being given the plan is not the same as paying for it)"
+                      : planSummaryGate.state === "entitled"
+                        ? planSummaryGate.subscription.agreedPrice === 0
+                          ? "active, no payment due for this plan"
+                          : "active"
+                        : planSummaryGate.state === "restricted"
+                          ? "active — upgrade waiting"
+                          : planSummaryGate.state === "suspended"
+                            ? "paused by Dastarkhwan"
+                            : "ended"}
+                    {planSummaryGate.subscription.currentPeriodEndsAtUtc
+                      ? `. This plan period ends on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}.`
+                      : ""}
+                  </p>
+                  {planSummaryGate.state === "pending-payment" ? (
+                    <p className="mt-1 text-sm text-muted">
+                      {(planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)
+                        ? `${money(
+                            Number(
+                              (planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)!
+                                .outstanding,
+                            ),
+                            (planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)!
+                              .currency,
+                          )} is due. `
+                        : ""}
+                      Pay by bank transfer, JazzCash or Easypaisa in Plan &amp; bills and tell us;
+                      opening your shop and putting your menu live wait until we confirm it.
+                    </p>
+                  ) : null}
+                  {planSummaryGate.subscription.pendingPlanChangeStatus ? (
+                    <p className="mt-1 text-sm font-medium" role="status">
+                      {/* Restriction is an upgrade fact only: the backend
+                          flag, or an upgrade-direction pending change. An
+                          open plan-change bill alone (a downgrade bill)
+                          must never read as a restriction. */}
+                      {planSummaryGate.subscription.operationsRestricted === true ||
+                      (planSummaryGate.subscription.pendingChangeDirection ?? "")
+                        .trim()
+                        .toLowerCase() === "upgrade"
+                        ? `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Normal shop work is restricted until the upgrade bill is paid and we confirm it — telling us you paid is not the same as it being checked. Plan & bills and paying stay open, and you can cancel the pending change there.`
+                        : `Plan change waiting: ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} starts at renewal${planSummaryGate.subscription.currentPeriodEndsAtUtc ? ` on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}` : ""}. One plan change at a time — you can cancel it in Plan & bills.`}
+                    </p>
+                  ) : null}
+                  <Link
+                    to="/app/subscription"
+                    className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-control"
+                  >
+                    See Plan &amp; bills
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <AssignedPlanNotice
+                    facts={{ assignmentState: "setup_pending" }}
+                    onRetry={
+                      canTenant(PERM.subscriptionManage)
+                        ? () => void retryPlanSetup()
+                        : undefined
+                    }
+                    retryBusy={planRetryBusy}
+                    showPayLink={false}
+                  />
+                  {planRetryNote ? (
+                    <p className="mt-2 text-sm font-medium" role="status">{planRetryNote}</p>
+                  ) : null}
+                </>
+              )}
+            </SectionCard>
+          ) : null}
+
           {canTenant(PERM.subscriptionView) &&
           (subAlerts.isError || (subAlerts.data ?? 0) > 0) ? (
             <Link
@@ -836,7 +965,7 @@ export default function DashboardPage() {
             </Link>
           ) : null}
 
-          {can(PERM.kitchenView) ? (
+          {can(PERM.kitchenView) && !kitchenAccess.notIncluded ? (
             <Link to="/app/kitchen" className={buttonClasses({ variant: "outline", size: "lg", className: "w-full min-h-touchxl" })}>
               Open kitchen screen
             </Link>

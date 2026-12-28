@@ -6,7 +6,6 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import { Dialog } from "@/components/ui/dialog";
 import { Checklist, ChecklistSummary, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { ApiProblem } from "@/lib/api/problem";
@@ -15,12 +14,12 @@ import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi, tenantApi } from "@/features/store-admin/api";
 import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalog/api";
-import { subscriptionApi } from "@/features/subscription/api";
-import { usePlanGate } from "@/features/subscription/gate";
-import { entitlementView, isStartHerePlan, sortPlansStartHereFirst, START_HERE_LINE } from "@/features/subscription/entitlements";
-import { isPendingReview, money, planCommissionLine, planPriceForCycle, trialCommissionLine } from "@/features/subscription/model";
+import { subscriptionApi, type AssignmentResult } from "@/features/subscription/api";
+import { AssignedPlanNotice, assignmentFacts } from "@/features/subscription/AssignedPlan";
+import { setupPlanSatisfied, usePlanGate } from "@/features/subscription/gate";
+import { isPendingReview, money } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
-import { CHANNELS, cashSentence, channelAvailability, impliedCash, planChannelSummary, type ChannelId } from "./channels";
+import { CHANNELS, cashSentence, channelAvailability, impliedCash, type ChannelId } from "./channels";
 import { CITY_NAMES, lookupCity } from "./cities";
 import { HOURS_PRESETS, matchingPreset } from "./hours";
 import { searchPlaces } from "@/lib/geocoding";
@@ -122,8 +121,8 @@ export default function OnboardingPage() {
  * Each Continue first validates the step's fields (field-level messages,
  * no advance on invalid data), then UPDATES the saved record when one
  * already exists (store profile/slug, branch, hours, channels are PUTs;
- * step 1 skips its create when a business exists; the plan step (3)
- * keeps an entitled plan as-is; step 7 reuses the
+ * step 1 skips its create when a business exists; the Your plan
+ * step (3) only shows the assigned plan; step 7 reuses the
  * product it already created and skips re-adding it to the menu).
  */
 function OnboardingWizard() {
@@ -193,11 +192,15 @@ function OnboardingWizard() {
       menuDetail.data.items.length === 0,
     retry: false,
   });
-  // D-146F: setup cannot complete without a chosen, entitled plan. The
-  // plan step (3) sits after store/contacts and before branch creation,
-  // because the backend refuses the first branch without the plan's
-  // store.max_branches entitlement.
+  // Setup cannot complete without an entitled plan. The platform
+  // assigns the default plan at business creation (merchant never
+  // selects one); the Your plan step (3) shows that truth before
+  // branch creation, which the backend refuses without entitlement.
   const gate = usePlanGate(!!store.data);
+  // Assigned-plan truth from business creation (default plan given by
+  // the platform; assignment is not payment). Shown right after
+  // creation and on the Your plan step.
+  const [assignment, setAssignment] = useState<AssignmentResult | null>(null);
   const [step, setStep] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -703,7 +706,9 @@ function OnboardingWizard() {
       (store.isError && store.error instanceof ApiProblem && store.error.isNotFound
         ? null
         : undefined),
-    entitled: entitledOverride ?? (gate.state === "loading" ? null : gate.entitled),
+    // Restricted = plan on, work held by the unpaid upgrade bill:
+    // the setup plan leg is satisfied (D1), operations are not.
+    entitled: entitledOverride ?? setupPlanSatisfied(gate.state),
     branches: branches.data?.items ?? null,
     weekly: !branch
       ? []
@@ -748,8 +753,9 @@ function OnboardingWizard() {
     // waits for the read that has not settled yet; ready lands on the
     // finish step.
     const result =
-      readinessResumeStep(status.data.readiness, existingBusiness?.id) ??
-      deriveResumeStep(resumeFacts());
+      readinessResumeStep(status.data.readiness, existingBusiness?.id, {
+        planLegSatisfied: gate.state === "restricted",
+      }) ?? deriveResumeStep(resumeFacts());
     if (result.kind === "step") setStep(result.step);
     else if (result.kind === "ready") setStep(8);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -899,7 +905,9 @@ function OnboardingWizard() {
   const branchPinMissing =
     pin.latitude == null && (branch?.latitude == null || branch?.longitude == null);
 
-  const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts());
+  const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts(), {
+    planLegSatisfied: gate.state === "restricted",
+  });
 
   // D4a merged shop step: business leg then shop leg, sequential
   // saves over the same two records. Refs remember a leg that saved
@@ -937,6 +945,7 @@ function OnboardingWizard() {
         }
       } else {
         const res = await onboardingApi.createBusiness(bizName);
+        setAssignment(res);
         savedBusinessRef.current = { id: res.tenantId, name: bizName };
         if (res.accessToken) {
           // Adopt the re-issued token for the new business, keeping
@@ -1121,9 +1130,9 @@ function OnboardingWizard() {
         <section>
           <h1 className="mb-2 text-xl font-semibold">Let&apos;s set up your shop</h1>
           <p className="mb-4 text-muted">
-            One small step at a time. You will need your shop&apos;s name, a phone number
-            customers can call, and to choose your plan — your shop needs a plan before it
-            can open.
+            One small step at a time. You will need your shop&apos;s name and a phone number
+            customers can call. Dastarkhwan gives your shop its starting plan — you do not
+            need to choose one.
           </p>
           <Field
             label="Shop name"
@@ -1290,6 +1299,11 @@ function OnboardingWizard() {
       {step === 2 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">How can customers reach you?</h1>
+          {assignment ? (
+            <div className="mb-4">
+              <AssignedPlanNotice facts={assignmentFacts(assignment)} />
+            </div>
+          ) : null}
           <p className="mb-4 text-muted">These numbers are shown to customers on your menu page. They are your shop&apos;s own numbers.</p>
           <Switch checked={sameAsMine} onChange={onSameAsMine} label="Same as my own mobile number" />
           <Field label="Phone number customers call" htmlFor="obPhone" error={errors.obPhone}>
@@ -1368,6 +1382,7 @@ function OnboardingWizard() {
 
       {step === 3 ? (
         <PlanStep
+          assignment={assignment}
           onBack={() => setStep(2)}
           onDone={() => {
             // Continue at the first unfinished step, from the same
@@ -1383,6 +1398,22 @@ function OnboardingWizard() {
       {step === 4 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">Your main branch</h1>
+          {gate.state === "pending-payment" ? (
+            <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              Your plan payment is still pending. You can write your branch details here, but
+              saving the branch, opening your shop and putting your menu live may wait until
+              your payment is checked and confirmed.{" "}
+              <Link className="font-semibold text-brand underline" to="/app/subscription?tab=pay">
+                See how to pay
+              </Link>
+            </p>
+          ) : gate.state === "no-plan" ? (
+            <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              Your plan is being set up, so your branch cannot be saved yet. Go back to “Your
+              plan” (step 3) and use Retry setup, or contact support — everything you write
+              here is kept on this device.
+            </p>
+          ) : null}
           <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one. Your branch needs its full address and its place on the map before it can open for customers.</p>
           <Field label="Branch name" htmlFor="obBranch" error={errors.obBranch}>
             <Input
@@ -1622,8 +1653,8 @@ function OnboardingWizard() {
                   if (e instanceof ApiProblem && e.code === "store.branches_not_entitled") {
                     const planName = gate.subscription?.planName;
                     return planName
-                      ? `Your ${planName} plan does not include a branch yet, so your main branch was not created. Go back to “Choose your plan” and pick a plan that includes a branch, then come back here — everything you wrote is kept.`
-                      : "Your shop has no plan that includes a branch yet, so your main branch was not created. Go back to “Choose your plan” first, then come back here — everything you wrote is kept.";
+                      ? `Your ${planName} plan is not on yet, so your main branch was not created. If payment is pending, pay in “Plan & bills” and come back after it is confirmed — everything you wrote is kept.`
+                      : "Your plan is being set up, so your main branch was not created yet. Go back to “Your plan” (step 3) and use Retry setup, then come back here — everything you wrote is kept.";
                   }
                   return undefined;
                 });
@@ -1808,8 +1839,8 @@ function OnboardingWizard() {
                   {availability === "not-included" ? (
                     <span className="mt-1 block text-sm font-medium text-warning">
                       {checked
-                        ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan. Go back to “Choose your plan” (step 3) to pick a plan that includes it."
-                        : "Not in your plan — you cannot turn this on with your plan. Go back to “Choose your plan” (step 3) to pick a plan that includes it."}
+                        ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan. See “Plan & bills” for a plan that includes it."
+                        : "Not in your plan — you cannot turn this on with your plan. See “Plan & bills” for a plan that includes it."}
                     </span>
                   ) : null}
                 </button>
@@ -1819,9 +1850,9 @@ function OnboardingWizard() {
           {!channelsUnknown &&
           CHANNELS.every((c) => channelPlan[c.id] === "not-included" && !channels[c.id]) ? (
             <p className="mb-2 mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-              None of these ways is in your plan, so your branch cannot open yet. Go back to
-              “Choose your plan” (step 3) and pick a plan that includes a way for customers to
-              order.
+              None of these ways is in your plan, so your branch cannot open yet. See “Plan
+              &amp; bills” for a plan that includes a way for customers to order, or contact
+              support.
             </p>
           ) : null}
           {cashSentence(channels) ? (
@@ -1916,8 +1947,8 @@ function OnboardingWizard() {
                     <p className="mt-1 text-sm font-medium text-warning" role="note">
                       {zoneAllowance?.configured
                         ? zoneAllowance.limit === 1
-                          ? "You have used the 1 delivery area in your plan, so this circle cannot be added. Choose a bigger plan for more areas, or turn Delivery off here."
-                          : "You have used all the delivery areas in your plan, so this circle cannot be added. Choose a bigger plan for more areas, or turn Delivery off here."
+                          ? "You have used the 1 delivery area in your plan, so this circle cannot be added. See Plan & bills for a bigger plan for more areas, or turn Delivery off here."
+                          : "You have used all the delivery areas in your plan, so this circle cannot be added. See Plan & bills for a bigger plan for more areas, or turn Delivery off here."
                         : "Your plan does not include delivery areas yet, so this circle cannot be added."}{" "}
                       <Link className="font-semibold text-brand underline" to="/app/subscription">
                         See plans in Plan &amp; bills
@@ -2712,7 +2743,7 @@ function FinishStep({
   const facts: ResumeFacts = {
     hasBusiness: true,
     store: store.data ?? undefined,
-    entitled: gate.state === "loading" ? null : gate.entitled,
+    entitled: setupPlanSatisfied(gate.state),
     branches: branches.data?.items ?? null,
     // A failed read is unknown, never known-missing (MF1): the leg
     // says "We could not check…" with a retry, and ready/Open are
@@ -2976,7 +3007,8 @@ function FinishStep({
           </p>
           <p className="mt-1 text-sm text-muted">
             Plan: {s.planName}
-            {s.currentPeriodEndsAtUtc ? ` · paid until ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
+            {s.agreedPrice === 0 ? " · no payment due for this plan" : ""}
+            {s.currentPeriodEndsAtUtc ? ` · this plan period ends ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
           </p>
         </div>
       ) : null}
@@ -3014,7 +3046,7 @@ function FinishStep({
           </Link>
         ) : null}
         <Link to="/pricing" className="text-center text-sm font-semibold text-brand">
-          See the plans
+          See plans and prices
         </Link>
       </div>
     </section>
@@ -3022,39 +3054,35 @@ function FinishStep({
 }
 
 /**
- * Plan selection (D-146F, owner directive 2026-12-10): required to
- * complete setup, from the real public catalogue (GET /subscription/plans).
- * Backend mechanics, mirrored exactly:
- *  - No current subscription → POST /subscription/plans with the chosen
- *    published version. The trial is opt-in (D-146F): only ticking the
- *    trial box starts Trialing (no payment now; the first bill comes
- *    when the trial ends). Without that tick (or a plan with no trial)
- *    it starts Pending with an invoice: operations stay
- *    paused until the manual payment (bank / JazzCash / Easypaisa) is
- *    submitted and verified — there is no online payment to invent.
- *  - A current entitled subscription (e.g. an auto-trial from before
- *    D-146F) is kept as-is; choosing a different plan schedules the
- *    change for the next renewal, never mid-period.
- * Continue is enabled only with an entitled plan, because the next steps
- * (branch, menu, opening) are refused by the backend without one.
+ * Step 3 — Your plan (owner 2026-12-28): Dastarkhwan gives every new
+ * shop its starting plan; there is no plan selection and no trial
+ * tick here. This step shows the assigned-plan truth:
+ *  - assigned + Active (free): plan on, continue.
+ *  - assigned + Pending: amount due, how to pay, exact period end,
+ *    what waits — Continue still opens so setup the rules allow can
+ *    be done; the branch step names what payment blocks.
+ *  - setup_pending / no plan: plain "being set up", Retry setup,
+ *    contact support — Continue stays closed, never a silent stall.
+ * A platform-granted trial already running is shown as-is.
  */
-function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+function PlanStep({
+  onBack,
+  onDone,
+  assignment,
+}: {
+  onBack: () => void;
+  onDone: () => void;
+  assignment: AssignmentResult | null;
+}) {
   const queryClient = useQueryClient();
   const gate = usePlanGate();
-  const plans = useQuery({ queryKey: ["subscription", "plans"], queryFn: subscriptionApi.plans });
-  const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
-  const [selected, setSelected] = useState<string | null>(null);
-  const [startTrial, setStartTrial] = useState(false); // Trial is opt-in (D-146F): an untouched choice never starts one
-  // D1: choosing with the trial unticked is a one-way door (once the
-  // Pending subscription exists there is no tick to go back to), so
-  // it is confirmed first with a real way back to the tick box.
-  const [confirmNoTrial, setConfirmNoTrial] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [retryResult, setRetryResult] = useState<AssignmentResult | null>(null);
+  const current = gate.subscription;
 
   // A submitted payment waiting for checking must never be described
-  // as unpaid (UX-005): read the payments, like Plan & bills does.
+  // as unpaid: read the payments, like Plan & bills does.
   const payments = useQuery({
     queryKey: ["subscription", "payments"],
     queryFn: subscriptionApi.payments,
@@ -3064,46 +3092,22 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const pendingPayment = (payments.data ?? [])
     .filter((pay) => isPendingReview(pay.status))
     .sort((a, b) => b.submittedAtUtc.localeCompare(a.submittedAtUtc))[0];
-  const paymentsKnown = payments.isFetched && !payments.isError;
+  // Amount due from the real bill, never the plan price guessed.
+  const invoices = useQuery({
+    queryKey: ["subscription", "invoices"],
+    queryFn: subscriptionApi.invoices,
+    enabled: gate.state === "pending-payment",
+    retry: false,
+  });
+  const dueInvoice = (invoices.data ?? []).find((i) => Number(i.outstanding) > 0);
 
-  const purchasable = sortPlansStartHereFirst((plans.data ?? []).filter((p) => p.publishedVersionId));
-  const current = gate.subscription;
-  // Choosing is only possible with NO subscription (POST /subscription/plans
-  // refuses when one exists) or changing at renewal from an entitled one
-  // (plan-change refuses Pending/Suspended/ended rows). Offering "Change to
-  // X" for an unpaid/paused plan promised what the backend always refuses.
-  const canChoose = !current || gate.entitled;
-  const chosen = purchasable.find((p) => p.publishedVersionId === selected) ?? null;
-  // The plan already chosen (Pending): its trial length from the same
-  // catalogue, so copy can tell "plan has no trial" apart from
-  // "trial exists but was not ticked" (D1).
-  const currentPlanTrialDays = current
-    ? (purchasable.find((p) => p.id === current.planId)?.trialDays ?? null)
-    : null;
-  const isCurrentChoice = !!chosen && !!current && chosen.id === current.planId;
-
-  const choose = async () => {
-    if (!chosen?.publishedVersionId) return;
+  const retrySetup = async () => {
     setBusy(true);
     setErr(null);
-    setNotice(null);
     try {
-      if (!current) {
-        const created = await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, startTrial);
-        if (created.trialAlreadyUsed) {
-          setNotice(
-            planPriceForCycle(chosen, cycle) === 0
-              ? "Your shop already had its free trial, so there is no trial this time. This plan has no plan price, so no payment is due for the plan."
-              : "Your shop already had its free trial, so there is no trial this time — your shop opens after your payment is checked and confirmed under “Plan & bills”.",
-          );
-        }
-      } else if (!isCurrentChoice) {
-        await subscriptionApi.planChange(chosen.publishedVersionId, cycle, null);
-        setNotice(
-          `Done. ${chosen.name} will start when your current plan period ends. Until then your shop keeps its current plan.`,
-        );
-      }
-      await queryClient.invalidateQueries({ queryKey: ["subscription", "current"] });
+      const result = await subscriptionApi.retryDefaultAssignment();
+      setRetryResult(result);
+      await queryClient.invalidateQueries({ queryKey: ["subscription"] });
       gate.refetch();
     } catch (e) {
       setErr(problemMessage(e));
@@ -3112,37 +3116,54 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
     }
   };
 
+  const facts = current
+    ? {
+        planName: current.planName,
+        status: current.effectiveStatus ?? current.status,
+        amountDue:
+          gate.state === "pending-payment"
+            ? (dueInvoice ? Number(dueInvoice.outstanding) : (retryResult?.amountDue ?? assignment?.amountDue ?? null))
+            : current.agreedPrice === 0
+              ? 0
+              : null,
+        currency: dueInvoice?.currency ?? current.currency,
+        periodEndsAtUtc:
+          subscriptionState(current.status) === "trial"
+            ? (current.trialEndsAtUtc ?? current.currentPeriodEndsAtUtc)
+            : current.currentPeriodEndsAtUtc,
+        message: retryResult?.message ?? null,
+        assignmentState: "assigned",
+      }
+    : assignmentFacts(retryResult ?? assignment);
+
+  const canContinue =
+    gate.entitled || gate.state === "pending-payment" || gate.state === "restricted";
+
   return (
     <section>
-      <h1 className="mb-2 text-xl font-semibold">Choose your plan</h1>
+      <h1 className="mb-2 text-xl font-semibold">Your plan</h1>
       <p className="mb-4 text-muted">
-        Your shop needs a plan before it can open: the plan decides your branches, your menu and
-        how customers can order. Nothing is charged online — when payment is due, you pay by bank
-        transfer, JazzCash or Easypaisa and we confirm it.
+        Dastarkhwan sets up your starting plan for you — you do not need to choose one. Your
+        plan decides your branches, your menu and how customers can order. Nothing is charged
+        online: when payment is due, you pay by bank transfer, JazzCash or Easypaisa and we
+        confirm it.
       </p>
-      {current && gate.entitled ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4">
-          <p className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />{" "}
-            {subscriptionState(current.status) === "trial"
-              ? `Your free trial is on: ${current.planName}`
-              : `Your plan is on: ${current.planName}`}
-          </p>
-          <p className="mt-1 text-sm text-muted">
-            {subscriptionState(current.status) === "trial" && current.trialEndsAtUtc
-              ? `Your trial ends ${new Date(current.trialEndsAtUtc).toLocaleDateString("en-PK")}. `
-              : ""}
-            You can continue with this plan, or pick a different one below — a different plan
-            starts when the current period ends.
-          </p>
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
         </div>
-      ) : current && !gate.entitled && gate.state !== "pending-payment" ? (
+      ) : null}
+      {gate.state === "loading" && !current && !assignment && !retryResult ? (
+        <p className="text-muted" role="status">Loading your plan…</p>
+      ) : gate.state === "suspended" || gate.state === "ended" ? (
         <div className="mb-4 rounded-card border border-line bg-surface p-4">
-          <p className="font-semibold">Your plan ({current.planName}) is not on right now</p>
+          <p className="font-semibold">
+            Your plan{current ? ` (${current.planName})` : ""} is not on right now
+          </p>
           <p className="mt-1 text-sm text-muted">
             {gate.state === "suspended"
-              ? "Your plan is paused, so your shop cannot open yet. Please contact support, or see “Plan & bills”."
-              : "Your plan has ended. Renew it under “Plan & bills” to open your shop — a new plan cannot be picked here while this one is on your account."}
+              ? "Your plan is paused by Dastarkhwan, so your shop cannot open yet. Please contact support, or see “Plan & bills”."
+              : "Your plan has ended. See “Plan & bills” to open your shop again."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link to="/app/subscription">
@@ -3153,327 +3174,63 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
             </Button>
           </div>
         </div>
-      ) : gate.state === "pending-payment" && current ? (
+      ) : pendingPayment && current ? (
         <div className="mb-4 rounded-card border border-line bg-surface p-4">
-          {pendingPayment ? (
-            <>
-              <p className="font-semibold">Payment waiting for checking</p>
-              <p className="mt-1 text-sm text-muted">
-                We received your payment of {money(pendingPayment.amount, pendingPayment.currency)}
-                {pendingPayment.reference ? (
-                  <>
-                    {" "}
-                    (reference <span className="break-all">{pendingPayment.reference}</span>)
-                  </>
-                ) : null}{" "}
-                for{" "}
-                {current.planName}. It is waiting for checking — please do not pay again. Your shop
-                opens when the payment is confirmed.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  onClick={() => {
-                    gate.refetch();
-                    void payments.refetch();
-                  }}
-                >
-                  Check again
-                </Button>
-                <Link to="/app/subscription">
-                  <Button size="lg" variant="ghost">See it in Plan &amp; bills</Button>
-                </Link>
-              </div>
-            </>
-          ) : paymentsKnown ? (
-            <>
-              <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
-              <p className="mt-1 text-sm text-muted">
-                {current.trialAlreadyUsed
-                  ? "Your shop already had its free trial, so there is no trial this time. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
-                  : currentPlanTrialDays != null && currentPlanTrialDays > 0
-                    ? `This plan has a free ${currentPlanTrialDays}-day trial, but it was not ticked when you chose the plan, so no trial started. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here — or, if you wanted the free trial, contact support before you pay.`
-                    : currentPlanTrialDays === 0
-                      ? "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
-                      : "No free trial is running on this choice, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Link to="/app/subscription">
-                  <Button size="lg">See how to pay</Button>
-                </Link>
-                <Button
-                  size="lg"
-                  variant="outline"
-                  onClick={() => {
-                    gate.refetch();
-                    void payments.refetch();
-                  }}
-                >
-                  I paid — check again
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="font-semibold">You chose {current.planName} — waiting for payment confirmation</p>
-              <p className="mt-1 text-sm text-muted">
-                Your shop opens after your payment is checked and confirmed. If you have already
-                paid, please do not pay again — check again in a little while, or see “Plan &amp;
-                bills”.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  onClick={() => {
-                    gate.refetch();
-                    void payments.refetch();
-                  }}
-                >
-                  Check again
-                </Button>
-                <Link to="/app/subscription">
-                  <Button size="lg" variant="ghost">Go to Plan &amp; bills</Button>
-                </Link>
-              </div>
-            </>
-          )}
+          <p className="font-semibold">Payment waiting for checking</p>
+          <p className="mt-1 text-sm text-muted">
+            We received your payment of {money(pendingPayment.amount, pendingPayment.currency)}
+            {pendingPayment.reference ? (
+              <>
+                {" "}
+                (reference <span className="break-all">{pendingPayment.reference}</span>)
+              </>
+            ) : null}{" "}
+            for {current.planName}. It is waiting for checking — please do not pay again.
+            Opening your shop and putting your menu live wait until the payment is confirmed.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => {
+                gate.refetch();
+                void payments.refetch();
+              }}
+            >
+              Check again
+            </Button>
+            <Link to="/app/subscription">
+              <Button size="lg" variant="ghost">See it in Plan &amp; bills</Button>
+            </Link>
+          </div>
         </div>
-      ) : null}
-      {err ? (
-        <div className="mb-4">
-          <ErrorState message={err} />
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="mb-4">
-          <SuccessNote>{notice}</SuccessNote>
-        </div>
-      ) : null}
-      {plans.isLoading ? (
-        <p className="text-muted">Loading plans…</p>
-      ) : plans.isError ? (
-        <ErrorState
-          message="We could not load the plans. Please check your connection and try again."
-          onRetry={() => void plans.refetch()}
-        />
-      ) : purchasable.length === 0 ? (
-        <ErrorState message="No plan is available to choose just now. Please try again later, or contact support." />
       ) : (
-        <>
-          <div className="mb-4 flex gap-2" role="group" aria-label="Pay monthly or yearly">
-            <Button
-              variant={cycle === 0 ? "primary" : "outline"}
-              aria-pressed={cycle === 0}
-              onClick={() => setCycle(0)}
-            >
-              Pay monthly
-            </Button>
-            <Button
-              variant={cycle === 1 ? "primary" : "outline"}
-              aria-pressed={cycle === 1}
-              onClick={() => setCycle(1)}
-            >
-              Pay yearly
-            </Button>
-          </div>
-          <div className="flex flex-col gap-3" role="radiogroup" aria-label="Plans">
-            {purchasable.map((plan) => {
-              const price = planPriceForCycle(plan, cycle);
-              const isSelected = selected === plan.publishedVersionId;
-              const trialDays = plan.trialDays ?? 0;
-              return (
-                <button
-                  key={plan.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => setSelected(plan.publishedVersionId ?? null)}
-                  className={`rounded-card border p-4 text-start ${
-                    isSelected ? "border-brand bg-brand-soft" : "border-line bg-surface"
-                  }`}
-                >
-                  <span className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-base font-semibold">
-                      {plan.name}
-                      {plan.recommended ? (
-                        <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 text-xs font-bold text-on-brand">
-                          Recommended
-                        </span>
-                      ) : null}
-                      {current && plan.id === current.planId ? (
-                        <span className="ms-2 text-sm font-semibold text-brand">Your plan now</span>
-                      ) : null}
-                    </span>
-                    <span className="font-semibold">
-                      {price == null ? "" : `${money(price, plan.currency)} / ${cycle === 1 ? "year" : "month"}`}
-                    </span>
-                  </span>
-                  {plan.description ? (
-                    <span className="mt-1 block text-sm text-muted">{plan.description}</span>
-                  ) : null}
-                  {isStartHerePlan(plan.entitlements) ? (
-                    <span className="mt-1 block text-sm font-medium text-brand-deep">{START_HERE_LINE}</span>
-                  ) : null}
-                  {planCommissionLine(plan.commissionRatePercent) ? (
-                    <span className="mt-1 block text-sm font-medium">
-                      {planCommissionLine(plan.commissionRatePercent)}
-                    </span>
-                  ) : null}
-                  <span className="mt-1 block text-sm font-medium">
-                    {trialDays > 0 && current?.trialAlreadyUsed
-                      ? price === 0
-                        ? "Your shop already had its free trial, so there is no trial this time. No plan price, so no payment is due for the plan."
-                        : `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
-                      : trialDays > 0 && current
-                        ? // A subscription already exists: no tick box is
-                          // offered on this screen, so never say "tick below".
-                          `Free trial: ${trialDays} days on this plan (once per shop). It starts only when it is ticked while choosing the plan.`
-                        : trialDays > 0
-                          ? `${price === 0 ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, no plan price.` : `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`}${trialCommissionLine(plan.commissionRatePercent) ? ` ${trialCommissionLine(plan.commissionRatePercent)}` : ""}`
-                        : price === 0
-                          ? "No free trial and no plan price, so no payment is due for the plan."
-                          : "No free trial — your shop opens after your first payment is confirmed."}
-                  </span>
-                  {/* Ways to order, stated plainly on the card
-                      (UX-007) — the owner must never first learn a
-                      channel is missing from a refused save at
-                      Step 6. Absent from the plan's list = not in
-                      the plan, exactly like the backend gate. */}
-                  {(() => {
-                    const summary = planChannelSummary(plan.entitlements);
-                    if (!summary.known)
-                      return (
-                        <span className="mt-2 block text-sm text-muted">
-                          Ways customers can order are not listed for this plan yet.
-                        </span>
-                      );
-                    return (
-                      <span className="mt-2 block text-sm">
-                        {summary.included.length > 0 ? (
-                          <span className="font-medium">
-                            Customers can order by: {summary.included.join(", ")}.
-                          </span>
-                        ) : (
-                          <span className="font-medium text-warning">
-                            No way for customers to order is in this plan yet.
-                          </span>
-                        )}
-                        {summary.notIncluded.length > 0 && summary.included.length > 0 ? (
-                          <span className="text-muted">
-                            {" "}
-                            Not in this plan: {summary.notIncluded.join(", ")}.
-                          </span>
-                        ) : null}
-                      </span>
-                    );
-                  })()}
-                  {plan.entitlements && plan.entitlements.length > 0 ? (
-                    <span className="mt-2 block text-sm text-muted">
-                      {plan.entitlements
-                        // Channels are stated above in plain words;
-                        // repeating their keys here would only bury it.
-                        .filter((e) => !CHANNELS.some((c) => c.featureKey === e.featureKey))
-                        .map((e) => {
-                          const v = entitlementView(e);
-                          return v.state === "included" ? v.label : `${v.label}: ${v.text}`;
-                        })
-                        .join(" · ")}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </>
+        <div className="mb-4">
+          <AssignedPlanNotice
+            facts={facts}
+            onRetry={!current ? () => void retrySetup() : undefined}
+            retryBusy={busy}
+          />
+        </div>
       )}
-      {chosen && !current && (chosen.trialDays ?? 0) > 0 ? (
-        <label className="mt-4 flex min-h-touch items-center gap-2 text-base">
-          <input type="checkbox" checked={startTrial} onChange={(e) => setStartTrial(e.target.checked)} />
-          Start my free {chosen.trialDays}-day trial now (no payment today)
-        </label>
-      ) : null}
       <div className="mt-5 flex flex-wrap gap-2">
         <Button size="lg" variant="outline" onClick={onBack}>
           Back
         </Button>
-        {chosen && !isCurrentChoice && canChoose ? (
-          <Button
-            size="lg"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              if (!current && !startTrial && (chosen.trialDays ?? 0) > 0)
-                setConfirmNoTrial(true);
-              else void choose();
-            }}
-          >
-            {busy
-              ? "Please wait…"
-              : current
-                ? `Change to ${chosen.name} at renewal`
-                : `Choose ${chosen.name}`}
-          </Button>
-        ) : null}
-        <Button
-          size="lg"
-          className="flex-1"
-          disabled={!gate.entitled}
-          onClick={onDone}
-        >
+        <Button size="lg" className="flex-1" disabled={!canContinue} onClick={onDone}>
           Continue
         </Button>
       </div>
-      {!gate.entitled ? (
+      {!canContinue && gate.state !== "loading" ? (
         <p className="mt-2 text-sm text-muted">
-          {gate.state === "pending-payment"
-            ? "Continue opens when your payment is confirmed."
-            : canChoose
-              ? "Choose a plan above to continue. Without a plan, your branch, menu and shop opening stay paused."
-              : "Continue opens when your plan is on again. Without a plan, your branch, menu and shop opening stay paused."}
+          Continue opens when your plan is set up. Everything you saved stays saved.
+        </p>
+      ) : gate.state === "pending-payment" ? (
+        <p className="mt-2 text-sm text-muted">
+          You can continue setting up what the rules allow. Opening your shop and putting your
+          menu live wait until your payment is confirmed.
         </p>
       ) : null}
-      <Dialog
-        open={confirmNoTrial && !!chosen}
-        onClose={() => setConfirmNoTrial(false)}
-        title="Start without the free trial?"
-        size="sm"
-        footer={
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              variant="outline"
-              className="flex-1"
-              disabled={busy}
-              onClick={() => {
-                // Way back to the tick: close and tick it, so the box
-                // below visibly shows the choice just made. Nothing
-                // is chosen until they tap Choose again.
-                setConfirmNoTrial(false);
-                setStartTrial(true);
-              }}
-            >
-              Go back — tick the free trial
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={busy}
-              onClick={() => {
-                setConfirmNoTrial(false);
-                void choose();
-              }}
-            >
-              Continue without trial
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-sm leading-snug text-ink">
-          {chosen
-            ? `You have not ticked the free trial. ${chosen.name} can start free for ${chosen.trialDays} days first (once per shop, no payment today) if you tick the box. If you continue without ticking, no trial starts and your shop opens only after your payment is checked and confirmed — the tick cannot be added afterwards.`
-            : ""}
-        </p>
-      </Dialog>
     </section>
   );
 }

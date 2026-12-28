@@ -42,6 +42,11 @@ vi.mock("./api", () => ({
   listTenantAgreementHistory: (...a: unknown[]) => listTenantAgreementHistoryMock(...a),
   recordTenantAgreement: (...a: unknown[]) => recordTenantAgreementMock(...a),
   endTenantAgreement: (...a: unknown[]) => endTenantAgreementMock(...a),
+  getDefaultPlan: vi.fn(async () => ({
+    current: null, eligiblePlans: [], history: [],
+    attention: { assignmentFailures: [], planLessTenantCount: 0 },
+  })),
+  setDefaultPlan: vi.fn(),
 }));
 vi.mock("./CommissionShared", () => ({
   CommissionRateCard: () => null,
@@ -116,7 +121,8 @@ describe("J-07 publish completeness + pinned counts (Manage)", () => {
     ).toBeInTheDocument();
     // Pinned count on the published version, with the renewal truth.
     expect(await screen.findByText("7")).toBeInTheDocument();
-    expect(screen.getByText(/New shops and renewals use this version/)).toBeInTheDocument();
+    expect(screen.getByText(/Renewals use this version/)).toBeInTheDocument();
+    expect(screen.queryByText(/New shops and renewals use this version/)).not.toBeInTheDocument();
     expect(screen.getByText(/does not move those shops/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Publish draft/ }));

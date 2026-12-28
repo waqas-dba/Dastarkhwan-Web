@@ -243,6 +243,12 @@ export function problemMessage(err: unknown): string {
     if (err.code.startsWith("network.")) return err.detail;
     if (err.code === "subscription.cancellation_scheduled")
       return "This plan is set to cancel, so it cannot be renewed or changed. Please contact Dastarkhwan if you want to keep your shop running.";
+    if (
+      err.code === "subscription.pending_change_exists" ||
+      err.code === "subscription.plan_change_pending" ||
+      err.code === "subscription.change_already_pending"
+    )
+      return "One plan change at a time: a change is already waiting. Cancel the pending change in Plan & bills first, then ask for another.";
     if (err.code === "subscription.no_pending_change")
       return "There is no plan change waiting, so there is nothing to withdraw. Your current plan stays as it is.";
     if (err.code === "subscription.no_scheduled_cancellation")
@@ -264,7 +270,7 @@ export function problemMessage(err: unknown): string {
     if (err.code === "payments.invalid_amount")
       return "That amount is not the exact cash still to collect. Refresh the page and collect the full amount shown.";
     if (err.code === "store.domain_not_entitled")
-      return "Your plan does not include your own web address. Choose a plan that includes it under Plan & bills, then try again.";
+      return "Your plan does not include your own web address. See Plan & bills for a plan that includes it, then try again.";
     if (err.code === "store.domain_limit")
       return "You have reached the most web addresses one shop can have (5). Remove one first, then add this one.";
     if (err.code === "store.domain_expired")
@@ -278,19 +284,19 @@ export function problemMessage(err: unknown): string {
     if (err.code === "subscription.payment_reviewed")
       return "This payment has already been checked, so it cannot be withdrawn now.";
     if (err.code === "subscription.downgrade_blocked")
-      return "This plan change cannot be made because your shop is using more than the smaller plan allows. Reduce what you use first, or keep your current plan.";
+      return "Your shop is using more than the smaller plan allows, so this cannot be added right now. Nothing you already have is deleted — reduce what you use first, or see Plan & bills for a plan that allows more.";
     if (err.code === "access.employee_limit_reached")
-      return "Your employee limit for this branch has been reached. Deactivate an employee at this branch, or choose a plan with more employees under Plan & bills.";
+      return "Your employee limit for this branch has been reached. Deactivate an employee at this branch, or see Plan & bills for a plan with more employees.";
     if (err.code === "access.employees_not_entitled")
-      return "Your plan does not include employees for this branch yet. Choose a plan with employees under Plan & bills, then try again.";
+      return "Your plan does not include employees for this branch yet. See Plan & bills for a plan with employees, then try again.";
     if (err.code === "employee.account_exists_unconfirmed")
       return "An account with this email or mobile already exists but is not confirmed yet. Ask the person to confirm their email first, then try again.";
     if (err.code === "employee.contact_conflict")
       return "This email and mobile do not belong to the same account. Please check both and try again.";
     if (err.code === "catalog.deals_not_entitled")
-      return "Your plan does not include deals, so new deals cannot be added or put live. Your existing deals keep working. Choose a plan that includes deals under Plan & bills.";
+      return "Your plan does not include deals, so new deals cannot be added or put live. Your existing deals keep working. See Plan & bills for a plan that includes deals.";
     if (err.code === "orders.reports_not_entitled")
-      return "Advanced reports are not included in your plan. Your basic summary and downloading your orders keep working. Choose a plan that includes advanced reports under Plan & bills.";
+      return "Advanced reports are not included in your plan. Your basic summary and downloading your orders keep working. See Plan & bills for a plan that includes advanced reports.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
     if (err.code === "concurrency_failure" || err.code.endsWith(".concurrency_failure"))

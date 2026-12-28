@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
+import type { AssignmentResult } from "@/features/subscription/api";
 
 /** OB-03 derived readiness (additive on /onboarding/status): the backend
  *  computes setup state fresh from module data — no stored step, no
@@ -49,8 +50,11 @@ export interface OnboardingStatus {
 
 /** POST /onboarding/business response. There is NO user object — the caller
  *  must keep the signed-in user when adopting the fresh token.
- *  `subscriptionStarted` is best-effort on the server and may be false. */
-export interface CreateBusinessResult {
+ *  The default plan is assigned by the platform (merchant never
+ *  selects one): assignmentState/subscriptionStatus/amountDue/
+ *  periodEndsAtUtc/message carry the assigned-plan truth, and
+ *  assignment is not payment (a paid default starts Pending). */
+export interface CreateBusinessResult extends AssignmentResult {
   tenantId: string;
   name: string;
   subscriptionStarted: boolean;

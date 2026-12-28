@@ -230,7 +230,8 @@ describe("plan wizard draft-vs-existing-shops warning (2026-12-24 employee-limit
     // Check & save repeats it at the publish decision.
     fireEvent.click(screen.getByRole("button", { name: /Next: Check/ }));
     expect(screen.getByText(/keep their current features and limits until renewal/)).toBeTruthy();
-    expect(screen.getByText(/Publishing only changes what new shops buy/)).toBeTruthy();
+    expect(screen.getByText(/Publishing changes what renewals move to/)).toBeTruthy();
+    expect(screen.getByText(/does not change the default/)).toBeTruthy();
   });
 
   it("create: no existing-shops warning (nobody is on a new plan yet)", () => {

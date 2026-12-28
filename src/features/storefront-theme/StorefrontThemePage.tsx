@@ -265,7 +265,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
             {published
               ? "The look you published stays live for customers — it does not go back to the standard look."
               : "Customers see the standard look."}{" "}
-            To change colours or style, choose a plan that includes shop look &amp; colours.
+            To change colours or style, see Plan &amp; bills for a plan that includes shop look &amp; colours.
           </p>
           <Link to="/app/subscription">
             <Button size="lg">
@@ -577,7 +577,7 @@ function NotInPlan() {
       <Lock className="mx-auto mb-3 h-10 w-10 text-muted" aria-hidden />
       <h1 className="mb-2 text-xl font-semibold text-ink">This feature is not in your plan</h1>
       <p className="mb-5 text-base text-muted">
-        The shop look that is live now stays live for customers. Choose a plan that includes shop look to change it.
+        The shop look that is live now stays live for customers. See Plan & bills for a plan that includes shop look to change it.
       </p>
       <Link to="/app/subscription">
         <Button size="lg">

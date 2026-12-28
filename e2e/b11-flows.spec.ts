@@ -143,7 +143,7 @@ test("menu import: CSV file, column guess, review, confirm adds the foods", asyn
   expect(callsTo(world, "POST", "/catalog/import/imp1/confirm")).toHaveLength(1);
 });
 
-test("plan choose: no plan, pick Starter, trial starts after confirm", async ({ page }) => {
+test("assigned plan: no plan yet shows setup-pending + Retry setup, never a selector", async ({ page }) => {
   const world = b11World({ subscription: null, invoices: [] });
   await mockApi(page, {
     permissions: ["subscription.view", "subscription.manage", "subscription.payments.submit"],
@@ -151,16 +151,27 @@ test("plan choose: no plan, pick Starter, trial starts after confirm", async ({ 
     b11: world,
   });
   await loginTo(page, "/app/subscription");
-  await expect(page.getByText("Your shop has no plan yet")).toBeVisible();
-  await page.getByRole("button", { name: "Choose Starter" }).click();
-  await expect(page.getByText("Start Starter?")).toBeVisible();
+  await expect(page.getByText("Your plan is being set up").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose / })).toHaveCount(0);
+  await expect(page.getByLabel(/free trial/i)).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry setup" }).last().click();
+  await expect(page.getByText(/Your plan is set up: Starter/)).toBeVisible();
+  expect(callsTo(world, "POST", "/subscription/default-assignment/retry")).toHaveLength(1);
   expect(callsTo(world, "POST", "/subscription/plans")).toHaveLength(0);
-  await page.getByRole("button", { name: "Start this plan" }).click();
-  await expect(page.getByText(/free trial of Starter has started/)).toBeVisible();
-  expect(callsTo(world, "POST", "/subscription/plans")[0]!.body).toMatchObject({
-    planVersionId: "ver1",
-    billingCycle: 0,
+});
+
+test("kitchen not in plan: deep link explains, queue never polled", async ({ page }) => {
+  const world = b11World({ kitchenBoardState: "not_included" });
+  await mockApi(page, {
+    permissions: ["kitchen.view", "kitchen.update", "orders.view", "store.view", "subscription.view"],
+    placedOrders: [],
+    b11: world,
   });
+  await loginTo(page, "/app/kitchen");
+  await expect(page.getByRole("heading", { name: "Kitchen board is not in your plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cook from Orders" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /See plans in Plan & bills/ })).toBeVisible();
+  expect(callsTo(world, "GET", "/orders/kitchen/queue")).toHaveLength(0);
 });
 
 test("payment submit: unpaid bill, reference, tell us I paid (not confirmed yet)", async ({ page }) => {
@@ -283,15 +294,13 @@ test("onboarding: full 8-step happy path to an open, ready shop", async ({ page 
   await page.getByLabel("Phone number customers call").fill("0300 1234567");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 3 — plan (trial starts, Continue opens only once entitled).
-  await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
+  // Step 3 — Your plan: assigned by Dastarkhwan, no selector, no
+  // trial tick; Continue opens because the assigned plan is on.
+  await expect(page.getByRole("heading", { name: "Your plan" })).toBeVisible();
+  await expect(page.getByText(/Your plan: Starter/)).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByLabel(/free trial/i)).toHaveCount(0);
   const planContinue = page.getByRole("button", { name: "Continue", exact: true });
-  await expect(planContinue).toBeDisabled();
-  await page.getByRole("radio", { name: /Starter/ }).click();
-  // Trial is opt-in: tick it before choosing (unticked opens the
-  // "Start without the free trial?" confirm instead of choosing).
-  await page.getByLabel(/Start my free/).check();
-  await page.getByRole("button", { name: "Choose Starter" }).click();
   await expect(planContinue).toBeEnabled();
   // Phone: the plan cards fill the viewport; centre Continue before
   // tapping so the card above cannot intercept the tap point.
@@ -360,7 +369,6 @@ test("onboarding: full 8-step happy path to an open, ready shop", async ({ page 
     "POST /onboarding/business",
     "POST /store",
     "PUT /store/profile",
-    "POST /subscription/plans",
     // J-02: main branch is ensured exactly once, not POST /store/branches.
     "POST /store/onboarding/ensure-store-with-main-branch",
     "PUT /store/branches/b1/hours",
@@ -372,6 +380,7 @@ test("onboarding: full 8-step happy path to an open, ready shop", async ({ page 
   ]) {
     expect(saves.filter((s) => s === expected), expected).toHaveLength(1);
   }
+  expect(callsTo(world, "POST", "/subscription/plans")).toHaveLength(0);
   const firstFoodCall = callsTo(world, "POST", "/catalog/first-food")[0]!;
   expect(firstFoodCall.body).toMatchObject({
     sectionName: "Menu",

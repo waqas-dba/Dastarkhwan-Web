@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  *  an `action` link/button to the exact place. */
 export type ChecklistItem = {
   id: string;
-  /** Plain label, owner's noun ("Add a group", "Choose a plan"). */
+  /** Plain label, owner's noun ("Add a group", "Your plan"). */
   label: string;
   /** done = fact true; blocked = needed and not done yet (the fix
    *  is the action); optional = may skip, never blocks opening;

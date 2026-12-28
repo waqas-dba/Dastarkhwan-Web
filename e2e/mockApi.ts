@@ -559,6 +559,16 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (path === "/subscription/current") {
       return problem(404, "subscription.not_found", "No current subscription was found.");
     }
+    if (path === "/subscription/kitchen-board-access") return json({ state: "included" });
+    if (path === "/subscription/default-assignment/retry" && req.method() === "POST")
+      return json({ assignmentState: "setup_pending", message: null });
+    if (path === "/platform/subscription/default-plan")
+      return json({
+        current: null, eligiblePlans: [], history: [],
+        attention: { assignmentFailures: [], planLessTenantCount: 0 },
+      });
+    if (path === "/subscription/plans" && req.method() === "POST")
+      return problem(400, "subscription.self_selection_retired", "Initial plan selection is retired.");
     if (path.startsWith("/subscription/plans")) return json({ items: [], totalCount: 0 });
     if (path === "/onboarding/status") {
       return json({ stage: "create_business", emailConfirmed: true, preferredTenantId: null, tenants: [] });
@@ -961,7 +971,7 @@ export async function signIn(page: Page): Promise<void> {
 
 /**
  * B11 (UX-035) stateful tenant world for the revenue/RBAC journeys:
- * staff new order, kitchen, menu import confirm, plan choose + payment
+ * staff new order, kitchen, menu import confirm, assigned plan + payment
  * submit, employee create, and the full 9-step onboarding.
  *
  * MOCK-API LIMITS (read before trusting a green run): this is an
@@ -995,6 +1005,12 @@ export interface B11World {
   /** printing.enabled flag verdict for this business (default on;
    *  set false for the born-dark / emergency-stop journeys). */
   printingEnabled: boolean;
+  /** kitchen.display verdict (default included). */
+  kitchenBoardState?: string;
+  /** Business-creation assignment override (setup_pending journey). */
+  assignmentState?: string;
+  /** Platform default-plan state + recorded PUT bodies. */
+  defaultPlan?: Dict;
 }
 
 const B11_ENTITLEMENTS = [
@@ -1159,8 +1175,23 @@ function b11Handle(
   if (path === "/onboarding/business" && method === "POST") {
     record();
     w.businessName = String(body.name ?? "");
+    if (w.assignmentState === "setup_pending") {
+      return done({
+        tenantId: "t1", name: w.businessName, subscriptionStarted: false,
+        assignmentState: "setup_pending", planName: null, subscriptionStatus: null,
+        amountDue: null, currency: "PKR", periodEndsAtUtc: null,
+        message: "Your plan is being set up.",
+        accessToken: scopedToken, accessTokenExpiresAt: accessTokenExpiresAt(),
+      });
+    }
+    // Default plan auto-assigned (owner 2026-12-28): free Starter on.
+    w.subscription = b11Subscription({ status: 2, agreedPrice: 0 });
     return done({
-      tenantId: "t1", name: w.businessName, subscriptionStarted: false,
+      tenantId: "t1", name: w.businessName, subscriptionStarted: true,
+      assignmentState: "assigned", planName: "Starter", subscriptionStatus: "Active",
+      amountDue: 0, currency: "PKR",
+      periodEndsAtUtc: (w.subscription as Dict).currentPeriodEndsAtUtc,
+      message: null,
       accessToken: scopedToken, accessTokenExpiresAt: accessTokenExpiresAt(),
     });
   }
@@ -1305,12 +1336,47 @@ function b11Handle(
   if (path.startsWith("/subscription/plans") && method === "GET") return done(pageOf(B11_PLANS));
   if (path === "/subscription/plans" && method === "POST") {
     record();
-    // Trial plan starts Trialing at once, like the real choose flow.
-    w.subscription = b11Subscription({
-      status: 1,
-      trialEndsAtUtc: new Date(Date.now() + 14 * 86400000).toISOString(),
+    // Initial self-selection retired (owner 2026-12-28).
+    return fail(400, "subscription.self_selection_retired", "Initial plan selection is retired.");
+  }
+  if (path === "/subscription/default-assignment/retry" && method === "POST") {
+    record();
+    w.subscription = b11Subscription({ status: 2, agreedPrice: 0 });
+    return done({
+      assignmentState: "assigned", planName: "Starter", subscriptionStatus: "Active",
+      amountDue: 0, currency: "PKR",
+      periodEndsAtUtc: (w.subscription as Dict).currentPeriodEndsAtUtc, message: null,
     });
-    return done(w.subscription);
+  }
+  if (path === "/subscription/kitchen-board-access") {
+    record();
+    return done({ state: w.kitchenBoardState ?? "included" });
+  }
+  if (path === "/platform/subscription/default-plan" && method === "GET") {
+    return done(w.defaultPlan ?? {
+      current: {
+        planId: "plan1", planName: "Starter", versionId: "ver1", versionNumber: 1,
+        price: 0, currency: "PKR", billingCycle: 0, isPrivate: false,
+        eligible: true, eligibilityIssues: [], changedByName: "Admin",
+        changedAtUtc: new Date().toISOString(), reason: "Quick start",
+        concurrencyToken: "tok-1", commissionRatePercent: 3,
+      },
+      eligiblePlans: [{
+        planId: "plan1", planName: "Starter", versionId: "ver1", versionNumber: 1,
+        price: 0, currency: "PKR", billingCycle: 0, isPrivate: false,
+        commissionRatePercent: 3,
+        features: [
+          { key: "store.max_branches", name: "Branches", value: 1 },
+          { key: "kitchen.display", name: "Kitchen board", value: false },
+        ],
+      }],
+      history: [],
+      attention: { assignmentFailures: [], planLessTenantCount: 0 },
+    });
+  }
+  if (path === "/platform/subscription/default-plan" && method === "PUT") {
+    record();
+    return done(w.defaultPlan ?? { current: null, eligiblePlans: [], history: [], attention: { assignmentFailures: [], planLessTenantCount: 0 } });
   }
   if (path.startsWith("/subscription/invoices")) return done(pageOf(w.invoices));
   if (path.startsWith("/subscription/payments") && method === "GET") return done(pageOf(w.payments));
@@ -1529,6 +1595,10 @@ function b11Handle(
     return done(w.staffOrder);
   }
   if (path === "/orders/kitchen/queue") {
+    record();
+    if (w.kitchenBoardState === "not_included") {
+      return fail(403, "subscription.feature_not_included", "Kitchen board is not in your plan.");
+    }
     return done({
       orders: w.kitchenOrders, totalCount: w.kitchenOrders.length,
       hasMore: false, cap: 100,

@@ -57,7 +57,7 @@ export default function SubscriptionsPage() {
       ) : query.isError ? (
         <ErrorState message="Subscriptions could not be loaded." onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState kind={statusFilter ? "filtered" : "waiting"} title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} body={statusFilter ? "Clear the status filter to see every subscription." : "Subscriptions will appear here when a business chooses a plan."} action={statusFilter ? <Button variant="outline" onClick={() => { setStatusFilter(""); setPage(1); }}>Clear filter</Button> : undefined} />
+        <EmptyState kind={statusFilter ? "filtered" : "waiting"} title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} body={statusFilter ? "Clear the status filter to see every subscription." : "Subscriptions will appear here when a business is given its plan."} action={statusFilter ? <Button variant="outline" onClick={() => { setStatusFilter(""); setPage(1); }}>Clear filter</Button> : undefined} />
       ) : (
         <>
         <TableShell>

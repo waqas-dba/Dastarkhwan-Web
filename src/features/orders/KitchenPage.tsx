@@ -1,6 +1,6 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,34 @@ import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
 import { PRINT_POLICY_DEGRADED_NOTE, useBranchPrintPolicy } from "@/features/printing/api";
 import { KitchenPrintButton } from "@/features/printing/PrintActions";
+import { Link } from "react-router-dom";
+import { ApiProblem } from "@/lib/api/problem";
+import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
+
+/** A 403 from the queue / a kitchen move: the board is not available
+ *  on this shop's plan right now. Polling stops and the board explains
+ *  — it must never render the empty-queue state. */
+export function isKitchenForbidden(error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 403;
+}
+
+export type KitchenRefusalReason = "not-in-plan" | "paused" | "unavailable";
+
+/** Why the board is refused, in reason classes — a paused plan is not
+ *  "not in your plan", and an unclassified 403 must not claim either.
+ *  The verdict wins; the 403 code classifies when the verdict is
+ *  stale/unknown. */
+export function kitchenRefusalReason(
+  verdict: string | undefined,
+  error: unknown,
+): KitchenRefusalReason {
+  if (verdict === "paused") return "paused";
+  if (verdict === "not_included") return "not-in-plan";
+  const code = error instanceof ApiProblem ? error.code.toLowerCase() : "";
+  if (/paused|suspended/.test(code)) return "paused";
+  if (/not_included|not_entitled|feature/.test(code)) return "not-in-plan";
+  return "unavailable";
+}
 
 
 /**
@@ -35,27 +63,34 @@ import { KitchenPrintButton } from "@/features/printing/PrintActions";
  */
 export default function KitchenPage() {
   const queryClient = useQueryClient();
-  const { can, canInBranch } = usePermissions();
+  const { can, canTenant, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const canReadStore = can(PERM.storeView);
+  // Contextual visibility (kitchen.display): known not-included =
+  // explain, never poll. Unknown/paused/legacy/included = board as
+  // before; a queue 403 (loss mid-service) also stops polling.
+  const kitchenAccess = useKitchenBoardAccess();
+  const [boardRefused, setBoardRefused] = useState(false);
+  const gated = kitchenAccess.notIncluded || boardRefused;
+  const boardMayPoll = kitchenAccess.settled && !gated;
   // Acting gates on the branch whose queue is shown, not any branch.
   const canActFor = (branchId: string) => canInBranch(PERM.kitchenUpdate, branchId);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canReadStore && branchCtx.hasTenantWideAccess,
+    enabled: boardMayPoll && canReadStore && branchCtx.hasTenantWideAccess,
   });
   // Branch discovery for kitchen-only users (see B1 note above).
   const liveConfirmed = useQuery({
     queryKey: ["orders", "list", "kitchen-branch-discovery", "1"],
     queryFn: () => ordersApi.list({ status: "1", page: 1 }),
-    enabled: !canReadStore && can(PERM.ordersView),
+    enabled: boardMayPoll && !canReadStore && can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const livePreparing = useQuery({
     queryKey: ["orders", "list", "kitchen-branch-discovery", "2"],
     queryFn: () => ordersApi.list({ status: "2", page: 1 }),
-    enabled: !canReadStore && can(PERM.ordersView),
+    enabled: boardMayPoll && !canReadStore && can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const [branchId, setBranchId] = useState("");
@@ -81,15 +116,48 @@ export default function KitchenPage() {
   const queue = useQuery({
     queryKey: ["orders", "kitchen", activeBranch],
     queryFn: () => ordersApi.kitchenQueue(activeBranch),
-    enabled: !!activeBranch,
-    refetchInterval: visibleRefetchInterval(30_000),
+    enabled: boardMayPoll && !!activeBranch,
+    // Loss mid-service: a 403 stops polling at once (never hammer a
+    // refused board, never fake-empty); other errors keep cadence.
+    refetchInterval: (query) =>
+      isKitchenForbidden(query.state.error) ? false : visibleRefetchInterval(30_000)(),
+    retry: false,
   });
+  const queueForbidden = isKitchenForbidden(queue.error);
+  // A queue 403 also stops branch-discovery/print polling, not just
+  // the queue interval: latch into the gated state. Refresh the
+  // verdict once so the copy can name the real reason class (paused
+  // vs not-in-plan) instead of guessing from a stale verdict.
+  const verdictRefreshedForRefusal = useRef(false);
+  useEffect(() => {
+    if (!queueForbidden) {
+      verdictRefreshedForRefusal.current = false;
+      return;
+    }
+    setBoardRefused(true);
+    if (!verdictRefreshedForRefusal.current) {
+      verdictRefreshedForRefusal.current = true;
+      kitchenAccess.refetch();
+    }
+    // kitchenAccess.refetch is a fresh closure each render; the ref
+    // above is what bounds this to once per refusal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueForbidden]);
+  // Manual retry is the latch reset: after the plan is fixed (paid,
+  // restarted, upgraded) staff can re-check without reloading. If the
+  // board is still refused, the 403 re-latches at once.
+  const retryBoard = () => {
+    verdictRefreshedForRefusal.current = false;
+    setBoardRefused(false);
+    kitchenAccess.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] });
+  };
   // Kitchen-ticket printing follows this branch's printer policy
   // (kitchen.view here); a failed policy read degrades to defaults
   // with a plain notice, never silently.
   const printPolicy = useBranchPrintPolicy(
     activeBranch,
-    !!activeBranch && canInBranch(PERM.kitchenView, activeBranch),
+    boardMayPoll && !!activeBranch && canInBranch(PERM.kitchenView, activeBranch),
   );
   const canPrintKitchen =
     !!activeBranch &&
@@ -120,7 +188,10 @@ export default function KitchenPage() {
       await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen", activeBranch] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     } catch (e) {
-      setErr(problemMessage(e));
+      if (isKitchenForbidden(e)) {
+        setBoardRefused(true);
+        kitchenAccess.refetch();
+      } else setErr(problemMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -133,6 +204,53 @@ export default function KitchenPage() {
       : null);
   const discovering = !canReadStore && (liveConfirmed.isLoading || livePreparing.isLoading);
   const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
+
+  if (gated || queueForbidden) {
+    const canSeePlan = canTenant(PERM.subscriptionView);
+    const reason = kitchenRefusalReason(kitchenAccess.state, queue.error);
+    const heading =
+      reason === "paused"
+        ? "Kitchen board is paused with your plan"
+        : reason === "not-in-plan"
+          ? "Kitchen board is not in your plan"
+          : "Kitchen board is not available right now";
+    const body =
+      reason === "paused"
+        ? canSeePlan
+          ? "Your shop's plan is paused right now, so the kitchen board is paused too — this is not the same as the board not being in your plan. Orders are not lost — cooking can still be done from the Orders screen, and kitchen tickets can still print. See Plan & bills for what restarts the plan."
+          : "Ask the owner — the shop's plan is paused right now, so the kitchen board is paused too. Orders are not lost — cooking can still be done from the Orders screen."
+        : reason === "not-in-plan"
+          ? canSeePlan
+            ? "Your shop's plan does not include the kitchen board screen right now. Orders are not lost — cooking can still be done from the Orders screen, and kitchen tickets can still print."
+            : "Ask the owner — the kitchen screen is not in the shop's plan right now. Orders are not lost — cooking can still be done from the Orders screen."
+          : "The kitchen board could not be opened just now. Orders are not lost — cooking can still be done from the Orders screen. If this keeps happening, ask the owner to check the plan in Plan & bills.";
+    return (
+      <div className="-m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
+        <h1 className="mb-4 flex items-center gap-2 text-title">
+          <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
+        </h1>
+        <div className="rounded-card bg-surface p-4 text-ink shadow" role="note">
+          <h2 className="mb-1 text-base font-semibold">{heading}</h2>
+          <p className="text-sm text-muted">{body}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {can(PERM.ordersView) ? (
+              <Link to="/app/orders">
+                <Button size="lg">Cook from Orders</Button>
+              </Link>
+            ) : null}
+            {canSeePlan ? (
+              <Link to="/app/subscription">
+                <Button size="lg" variant="outline">See plans in Plan &amp; bills</Button>
+              </Link>
+            ) : null}
+            <Button size="lg" variant="outline" onClick={retryBoard}>
+              Try again
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="-m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">

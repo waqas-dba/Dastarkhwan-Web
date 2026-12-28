@@ -6,6 +6,7 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { apiRequest } from "@/lib/api/client";
 import { toPage } from "@/lib/utils";
 import { usePlanGate } from "./gate";
+import { useKitchenBoardAccess } from "./kitchenAccess";
 import { useEvaluatedFeatureFlags } from "@/lib/featureFlags";
 
 /**
@@ -21,6 +22,9 @@ export function useNavVisibility(): NavVisibilityContext {
   const branchCtx = useBranch();
   const gate = usePlanGate();
   const flags = useEvaluatedFeatureFlags();
+  // Kitchen verdict rides its own endpoint (no subscription.view
+  // needed); unknown/error leaves it undefined = never hides.
+  const kitchen = useKitchenBoardAccess();
   const entitlements = gate.subscription?.entitlements;
   const known = gate.entitled && Array.isArray(entitlements);
   const hasEntitlement = (key: string) =>
@@ -61,6 +65,7 @@ export function useNavVisibility(): NavVisibilityContext {
       branchCtx.isLoading || branchCtx.branchesUnavailable ? null : (branchCtx.branches?.length ?? null),
     flagsKnown: flags.loaded,
     isFlagOn: flags.isEnabled,
+    kitchenBoardState: kitchen.state,
     hasGrandfathered: (kind) =>
       kind === "deals"
         ? dealsProbe.isSuccess

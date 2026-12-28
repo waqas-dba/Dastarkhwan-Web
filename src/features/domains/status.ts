@@ -123,7 +123,7 @@ export function domainServingView(
     return {
       serving: false,
       reason:
-        "Your plan does not include your own web address. Choose a plan that includes it under Plan & bills, and this address will start opening your shop.",
+        "Your plan does not include your own web address. See Plan & bills for a plan that includes it, and this address will start opening your shop.",
     };
   }
   if (view.key === "ready" || !domain?.isPrimary) {

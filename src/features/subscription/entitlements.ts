@@ -45,6 +45,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   "catalog.deals": "Deals",
   // Owner 2026-12-21: phone alerts (all business push).
   "notifications.push_alerts": "Phone alerts",
+  // Owner 2026-12-28: the fourteenth key. Basic does NOT include it.
+  "kitchen.display": "Kitchen board",
 };
 
 /** "ordering.dine_in" → "Ordering dine in" for keys we have no label for. */
@@ -109,8 +111,9 @@ export function entitlementView(e: Entitlement): EntitlementView {
  * order on (dine-in, takeaway, WhatsApp, delivery — the approved
  * Basic contents), and room for at least one employee per branch.
  * A 1/1 plan missing any essential (menu off, a channel off, no
- * employees) gets no framing — card claims always match plan data,
- * and choosing stays an explicit tap (D-146F).
+ * employees) gets no framing — card claims always match plan data.
+ * The Kitchen board is NOT a Basic essential (owner 2026-12-28) and
+ * the start-here line never claims it.
  */
 const START_HERE_ESSENTIAL_ON = [
   "store.digital_menu",

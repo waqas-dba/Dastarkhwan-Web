@@ -68,6 +68,15 @@ export interface CurrentSubscription {
   /** J-08: plain-words entitlement-loss warnings, populated only on
    *  the plan-change scheduling response that caused the loss. */
   planChangeWarnings?: string[] | null;
+  /** Upgrade/downgrade truth (owner 2026-12-28). Defensive optional
+   *  shapes: direction/price/restriction may arrive under these names;
+   *  absent = unknown, FE falls back to price comparison + invoice
+   *  purpose and never invents a restriction. */
+  pendingChangeDirection?: string | null;
+  pendingChangePrice?: number | null;
+  pendingChangeCurrency?: string | null;
+  operationsRestricted?: boolean | null;
+  restrictionReason?: string | null;
   [key: string]: unknown;
 }
 
@@ -159,6 +168,31 @@ export interface TenantAuditEntry {
   entityId: string;
   reason?: string | null;
   occurredAtUtc: string;
+}
+
+/** Default-plan assignment truth (owner 2026-12-28): the platform
+ *  selects the plan new shops start on; the merchant never selects
+ *  one. Assignment is NOT payment — a paid default starts Pending
+ *  until the manual payment is verified. setup_pending means no
+ *  plan could be assigned yet (never a silent/invented plan). */
+export interface AssignmentResult {
+  assignmentState: "assigned" | "setup_pending" | "existing" | string;
+  subscriptionStatus?: string | number | null;
+  amountDue?: number | null;
+  currency?: string | null;
+  periodEndsAtUtc?: string | null;
+  message?: string | null;
+  planName?: string | null;
+  subscriptionStarted?: boolean;
+}
+
+/** Kitchen board verdict (kitchen.display), readable without
+ *  subscription.view so kitchen-only staff get the same contextual
+ *  visibility as the owner. paused/legacy_included keep the board
+ *  visible (J-06 state 5 / grandfathered); only not_included hides. */
+export type KitchenBoardState = "included" | "not_included" | "paused" | "legacy_included";
+export interface KitchenBoardAccess {
+  state: KitchenBoardState | string;
 }
 
 const base = "/subscription";
@@ -271,9 +305,16 @@ export const subscriptionApi = {
    *  answers 409 subscription.payment_reviewed. */
   withdrawPayment: (paymentId: string) =>
     apiRequest<ManualPayment>(`${base}/payments/${paymentId}/withdraw`, { method: "POST" }),
-  /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
-  choosePlan: (planVersionId: string, billingCycle: number, startTrial = false) =>
-    apiRequest<CurrentSubscription>(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
+  /** POST /subscription/default-assignment/retry — heal a shop whose
+   *  default-plan assignment is still setup_pending. Idempotent: an
+   *  existing subscription always wins. Initial self-selection
+   *  (POST /subscription/plans) is retired and has no client here. */
+  retryDefaultAssignment: () =>
+    apiRequest<AssignmentResult>(`${base}/default-assignment/retry`, { method: "POST", body: {} }),
+  /** GET /subscription/kitchen-board-access — verdict only, no
+   *  billing facts; safe for staff without subscription.view. */
+  kitchenBoardAccess: () =>
+    apiRequest<KitchenBoardAccess>(`${base}/kitchen-board-access`),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;
    *  nothing renews until that invoice is paid and verified. Also the path

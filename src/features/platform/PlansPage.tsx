@@ -67,6 +67,7 @@ import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shar
 import { P, usePlatformAccess } from "./platformAccess";
 import { checkRateInput, commissionErrText, formatRatePercent, rateExample } from "./commission";
 import { CommissionRateCard } from "./CommissionShared";
+import { DefaultPlanCard, useDefaultPlan } from "./DefaultPlanCard";
 
 const PLANS_PAGE_SIZE = 20;
 
@@ -95,7 +96,8 @@ export function IncompletePublishNotice({
       {missingNames.length > 0 ? (
         <p className="mt-1">
           Not set: {missingNames.join(", ")}. Set each one — on, off, a number, or unlimited —
-          then publish. A setting left unset is refused for every shop on this plan.
+          then publish. Every plan setting needs an explicit value, including Kitchen board
+          (on or off). A setting left unset is refused for every shop on this plan.
         </p>
       ) : null}
       {refusal ? <p className="mt-1">{refusal}</p> : null}
@@ -208,11 +210,14 @@ export default function PlansPage() {
     queryFn: () => listPlanPinnedCounts(selected),
     enabled: !!selected,
   });
+  const defaultPlan = useDefaultPlan(can(P.subscriptionsManage));
+  const defaultPlanId = defaultPlan.data?.current?.planId ?? null;
+  const defaultVersionId = defaultPlan.data?.current?.versionId ?? null;
   const statusMut = useMutation({
     mutationFn: (args: { planId: string; status: "Inactive" | "Archived" }) =>
       setPlanStatus(args.planId, args.status),
     onSuccess: (_d, args) =>
-      done(args.status === "Archived" ? "Plan archived." : "Plan paused. New shops cannot choose it; shops already on it keep renewing."),
+      done(args.status === "Archived" ? "Plan archived." : "Plan paused. New shops cannot be given it; shops already on it keep renewing."),
     onError: failed,
   });
   const newDraftMut = useMutation({
@@ -272,6 +277,8 @@ export default function PlansPage() {
       </p>
       <Feedback success={success} error={error} />
 
+      {can(P.subscriptionsManage) ? <DefaultPlanCard /> : null}
+
       <CommissionRateCard
         scope={{ kind: "platform" }}
         title="Standard commission rate (all shops)"
@@ -328,6 +335,9 @@ export default function PlansPage() {
                         <Star className="me-1 inline h-3 w-3" aria-hidden />
                         Recommended
                       </Badge>
+                    ) : null}
+                    {defaultPlanId === p.id ? (
+                      <Badge tone="success" className="ms-2">Default for new shops</Badge>
                     ) : null}
                     <span className="block text-xs text-muted">
                       {p.code} ·{" "}
@@ -410,15 +420,15 @@ export default function PlansPage() {
         <Card title={`Manage: ${selectedPlan.name}`}>
           <p className="mb-3 text-sm text-muted">
             {hasDraft
-              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it the version new shops buy; shops already subscribed keep their current features and limits and move to the new terms only at renewal. To change one shop now, set a custom override on that business's Subscription tab.`
+              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it a live version renewals move to — it does not by itself make it the default for new shops: new shops keep getting the version set in “Default plan for new shops” above until you change it there. Shops already subscribed keep their current features and limits and move to the new terms only at renewal. To change one shop now, set a custom override on that business's Subscription tab.`
               : selectedStatus === "Published" && notYetLive
-                ? `Published, but not live yet — version ${newestPublished?.versionNumber} starts on ${formatDate(newestPublished?.effectiveAtUtc)}. Until then shops cannot buy this version.`
+                ? `Published, but not live yet — version ${newestPublished?.versionNumber} starts on ${formatDate(newestPublished?.effectiveAtUtc)}. Until then new shops cannot be given this version.`
                 : selectedStatus === "Published"
                   ? "This plan is live. Published versions never change — start a new version to change price or features."
                   : selectedStatus === "Inactive"
-                    ? "This plan is paused: new shops cannot choose it, but shops already on it keep it and renew normally. Publish a new version to offer it again."
+                    ? "This plan is paused: new shops cannot be given it, but shops already on it keep it and renew normally. Publish a new version to offer it again."
                     : selectedStatus === "Archived"
-                      ? "This plan is archived and cannot be bought. It can be brought back: start a new version and publish it."
+                      ? "This plan is archived and cannot be given to new shops. It can be brought back: start a new version and publish it."
                       : "This plan is not live. Start a new version, then publish it to make it live."}
           </p>
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -471,7 +481,10 @@ export default function PlansPage() {
                 onClick={() =>
                   setConfirm({
                     title: "Pause this plan?",
-                    body: "New shops will not be able to choose it. Shops already on it keep it and renew normally.",
+                    body:
+                      defaultPlanId === selectedPlan.id
+                        ? "This is the default plan for new shops. Pausing it may be refused — if it is allowed, new shops cannot be given a plan until another default is set above. Shops already on it keep it and renew normally."
+                        : "New shops will not be able to be given it. Shops already on it keep it and renew normally.",
                     label: "Pause plan",
                     run: () => statusMut.mutate({ planId: selectedPlan.id, status: "Inactive" }),
                   })
@@ -487,7 +500,10 @@ export default function PlansPage() {
                 onClick={() =>
                   setConfirm({
                     title: "Archive this plan?",
-                    body: "Archiving is refused while shops still have current subscriptions on this plan. An archived plan can be brought back later by publishing a new version.",
+                    body:
+                      defaultPlanId === selectedPlan.id
+                        ? "This is the default plan for new shops. Archiving it may be refused — set another default plan above first. Archiving is also refused while shops still have current subscriptions on this plan."
+                        : "Archiving is refused while shops still have current subscriptions on this plan. An archived plan can be brought back later by publishing a new version.",
                     label: "Archive plan",
                     run: () => statusMut.mutate({ planId: selectedPlan.id, status: "Archived" }),
                   })
@@ -583,7 +599,12 @@ export default function PlansPage() {
                           </span>
                           {pinnedByVersion.get(v.id)?.isCurrentEffective ? (
                             <span className="block text-xs text-muted">
-                              New shops and renewals use this version
+                              Renewals use this version
+                            </span>
+                          ) : null}
+                          {defaultVersionId === v.id ? (
+                            <span className="block text-xs font-medium text-success">
+                              Default for new shops
                             </span>
                           ) : null}
                         </>
@@ -645,8 +666,8 @@ export default function PlansPage() {
         title={publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?"}
         body={
           publishDate
-            ? "The draft is published but shops cannot buy it until that date. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal after it goes live. To change one shop now, set a custom override on that business's Subscription tab."
-            : "The draft becomes the live version straight away for new shops. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal — publishing does not change them today. To change one shop now, set a custom override on that business's Subscription tab."
+            ? "The draft is published but does not go live until that date, and publishing does not make it the default for new shops — new shops keep getting the version set above until you change it there. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal after it goes live. To change one shop now, set a custom override on that business's Subscription tab."
+            : "The draft becomes a live version straight away, but publishing does not make it the default for new shops — new shops keep getting the version set in “Default plan for new shops” above until you change it there. Shops already subscribed keep their current features and limits and pick up the new terms only at renewal — publishing does not change them today. To change one shop now, set a custom override on that business's Subscription tab."
         }
         confirmLabel={publishDate ? "Publish from that date" : "Publish now"}
         busy={publishMut.isPending}
@@ -1358,7 +1379,7 @@ export function PlanWizard({
             <span className="text-sm">
               {publishNow ? (
                 <>
-                  <Eye className="me-1 inline h-4 w-4" aria-hidden /> Publish straight away — shops can buy it today.
+                  <Eye className="me-1 inline h-4 w-4" aria-hidden /> Publish straight away — it becomes a live version today. New shops get it only if you set this version as the default above.
                 </>
               ) : (
                 <>
@@ -1379,7 +1400,8 @@ export function PlanWizard({
           {!isCreate ? (
             <p className="text-sm text-muted">
               Either way, shops already on this plan keep their current features and limits until
-              renewal. Publishing only changes what new shops buy.
+              renewal. Publishing changes what renewals move to; it does not change the default
+              version new shops are given — that is set separately above.
             </p>
           ) : null}
         </div>
