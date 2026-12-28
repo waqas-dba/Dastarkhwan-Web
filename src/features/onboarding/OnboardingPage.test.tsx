@@ -429,6 +429,25 @@ describe("onboarding wizard resume", () => {
   });
 
 
+  it("D1: business name visibly mirrors shop name until edited directly", async () => {
+    renderWizard();
+    const shop = await screen.findByLabelText(/Shop name/);
+    const business = screen.getByLabelText(/Business name/);
+    expect(business).toHaveValue("");
+    fireEvent.change(shop, { target: { value: "Karahi House" } });
+    // Helper says "we filled it in for you" — the box must show it.
+    expect(business).toHaveValue("Karahi House");
+    fireEvent.change(shop, { target: { value: "Karahi House DHA" } });
+    expect(business).toHaveValue("Karahi House DHA");
+    // Editing the business name directly stops the mirror.
+    fireEvent.change(business, { target: { value: "Khan Foods" } });
+    fireEvent.change(shop, { target: { value: "Karahi House Clifton" } });
+    expect(business).toHaveValue("Khan Foods");
+    expect(
+      screen.getByText(/If you leave it blank, we will use your shop name/),
+    ).toBeInTheDocument();
+  });
+
   it("resumes at step 1 (your shop) when the business exists but no store does", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
@@ -1294,6 +1313,13 @@ describe("Phase 3 onboarding simplification (D4)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/business name was saved, but your shop was not/)).toBeInTheDocument();
+    // Business leg saved in-session: editing the shop name now must
+    // not mirror over the saved billing name.
+    expect(screen.getByLabelText(/Business name/)).toHaveValue("Karahi House");
+    fireEvent.change(screen.getByLabelText(/Shop name/), {
+      target: { value: "Karahi House DHA" },
+    });
+    expect(screen.getByLabelText(/Business name/)).toHaveValue("Karahi House");
     state.storeCreateError = null;
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
@@ -1406,6 +1432,22 @@ describe("Phase 3 onboarding simplification (D4)", () => {
     expect(
       state.calls.some((c) => c.path.startsWith("/delivery/branches/") && c.method === "PUT"),
     ).toBe(false);
+  });
+
+  it("Basic one-area plan: radius circle is the one included area, more needs a bigger plan", async () => {
+    entitled();
+    state.branches = [branch()];
+    state.zoneAllowance = { configured: true, unlimited: false, limit: 1, used: 0, overLimit: false };
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    expect(
+      screen.getByText(
+        /Your plan includes 1 delivery area per branch\. This circle will be that area\. More areas need a bigger plan\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/change this circle into an exact drawn shape/)).toBeInTheDocument();
+    expect(screen.queryByText(/draw exact areas later/)).not.toBeInTheDocument();
   });
 
   it("D4f: hours preset fills both times in one tap", async () => {

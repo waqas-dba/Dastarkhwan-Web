@@ -383,7 +383,9 @@ export default function NewOrderPage() {
   // (24h). Customer fields are excluded by construction above.
   useEffect(() => {
     if (submitted || lines.length === 0) {
-      if (submitted) clearFormDraft(draftKeyRef.current);
+      // Emptying the order clears the kept draft too — otherwise
+      // the removed lines resurrect on the next visit.
+      clearFormDraft(draftKeyRef.current);
       return;
     }
     saveFormDraft<StaffOrderDraft>(draftKeyRef.current, {

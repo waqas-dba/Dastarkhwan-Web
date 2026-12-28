@@ -219,4 +219,23 @@ describe("NewOrderPage resumability (D4g)", () => {
       expect(localStorage.getItem("dastarkhwan.form-draft.v1:staff-order:u1:t1")).toBeNull(),
     );
   });
+
+  it("emptying the picked food clears the kept draft instead of resurrecting it", async () => {
+    const payload = btoa(JSON.stringify({ tenant_id: "t1" }));
+    setTenantSession({
+      accessToken: `x.${payload}.y`,
+      user: { id: "u1", email: "a@b.c", emailConfirmed: true },
+    });
+    renderPage();
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add to order/ }));
+    await waitFor(() =>
+      expect(localStorage.getItem("dastarkhwan.form-draft.v1:staff-order:u1:t1")).not.toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
+    await waitFor(() =>
+      expect(localStorage.getItem("dastarkhwan.form-draft.v1:staff-order:u1:t1")).toBeNull(),
+    );
+  });
 });

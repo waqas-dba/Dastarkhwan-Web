@@ -85,21 +85,50 @@ let modalSeq = 0;
  *   modal still closed (open state is the caller's, not history's).
  * - The unsaved-changes router blocker must not treat the modal
  *   pop as leaving the page: it consults isModalBackPop() below. */
-type BackEntry = { id: number; close: () => void; isTop: () => boolean };
+type BackEntry = { id: number; seq: number; close: () => void; isTop: () => boolean };
 const backStack: BackEntry[] = [];
 /** Entries whose modal closed while another entry/route sat above
  *  them (stacked modals closing together, navigate-away). Their
  *  history entry could not be removed at cleanup; when Back later
  *  lands on it, it is skipped automatically instead of stranding
  *  the user on a dead same-URL entry. */
-const deadBackIds = new Set<number>();
+const deadBackIds = new Map<number, number>(); // marker id -> seq of the entry that died
 let backSeq = 0;
 let suppressedPops = 0;
 let backListenerOn = false;
+/** Removal of the current entry, deferred one microtask (D2,
+ *  real-stack 2026-12-27). history.back() is an async traversal:
+ *  issuing it in effect cleanup and then pushState-ing a new modal
+ *  entry in the same commit (StrictMode remount of a sheet mounted
+ *  already-open — Add employee — or a close→open handoff) stranded
+ *  the new entry as a FORWARD entry above the dead one, so the
+ *  user's Back landed below both and left the page under the open
+ *  sheet. Deferring lets a same-commit (re)open cancel the removal
+ *  and reuse the entry instead (pushBackEntry). */
+let pendingRemoval: BackEntry | null = null;
 
 function onPopState() {
   const marker = (window.history.state as { __dkModal?: number } | null)?.__dkModal;
   if (marker !== undefined && deadBackIds.has(marker)) {
+    // A live modal opened after this dead entry was pushed sits
+    // above it: this Back left that modal's entry, so it must close
+    // the modal, not skip past it (stacked close + same-commit
+    // reopen reusing the top entry leaves a dead entry below).
+    // A suppressed removal landing here is not a user Back.
+    if (suppressedPops === 0) {
+      for (let i = backStack.length - 1; i >= 0; i--) {
+        const entry = backStack[i];
+        if (!entry || entry.seq < (deadBackIds.get(marker) ?? 0) || !entry.isTop()) continue;
+        // Keep the dead marker: closing this modal removes its
+        // re-armed entry with a suppressed back that lands here
+        // again, and that landing must skip the dead entry —
+        // deleting the marker now would strand the user on it and
+        // eat their next Back press.
+        pushBackState(entry.id);
+        entry.close();
+        return;
+      }
+    }
     deadBackIds.delete(marker);
     // This pop may itself be a suppressed removal landing here;
     // consume that suppression, then suppress the skip pop.
@@ -148,17 +177,30 @@ function pushBackState(id: number) {
  *  listener at creation, before any modal, so when its blocker
  *  asks, the entry/suppression is still visible here. */
 export function isModalBackPop(): boolean {
-  return backStack.length > 0 || suppressedPops > 0;
+  return backStack.length > 0 || suppressedPops > 0 || pendingRemoval !== null;
 }
 
 function pushBackEntry(close: () => void, isTop: () => boolean): BackEntry {
-  const entry: BackEntry = { id: ++backSeq, close, isTop };
-  pushBackState(entry.id);
-  backStack.push(entry);
   if (!backListenerOn) {
     window.addEventListener("popstate", onPopState);
     backListenerOn = true;
   }
+  // Same-commit reopen/remount while we still sit on the closing
+  // modal's entry: cancel its deferred removal and reuse that one
+  // entry. Pushing a second entry here is the D2 bug — the queued
+  // removal traversal then lands below the new entry and Back
+  // leaves the page instead of closing the sheet.
+  const state = (window.history.state ?? {}) as Record<string, unknown>;
+  if (pendingRemoval && state.__dkModal === pendingRemoval.id) {
+    const entry: BackEntry = { id: pendingRemoval.id, seq: ++backSeq, close, isTop };
+    pendingRemoval = null;
+    backStack.push(entry);
+    return entry;
+  }
+  const seq = ++backSeq;
+  const entry: BackEntry = { id: seq, seq, close, isTop };
+  pushBackState(entry.id);
+  backStack.push(entry);
   return entry;
 }
 
@@ -170,11 +212,28 @@ function removeBackEntry(entry: BackEntry) {
     // Another entry/route sits above this one (stacked close,
     // navigate-away): cannot remove it now without disturbing
     // what is above. Mark dead; Back skips it when reached.
-    deadBackIds.add(entry.id);
+    deadBackIds.set(entry.id, entry.seq);
     return;
   }
-  suppressedPops += 1;
-  window.history.back();
+  // We sit on this entry: consume it with a suppressed back, but
+  // one microtask later, so a same-commit (re)open can reuse it
+  // (see pendingRemoval). Only one entry can be current, so only
+  // one removal can be pending; flush any stale one first.
+  if (pendingRemoval && pendingRemoval !== entry) {
+    deadBackIds.set(pendingRemoval.id, pendingRemoval.seq);
+  }
+  pendingRemoval = entry;
+  queueMicrotask(() => {
+    if (pendingRemoval !== entry) return; // reused by a reopen
+    pendingRemoval = null;
+    const now = (window.history.state ?? {}) as Record<string, unknown>;
+    if (now.__dkModal !== entry.id) {
+      deadBackIds.set(entry.id, entry.seq);
+      return;
+    }
+    suppressedPops += 1;
+    window.history.back();
+  });
 }
 
 export function useModalBehaviour(

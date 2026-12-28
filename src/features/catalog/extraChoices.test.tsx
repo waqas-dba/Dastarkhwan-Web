@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   getDefaultMenu: vi.fn(),
   getMenu: vi.fn(),
   createSection: vi.fn(),
+  updateSection: vi.fn(),
   createProduct: vi.fn(),
   updateProduct: vi.fn(),
   getProductDetail: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("./api", async (importOriginal) => {
       getDefaultMenu: state.getDefaultMenu,
       getMenu: state.getMenu,
       createSection: state.createSection,
+      updateSection: state.updateSection,
       createProduct: state.createProduct,
       updateProduct: state.updateProduct,
       getProductDetail: state.getProductDetail,
@@ -482,6 +484,178 @@ describe("new food → extra choices chain (product editor page)", () => {
     expect(screen.getByLabelText("Food name")).toHaveValue("");
     expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
     expect(localStorage.getItem(formDraftKey("product-editor:new")!)).toBeNull();
+  });
+
+  it("D3: typed extra choices interrupted by the free-choices confirm survive leaving and returning", async () => {
+    // Real-stack D3 shape: choices typed, "Save these extra choices"
+    // tapped, free-choices confirm interrupted the save, browser
+    // closed. The group was never saved to the shop — the typed
+    // form itself must come back, still unsaved.
+    signInAndSeedDraft("product-editor:new", {
+      form: { name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" },
+      discount: { enabled: false, type: null, valueText: "" },
+      dealComponents: [],
+      selling: true,
+      newGroupId: "",
+      newGroupName: null,
+      pendingGroupIds: [],
+    });
+    localStorage.removeItem(formDraftKey("product-editor:new")!);
+    const first = renderEditor();
+    await screen.findByRole("heading", { name: "Add your food item" });
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Chicken Burger Test" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "450" } });
+    await screen.findByRole("option", { name: "Burgers" });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
+    fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Drink choice" } });
+    fireEvent.click(screen.getByLabelText(/Must pick one/));
+    fireEvent.change(screen.getByLabelText("Choice 1 name"), { target: { value: "Coke" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add another choice" }));
+    fireEvent.change(screen.getByLabelText("Choice 2 name"), { target: { value: "Sprite" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
+    // Confirm interrupts; owner closes the browser instead of answering.
+    expect(await screen.findByRole("button", { name: "Yes, make it free" })).toBeInTheDocument();
+    expect(state.createModifierGroupStore).not.toHaveBeenCalled();
+    first.unmount();
+
+    renderEditor();
+    expect(await screen.findByLabelText("Food name")).toHaveValue("Chicken Burger Test");
+    expect(screen.getByText(/kept what you typed on this device/)).toBeInTheDocument();
+    expect(screen.getByText(/Extra choices you had only typed are kept below too/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Extra choices name/)).toHaveValue("Drink choice");
+    expect(screen.getByLabelText("Choice 1 name")).toHaveValue("Coke");
+    expect(screen.getByLabelText("Choice 2 name")).toHaveValue("Sprite");
+    expect(screen.getByLabelText(/Must pick one/)).toBeChecked();
+    // Still unsaved: saving them now is the owner's explicit tap,
+    // then Save food attaches them.
+    fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, make it free" }));
+    expect(await screen.findByText(/will go on this food when you tap Save food/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() =>
+      expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
+    );
+    expect(await screen.findByText(/with extra choices “Drink choice” on it below/)).toBeInTheDocument();
+    // Banner and kept draft do not follow onto the saved food.
+    expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
+    expect(localStorage.getItem(formDraftKey("product-editor:new")!)).toBeNull();
+  });
+
+  it("D3: a pending group that no longer exists is named in plain words", async () => {
+    signInAndSeedDraft("product-editor:new", {
+      form: { name: "Kept Burger", description: "", imageUrl: "", basePrice: "450", prepNotes: "" },
+      discount: { enabled: false, type: null, valueText: "" },
+      dealComponents: [],
+      selling: true,
+      newGroupId: "s1",
+      newGroupName: null,
+      pendingGroupIds: ["gone1"],
+      pendingGroupNames: ["Drink choice"],
+      typedExtraChoices: null,
+    });
+    state.listModifierGroups.mockResolvedValue([]);
+    renderEditor();
+    expect(
+      await screen.findByText(/“Drink choice” are no longer in your shop/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Will go on this food")).not.toBeInTheDocument();
+  });
+
+  it("save during pending-restore window waits plainly and does not drop restored groups", async () => {
+    signInAndSeedDraft("product-editor:new", {
+      form: { name: "Kept Burger", description: "", imageUrl: "", basePrice: "450", prepNotes: "" },
+      discount: { enabled: false, type: null, valueText: "" },
+      dealComponents: [],
+      selling: true,
+      newGroupId: "s1",
+      newGroupName: null,
+      pendingGroupIds: ["g1"],
+      pendingGroupNames: ["Drink choice"],
+      typedExtraChoices: null,
+    });
+    let resolveGroups!: (groups: ModifierGroupDto[]) => void;
+    state.listModifierGroups.mockReturnValue(
+      new Promise<ModifierGroupDto[]>((resolve) => { resolveGroups = resolve; }),
+    );
+    renderEditor();
+    expect(await screen.findByLabelText("Food name")).toHaveValue("Kept Burger");
+    // No typed extras in this draft: banner must not claim they are kept.
+    expect(screen.queryByText(/Extra choices you had only typed are kept/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(
+      await screen.findByText(/still putting back the extra choices you picked before/),
+    ).toBeInTheDocument();
+    expect(state.createProduct).not.toHaveBeenCalled();
+    resolveGroups([group({})]);
+    expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() =>
+      expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
+    );
+  });
+
+  it("discard during pending restore does not resurrect discarded groups", async () => {
+    signInAndSeedDraft("product-editor:new", {
+      form: { name: "Kept Burger", description: "", imageUrl: "", basePrice: "450", prepNotes: "" },
+      discount: { enabled: false, type: null, valueText: "" },
+      dealComponents: [],
+      selling: true,
+      newGroupId: "s1",
+      newGroupName: null,
+      pendingGroupIds: ["g1"],
+      pendingGroupNames: ["Drink choice"],
+      typedExtraChoices: null,
+    });
+    let resolveGroups!: (groups: ModifierGroupDto[]) => void;
+    state.listModifierGroups.mockReturnValue(
+      new Promise<ModifierGroupDto[]>((resolve) => { resolveGroups = resolve; }),
+    );
+    renderEditor();
+    expect(await screen.findByLabelText("Food name")).toHaveValue("Kept Burger");
+    fireEvent.click(screen.getByRole("button", { name: "Discard kept typing" }));
+    expect(screen.getByLabelText("Food name")).toHaveValue("");
+    resolveGroups([group({})]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("Will go on this food")).not.toBeInTheDocument();
+    expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Food name")).toHaveValue("");
+  });
+
+  it("renaming a new group after a partial save failure renames the made group on retry", async () => {
+    state.createSection.mockResolvedValue({
+      id: "s-new", menuId: "m1", name: "Burgers", displayOrder: 1, isActive: true, concurrencyStamp: "st1",
+    });
+    state.updateSection.mockResolvedValue({
+      id: "s-new", menuId: "m1", name: "Smash Burgers", displayOrder: 1, isActive: true, concurrencyStamp: "st2",
+    });
+    state.createProduct
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({ id: "p9", name: "Karahi" });
+    renderEditor();
+    await screen.findByRole("heading", { name: "Add your food item" });
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Karahi" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
+    await screen.findByRole("option", { name: "Burgers" });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Burgers" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save food" })).not.toBeDisabled(),
+    );
+    expect(state.createSection).toHaveBeenCalledTimes(1);
+    // Rename after the partial failure: retry must not ignore it.
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Smash Burgers" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() =>
+      expect(state.updateSection).toHaveBeenCalledWith(
+        "m1",
+        "s-new",
+        expect.objectContaining({ name: "Smash Burgers" }),
+      ),
+    );
+    expect(state.createSection).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Food saved and put on your menu/)).toBeInTheDocument();
   });
 
   it("D4g: existing-food draft restores over saved food; discard reverts to saved", async () => {

@@ -8,7 +8,14 @@ import { isModalBackPop } from "@/components/ui/dialog";
  * router blocker with a plain-words dialog when the data router is in use.
  * Returns the dialog element to render.
  */
-export function useUnsavedGuard(dirty: boolean, enabled = true) {
+export function useUnsavedGuard(
+  dirty: boolean,
+  enabled = true,
+  /** Plain-words body when leaving does NOT lose the typing (a
+   *  device draft keeps it) — the default lost-copy would be a lie
+   *  on those surfaces. */
+  body = "You have changes that are not saved yet. If you leave now, they will be lost.",
+) {
   useEffect(() => {
     if (!enabled || !dirty) return;
     const handler = (e: BeforeUnloadEvent) => {
@@ -45,7 +52,7 @@ export function useUnsavedGuard(dirty: boolean, enabled = true) {
       <ConfirmDialog
         open
         title="Leave without saving?"
-        body="You have changes that are not saved yet. If you leave now, they will be lost."
+        body={body}
         confirmLabel="Yes, leave"
         destructive
         onClose={() => blocker.reset?.()}

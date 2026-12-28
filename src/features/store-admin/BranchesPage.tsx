@@ -163,7 +163,12 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       return;
     }
     const hasTyping = !!(name.trim() || address.city?.trim() || address.street?.trim() || phone.trim());
-    if (!hasTyping) return;
+    if (!hasTyping) {
+      // Emptying the form clears the kept draft too — otherwise
+      // the erased typing resurrects on the next visit.
+      clearFormDraft(draftKeyRef.current);
+      return;
+    }
     saveFormDraft<BranchAddDraft>(draftKeyRef.current, {
       step: String(step),
       name,

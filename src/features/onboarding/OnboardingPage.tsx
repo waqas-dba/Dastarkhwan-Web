@@ -242,7 +242,13 @@ function OnboardingWizard() {
   );
 
   // form state (draft-restored where the owner had typed)
-  const [businessName, setBusinessName] = useState(draft.businessName ?? "");
+  // D1: business name visibly mirrors the shop name until the owner
+  // edits it directly — the helper says "we filled it in for you",
+  // so the box must actually show the filled name, not stay blank
+  // until save. A restored shop-name draft re-mirrors on revisit.
+  const [businessName, setBusinessName] = useState(
+    draft.businessName ?? draft.storeName ?? "",
+  );
   const [storeName, setStoreName] = useState(draft.storeName ?? "");
   const [slug, setSlug] = useState(draft.slug ?? "");
   const [businessType, setBusinessType] = useState(draft.businessType ?? "");
@@ -295,6 +301,9 @@ function OnboardingWizard() {
   // D4a: shop name follows the business name until the owner edits
   // the shop name themselves (or a saved/drafted shop name exists).
   const storeNameTouched = useRef(drafted.current.has("storeName"));
+  // D1: mirror above stops once the owner edits the business name
+  // themselves (or a drafted/saved business name exists).
+  const businessNameTouched = useRef(drafted.current.has("businessName"));
   const slugTouched = useRef(drafted.current.has("slug"));
   // D4c: district/province values we filled from the city dataset —
   // only those may be re-filled when the city changes; a value the
@@ -344,6 +353,10 @@ function OnboardingWizard() {
     };
     const diff: OnboardingDraft = {};
     for (const key of Object.keys(current) as (keyof OnboardingDraft)[]) {
+      // D1: a mirrored business name is derived, not typed — never
+      // persist it as a draft edit, or a revisit would freeze the
+      // old mirror and stop following shop-name edits.
+      if (key === "businessName" && !businessNameTouched.current) continue;
       if (JSON.stringify(current[key]) !== JSON.stringify(baseline.current[key]))
         (diff as Record<string, unknown>)[key] = current[key];
     }
@@ -429,6 +442,9 @@ function OnboardingWizard() {
       baseline.current.businessName = existingBusiness.name;
       // MVP-03: an unsaved name edit in the draft wins over prefill.
       if (!drafted.current.has("businessName")) setBusinessName(existingBusiness.name);
+      // A saved business name is real, not a mirror: shop-name edits
+      // must not silently overwrite it (D1).
+      businessNameTouched.current = true;
       // D4a resume: business saved, shop not yet — the shop box is
       // prefilled with the business name, ready to approve or change.
       if (!storeNameTouched.current && !drafted.current.has("storeName")) {
@@ -937,6 +953,11 @@ function OnboardingWizard() {
         await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
       }
       businessSaved = true;
+      // The billing name is saved now — a later shop-name edit (e.g.
+      // after the shop leg fails and the owner retries) must not
+      // mirror over it (D1 follow-up).
+      businessNameTouched.current = true;
+      baseline.current.businessName = bizName;
       const existingStore = store.data ?? savedStoreRef.current;
       if (existingStore) {
         await storeApi.updateProfile({
@@ -1111,6 +1132,8 @@ function OnboardingWizard() {
               onChange={(e) => {
                 storeNameTouched.current = true;
                 setStoreName(e.target.value);
+                // D1: business name follows visibly until edited.
+                if (!businessNameTouched.current) setBusinessName(e.target.value);
                 clearError("obStore");
                 if (!store.data && !slugTouched.current) {
                   setSlug(slugify(e.target.value));
@@ -1124,7 +1147,7 @@ function OnboardingWizard() {
             label="Business name (for bills)"
             htmlFor="obBusiness"
             optional
-            helper="Your company or family business name. Most shops use the same name — we filled it in for you."
+            helper="Your company or family business name. Most shops use the same name — we filled it in for you. Change it only if your bills use a different name. If you leave it blank, we will use your shop name."
             error={errors.obBusiness}
           >
             <Input
@@ -1132,6 +1155,7 @@ function OnboardingWizard() {
               maxLength={200}
               value={businessName}
               onChange={(e) => {
+                businessNameTouched.current = true;
                 setBusinessName(e.target.value);
                 clearError("obBusiness");
                 // Shop name follows until the owner edits it directly.
@@ -1797,7 +1821,7 @@ function OnboardingWizard() {
                   <Field
                     label="How far do you deliver? (km)"
                     htmlFor="obRadius"
-                    helper="A circle around your branch pin. Customers farther than this cannot order delivery. You can draw exact areas later in Delivery settings."
+                    helper="A circle around your branch pin. Customers farther than this cannot order delivery. Later, in Delivery settings, you can change this circle into an exact drawn shape."
                     error={errors.obRadius}
                   >
                     <Input
@@ -1826,14 +1850,18 @@ function OnboardingWizard() {
                       {zoneAllowance.unlimited
                         ? "Your plan has no limit on delivery areas."
                         : zoneAllowance.configured
-                          ? `Your plan includes ${zoneAllowance.limit} delivery area${zoneAllowance.limit === 1 ? "" : "s"} per branch (${zoneAllowance.used} used). This circle will be the first.`
+                          ? zoneAllowance.limit === 1
+                            ? "Your plan includes 1 delivery area per branch. This circle will be that area. More areas need a bigger plan."
+                            : `Your plan includes ${zoneAllowance.limit} delivery areas per branch (${zoneAllowance.used} used). This circle will be the first.`
                           : "Your plan does not include delivery areas yet."}
                     </p>
                   ) : null}
                   {firstAreaBlocked ? (
                     <p className="mt-1 text-sm font-medium text-warning" role="note">
                       {zoneAllowance?.configured
-                        ? "You have used all the delivery areas in your plan, so this circle cannot be added."
+                        ? zoneAllowance.limit === 1
+                          ? "You have used the 1 delivery area in your plan, so this circle cannot be added. Choose a bigger plan for more areas, or turn Delivery off here."
+                          : "You have used all the delivery areas in your plan, so this circle cannot be added. Choose a bigger plan for more areas, or turn Delivery off here."
                         : "Your plan does not include delivery areas yet, so this circle cannot be added."}{" "}
                       <Link className="font-semibold text-brand underline" to="/app/subscription">
                         See plans in Plan &amp; bills

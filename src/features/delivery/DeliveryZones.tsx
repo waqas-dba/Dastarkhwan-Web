@@ -32,7 +32,9 @@ export function allowanceText(allowance: DeliveryZoneAllowance): string {
   if (!allowance.configured)
     return "Your plan does not include delivery areas yet — areas already saved keep working.";
   if (allowance.overLimit)
-    return `${allowance.used} of ${allowance.limit} delivery areas used — over your plan limit. Saved areas keep working; delete one or choose a plan with more to add another.`;
+    return `${allowance.used} of ${allowance.limit} delivery area${allowance.limit === 1 ? "" : "s"} used — over your plan limit. Saved areas keep working; delete one or choose a bigger plan for more areas.`;
+  if (allowance.limit === 1)
+    return `${allowance.used} of 1 delivery area used. More areas need a bigger plan.`;
   return `${allowance.used} of ${allowance.limit} delivery areas used.`;
 }
 
@@ -186,7 +188,9 @@ export function DeliveryZones({
       {!readOnly && !addAllowed ? (
         <p className="mt-2 text-sm font-medium text-warning" role="note">
           {allowance.configured
-            ? `You have used all ${allowance.limit} delivery areas in your plan (${allowance.used} of ${allowance.limit} used). Delete an area, or choose a plan with more.`
+            ? allowance.limit === 1
+              ? "You have used the 1 delivery area in your plan (1 of 1 used). Delete it, or choose a bigger plan for more areas."
+              : `You have used all ${allowance.limit} delivery areas in your plan (${allowance.used} of ${allowance.limit} used). Delete an area, or choose a bigger plan for more areas.`
             : "Your plan does not include delivery areas yet, so a new area cannot be added — areas already saved keep working."}{" "}
           {canTenant(PERM.subscriptionView) ? (
             <Link className="font-semibold text-brand underline" to="/app/subscription">

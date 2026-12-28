@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "./dialog";
@@ -64,6 +64,95 @@ describe("Sheet shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(modalMarker()).toBeUndefined());
+  });
+
+  it("conditionally mounted already-open sheet (Add employee shape) under StrictMode: Back closes sheet, not the page", async () => {
+    // Regression D2 (real-stack 2026-12-27): AddEmployeeDialog mounts
+    // <Sheet open> only when addOpen flips, so the sheet's first mount
+    // is already open. Under StrictMode (dev, main.tsx) effects run,
+    // clean up, and run again: the cleanup's async suppressed
+    // history.back() must not strand the re-pushed entry as a forward
+    // entry, or the user's Back leaves the page under the sheet.
+    // Add-a-branch mounts closed then opens, so it never hit this.
+    function Harness() {
+      const [addOpen, setAddOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setAddOpen(true)}>Add employee</button>
+          {addOpen ? (
+            <Sheet open onClose={() => setAddOpen(false)} title="Add employee">
+              <p>Body</p>
+            </Sheet>
+          ) : null}
+        </>
+      );
+    }
+    render(
+      <StrictMode>
+        <Harness />
+      </StrictMode>,
+    );
+    // Sentinel page entry (the Team page): Back must stay here.
+    window.history.pushState(null, "", "/team-page");
+    const lengthBefore = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Add employee" }));
+    expect(screen.getByRole("dialog", { name: "Add employee" })).toBeInTheDocument();
+    // Let any queued history traversal from the StrictMode remount settle.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("dialog", { name: "Add employee" })).toBeInTheDocument();
+    // Exactly one modal entry above the page entry, and we are on it.
+    expect(modalMarker()).toBeTypeOf("number");
+    expect(window.history.length).toBe(lengthBefore + 1);
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(modalMarker()).toBeUndefined());
+    // Still on the Team page entry — Back closed the sheet only.
+    expect(window.location.pathname).toBe("/team-page");
+  });
+
+  it("stacked sheets closing together + same-commit reopen: Back closes the new sheet, no dead press left", async () => {
+    // Parent+child close in the same commit a new sheet opens: the
+    // new sheet reuses the top entry, leaving a dead entry below it.
+    // Back must close the new sheet (not skip past it), and the
+    // cleanup must consume the dead entry too — the next Back must
+    // leave the page, not land on a dead same-URL entry.
+    function Harness() {
+      const [phase, setPhase] = useState<"closed" | "stacked" | "reopened">("closed");
+      return (
+        <>
+          <button onClick={() => setPhase("stacked")}>Open stacked</button>
+          {phase === "stacked" ? (
+            <Sheet open onClose={() => setPhase("closed")} title="Parent sheet">
+              <Sheet open onClose={() => setPhase("closed")} title="Child sheet">
+                <button onClick={() => setPhase("reopened")}>Swap sheets</button>
+              </Sheet>
+            </Sheet>
+          ) : null}
+          {phase === "reopened" ? (
+            <Sheet open onClose={() => setPhase("closed")} title="New sheet">
+              <p>Body</p>
+            </Sheet>
+          ) : null}
+        </>
+      );
+    }
+    window.history.pushState(null, "", "/stacked-page");
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open stacked" }));
+    expect(screen.getByRole("dialog", { name: "Child sheet" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Swap sheets" }));
+    expect(screen.getByRole("dialog", { name: "New sheet" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("dialog", { name: "New sheet" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/stacked-page");
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(modalMarker()).toBeUndefined());
+    expect(window.location.pathname).toBe("/stacked-page");
+    // No dead entry eats this press: Back now leaves the sentinel.
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).not.toBe("/stacked-page"));
   });
 
   it("closeOnBack={false} pushes no history entry", () => {

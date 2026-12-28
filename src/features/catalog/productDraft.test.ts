@@ -39,9 +39,38 @@ describe("product editor device draft sanitizer (D4g)", () => {
       newGroupId: "s1",
       newGroupName: null,
       pendingGroupIds: ["g1"],
+      pendingGroupNames: [],
+      typedExtraChoices: null,
     });
     expect(JSON.stringify(draft)).not.toContain("0300");
     expect(JSON.stringify(draft)).not.toContain("TID-123");
+  });
+
+  it("D3: typed extra choices and pending names survive sanitizing, clamped", () => {
+    const draft = sanitizeProductEditorDraft({
+      form: { name: "Burger", description: "", imageUrl: "", basePrice: "450", prepNotes: "" },
+      pendingGroupIds: ["g1"],
+      pendingGroupNames: ["Drink choice", "extra ignored"],
+      typedExtraChoices: {
+        name: "Sauce choice",
+        rule: { isRequired: true, minSelections: 1, maxSelections: 1 },
+        choices: [
+          { name: "Garlic", price: "50", customerPhone: "0300" },
+          { name: "Chilli", price: "" },
+          "junk",
+        ],
+      },
+    });
+    expect(draft?.pendingGroupNames).toEqual(["Drink choice"]);
+    expect(draft?.typedExtraChoices).toEqual({
+      name: "Sauce choice",
+      rule: { isRequired: true, minSelections: 1, maxSelections: 1 },
+      choices: [
+        { name: "Garlic", price: "50" },
+        { name: "Chilli", price: "" },
+      ],
+    });
+    expect(JSON.stringify(draft)).not.toContain("0300");
   });
 
   it("blank or corrupt drafts read as no draft", () => {

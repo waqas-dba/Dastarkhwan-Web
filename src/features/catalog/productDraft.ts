@@ -5,12 +5,19 @@ import type { DealComponentDraft, DiscountDraft } from "./menuLogic";
  * device for the same account + business (formDraft keying/TTL), so
  * leaving and returning loses nothing. Allowlist only — food name,
  * description, photo address, price, kitchen note, discount, deal
- * parts, group choice and the ids of already-saved extra choices
- * waiting to attach. No customer, payment or credential data ever
- * belongs in a food form, and none is stored. Typed-but-unsaved
- * extra choices are NOT kept (they have their own Save button; the
- * editor blocks Save food while they are typed).
+ * parts, group choice, the ids+names of already-saved extra choices
+ * waiting to attach, and extra choices typed but not yet saved with
+ * their own button (D3: an interrupted save — e.g. the free-choices
+ * confirm — plus closing the browser must not lose them; they come
+ * back typed, still unsaved, for the owner to check and save).
+ * No customer, payment or credential data ever belongs in a food
+ * form, and none is stored.
  */
+export interface TypedExtraChoicesDraft {
+  name: string;
+  rule: { isRequired: boolean; minSelections: number; maxSelections: number };
+  choices: { name: string; price: string }[];
+}
 export interface ProductEditorDraft {
   form: {
     name: string;
@@ -25,6 +32,10 @@ export interface ProductEditorDraft {
   newGroupId: string;
   newGroupName: string | null;
   pendingGroupIds: string[];
+  /** Names parallel to pendingGroupIds, so a group that no longer
+   *  exists on revisit can be named in plain words (D3). */
+  pendingGroupNames: string[];
+  typedExtraChoices: TypedExtraChoicesDraft | null;
 }
 
 const str = (value: unknown, max = 2000): string =>
@@ -80,6 +91,49 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
         .filter((id): id is string => typeof id === "string" && id.length > 0)
         .slice(0, 50)
     : [];
+  const pendingGroupNames = Array.isArray(source.pendingGroupNames)
+    ? source.pendingGroupNames
+        .slice(0, pendingGroupIds.length)
+        .map((n) => (typeof n === "string" ? n.slice(0, 300) : ""))
+    : [];
+  const typedRaw =
+    source.typedExtraChoices && typeof source.typedExtraChoices === "object"
+      ? (source.typedExtraChoices as Record<string, unknown>)
+      : null;
+  let typedExtraChoices: TypedExtraChoicesDraft | null = null;
+  if (typedRaw) {
+    const ruleRaw =
+      typedRaw.rule && typeof typedRaw.rule === "object"
+        ? (typedRaw.rule as Record<string, unknown>)
+        : {};
+    const clampRule = (v: unknown, fallback: number) =>
+      typeof v === "number" && Number.isFinite(v)
+        ? Math.min(50, Math.max(0, Math.floor(v)))
+        : fallback;
+    const choices = Array.isArray(typedRaw.choices)
+      ? typedRaw.choices
+          .slice(0, 50)
+          .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
+          .map((c) => ({ name: str(c.name, 300), price: str(c.price, 40) }))
+      : [];
+    const typed: TypedExtraChoicesDraft = {
+      name: str(typedRaw.name, 300),
+      rule: {
+        isRequired: ruleRaw.isRequired === true,
+        minSelections: clampRule(ruleRaw.minSelections, 0),
+        maxSelections: Math.max(1, clampRule(ruleRaw.maxSelections, 1)),
+      },
+      choices,
+    };
+    if (
+      typed.name.trim() !== "" ||
+      choices.some((c) => c.name.trim() !== "" || c.price.trim() !== "") ||
+      typed.rule.isRequired ||
+      typed.rule.minSelections !== 0 ||
+      typed.rule.maxSelections !== 1
+    )
+      typedExtraChoices = typed;
+  }
   const draft: ProductEditorDraft = {
     form,
     discount,
@@ -89,6 +143,8 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
     newGroupName:
       typeof source.newGroupName === "string" ? source.newGroupName.slice(0, 300) : null,
     pendingGroupIds,
+    pendingGroupNames,
+    typedExtraChoices,
   };
   const hasContent =
     Object.values(form).some((v) => v.trim() !== "") ||
@@ -97,6 +153,7 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
     !draft.selling ||
     draft.newGroupId !== "" ||
     (draft.newGroupName ?? "").trim() !== "" ||
-    pendingGroupIds.length > 0;
+    pendingGroupIds.length > 0 ||
+    typedExtraChoices !== null;
   return hasContent ? draft : null;
 }

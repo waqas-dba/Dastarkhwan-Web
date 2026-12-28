@@ -67,6 +67,20 @@ import {
 export default function ProductEditorPage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  // Remount per food: draft key, restored-draft banner and pending
+  // extra choices are captured once per mount, so navigating
+  // new -> saved id (or food -> food) in the same component would
+  // otherwise carry the new-food draft/banner onto the saved food.
+  return (
+    <ProductEditorInner
+      key={`${id ?? "new"}:${searchParams.get("deal") === "1" ? "deal" : "food"}`}
+    />
+  );
+}
+
+function ProductEditorInner() {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const isNew = !id || id === "new";
   // A new deal starts here (?deal=1 from All foods); an existing deal is
   // whatever the backend says. Same editor either way — no second flow.
@@ -106,6 +120,9 @@ export default function ProductEditorPage() {
   const [restoredDraft, setRestoredDraft] = useState(isNew && !!restoredDraftData);
   const [draftNote, setDraftNote] = useState<string | null>(null);
   const draftReadyRef = useRef(isNew);
+  // Set when the new food saves: the draft effect must not re-save
+  // the cleared draft in the commit before the route change.
+  const draftDoneRef = useRef(false);
   const [form, setForm] = useState(
     isNew && restoredDraftData
       ? restoredDraftData.form
@@ -165,12 +182,62 @@ export default function ProductEditorPage() {
   const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; deactivated: boolean } | null>(null);
   // A new group made for this food, remembered even if the food
   // create then fails, so a retry reuses it instead of remaking it.
-  const createdSectionIdRef = useRef<string | null>(null);
+  const createdSectionRef = useRef<{ id: string; name: string; displayOrder: number; concurrencyStamp?: string } | null>(null);
+  // Resolve the new menu group, reusing one an earlier attempt made.
+  // If the owner renamed it after that partial failure, rename the
+  // made group too — never silently keep the old name.
+  const resolveNewSectionId = async (menuId: string): Promise<string> => {
+    const wanted = (newGroupName ?? "").trim();
+    const made = createdSectionRef.current;
+    if (!made) {
+      const section = await catalogApi.createSection(menuId, {
+        name: wanted,
+        displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
+      });
+      createdSectionRef.current = {
+        id: section.id,
+        name: section.name,
+        displayOrder: section.displayOrder,
+        concurrencyStamp: section.concurrencyStamp,
+      };
+      return section.id;
+    }
+    if (wanted && wanted !== made.name) {
+      const renamed = await catalogApi.updateSection(menuId, made.id, {
+        name: wanted,
+        displayOrder: made.displayOrder,
+        concurrencyStamp: made.concurrencyStamp ?? null,
+      });
+      createdSectionRef.current = {
+        id: renamed.id,
+        name: renamed.name,
+        displayOrder: renamed.displayOrder,
+        concurrencyStamp: renamed.concurrencyStamp,
+      };
+    }
+    return made.id;
+  };
   const [photoUploading, setPhotoUploading] = useState(false);
   // Extra choices built/picked before this new food is first saved.
   // Each group is already saved in the shop (reusable); its id is carried
   // here and attached immediately after the food is created.
   const [pendingGroups, setPendingGroups] = useState<ModifierGroupDto[]>([]);
+  // D3: extra choices typed but not yet saved with their own button,
+  // kept in the device draft and restored typed (still unsaved).
+  const [typedExtras, setTypedExtras] = useState(
+    isNew && restoredDraftData ? restoredDraftData.typedExtraChoices : null,
+  );
+  const [extrasFormRound, setExtrasFormRound] = useState(0);
+  // Until the pending-group restore settles, the draft must keep the
+  // restored ids — the save effect below would otherwise overwrite
+  // them with [] and a browser close in that window loses them (D3).
+  const [pendingRestoreSettled, setPendingRestoreSettled] = useState(
+    !(isNew && (restoredDraftData?.pendingGroupIds.length ?? 0) > 0),
+  );
+  const [pendingRestoreFailed, setPendingRestoreFailed] = useState(false);
+  // Bumped on discard so a restore fetch still in flight cannot
+  // resurrect discarded pending groups/note when it lands.
+  const pendingRestoreGen = useRef(0);
   const [extrasFormDirty, setExtrasFormDirty] = useState(false);
   const [attachFailed, setAttachFailed] = useState(false);
   const attachPendingRef = useRef(false);
@@ -187,7 +254,16 @@ export default function ProductEditorPage() {
     JSON.stringify(discount) !== loadedDiscount.current ||
     (isDeal &&
       (JSON.stringify(dealComponents) !== loadedComponents.current || selling !== loadedSelling.current));
-  const unsavedDialog = useUnsavedGuard(dirty && !busy);
+  // Truthful leave copy: with a device draft (signed in) the typing
+  // is kept, not lost — say so. Existing-food sizes/extras typed
+  // without their own save buttons are the one thing not kept.
+  const draftKept = draftKeyRef.current !== null;
+  const leaveBody = !draftKept
+    ? "You have changes that are not saved yet. If you leave now, they will be lost."
+    : isNew
+      ? `This ${isDeal ? "deal" : "food"} is not saved yet. If you leave now, what you typed is kept on this device for this account, so you can come back and finish it.${pendingGroups.length > 0 ? " The extra choices you made are saved in your shop and will be put back here when you return." : ""}`
+      : `Your changes to this ${isDeal ? "deal" : "food"}'s basics are kept on this device for this account, so you can come back and finish them. Sizes or extra choices you only typed, without tapping their own save buttons, are not kept.`;
+  const unsavedDialog = useUnsavedGuard(dirty && !busy, true, leaveBody);
   // Fill the form once per food. A refetch after a size/extra change must
   // never wipe unsaved edits typed above.
   const formLoadedFor = useRef<string | null>(null);
@@ -260,7 +336,7 @@ export default function ProductEditorPage() {
   // D4g: keep unsaved basics on this device; clear when they match
   // the saved food (or are blank), so a saved food never resurrects.
   useEffect(() => {
-    if (!draftReadyRef.current) return;
+    if (!draftReadyRef.current || draftDoneRef.current) return;
     const draft: ProductEditorDraft = {
       form,
       discount,
@@ -268,7 +344,19 @@ export default function ProductEditorPage() {
       selling,
       newGroupId: isNew ? newGroupId : "",
       newGroupName: isNew ? newGroupName : null,
-      pendingGroupIds: pendingGroups.map((g) => g.id),
+      pendingGroupIds:
+        pendingGroups.length > 0
+          ? pendingGroups.map((g) => g.id)
+          : !pendingRestoreSettled || pendingRestoreFailed
+            ? (restoredRef.current?.pendingGroupIds ?? [])
+            : [],
+      pendingGroupNames:
+        pendingGroups.length > 0
+          ? pendingGroups.map((g) => g.name)
+          : !pendingRestoreSettled || pendingRestoreFailed
+            ? (restoredRef.current?.pendingGroupNames ?? [])
+            : [],
+      typedExtraChoices: isNew ? typedExtras : null,
     };
     const matchesSaved =
       loadedForm.current !== null &&
@@ -277,11 +365,14 @@ export default function ProductEditorPage() {
       JSON.stringify(dealComponents) === loadedComponents.current &&
       selling === loadedSelling.current &&
       pendingGroups.length === 0 &&
+      pendingRestoreSettled &&
+      !pendingRestoreFailed &&
+      typedExtras === null &&
       (!isNew || (newGroupId === "" && !(newGroupName ?? "").trim()));
     if (matchesSaved || sanitizeProductEditorDraft(draft) === null)
       clearFormDraft(draftKeyRef.current);
     else saveFormDraft(draftKeyRef.current, draft);
-  }, [form, discount, dealComponents, selling, newGroupId, newGroupName, pendingGroups, isNew]);
+  }, [form, discount, dealComponents, selling, newGroupId, newGroupName, pendingGroups, pendingRestoreSettled, pendingRestoreFailed, typedExtras, isNew]);
 
   // D4g: rehydrate picked extra choices from the shop's current
   // groups — a group deleted since is named, never silently kept.
@@ -291,34 +382,66 @@ export default function ProductEditorPage() {
     pendingRestoreTried.current = true;
     const ids = isNew ? (restoredRef.current?.pendingGroupIds ?? []) : [];
     if (ids.length === 0) return;
+    const gen = pendingRestoreGen.current;
     void catalogApi
       .listModifierGroups()
       .then((all) => {
+        if (pendingRestoreGen.current !== gen) return; // discarded meanwhile
         const found = ids
           .map((gid) => all.find((g) => g.id === gid))
           .filter((g): g is ModifierGroupDto => !!g);
-        setPendingGroups((current) =>
-          current.length > 0 ? current : found,
-        );
+        // Merge, never replace: groups picked/made while the restore
+        // was still checking must not discard the restored set.
+        setPendingGroups((current) => [
+          ...found.filter((g) => !current.some((c) => c.id === g.id)),
+          ...current,
+        ]);
+        setPendingRestoreSettled(true);
+        const names = restoredRef.current?.pendingGroupNames ?? [];
+        const missing = ids
+          .map((gid, i) => (all.some((g) => g.id === gid) ? null : names[i]))
+          .filter((n): n is string => !!n);
+        const unfinished = found.filter((g) => isUnfinishedGroup(g));
+        const notes: string[] = [];
         if (found.length < ids.length)
-          setDraftNote(
-            "Some extra choices you had picked are no longer in your shop, so they were not put back. Pick extra choices again below if you still want them.",
+          notes.push(
+            missing.length > 0
+              ? `Extra choices ${missing.map((n) => `“${n}”`).join(", ")} are no longer in your shop, so they were not put back. Pick extra choices again below if you still want them.`
+              : "Some extra choices you had picked are no longer in your shop, so they were not put back. Pick extra choices again below if you still want them.",
           );
+        if (unfinished.length > 0)
+          notes.push(
+            `Extra choices ${unfinished.map((g) => `“${g.name}”`).join(", ")} are put back below but not finished — no choice customers can pick yet. Finish them before this food can go live.`,
+          );
+        if (notes.length > 0) setDraftNote(notes.join(" "));
       })
-      .catch(() =>
+      .catch(() => {
+        if (pendingRestoreGen.current !== gen) return; // discarded meanwhile
+        // Keep the ids in the kept draft so the next visit retries;
+        // dropping them here would silently lose the pick (D3).
+        setPendingRestoreFailed(true);
+        setPendingRestoreSettled(true);
+        const names = restoredRef.current?.pendingGroupNames ?? [];
         setDraftNote(
-          "Your picked extra choices could not be checked just now, so they were not put back. Pick them again below if you still want them.",
-        ),
-      );
+          names.length > 0
+            ? `Your picked extra choices (${names.map((n) => `“${n}”`).join(", ")}) could not be checked just now, so they are not put back yet. They stay in your kept typing — come back to this page to try again, or pick them again below. Saving this food now will not add them.`
+            : "Your picked extra choices could not be checked just now, so they are not put back yet. They stay in your kept typing — come back to this page to try again, or pick them again below. Saving this food now will not add them.",
+        );
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only restore
   }, []);
 
   const discardDraft = () => {
+    pendingRestoreGen.current += 1;
     clearFormDraft(draftKeyRef.current);
     restoredRef.current = null;
     setRestoredDraft(false);
     setDraftNote(null);
     setPendingGroups([]);
+    setTypedExtras(null);
+    setExtrasFormRound((r) => r + 1);
+    setPendingRestoreFailed(false);
+    setPendingRestoreSettled(true);
     if (isNew) {
       setForm({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
       setDiscount({ ...NO_DISCOUNT });
@@ -368,6 +491,15 @@ export default function ProductEditorPage() {
     setMsg(null);
     if (photoUploading) {
       setErr("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
+      return;
+    }
+    if (isNew && !pendingRestoreSettled) {
+      // Restored pending extra choices are still being checked;
+      // saving now would silently drop them from this food.
+      setErr(
+        "One moment — we are still putting back the extra choices you picked before. Wait a few seconds, then tap Save food again. Nothing was saved yet, and your picks are not lost.",
+      );
+      document.getElementById("add-ons")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       return;
     }
     if (isNew && !isDeal && extrasFormDirty) {
@@ -471,19 +603,8 @@ export default function ProductEditorPage() {
         const createdId = createdRef.current.productId;
         await catalogApi.updateProduct(createdId, body);
         const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
-        let sectionId: string;
-        if (newGroupName !== null) {
-          if (!createdSectionIdRef.current) {
-            const section = await catalogApi.createSection(menuId, {
-              name: newGroupName.trim(),
-              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
-            });
-            createdSectionIdRef.current = section.id;
-          }
-          sectionId = createdSectionIdRef.current;
-        } else {
-          sectionId = newGroupId;
-        }
+        const sectionId =
+          newGroupName !== null ? await resolveNewSectionId(menuId) : newGroupId;
         const progress = createdRef.current;
         if (progress.sectionId !== sectionId || !progress.placed) {
           const fresh = await catalogApi.getMenu(menuId);
@@ -531,6 +652,11 @@ export default function ProductEditorPage() {
         loadedSelling.current = selling;
         const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
         setPendingGroups([]);
+        // The kept new-food draft is done; clear it now, before the
+        // route change remounts the editor, or the next Add food
+        // would resurrect this saved food's typing.
+        draftDoneRef.current = true;
+        clearFormDraft(draftKeyRef.current);
         navigate(`/app/menu/products/${createdId}#add-ons`, {
           replace: true,
           state: {
@@ -544,19 +670,8 @@ export default function ProductEditorPage() {
         // group rides the create and placement is atomic, so there
         // is no addItem after (re-adding the same group 409s).
         const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
-        let sectionId: string;
-        if (newGroupName !== null) {
-          if (!createdSectionIdRef.current) {
-            const section = await catalogApi.createSection(menuId, {
-              name: newGroupName.trim(),
-              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
-            });
-            createdSectionIdRef.current = section.id;
-          }
-          sectionId = createdSectionIdRef.current;
-        } else {
-          sectionId = newGroupId;
-        }
+        const sectionId =
+          newGroupName !== null ? await resolveNewSectionId(menuId) : newGroupId;
         // Retry-safe: reuse the food a previous attempt already made
         // (updating it with the current form), never create a duplicate.
         let createdId = createdRef.current?.productId;
@@ -626,6 +741,8 @@ export default function ProductEditorPage() {
         loadedSelling.current = selling;
         const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
         setPendingGroups([]);
+        draftDoneRef.current = true;
+        clearFormDraft(draftKeyRef.current);
         navigate(`/app/menu/products/${created.id}${pendingGroups.length > 0 ? "#add-ons" : ""}`, {
           replace: true,
           state: {
@@ -682,11 +799,7 @@ export default function ProductEditorPage() {
       <ConfirmDialog
         open={leaveConfirm}
         title="Leave without saving?"
-        body={
-          pendingGroups.length > 0
-            ? "This food is not saved yet. If you leave now, the food will be lost — but the extra choices you made are saved in your shop and stay ready to reuse on another food. They are not used by any food yet, and on their own they do not stop your menu going live."
-            : "You have changes that are not saved yet. If you leave now, they will be lost."
-        }
+        body={leaveBody}
         confirmLabel="Yes, leave"
         destructive
         onClose={() => setLeaveConfirm(false)}
@@ -713,8 +826,10 @@ export default function ProductEditorPage() {
           <p className="font-medium">
             Welcome back — we kept what you typed on this device for this account. It is not
             saved to your shop yet, and the shop may have changed since, so please check it
-            before saving. Extra choices you had only typed (not saved with their own button)
-            are not kept.
+            before saving.
+            {typedExtras !== null && canManage
+              ? " Extra choices you had only typed are kept below too — they are not saved yet, so check them and tap their save button."
+              : ""}
           </p>
           {draftNote ? <p className="mt-1 font-medium text-warning">{draftNote}</p> : null}
           <Button size="sm" variant="outline" className="mt-2" onClick={discardDraft}>
@@ -977,8 +1092,11 @@ export default function ProductEditorPage() {
               <div className="rounded-control bg-brand-soft/60 p-3">
                 <p className="mb-2 font-semibold">Make new extra choices</p>
                 <NewExtraChoicesForm
+                  key={extrasFormRound}
                   idPrefix="new-food-group"
                   submitLabel="Save these extra choices"
+                  initial={typedExtras}
+                  onDraftChange={setTypedExtras}
                   onDirtyChange={(dirty) => {
                     setExtrasFormDirty(dirty);
                     if (!dirty)

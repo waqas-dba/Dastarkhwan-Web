@@ -238,6 +238,28 @@ test("employee create: branch, details, job, check, set-password link", async ({
   });
 });
 
+test("employee sheet: browser Back closes the sheet and stays on Team (D2)", async ({ page }) => {
+  const world = b11World();
+  await mockApi(page, {
+    permissions: [
+      "tenants.members.read", "tenants.members.manage",
+      "access.assignments.read", "access.assignments.manage", "access.roles.read",
+      "store.view", "subscription.view",
+    ],
+    placedOrders: [],
+    b11: world,
+  });
+  await loginTo(page, "/app/team");
+  await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add employee" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Add employee" })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: "Add employee" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/app/team");
+});
+
 test("onboarding: full 8-step happy path to an open, ready shop", async ({ page }) => {
   test.setTimeout(180_000);
   const world = b11OnboardingWorld();

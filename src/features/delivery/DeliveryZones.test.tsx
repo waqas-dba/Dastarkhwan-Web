@@ -116,6 +116,9 @@ describe("allowance words", () => {
     expect(allowanceText({ ...state.allowance, unlimited: true })).toContain("no limit");
     expect(allowanceText({ ...state.allowance, configured: false, limit: 0 })).toContain("keep working");
     expect(allowanceText({ ...state.allowance, used: 3, overLimit: true })).toContain("over your plan limit");
+    expect(allowanceText({ ...state.allowance, limit: 1, used: 1 })).toContain(
+      "1 of 1 delivery area used. More areas need a bigger plan.",
+    );
     expect(canAddZone(state.allowance)).toBe(true);
     expect(canAddZone({ ...state.allowance, used: 2 })).toBe(false);
     expect(canAddZone({ ...state.allowance, unlimited: true, used: 99 })).toBe(true);
@@ -127,11 +130,15 @@ describe("DeliveryZones list", () => {
     state.allowance = { configured: true, unlimited: false, limit: 1, used: 1, overLimit: false };
     renderZones();
     expect(await screen.findByText("City centre")).toBeTruthy();
-    expect(screen.getByText(/1 of 1 delivery areas used/)).toBeTruthy();
+    expect(screen.getByText(/1 of 1 delivery area used/)).toBeTruthy();
     // Three-gate plan refusal: no disabled tease — the action is
     // absent and the note names the limit and the route.
     expect(screen.queryByRole("button", { name: /Add delivery area/ })).toBeNull();
-    expect(screen.getByText(/used all 1 delivery areas in your plan \(1 of 1 used\)/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /used the 1 delivery area in your plan \(1 of 1 used\)\. Delete it, or choose a bigger plan for more areas\./,
+      ),
+    ).toBeTruthy();
     expect(screen.getByText(/Ask the owner about the plan/)).toBeTruthy();
   });
 

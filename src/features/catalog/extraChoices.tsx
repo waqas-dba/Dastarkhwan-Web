@@ -10,6 +10,7 @@ import { currencyLabel, money } from "@/lib/format";
 import { catalogApi, type ModifierGroupDto } from "./api";
 import { CATALOG_LIMITS, addonGroupUsedByNames, filterAddonGroups, parseMoney, sortByDisplayOrder } from "./menuLogic";
 import { useZeroPriceConfirm } from "./catalogUi";
+import type { TypedExtraChoicesDraft } from "./productDraft";
 
 /**
  * Extra choices (modifier groups) shared building blocks — Phase 2
@@ -319,6 +320,8 @@ export function NewExtraChoicesForm({
   onDone,
   onUseExisting,
   onDirtyChange,
+  initial,
+  onDraftChange,
 }: {
   idPrefix: string;
   submitLabel: string;
@@ -331,10 +334,20 @@ export function NewExtraChoicesForm({
   onDone: (group: ModifierGroupDto) => void;
   onUseExisting?: (group: ModifierGroupDto) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Typed-but-unsaved choices restored from a kept draft (D3):
+   *  shown typed again, still unsaved — saving stays the owner's
+   *  explicit tap, never automatic. */
+  initial?: TypedExtraChoicesDraft | null;
+  /** Reports typed state for draft-keeping; null when pristine. */
+  onDraftChange?: (draft: TypedExtraChoicesDraft | null) => void;
 }) {
-  const [name, setName] = useState("");
-  const [rule, setRule] = useState<PickRule>({ isRequired: false, minSelections: 0, maxSelections: 1 });
-  const [choices, setChoices] = useState<ChoiceDraft[]>([{ name: "", price: "" }]);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [rule, setRule] = useState<PickRule>(
+    initial?.rule ?? { isRequired: false, minSelections: 0, maxSelections: 1 },
+  );
+  const [choices, setChoices] = useState<ChoiceDraft[]>(
+    initial && initial.choices.length > 0 ? initial.choices : [{ name: "", price: "" }],
+  );
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<ModifierGroupDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -359,6 +372,11 @@ export function NewExtraChoicesForm({
     dirtyCallback.current?.(dirty);
     return () => dirtyCallback.current?.(false);
   }, [dirty]);
+  const draftCallback = useRef(onDraftChange);
+  draftCallback.current = onDraftChange;
+  useEffect(() => {
+    draftCallback.current?.(dirty ? { name, rule, choices } : null);
+  }, [dirty, name, rule, choices]);
 
   const reset = () => {
     setName("");
