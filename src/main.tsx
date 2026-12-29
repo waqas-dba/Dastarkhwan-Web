@@ -1,11 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
-// Q-15b (L10-06): latin subsets only for Inter. Interface language
-// is English/Urdu (owner 2026-12-28; D-151 still bars Urdu
-// business/catalog data) — Noto Nastaliq Urdu is lazy-loaded by
-// the language provider only when Urdu is selected, so it never
-// ships in the English first load.
+// Q-15b (L10-06): latin subsets only for Inter. The interface is
+// English only (owner ruling 2026-12-29).
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";

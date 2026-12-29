@@ -4,10 +4,8 @@ import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { searchNav, type NavItem } from "../nav";
 import { useModalBehaviour } from "@/components/ui/dialog";
-import { useLanguage } from "@/lib/i18n/language";
-import { useT } from "@/lib/i18n/messages";
-import { commonMessages, groupLabel, navLabel, navSearchSynonyms } from "@/lib/i18n/common";
-import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { commonMessages } from "@/lib/messages/common";
 
 /**
  * Searchable navigation (Ctrl/Cmd+K): permission-true — only screens the
@@ -30,22 +28,13 @@ export function NavSearch({
    *  features; their pages explain and route to Plan & bills. */
   attemptItems?: NavItem[];
 }) {
-  const { lang } = useLanguage();
   const t = useT(commonMessages);
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const localise = (list: NavItem[]) =>
-    list.map((i) => ({
-      ...i,
-      label: navLabel(lang, i.label),
-      group: i.group ? groupLabel(lang, i.group) : i.group,
-      // Match the label/group in English AND Urdu, either interface.
-      synonyms: [...(i.synonyms ?? []), ...navSearchSynonyms(i.label, i.group)],
-    }));
-  const results = searchNav(localise(query.trim() ? (attemptItems ?? items) : items), query);
+  const results = searchNav(query.trim() ? (attemptItems ?? items) : items, query);
 
   useModalBehaviour(open, onClose, panelRef);
 
@@ -134,7 +123,7 @@ export function NavSearch({
         </div>
         {results.length === 0 ? (
           <p className="px-4 py-4 text-sm text-muted" role="status">
-            {interpolateNodes(t("shell.noScreenMatchesHint"), { query: <Bidi>{query}</Bidi> })}
+            {t("shell.noScreenMatchesHint", { query })}
           </p>
         ) : (
           <ul id="nav-search-results" role="listbox" aria-label={t("shell.screens")} className="max-h-[50vh] overflow-y-auto p-1.5">

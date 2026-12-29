@@ -9,7 +9,6 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge, orderStatusName } from "@/components/shared/StatusBadge";
-import { useLanguage } from "@/lib/i18n/language";
 import {
   dineInTableLabel,
   dineInVerificationOutcomeLabel,
@@ -114,7 +113,6 @@ function dialablePhone(phone: string | null | undefined): string | null {
 }
 
 export default function OrderDetailPage() {
-  const { lang } = useLanguage();
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
   const { canInBranch } = usePermissions();
@@ -364,7 +362,7 @@ export default function OrderDetailPage() {
   return (
     <div>
       <Link to="/app/orders" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> All orders
+        <ArrowLeft className="h-5 w-5" aria-hidden /> All orders
       </Link>
       <PageHeader
         title={`Order ${o.orderNumber}`}
@@ -772,7 +770,7 @@ export default function OrderDetailPage() {
                   <span className="font-medium">
                     {Number(h.kind ?? 0) === 1
                       ? `Delivery step: ${fulfillmentLabel(h.toFulfillmentStatus ?? "")}`
-                      : orderStatusName(h.toStatus, lang)}
+                      : orderStatusName(h.toStatus)}
                   </span>{" "}
                   <span className="text-muted">{formatDateTime(h.createdAtUtc)}</span>
                   {h.reason ? <span className="block text-muted">Reason: {h.reason}</span> : null}

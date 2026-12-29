@@ -38,11 +38,8 @@ import {
   visiblePlatformNav,
 } from "./platformAccess";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { useLanguage } from "@/lib/i18n/language";
-import { useT } from "@/lib/i18n/messages";
-import { commonMessages, platformNavLabel } from "@/lib/i18n/common";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
-import { Bidi, interpolateNodes, Ltr } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { commonMessages } from "@/lib/messages/common";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { usePushForeground } from "@/lib/push/usePushForeground";
 import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
@@ -91,7 +88,6 @@ function sheetCls({ isActive }: { isActive: boolean }): string {
  * a left-side slide-over drawer styled to match the desktop rail.
  */
 export default function PlatformShell() {
-  const { lang } = useLanguage();
   const t = useT(commonMessages);
   const navigate = useNavigate();
   const location = useLocation();
@@ -340,7 +336,7 @@ export default function PlatformShell() {
           <div className="flex flex-col gap-1">
             {navItems.map((item) => {
               const Icon = ICONS[item.to] ?? Gauge;
-              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{platformNavLabel(lang, item.label)}{badgeEl(item.to, platformNavLabel(lang, item.label))}</NavLink>;
+              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
             })}
           </div>
         </nav>
@@ -377,14 +373,13 @@ export default function PlatformShell() {
               <div className="min-w-0">
                 <p className="hidden text-caption font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
                 <p className="truncate text-sm font-semibold">
-                  <span className="lg:hidden">{platformNavLabel(lang, currentLabel)}</span>
+                  <span className="lg:hidden">{currentLabel}</span>
                   <span className="hidden lg:inline">{t("platform.internalAdministration")}</span>
                 </p>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}<Bidi>{role}</Bidi></span>))}</span> : null}
-              <LanguageSelector className="hidden lg:inline-flex" />
+              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}{role}</span>))}</span> : null}
               <ThemeToggle className="max-sm:px-2.5 max-sm:[&_span]:hidden" />
               <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-control" aria-label={t("shell.signOut")} onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden />
@@ -445,18 +440,15 @@ export default function PlatformShell() {
                       onClick={() => setMenuOpen(false)}
                     >
                       <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                      <span className="min-w-0 truncate">{platformNavLabel(lang, item.label)}</span>
-                      {badgeEl(item.to, platformNavLabel(lang, item.label))}
+                      <span className="min-w-0 truncate">{item.label}</span>
+                      {badgeEl(item.to, item.label)}
                     </NavLink>
                   );
                 })}
               </div>
-              <div className="px-4 pb-2">
-                <LanguageSelector onDarkBar />
-              </div>
               <div className="platform-rail-footer border-t border-white/10 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs">
                 {access.roles.length > 0 ? (
-                  <p className="mb-2 truncate text-caption font-normal text-[#a8b5ad]">{interpolateNodes(t("platform.signedInAs"), { roles: access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}<Bidi>{role}</Bidi></span>)) })}</p>
+                  <p className="mb-2 truncate text-caption font-normal text-[#a8b5ad]">{t("platform.signedInAs", { roles: access.roles.join(" · ") })}</p>
                 ) : null}
                 <button
                   type="button"
@@ -514,9 +506,9 @@ export default function PlatformShell() {
               className="space-y-3"
             >
               <div className="text-sm">
-                <p><span className="text-muted">Email:</span> <span className="font-medium"><Ltr>{me.data.email}</Ltr></span></p>
+                <p><span className="text-muted">Email:</span> <span className="font-medium">{me.data.email}</span></p>
                 {me.data.mobile ? (
-                  <p><span className="text-muted">Mobile:</span> <span className="font-medium"><Ltr>{me.data.mobile}</Ltr></span></p>
+                  <p><span className="text-muted">Mobile:</span> <span className="font-medium">{me.data.mobile}</span></p>
                 ) : null}
                 <p className="text-muted">Email and mobile cannot be changed here.</p>
               </div>
@@ -580,7 +572,7 @@ export default function PlatformShell() {
             <SectionCard variant="stat" className="text-center mb-0">
               <p className="text-base font-medium text-ink">This screen is not part of your role.</p>
               <p className="mt-1 text-sm text-muted">
-                Your role ({access.roles.length > 0 ? access.roles.map((role, i) => (<span key={role}>{i > 0 ? ", " : ""}<Bidi>{role}</Bidi></span>)) : "no role yet"}) does not include it. If you need it,
+                Your role ({access.roles.length > 0 ? access.roles.map((role, i) => (<span key={role}>{i > 0 ? ", " : ""}{role}</span>)) : "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
               <Button className="mt-4 min-h-touch lg:min-h-control" onClick={() => navigate(firstAllowedPath(access.can))}>

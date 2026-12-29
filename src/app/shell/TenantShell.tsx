@@ -47,11 +47,8 @@ import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 import { useNavVisibility } from "@/features/subscription/navVisibility";
 import { SkipLink, useFocusMainOnRouteChange } from "./shared";
 import { Breadcrumb } from "./Breadcrumb";
-import { useLanguage } from "@/lib/i18n/language";
-import { useT } from "@/lib/i18n/messages";
-import { commonMessages, groupLabel, navLabel, navSearchSynonyms } from "@/lib/i18n/common";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
-import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { commonMessages } from "@/lib/messages/common";
 import { NavSearch } from "./NavSearch";
 
 
@@ -112,7 +109,6 @@ export function NavList({
   /** Initial collapsed groups when uncontrolled. */
   defaultCollapsedGroups?: string[];
 }) {
-  const { lang } = useLanguage();
   const t = useT(commonMessages);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   // Match the exact CSS breakpoint (index.css @media (max-width: 1023.98px))
@@ -183,12 +179,9 @@ export function NavList({
     const rect = el.getBoundingClientRect();
     const estimated = itemCount * 44 + 40;
     const top = Math.max(8, Math.min(rect.top, window.innerHeight - estimated - 8));
-    // Rail sits at the inline-start edge: flyout opens toward the
-    // content — right in LTR, left in RTL — clamped to viewport.
-    const rtl = document.documentElement.dir === "rtl";
-    const left = rtl
-      ? Math.max(8, rect.left - 224 - 8)
-      : Math.min(rect.right + 8, window.innerWidth - 224 - 8);
+    // Rail sits at the left edge: flyout opens toward the content
+    // (to the right), clamped to the viewport.
+    const left = Math.min(rect.right + 8, window.innerWidth - 224 - 8);
     setFlyout({ group, top, left });
   };
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
@@ -224,7 +217,7 @@ export function NavList({
   const renderLink = (item: NavItem, variant: "list" | "flyout", flyoutIndex?: number) => {
     const active = isActive(item);
     const badge = hasBadge(item);
-    const label = navLabel(lang, item.label);
+    const label = item.label;
     return (
       <Link
         key={item.to}
@@ -318,7 +311,7 @@ export function NavList({
                 else triggerRefs.current.delete(group);
               }}
               type="button"
-              aria-label={groupBadge ? t("shell.unread", { label: groupLabel(lang, group), count: unreadCount }) : groupLabel(lang, group)}
+              aria-label={groupBadge ? t("shell.unread", { label: group, count: unreadCount }) : group}
               aria-expanded={open}
               aria-haspopup="true"
               aria-controls={open ? `nav-flyout-${uid}` : undefined}
@@ -374,7 +367,7 @@ export function NavList({
                 id={`nav-flyout-${uid}`}
                 data-nav-flyout
                 role="group"
-                aria-label={t("shell.groupMenu", { group: groupLabel(lang, flyout.group) })}
+                aria-label={t("shell.groupMenu", { group: flyout.group })}
                 style={{ top: flyout.top, left: flyout.left }}
                 onMouseEnter={cancelClose}
                 onMouseLeave={scheduleClose}
@@ -385,7 +378,7 @@ export function NavList({
                     const GroupIcon = NAV_GROUP_ICONS[flyout.group] ?? LayoutGridFallback;
                     return <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />;
                   })()}
-                  {groupLabel(lang, flyout.group)}
+                  {flyout.group}
                 </p>
                 {flyoutSegment.items.map((item, idx) => renderLink(item, "flyout", idx))}
               </div>,
@@ -418,7 +411,7 @@ export function NavList({
             {collapsible ? (
               <button
                 type="button"
-                aria-label={!open && groupBadge ? t("shell.groupUnread", { group: groupLabel(lang, group), count: unreadCount }) : t("shell.group", { group: groupLabel(lang, group) })}
+                aria-label={!open && groupBadge ? t("shell.groupUnread", { group: group, count: unreadCount }) : t("shell.group", { group: group })}
                 aria-expanded={open}
                 aria-controls={panelId}
                 onClick={() => toggleGroup(group)}
@@ -434,19 +427,19 @@ export function NavList({
                 )}
               >
                 <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="min-w-0 truncate">{groupLabel(lang, group)}</span>
+                <span className="min-w-0 truncate">{group}</span>
                 {!open && groupBadge ? (
                   <CountBadge count={unreadCount} className="normal-case tracking-normal" />
                 ) : null}
                 <ChevronRight
-                  className={cn("ms-auto h-4 w-4 shrink-0 transition-transform rtl:-scale-x-100", open && "rotate-90")}
+                  className={cn("ms-auto h-4 w-4 shrink-0 transition-transform", open && "rotate-90")}
                   aria-hidden
                 />
               </button>
             ) : (
               <p className="flex items-center gap-2 px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">
                 <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />
-                {groupLabel(lang, group)}
+                {group}
               </p>
             )}
             <div id={panelId} hidden={!open} className="space-y-0.5">
@@ -473,7 +466,6 @@ export function TenantShell() {
 const BOOTSTRAP_RETRY_DELAYS_MS = [400, 1_200, 3_000];
 
 function TenantShellInner() {
-  const { lang } = useLanguage();
   const t = useT(commonMessages);
   useFocusMainOnRouteChange();
   const navigate = useNavigate();
@@ -598,13 +590,9 @@ function TenantShellInner() {
   const visible = visibleNav(can, canTenant, navVisibility);
   const searchable = searchableNav(can, canTenant, navVisibility);
   const attempt = attemptNav(can, canTenant);
-  // More-sheet search matches labels/groups in English AND Urdu,
-  // whichever interface language is showing (same as NavSearch);
-  // NavList still displays the interface-language label.
-  const attemptSearch = attempt.map((i) => ({
-    ...i,
-    synonyms: [...(i.synonyms ?? []), ...navSearchSynonyms(i.label, i.group)],
-  }));
+  // More-sheet typed search is the attempt surface (same list as
+  // NavSearch); searchNav matches label, group and synonyms.
+  const attemptSearch = attempt;
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
   // plus a labelled "More" button that opens a sheet with everything else
   // the person may open (permission-true, same rules as the sidebar).
@@ -747,7 +735,6 @@ function TenantShellInner() {
   // on every screen — not only where the selector changes the list.
   const showBranch = branchCtx.branches.length > 0;
   // Plain-text form for title attributes; the rendered form below
-  // bidi-isolates the branch name inside the translated sentence.
   const workingBranchLabel = branchCtx.selectedBranch
     ? `${t("shell.workingBranch")} ${branchCtx.selectedBranch.name}`
     : branchCtx.branches.length > 0
@@ -755,7 +742,7 @@ function TenantShellInner() {
       : null;
   const workingBranchNode = branchCtx.selectedBranch ? (
     <>
-      {t("shell.workingBranch")} <Bidi>{branchCtx.selectedBranch.name}</Bidi>
+      {t("shell.workingBranch")} {branchCtx.selectedBranch.name}
     </>
   ) : (
     workingBranchLabel
@@ -877,7 +864,7 @@ function TenantShellInner() {
             title={currentBusiness.tenantName}
             className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "px-2 text-center text-xs lg:block" : "px-2 text-center text-xs lg:px-4 lg:text-start lg:text-sm")}
           >
-            <Bidi>{currentBusiness.tenantName}</Bidi>
+            {currentBusiness.tenantName}
           </p>
         ) : null}
         {workingBranchLabel ? (
@@ -934,7 +921,7 @@ function TenantShellInner() {
             collapsed && "justify-center",
           )}
         >
-          {collapsed ? <ChevronRight className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden /> : <ChevronLeft className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden />}
+          {collapsed ? <ChevronRight className="h-5 w-5 shrink-0" aria-hidden /> : <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden />}
           <span className={collapsed ? "hidden" : "inline"}>{t("shell.collapse")}</span>
         </button>
         <ThemeToggle
@@ -974,7 +961,7 @@ function TenantShellInner() {
           >
             <div className="flex items-center justify-between px-2 pb-2">
               <span className="min-w-0">
-                <span className="block truncate text-sm font-bold text-brand-deep">{currentBusiness?.tenantName ? <Bidi>{currentBusiness.tenantName}</Bidi> : "Dastarkhwan"}</span>
+                <span className="block truncate text-sm font-bold text-brand-deep">{currentBusiness?.tenantName ? currentBusiness.tenantName : "Dastarkhwan"}</span>
                 {workingBranchLabel ? (
                   <span className="block truncate text-xs text-muted">{workingBranchNode}</span>
                 ) : null}
@@ -988,9 +975,6 @@ function TenantShellInner() {
             ) : (
               <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} />
             )}
-            <div className="px-2 pt-2">
-              <LanguageSelector onDarkBar />
-            </div>
             <button type="button" onClick={() => void signOut()} disabled={signingOut} aria-busy={signingOut} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10 disabled:opacity-60">
               <LogOut className="h-5 w-5 shrink-0" aria-hidden /> {signingOut ? t("shell.signingOut") : t("shell.signOut")}
             </button>
@@ -1002,7 +986,6 @@ function TenantShellInner() {
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
             <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
-            <LanguageSelector className="ms-auto hidden shrink-0 lg:inline-flex" />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -1036,7 +1019,7 @@ function TenantShellInner() {
           <div className="flex h-14 items-center justify-between gap-1 px-3">
             <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
               <StoreIcon className="h-5 w-5 shrink-0" aria-hidden />
-              <span className="truncate">{currentBusiness?.tenantName ? <Bidi>{currentBusiness.tenantName}</Bidi> : "Dastarkhwan"}</span>
+              <span className="truncate">{currentBusiness?.tenantName ? currentBusiness.tenantName : "Dastarkhwan"}</span>
             </span>
             <div className="flex shrink-0 items-center gap-0.5">
               <button
@@ -1177,14 +1160,11 @@ function TenantShellInner() {
               ) : (
                 <>
                   <p className="truncate px-3 pb-2 text-sm font-semibold text-ink">
-                    {currentBusiness?.tenantName ? <Bidi>{currentBusiness.tenantName}</Bidi> : "Dastarkhwan"}
+                    {currentBusiness?.tenantName ? currentBusiness.tenantName : "Dastarkhwan"}
                     {workingBranchLabel ? (
                       <span className="block truncate text-xs font-medium text-muted">{workingBranchNode}</span>
                     ) : null}
                   </p>
-                  <div className="px-3 pb-2">
-                    <LanguageSelector />
-                  </div>
                   <div className="relative px-1 pb-2">
                     <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
                     <Input
@@ -1201,7 +1181,7 @@ function TenantShellInner() {
                   {moreQuery.trim() ? (
                     searchNav(attemptSearch, moreQuery).length === 0 ? (
                       <p className="px-3 py-3 text-sm text-muted" role="status">
-                        {interpolateNodes(t("shell.noScreenMatches"), { query: <Bidi>{moreQuery}</Bidi> })}
+                        {t("shell.noScreenMatches", { query: moreQuery })}
                       </p>
                     ) : (
                       <NavList items={searchNav(attemptSearch, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" collapsible={false} onNavigate={() => setMenuOpen(false)} />
@@ -1247,8 +1227,8 @@ function TenantShellInner() {
                   end={item.to === "/app"}
                   aria-label={
                     (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0
-                      ? t("shell.unread", { label: navLabel(lang, item.label), count: unreadCount })
-                      : navLabel(lang, item.label)
+                      ? t("shell.unread", { label: item.label, count: unreadCount })
+                      : item.label
                   }
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
@@ -1279,10 +1259,10 @@ function TenantShellInner() {
                     {item.to === "/app/orders/new" ? (
                       <>
                         <span className="sm:hidden">{t("shell.new")}</span>
-                        <span className="hidden sm:inline">{navLabel(lang, item.label)}</span>
+                        <span className="hidden sm:inline">{item.label}</span>
                       </>
                     ) : (
-                      navLabel(lang, item.label)
+                      item.label
                     )}
                   </span>
                 </NavLink>

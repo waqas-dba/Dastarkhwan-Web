@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useLanguage } from "@/lib/i18n/language";
 
 /** DS-06 (doc 08 §2): ONE badge geometry app-wide — 4px radius,
  *  sentence-case words, icon+word, never a pill and never tappable.
@@ -196,9 +195,8 @@ export function SlowLoadingNote() {
 }
 
 export function SkeletonPage() {
-  const { lang } = useLanguage();
   return (
-    <div className="space-y-3 p-3" role="status" aria-label={lang === "ur" ? "لوڈ ہو رہا ہے" : "Loading"}>
+    <div className="space-y-3 p-3" role="status" aria-label={"Loading"}>
       <Skeleton className="h-7 w-1/2" />
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-20 w-full" />

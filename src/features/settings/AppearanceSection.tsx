@@ -2,9 +2,8 @@ import { Check, Moon, Palette, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { APP_COLOR_PRESETS, DEFAULT_APP_COLOR } from "@/lib/theme/color";
 import { useTheme, type ThemeMode } from "@/lib/theme/theme";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 
 const modes: { id: ThemeMode; labelKey: "settings.light" | "settings.dark"; Icon: typeof Sun }[] = [
   { id: "light", labelKey: "settings.light", Icon: Sun }, { id: "dark", labelKey: "settings.dark", Icon: Moon },
@@ -24,11 +23,6 @@ export function AppearanceSection() {
           <div className="appearance-options" role="group" aria-label={t("settings.appearanceMode")}>
             {modes.map(({ id, labelKey, Icon }) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}><Icon aria-hidden />{t(labelKey)}</button>)}
           </div>
-        </fieldset>
-        <fieldset className="mt-4">
-          <legend className="mb-2 text-sm font-bold">{t("settings.language")}</legend>
-          <LanguageSelector />
-          <p className="mt-2 text-sm text-muted">{t("settings.languageNote")}</p>
         </fieldset>
       </div>
       <div className="appearance-colour">

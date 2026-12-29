@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";

@@ -4,9 +4,8 @@ import { Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages, type WorkflowKey } from "@/lib/i18n/workflows";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages, type WorkflowKey } from "@/lib/messages/workflows";
 
 /** Lazy-loaded by the router (2026-12-26 bundle trim): the marketing
  *  header/footer is not part of a customer's first load, so it must
@@ -54,7 +53,6 @@ export function PublicShell() {
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <LanguageSelector className="hidden md:inline-flex" />
             <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
             <Link to="/login" className="hidden min-h-touch lg:min-h-control items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
               {t("public.signIn")}
@@ -97,9 +95,6 @@ export function PublicShell() {
                 brand, so it lives here with its plain Dark/Light label. */}
             <div className="flex min-h-touch lg:min-h-control items-center px-0 py-1 sm:hidden">
               <ThemeToggle className="text-base" />
-            </div>
-            <div className="flex min-h-touch items-center px-0 py-1 md:hidden">
-              <LanguageSelector />
             </div>
           </nav>
         ) : null}

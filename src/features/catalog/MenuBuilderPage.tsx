@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1491,7 +1491,7 @@ function Builder({
             {filtering || !collapsed["__other"] ? (
               <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
             ) : (
-              <ChevronRight className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
             )}
             <span className="text-base font-bold">Other foods</span>
             <span className="text-sm text-muted">
@@ -1807,7 +1807,7 @@ function GroupHeader({
           className="flex min-w-0 flex-1 items-center gap-2 rounded-card text-start"
         >
           {collapsed ? (
-            <ChevronRight className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden />
+            <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
           ) : (
             <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
           )}

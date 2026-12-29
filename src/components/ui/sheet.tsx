@@ -1,7 +1,6 @@
 import { useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useLanguage } from "@/lib/i18n/language";
 import { Dialog, useModalBehaviour, type DialogSize } from "./dialog";
 
 /** Sheet / Drawer shells (Phase 1 guidance primitives, research
@@ -101,7 +100,6 @@ export function Drawer({
   /** Layout only (width step); shape comes from the shell. */
   className?: string;
 }) {
-  const { lang } = useLanguage();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModalBehaviour(open, onClose, ref, false, dismissible, initialFocusContainer, closeOnBack);
@@ -140,7 +138,7 @@ export function Drawer({
             <button
               type="button"
               onClick={onClose}
-              aria-label={lang === "ur" ? "بند کریں" : "Close"}
+              aria-label={"Close"}
               data-dialog-close
               className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft lg:min-h-button lg:min-w-9"
             >

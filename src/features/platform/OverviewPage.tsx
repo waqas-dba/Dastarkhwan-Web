@@ -270,7 +270,7 @@ export default function OverviewPage() {
                         <span className="block text-sm text-muted">{row.detail}</span>
                       </span>
                       <Badge tone={row.tone}>{row.tone === "danger" ? "Act now" : row.tone === "warning" ? "Soon" : "Check"}</Badge>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
+                      <ArrowRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     </Link>
                   </li>
                 ))}

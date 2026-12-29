@@ -146,7 +146,7 @@ export class ImportSendError extends Error {
 
 /**
  * Split mapped rows into sendable parts, in order, by serialized byte size
- * (UTF-8 — Urdu/emoji names count honestly) and row count. Throws a plain
+ * (UTF-8 — non-Latin/emoji names count honestly) and row count. Throws a plain
  * error naming the row when ONE row alone cannot fit a part, so the owner
  * hears the real cause before anything is sent, not a generic failure after.
  */

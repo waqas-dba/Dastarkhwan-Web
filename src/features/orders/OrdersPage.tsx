@@ -1,6 +1,6 @@
 import { visibleRefetchInterval } from "@/lib/polling";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";

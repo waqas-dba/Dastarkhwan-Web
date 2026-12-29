@@ -687,7 +687,7 @@ export default function OrderStatusPage() {
               to={`/s/${slug}`}
               className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
-              <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> Back to menu
+              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">

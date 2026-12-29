@@ -25,9 +25,8 @@ import CommercialTermsCard from "./CommercialTermsCard";
 import TenantCommissionCard, { type CommissionBranch } from "./TenantCommissionCard";
 import { invoicePurposeLabel, isPlanBillPurpose } from "./dues";
 import { listTenantPayments } from "./moneyCorrections";
-import { useT } from "@/lib/i18n/messages";
-import { platformMessages, PLATFORM_HELP, type PlatformKey } from "@/lib/i18n/platform";
-import { Ltr } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { platformMessages, PLATFORM_HELP, type PlatformKey } from "@/lib/messages/platform";
 import { HelpPopover } from "@/components/shared/help";
 
 /**
@@ -982,7 +981,7 @@ export default function TenantDetailBilling({
                       <span>
                         <span className="font-medium">{money(p.amount, p.currency)}</span>{" "}
                         · {paymentMethodLabel(p.method)} · {paymentStatusLabel(p.status)}
-                        {p.invoiceNumber ? <span className="text-muted"> · invoice <Ltr>{p.invoiceNumber}</Ltr></span> : null}
+                        {p.invoiceNumber ? <span className="text-muted"> · invoice {p.invoiceNumber}</span> : null}
                         {invoicePurposeLabel(p.purpose) ? <span className="text-muted"> · {invoicePurposeLabel(p.purpose)}</span> : null}
                       </span>
                       <span className="text-muted">{formatDateTime(p.paidAtUtc)}</span>

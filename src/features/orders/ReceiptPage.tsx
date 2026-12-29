@@ -92,7 +92,7 @@ export default function ReceiptPage() {
     <div>
       <div className="no-print mb-4 flex items-center justify-between">
         <Link to={`/app/orders/${id}`} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-          <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> Back to order
+          <ArrowLeft className="h-5 w-5" aria-hidden /> Back to order
         </Link>
         {/* Hidden while the branch print policy or the printing flag
             verdict loads — same convention as order detail (review

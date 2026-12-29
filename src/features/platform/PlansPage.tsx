@@ -1414,7 +1414,7 @@ export function PlanWizard({
           disabled={saveMut.isPending}
           onClick={() => (step === 0 ? requestClose() : setStep(step - 1))}
         >
-          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
+          <ArrowLeft className="h-4 w-4" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
         </Button>
         {step < STEPS.length - 1 ? (
           <Button
@@ -1432,7 +1432,7 @@ export function PlanWizard({
               if (validateStep(step)) setStep(step + 1);
             }}
           >
-            Next: {STEPS[step + 1]} <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+            Next: {STEPS[step + 1]} <ArrowRight className="h-4 w-4" aria-hidden />
           </Button>
         ) : (
           <Button

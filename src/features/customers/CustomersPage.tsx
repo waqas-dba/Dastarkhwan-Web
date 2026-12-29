@@ -282,7 +282,7 @@ export function CustomerDetailPage() {
   return (
     <div>
       <Link to="/app/customers" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> All customers
+        <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
       </Link>
       <PageHeader
         title={c.displayName}

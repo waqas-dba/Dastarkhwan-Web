@@ -66,7 +66,7 @@ export function BeforeYouOpen({
         </div>
         {!complete && setupHref ? (
           <Link to={setupHref} className={buttonClasses({ size: "sm" })}>
-            {setupLabel} <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+            {setupLabel} <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         ) : null}
       </div>

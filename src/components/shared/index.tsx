@@ -6,8 +6,6 @@ import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { cn } from "@/lib/utils";
-import { useLanguage } from "@/lib/i18n/language";
-import type { BilingualText } from "@/lib/i18n/messages";
 import { HelpPopover } from "./help";
 
 /** @internal Shared aria wiring for Field/InlineField: inject
@@ -123,7 +121,7 @@ export function Field({
   /** Contextual explanation behind the shared info icon (Program B
    *  phase 1). Guidance only — validation, warnings and financial
    *  consequences stay visible in helper/error, never in here. */
-  help?: BilingualText;
+  help?: string;
   /** Format example, bare ("0300 1234567", "450"). Rendered as
    *  "Example: …" above the field. */
   example?: string;
@@ -135,7 +133,6 @@ export function Field({
   required?: boolean;
   children: ReactNode;
 }) {
-  const { lang } = useLanguage();
   const describedBy =
     [
       example ? `${htmlFor}-example` : null,
@@ -151,16 +148,16 @@ export function Field({
         <label htmlFor={htmlFor} className="text-label text-ink">
           {label}
           {optional ? (
-            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(اختیاری)" : "(optional)"}</span>
+            <span className="ms-1 font-normal text-muted">{"(optional)"}</span>
           ) : required ? (
-            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(ضروری)" : "(needed)"}</span>
+            <span className="ms-1 font-normal text-muted">{"(needed)"}</span>
           ) : null}
         </label>
         {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
       </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-1 text-label font-normal text-muted">
-          {lang === "ur" ? "مثال:" : "Example:"} {example}
+          {"Example:"} {example}
         </p>
       ) : null}
       {control}
@@ -202,7 +199,7 @@ export function InlineField({
   label: string;
   htmlFor: string;
   /** Contextual explanation behind the shared info icon. */
-  help?: BilingualText;
+  help?: string;
   example?: string;
   helper?: string;
   error?: string;
@@ -212,7 +209,6 @@ export function InlineField({
   className?: string;
   children: ReactNode;
 }) {
-  const { lang } = useLanguage();
   const describedBy =
     [
       example ? `${htmlFor}-example` : null,
@@ -228,16 +224,16 @@ export function InlineField({
         <label htmlFor={htmlFor} className="text-caption text-ink">
           {label}
           {optional ? (
-            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(اختیاری)" : "(optional)"}</span>
+            <span className="ms-1 font-normal text-muted">{"(optional)"}</span>
           ) : required ? (
-            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(ضروری)" : "(needed)"}</span>
+            <span className="ms-1 font-normal text-muted">{"(needed)"}</span>
           ) : null}
         </label>
         {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
       </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-0.5 text-caption font-normal text-muted">
-          {lang === "ur" ? "مثال:" : "Example:"} {example}
+          {"Example:"} {example}
         </p>
       ) : null}
       {control}
@@ -583,7 +579,7 @@ export function PageHeader({
   subtitle?: string;
   /** Contextual explanation behind the shared info icon beside the
    *  title — for guidance that used to be a long subtitle. */
-  help?: BilingualText;
+  help?: string;
   /** The one scope line for this screen (see contract above). */
   scope?: ReactNode;
   action?: ReactNode;
@@ -632,7 +628,7 @@ export function SectionCard({
   title?: string;
   /** Contextual explanation behind the shared info icon beside the
    *  card title — replaces a long descriptive paragraph. */
-  help?: BilingualText;
+  help?: string;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
@@ -817,7 +813,6 @@ export function Pager({
   noun?: string;
   className?: string;
 }) {
-  const { lang } = useLanguage();
   const pages = Math.max(1, Math.ceil(totalCount / pageSize));
   if (totalCount === 0) return null;
   const from = (page - 1) * pageSize + 1;
@@ -831,17 +826,15 @@ export function Pager({
       aria-label={`${noun} pages`}
     >
       <p className="text-body text-muted" role="status">
-        {lang === "ur"
-          ? `${from}–${to} از ${totalCount} ${noun}${pages > 1 ? ` · صفحہ ${page} از ${pages}` : ""}`
-          : `Showing ${from}–${to} of ${totalCount} ${noun}${pages > 1 ? ` · page ${page} of ${pages}` : ""}`}
+        {`Showing ${from}–${to} of ${totalCount} ${noun}${pages > 1 ? ` · page ${page} of ${pages}` : ""}`}
       </p>
       {pages > 1 ? (
         <span className="flex gap-2">
           <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-            {lang === "ur" ? "پچھلا" : "Previous"}
+            {"Previous"}
           </Button>
           <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-            {lang === "ur" ? "اگلا" : "Next"}
+            {"Next"}
           </Button>
         </span>
       ) : null}

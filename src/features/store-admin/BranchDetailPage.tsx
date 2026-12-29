@@ -262,7 +262,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   return (
     <div>
       <Link to="/app/store?tab=branches" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> All branches
+        <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
       </Link>
       <PageHeader
         title={b.name}

@@ -11,11 +11,8 @@ import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { CountBadge } from "@/components/ui/misc";
-import { useLanguage } from "@/lib/i18n/language";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages, type WorkflowKey } from "@/lib/i18n/workflows";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
-import { Bidi } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages, type WorkflowKey } from "@/lib/messages/workflows";
 
 export type InfoPageKey = "contact" | "branches" | "policy";
 
@@ -184,7 +181,7 @@ export function ShopMobileMenu({
                 className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"
                 fallbackClassName="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand"
               />
-              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink"><Bidi>{shopName}</Bidi></span>
+              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
             </span>
             <button
               type="button"
@@ -218,9 +215,6 @@ export function ShopMobileMenu({
               );
             })}
           </nav>
-          <div className="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-            <LanguageSelector />
-          </div>
             </div>,
             document.body,
           )
@@ -256,7 +250,6 @@ export function ShopNavbar({
   /** Which shop page is showing, for the centered nav highlight. */
   active?: InfoPageKey | "menu";
 }) {
-  const { lang } = useLanguage();
   const t = useT(workflowMessages);
   const smallLabel = method === "pickup" ? "Picking up from" : method === "dinein" ? "Eating at" : "Delivering to";
   const logo = (
@@ -315,7 +308,7 @@ export function ShopNavbar({
             // small screens included, logo or not.
             className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg"
           >
-            <Bidi>{profile.name}</Bidi>
+            {profile.name}
           </span>
         </a>
         <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[970px]:flex">
@@ -327,7 +320,7 @@ export function ShopNavbar({
           <button
             type="button"
             onClick={onCart}
-            aria-label={cartCount > 0 ? (lang === "ur" ? t("shop.cartItems", { count: cartCount }) : `Cart ${cartCount} item${cartCount === 1 ? "" : "s"}`) : t("shop.cart")}
+            aria-label={cartCount > 0 ? `Cart ${cartCount} item${cartCount === 1 ? "" : "s"}` : t("shop.cart")}
             className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-bold text-ink transition hover:text-brand-deep active:scale-95"
           >
             <span className="order-2 hidden sm:inline">{t("shop.cart")}</span>{" "}
@@ -340,9 +333,6 @@ export function ShopNavbar({
             </span>
           </button>
         </nav>
-        <span className="hidden min-[970px]:inline-flex">
-          <LanguageSelector compact />
-        </span>
         <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} profile={profile} />
         </div>
       </div>

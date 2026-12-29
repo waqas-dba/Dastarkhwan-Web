@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
-import { commonMessages } from "@/lib/i18n/common";
-import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
+import { commonMessages } from "@/lib/messages/common";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
@@ -460,7 +459,7 @@ export default function DashboardPage() {
         scope={
           selectedBranch ? (
             <>
-              {tc("shell.workingBranch")} <Bidi>{selectedBranch.name}</Bidi>
+              {tc("shell.workingBranch")} {selectedBranch.name}
               {selectedBranch.status && branchWords ? (
                 <Badge tone={branchWords.tone}>{branchWords.label}</Badge>
               ) : null}
@@ -468,7 +467,7 @@ export default function DashboardPage() {
           ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
             tc("shell.workingBranchAll")
           ) : store.data?.name ? (
-            interpolateNodes(t("dash.wholeShopNamed"), { name: <Bidi>{store.data.name}</Bidi> })
+            t("dash.wholeShopNamed", { name: store.data.name })
           ) : (
             t("dash.wholeShop")
           )
@@ -680,7 +679,7 @@ export default function DashboardPage() {
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
                       : "See all new orders"}
-                    <ChevronRight className="h-5 w-5 rtl:-scale-x-100" aria-hidden />
+                    <ChevronRight className="h-5 w-5" aria-hidden />
                   </Link>
                 </>
               )}
@@ -692,7 +691,7 @@ export default function DashboardPage() {
           {can(PERM.ordersView) ? (
             <section aria-label="Working orders">
               <h2 className="mb-2 text-section">{t("dash.workingOrders")}</h2>
-              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line rtl:divide-x-reverse">
+              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line">
                 {(
                   [
                     { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
@@ -758,7 +757,7 @@ export default function DashboardPage() {
                       : "Check what is on the menu."}
                 </span>
               </span>
-              <ChevronRight className="h-6 w-6 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
+              <ChevronRight className="h-6 w-6 shrink-0 text-muted" aria-hidden />
             </Link>
           ) : null}
 
@@ -870,7 +869,7 @@ export default function DashboardPage() {
                 Order alerts not seen yet:{" "}
                 <strong>{shownCount(unread.isLoading, unread.isError, unread.data)}</strong>
               </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
             </Link>
           ) : null}
 
@@ -969,7 +968,7 @@ export default function DashboardPage() {
                   {shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
                 </strong>
               </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
             </Link>
           ) : null}
 

@@ -2,9 +2,8 @@ import { Link, Outlet } from "react-router-dom";
 import { SectionCard } from "@/components/shared";
 import { Store as StoreIcon } from "lucide-react";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { useT } from "@/lib/i18n/messages";
-import { workflowMessages } from "@/lib/i18n/workflows";
-import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 
 /** Lazy-loaded by the router (2026-12-26 bundle trim): sign-in
  *  framing is not part of a customer's first load, so it must not
@@ -21,14 +20,13 @@ export function AuthShell() {
     <div className="auth-shell flex min-h-screen items-center justify-center bg-warm px-4 py-6">
       {/* One main landmark for the whole auth card (axe landmark-one-main). */}
       <main id="main" tabIndex={-1} className="w-full max-w-md outline-none">
-        {/* Wrap, never squeeze: at 360px (Urdu back label + selector
-            + theme) one row crowds/overflows; controls drop to their
-            own end-aligned line instead. */}
+        {/* Wrap, never squeeze: at 360px controls drop to their
+            own end-aligned line instead of crowding/overflowing. */}
         <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link to="/" className="flex min-h-touch min-w-0 items-center rounded-control px-2 font-semibold text-brand lg:min-h-control">
             {t("auth.backHome")}
           </Link>
-          <span className="ms-auto flex shrink-0 items-center gap-2"><LanguageSelector /><ThemeToggle /></span>
+          <span className="ms-auto flex shrink-0 items-center gap-2"><ThemeToggle /></span>
         </div>
         <div className="mb-4 flex items-center justify-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-card bg-brand text-on-brand">

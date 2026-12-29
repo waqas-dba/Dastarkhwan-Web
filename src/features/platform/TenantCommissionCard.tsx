@@ -16,8 +16,8 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState, Field, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
-import { useT } from "@/lib/i18n/messages";
-import { platformMessages, PLATFORM_HELP } from "@/lib/i18n/platform";
+import { useT } from "@/lib/messages/messages";
+import { platformMessages, PLATFORM_HELP } from "@/lib/messages/platform";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";

@@ -31,9 +31,8 @@ import TenantDetailBilling, {
 } from "./TenantDetailBilling";
 import TenantCommissionCard from "./TenantCommissionCard";
 import { listCommissionStatements } from "./commission";
-import { useT } from "@/lib/i18n/messages";
-import { platformMessages, PLATFORM_HELP, type PlatformKey } from "@/lib/i18n/platform";
-import { Bidi, interpolateNodes, Ltr } from "@/lib/i18n/bidi";
+import { useT } from "@/lib/messages/messages";
+import { platformMessages, PLATFORM_HELP, type PlatformKey } from "@/lib/messages/platform";
 
 /**
  * Platform tenant detail as a tabbed workspace (B4, UX-015): Overview /
@@ -499,7 +498,7 @@ export default function TenantDetailPage() {
     return (
       <div className="space-y-4">
         <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> Money → Commission
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Money → Commission
         </Link>
         <PageHeader
           scope={t("scope.oneBusinessCommission")}
@@ -559,10 +558,10 @@ export default function TenantDetailPage() {
   return (
     <div className="space-y-4">
       <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-        <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> {t("action.allTenants")}
+        <ArrowLeft className="h-4 w-4" aria-hidden /> {t("action.allTenants")}
       </Link>
       <PageHeader
-        scope={interpolateNodes(t("scope.oneBusiness"), { name: <Bidi>{tenant.name}</Bidi> })}
+        scope={t("scope.oneBusiness", { name: tenant.name })}
         title={tenant.name}
         help={PLATFORM_HELP.businessWorkspace}
         action={<Badge tone="brand">{tenant.status}</Badge>}
@@ -600,7 +599,7 @@ export default function TenantDetailPage() {
           {tabFeedback("overview")}
           <SectionCard title={t("card.atGlance")} help={PLATFORM_HELP.atGlance}>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.business")}</dt><dd className="min-w-0 break-words font-medium"><Bidi>{tenant.name}</Bidi></dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.business")}</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.businessStatus")}</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.subscription")}</dt><dd className="min-w-0 break-words font-medium">{subscription ? `${subscription.planName} · ${subStatus}` : "None yet"}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.store")}</dt><dd className="min-w-0 break-words font-medium">{store ? `${store.slug} · ${store.isPublic ? "Public" : "Not public"} · ${store.branches.length} branch(es)` : "No store yet"}</dd></div>
@@ -703,7 +702,7 @@ export default function TenantDetailPage() {
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.name")}</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.status")}</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.tenantId")}</dt><dd className="break-all font-mono text-xs"><Ltr>{tenant.id}</Ltr></dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.tenantId")}</dt><dd className="break-all font-mono text-xs">{tenant.id}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.joined")}</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
               <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.statusChanged")}</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
@@ -745,7 +744,7 @@ export default function TenantDetailPage() {
                   const view = domainStatusView(d.status);
                   return (
                     <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-1">
-                      <span className="font-medium"><Ltr>{d.host}</Ltr>{d.isPrimary ? " · main address" : ""}</span>
+                      <span className="font-medium">{d.host}{d.isPrimary ? " · main address" : ""}</span>
                       <Badge tone={view.tone}>{view.label}</Badge>
                     </li>
                   );

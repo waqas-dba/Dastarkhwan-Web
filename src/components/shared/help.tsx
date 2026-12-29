@@ -2,8 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSy
 import { createPortal } from "react-dom";
 import { Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ensureUrduFontLoaded, useLanguage, type AppLanguage } from "@/lib/i18n/language";
-import { pickText, type BilingualText } from "@/lib/i18n/messages";
 
 /** Contextual help (Program B phase 1): ONE shared info-icon +
  *  non-modal popover for short concept explanations, replacing long
@@ -19,13 +17,10 @@ import { pickText, type BilingualText } from "@/lib/i18n/messages";
  *  closes and returns focus to the icon, so the next Tab continues
  *  in page order after the icon — focus is never stranded in the
  *  portal at the end of <body>, and the page is never trapped.
- *  Only
- *  one popover is open at a time app-wide, and the panel is
+ *  Only one popover is open at a time app-wide, and the panel is
  *  portalled + viewport-clamped so cards/tables never clip it.
- *  EN / اردو buttons inside switch the EXPLANATION language only —
- *  the popover stays open and the app language is untouched; each
- *  open starts in the current app language. Explanations are 1–2
- *  short sentences in both languages (natural professional Urdu).
+ *  Explanations are 1–2 short English sentences (English-only
+ *  interface, owner ruling 2026-12-29 — no language switch).
  *  The icon is compact; the touch target is >=44px below lg. */
 
 /* One-open registry: module-level, so popovers in different
@@ -44,30 +39,19 @@ function subscribeHelp(fn: () => void) {
   };
 }
 
-const HELP_WORDS = {
-  helpAbout: { en: "Help: {label}", ur: "مدد: {label}" },
-  explanation: { en: "Explanation", ur: "وضاحت" },
-  close: { en: "Close explanation", ur: "وضاحت بند کریں" },
-  language: { en: "Explanation language", ur: "وضاحت کی زبان" },
-} as const;
-
 export interface HelpPopoverProps {
-  /** Concept name as shown on screen (for the icon's accessible
-   *  name). Pass a bilingual pair when the heading itself is
-   *  translated; a plain string is used as-is. */
-  label: string | BilingualText;
-  /** The explanation, 1–2 short sentences per language. */
-  text: BilingualText;
+  /** Concept name as shown on screen (for the icon's accessible name). */
+  label: string;
+  /** The explanation, 1–2 short English sentences. */
+  text: string;
   className?: string;
 }
 
 export function HelpPopover({ label, text, className }: HelpPopoverProps) {
-  const { lang: appLang } = useLanguage();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const panelId = `help-popover-${uid}`;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [explainLang, setExplainLang] = useState<AppLanguage>(appLang);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const open = useSyncExternalStore(
     subscribeHelp,
@@ -75,20 +59,16 @@ export function HelpPopover({ label, text, className }: HelpPopoverProps) {
     () => false,
   );
 
-  const labelText = typeof label === "string" ? label : pickText(appLang, label);
-
   const place = useCallback(() => {
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const width = Math.min(320, window.innerWidth - 16);
-    const rtl = document.documentElement.dir === "rtl";
-    const preferredLeft = rtl ? rect.right - width : rect.left;
-    const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     // Below the icon unless that would run off the bottom, then
     // above; clamped either way. Height is the panel's MEASURED
-    // height once mounted (Urdu Nastaliq explanations are taller
-    // than English — a fixed estimate clipped them); the estimate
+    // height once mounted (a fixed estimate clipped taller
+    // explanations); the estimate
     // only covers the first paint before measurement, and the
     // panel's max-height + internal scroll bounds both.
     const measured = panelRef.current?.offsetHeight ?? 0;
@@ -115,40 +95,23 @@ export function HelpPopover({ label, text, className }: HelpPopoverProps) {
     if (open) {
       close(true);
     } else {
-      // Each open starts in the app language; the in-popover
-      // switch is a per-reading choice, never a preference.
-      setExplainLang(appLang);
       place();
       setOpenHelpId(uid);
     }
   };
 
   // Focus into the panel on open so keyboard/screen-reader users
-  // land on the explanation (and its language buttons) instead of
+  // land on the explanation instead of
   // tabbing through the rest of the page to the portal at body end.
   useEffect(() => {
     if (open) panelRef.current?.focus();
   }, [open]);
 
-  // Re-place with the panel's real height after mount and after
-  // every explanation-language switch (before paint, so no jump),
-  // and once the Nastaliq font lands if it changes the height.
+  // Re-place with the panel's real height after mount (before
+  // paint, so no jump).
   useLayoutEffect(() => {
     if (open) place();
-  }, [open, explainLang, place]);
-
-  useEffect(() => {
-    if (!open || explainLang !== "ur") return;
-    // Urdu explanation inside the English app still gets Nastaliq.
-    ensureUrduFontLoaded();
-    let live = true;
-    void document.fonts?.ready.then(() => {
-      if (live) place();
-    });
-    return () => {
-      live = false;
-    };
-  }, [open, explainLang, place]);
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -217,8 +180,8 @@ export function HelpPopover({ label, text, className }: HelpPopoverProps) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        aria-label={pickText(appLang, HELP_WORDS.helpAbout).replace("{label}", labelText)}
-        title={pickText(appLang, HELP_WORDS.helpAbout).replace("{label}", labelText)}
+        aria-label={`Help: ${label}`}
+        title={`Help: ${label}`}
         onClick={toggle}
         className={cn(
           "inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-muted hover:bg-brand-soft hover:text-brand-deep lg:min-h-7 lg:min-w-7",
@@ -235,56 +198,22 @@ export function HelpPopover({ label, text, className }: HelpPopoverProps) {
               id={panelId}
               role="dialog"
               aria-modal="false"
-              aria-label={`${pickText(explainLang, HELP_WORDS.explanation)}: ${labelText}`}
+              aria-label={`Explanation: ${label}`}
               tabIndex={-1}
               style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: "calc(100dvh - 16px)" }}
               className="fixed z-popover overflow-y-auto overscroll-contain rounded-card border border-line bg-surface p-3 text-start shadow-pop outline-none"
             >
               <div className="mb-1.5 flex items-center gap-2">
-                <div
-                  role="group"
-                  aria-label={pickText(explainLang, HELP_WORDS.language)}
-                  className="inline-flex items-center gap-0.5 rounded-control border border-line bg-warm p-0.5"
-                >
-                  {(
-                    [
-                      { value: "en", label: "EN", langAttr: "en" },
-                      { value: "ur", label: "اردو", langAttr: "ur-PK" },
-                    ] as const
-                  ).map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      lang={option.langAttr}
-                      aria-pressed={explainLang === option.value}
-                      onClick={() => setExplainLang(option.value)}
-                      className={cn(
-                        "inline-flex min-h-touch min-w-touch items-center justify-center rounded-tab px-2.5 text-sm font-semibold lg:min-h-8 lg:min-w-0",
-                        explainLang === option.value
-                          ? "bg-brand text-on-brand"
-                          : "text-muted hover:bg-brand-soft",
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
                 <button
                   type="button"
-                  aria-label={pickText(explainLang, HELP_WORDS.close)}
+                  aria-label="Close explanation"
                   onClick={() => close(true)}
                   className="ms-auto inline-flex min-h-touch min-w-touch items-center justify-center rounded-control text-muted hover:bg-brand-soft hover:text-ink lg:min-h-8 lg:min-w-8"
                 >
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </div>
-              <p
-                lang={explainLang === "ur" ? "ur-PK" : "en"}
-                dir={explainLang === "ur" ? "rtl" : "ltr"}
-                className="text-body text-ink"
-              >
-                {pickText(explainLang, text)}
-              </p>
+              <p className="text-body text-ink">{text}</p>
             </div>,
             document.body,
           )

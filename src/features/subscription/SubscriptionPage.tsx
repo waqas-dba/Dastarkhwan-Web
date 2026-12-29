@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { useT } from "@/lib/i18n/messages";
-import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
-import { workflowMessages } from "@/lib/i18n/workflows";
+import { useT } from "@/lib/messages/messages";
+import { workflowMessages } from "@/lib/messages/workflows";
 import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -723,7 +722,7 @@ export default function SubscriptionPage() {
 
   const planSection = sub ? (
     <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
-      <h2 className="mb-2 break-words text-base font-semibold">{interpolateNodes(t("sub.yourPlanNamed"), { name: <Bidi>{sub.planName}</Bidi> })}</h2>
+      <h2 className="mb-2 break-words text-base font-semibold">{t("sub.yourPlanNamed", { name: sub.planName })}</h2>
       <dl className="space-y-1 text-base">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <dt>Status</dt>

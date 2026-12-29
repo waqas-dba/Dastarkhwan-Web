@@ -8,7 +8,7 @@ Binding product decisions live in the backend repo: root `decisions.md` + `docs/
 
 ## Frontend rules
 
-- **Plain words, mobile first, English/Urdu interface** (owner 2026-12-28, supersedes English-only; D-151 stands for business/catalog data — no Urdu data fields, no ur-PK store locale; D-162): low-literacy users, icon + text, ≥44px touch targets up to 1023px, compact density at lg and above, lightly rounded (no pill controls), one shared dialog/dropdown pattern.
+- **Plain words, mobile first, English-only interface** (owner ruling 2026-12-29: no bilingual interface, no language selector, no RTL; business/catalog data renders exactly as entered; D-162): low-literacy users, icon + text, ≥44px touch targets up to 1023px, compact density at lg and above, lightly rounded (no pill controls), one shared dialog/dropdown pattern.
 - **Approved storefront layout is preserved** (D-155, GloriaFood reference, own branding): defect fixes only; no sticky bottom cart bar; one ShopNavbar on every shop page.
 - **Mandatory location gate** (D-159): no menu (incl. deep links) before valid city + eligible branch; contact reachable at the gate. Dine-in QR bypasses the gate.
 - **Scan-and-order default** (D-161): table QR lands on the menu; waiter activation is a per-branch option; guest identity at the table is optional.
