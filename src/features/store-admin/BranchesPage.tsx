@@ -6,7 +6,7 @@ import { Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, JourneyBar, problemMessage, SectionCard, ListCard } from "@/components/shared";
+import { Field, PageHeader, ErrorState, ErrorSummary, EmptyState, JourneyBar, problemMessage, SectionCard, ListCard } from "@/components/shared";
 import { Sheet } from "@/components/ui/sheet";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
@@ -18,6 +18,8 @@ import { storeApi, type BranchAddress, type BranchDto } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { addressLengthError, branchCodeError, emailError, phoneError, slugifyBranchCode, whatsAppError } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
+import { branchChecklist } from "./completeness";
+import { tablesApi } from "@/features/tables/api";
 import { copyBranchSettings } from "./copyBranch";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import {
@@ -106,6 +108,35 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       branchHours[i]?.isSuccess ? (branchHours[i].data.status ?? null) : null,
     ]),
   );
+  // UX-SM-01 SM-02B readiness per branch from real facts only:
+  // Needed item -> Needs setup; unknown fact -> Could not check;
+  // never Ready on unread data (dine-in table fact included).
+  const branchTables = useQueries({
+    queries: (branches.data?.items ?? []).map((b) => ({
+      queryKey: ["store", "tables", b.id],
+      queryFn: () => tablesApi.listTables(b.id),
+      enabled: canManage && b.dineInEnabled,
+      retry: false,
+    })),
+  });
+  const readinessByBranch = new Map(
+    (branches.data?.items ?? []).map((b, i) => {
+      const items = branchChecklist(
+        undefined,
+        b,
+        branchHours[i]?.isSuccess ? branchHours[i].data : undefined,
+        deliverySettings[i]?.isSuccess ? deliverySettings[i].data : null,
+        { canRead: canReadDelivery, canManage },
+        branchTables[i]?.isSuccess ? branchTables[i].data.some((t) => t.isActive) : null,
+      );
+      const word = items.some((x) => !x.done && !x.unknown)
+        ? "Needs setup"
+        : items.some((x) => x.unknown)
+          ? "Could not check"
+          : "Ready";
+      return [b.id, word] as const;
+    }),
+  );
   const deliveryOn = new Map(
     (branches.data?.items ?? []).map((b, i) => [
       b.id,
@@ -143,7 +174,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     postalCode: restored.postalCode ?? "",
   });
   const [err, setErr] = useState<string | null>(null);
-  const [fieldErr, setFieldErr] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(
     restored.pinLat && restored.pinLng
       ? { latitude: Number(restored.pinLat), longitude: Number(restored.pinLng) }
@@ -251,7 +282,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     setEmail("");
     setAddress({ country: "PK", province: "", district: "", city: "", street: "", locality: "", building: "", landmark: "", postalCode: "" });
     setErr(null);
-    setFieldErr(null);
+    setFieldErr({});
     setPin(null);
     setCopyFromId(null);
     setCreatedBranch(null);
@@ -269,34 +300,41 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     // device for the same account — reopening resumes it. Discard
     // is explicit (banner below), never a side effect of closing.
   };
-  const addressProblem = () => {
+  const addressProblems = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
     const country = (address.country ?? "").trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(country)) return "Write the 2-letter country code, such as PK.";
-    if (!address.province?.trim()) return "Write the province or region.";
-    if (!address.district?.trim()) return "Write the district.";
-    if (!address.city?.trim()) return "Write the city.";
-    if (!address.street?.trim()) return "Write the street.";
-    return addressLengthError({
+    if (!/^[A-Z]{2}$/.test(country)) errors.branchCountry = "Write the 2-letter country code, such as PK.";
+    if (!address.province?.trim()) errors.branchProvince = "Write the province or region.";
+    if (!address.district?.trim()) errors.branchDistrict = "Write the district.";
+    if (!address.city?.trim()) errors.branchCity = "Write the city.";
+    if (!address.street?.trim()) errors.branchStreet = "Write the street.";
+    const length = addressLengthError({
       province: address.province ?? "", district: address.district ?? "", city: address.city ?? "",
       street: address.street ?? "", locality: address.locality ?? "", building: address.building ?? "",
       landmark: address.landmark ?? "", postalCode: address.postalCode ?? "",
     });
+    if (length && Object.keys(errors).length === 0) errors.branchStreet = length;
+    return errors;
   };
   const continueStep = () => {
-    setFieldErr(null);
+    const errors: Record<string, string> = {};
     if (step === 0) {
-      if (!name.trim()) return setFieldErr("Write a name for this branch.");
-      if (name.trim().length > 160) return setFieldErr("The branch name is too long — at most 160 letters.");
-      if (codeProblem) return setFieldErr(codeProblem);
-      const contactProblem = phoneError("branch phone number", phone) ??
-        whatsAppError("branch WhatsApp number", whatsAppNumber) ?? emailError(email);
-      if (contactProblem) return setFieldErr(contactProblem);
+      if (!name.trim()) errors.branchName = "Write a name for this branch.";
+      else if (name.trim().length > 160) errors.branchName = "The branch name is too long — at most 160 letters.";
+      if (codeProblem) errors.branchCode = codeProblem;
+      const phoneP = phoneError("branch phone number", phone);
+      if (phoneP) errors.branchPhone = phoneP;
+      const waP = whatsAppError("branch WhatsApp number", whatsAppNumber);
+      if (waP) errors.branchWhatsApp = waP;
+      const emailP = emailError(email);
+      if (emailP) errors.branchEmail = emailP;
     }
     if (step === 1) {
-      const problem = addressProblem();
-      if (problem) return setFieldErr(problem);
-      if (!pin) return setFieldErr("Put a map pin on this branch. Customers and delivery areas use this place.");
+      Object.assign(errors, addressProblems());
+      if (!pin) errors.branchPin = "Put a map pin on this branch. Customers and delivery areas use this place.";
     }
+    setFieldErr(errors);
+    if (Object.keys(errors).length > 0) return;
     setStep((current) => Math.min(current + 1, BRANCH_STEPS.length - 1));
   };
   const submitBranch = () => void guard(async () => {
@@ -458,18 +496,10 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                     {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery && canManage ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
                     {status === "Draft" ? " · Not finished yet" : ""}
                   </p>
+                  <p className="mt-1 text-sm font-semibold text-ink">
+                    {readinessByBranch.get(b.id)} <span aria-hidden className="text-muted">›</span>
+                  </p>
                 </Link>
-                {/* Settings editing is store.manage-only; orders.view
-                    staff may read settings but must not be sent to an
-                    editor they cannot use. */}
-                {canManage ? (
-                  <Link
-                    to={`/app/store?tab=delivery&branchId=${b.id}`}
-                    className="mt-1 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand"
-                  >
-                    Delivery settings for this branch
-                  </Link>
-                ) : null}
               </ListCard>
             );
           })}
@@ -486,7 +516,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             <div className="flex gap-2">
               <Button variant="outline" disabled={busy} onClick={closeWizard}>Close</Button>
               {step > 0 ? (
-                <Button variant="outline" disabled={busy} onClick={() => { setErr(null); setFieldErr(null); setStep((current) => current - 1); }}>
+                <Button variant="outline" disabled={busy} onClick={() => { setErr(null); setFieldErr({}); setStep((current) => current - 1); }}>
                   Back
                 </Button>
               ) : null}
@@ -503,25 +533,25 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       >
         <p className="mb-2 text-sm text-muted">Add the branch details and location. You can copy shared settings before finishing setup.</p>
         <JourneyBar label="Add a branch steps" steps={BRANCH_STEPS} current={step} />
-        <p className="mb-3 text-sm font-semibold text-ink">Step {step + 1} of {BRANCH_STEPS.length}: {BRANCH_STEPS[step]}</p>
+        <p className="mb-3 text-sm font-semibold text-ink">Step {step + 1} of {BRANCH_STEPS.length}: {BRANCH_STEPS[step]}{step < BRANCH_STEPS.length - 1 ? ` · Next: ${BRANCH_STEPS[step + 1]}` : " · Next: Add branch"}</p>
         {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-        {fieldErr ? <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="alert">{fieldErr}</p> : null}
+        <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
 
         {step === 0 ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch or DHA Phase 2.">
+            <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch or DHA Phase 2." error={fieldErr.branchName}>
               <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" required />
             </Field>
             <Field label="Branch code" htmlFor="branchCode" helper="Suggested from the name. Use a unique code." error={codeTouched && codeProblem ? codeProblem : undefined}>
               <Input id="branchCode" value={codeTouched ? code : suggestedCode} onChange={(e) => { setCodeTouched(true); setCode(e.target.value); }} placeholder="main-branch" autoComplete="off" required />
             </Field>
-            <Field label="Branch phone" htmlFor="branchPhone" optional helper="Required before opening.">
+            <Field label="Branch phone" htmlFor="branchPhone" optional helper="Required before opening." error={fieldErr.branchPhone}>
               <Input id="branchPhone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 1234567" />
             </Field>
-            <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional helper="Customers send orders to this branch on WhatsApp.">
+            <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional helper="Customers send orders to this branch on WhatsApp." error={fieldErr.branchWhatsApp}>
               <Input id="branchWhatsApp" type="tel" inputMode="tel" value={whatsAppNumber} onChange={(e) => setWhatsAppNumber(e.target.value)} placeholder="0300 1234567" />
             </Field>
-            <Field label="Branch email" htmlFor="branchEmail" optional helper="Customers can email this branch here.">
+            <Field label="Branch email" htmlFor="branchEmail" optional helper="Customers can email this branch here." error={fieldErr.branchEmail}>
               <Input id="branchEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="branch@example.com" />
             </Field>
           </div>
@@ -530,13 +560,13 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         {step === 1 ? (
           <>
             <div className="mb-3 grid gap-3 sm:grid-cols-2">
-              <Field label="Country code" htmlFor="branchCountry" helper="Required. Two letters, such as PK.">
+              <Field label="Country code" htmlFor="branchCountry" helper="Required. Two letters, such as PK." error={fieldErr.branchCountry}>
                 <Input id="branchCountry" value={address.country ?? "PK"} onChange={(e) => setAddress((current) => ({ ...current, country: e.target.value }))} maxLength={2} required />
               </Field>
-              <Field label="Province / Region" htmlFor="branchProvince" helper="Required."><Input id="branchProvince" value={address.province ?? ""} onChange={(e) => setAddress((current) => ({ ...current, province: e.target.value }))} placeholder="Punjab or AJK" required /></Field>
-              <Field label="District" htmlFor="branchDistrict" helper="Required."><Input id="branchDistrict" value={address.district ?? ""} onChange={(e) => setAddress((current) => ({ ...current, district: e.target.value }))} required /></Field>
-              <Field label="City" htmlFor="branchCity" helper="Required. Customers pick their city first, then your branch."><Input id="branchCity" value={address.city ?? ""} onChange={(e) => setAddress((current) => ({ ...current, city: e.target.value }))} required /></Field>
-              <Field label="Street" htmlFor="branchStreet" helper="Required."><Input id="branchStreet" value={address.street ?? ""} onChange={(e) => setAddress((current) => ({ ...current, street: e.target.value }))} required /></Field>
+              <Field label="Province / Region" htmlFor="branchProvince" helper="Required." error={fieldErr.branchProvince}><Input id="branchProvince" value={address.province ?? ""} onChange={(e) => setAddress((current) => ({ ...current, province: e.target.value }))} placeholder="Punjab or AJK" required /></Field>
+              <Field label="District" htmlFor="branchDistrict" helper="Required." error={fieldErr.branchDistrict}><Input id="branchDistrict" value={address.district ?? ""} onChange={(e) => setAddress((current) => ({ ...current, district: e.target.value }))} required /></Field>
+              <Field label="City" htmlFor="branchCity" helper="Required. Customers pick their city first, then your branch." error={fieldErr.branchCity}><Input id="branchCity" value={address.city ?? ""} onChange={(e) => setAddress((current) => ({ ...current, city: e.target.value }))} required /></Field>
+              <Field label="Street" htmlFor="branchStreet" helper="Required." error={fieldErr.branchStreet}><Input id="branchStreet" value={address.street ?? ""} onChange={(e) => setAddress((current) => ({ ...current, street: e.target.value }))} required /></Field>
               <Field label="Area / Locality" htmlFor="branchLocality" optional><Input id="branchLocality" placeholder="e.g. DHA Phase 2" value={address.locality ?? ""} onChange={(e) => setAddress((current) => ({ ...current, locality: e.target.value }))} /></Field>
               <Field label="Building" htmlFor="branchBuilding" optional><Input id="branchBuilding" placeholder="e.g. Plaza 12, Ground floor" value={address.building ?? ""} onChange={(e) => setAddress((current) => ({ ...current, building: e.target.value }))} /></Field>
               <Field label="Landmark" htmlFor="branchLandmark" optional helper="A nearby place riders can recognize."><Input id="branchLandmark" value={address.landmark ?? ""} onChange={(e) => setAddress((current) => ({ ...current, landmark: e.target.value }))} /></Field>
@@ -545,7 +575,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             <SectionCard variant="stat" className="mb-0">
               <p className="text-sm text-muted">Required before opening. Delivery distance starts here.</p>
               <p className="mt-1 text-sm font-medium" role="status">{pin ? "Map pin set for this branch." : "No map pin selected yet."}</p>
-              <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}><MapIcon className="h-4 w-4" aria-hidden /> Choose map place</Button>
+              <Button id="branchPin" variant="outline" className="mt-2" onClick={() => setMapOpen(true)}><MapIcon className="h-4 w-4" aria-hidden /> Choose map place</Button>
             </SectionCard>
             {mapOpen ? (
               <Suspense fallback={null}>
@@ -558,7 +588,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         {step === 2 ? (
           <>
             {data.items.length > 0 ? (
-              <Field label="Copy shared settings from" htmlFor="branchCopyFrom" helper="Copies hours, order options and delivery fee. Address, pin, delivery area and table QR codes stay separate.">
+              <Field label="Copy shared settings from" htmlFor="branchCopyFrom" helper="Already filled in with your main branch — change it if you want. Copies hours, order options and delivery fee. Address, pin, delivery area and table QR codes stay separate.">
                 <Select id="branchCopyFrom" value={copyFromId ?? defaultSourceId} onChange={(e) => setCopyFromId(e.target.value)}>
                   {data.items.map((b) => <option key={b.id} value={b.id}>{b.name}{b.isMain ? " (main branch)" : ""}</option>)}
                   <option value="">Start without copied settings</option>

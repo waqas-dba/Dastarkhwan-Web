@@ -32,11 +32,11 @@ const labels = (permissions: string[]) => visibleNav(canFor(permissions)).map((i
 describe("permission-true task navigation", () => {
   it("shows the owner a compact set of groups and self-explanatory destinations", () => {
     const owner = visibleNav(() => true);
-    expect(owner).toHaveLength(27);
+    expect(owner).toHaveLength(22);
     expect(owner.map((item) => item.label)).toEqual([
       "Today", "Orders", "New order", "Kitchen", "Delivery board", "Tables now", "Alerts",
       "Menu builder", "Foods", "Extra choices", "Deals", "Branch prices", "Preview menu", "Import & export",
-      "Reports", "Customers", "Shop overview", "Shop profile", "Look & colours", "Own web address", "Branches", "Delivery settings", "Tables & QR",
+      "Reports", "Customers", "Shop overview", "Branches",
       "Team", "Business account", "Plan & bills", "Settings",
     ]);
     expect([...new Set(owner.map((item) => item.group))]).toEqual([
@@ -45,7 +45,7 @@ describe("permission-true task navigation", () => {
   });
 
   it("keeps labels and destinations within each job's permissions", () => {
-    expect(labels(MANAGER)).toContain("Tables & QR");
+    expect(labels(MANAGER)).not.toContain("Tables & QR codes"); // Wave 2: search/landing only
     expect(labels(MANAGER)).toContain("Team");
     expect(labels(WAITER)).toEqual([
       "Today", "Orders", "New order", "Delivery board", "Tables now", "Alerts", "Foods", "Branches", "Settings",
@@ -66,8 +66,9 @@ describe("permission-true task navigation", () => {
     const more = mobileMoreNav(() => true);
     expect(more.map((item) => item.label)).toContain("Plan & bills");
     expect(more.map((item) => item.label)).toContain("Shop overview");
-    expect(more.map((item) => item.label)).toContain("Tables & QR");
-    expect(more.map((item) => item.label)).not.toContain("Online shop");
+    expect(more.map((item) => item.label)).toContain("Branches");
+    expect(more.map((item) => item.label)).not.toContain("Tables & QR codes");
+    expect(more.map((item) => item.label)).not.toContain("Shop link & sharing");
     expect(more.map((item) => item.to).filter((to) => bar.some((item) => item.to === to))).toEqual([]);
     expect([...bar.map((item) => item.to), ...more.map((item) => item.to)].sort()).toEqual(
       visibleNav(() => true).map((item) => item.to).sort(),
@@ -86,7 +87,7 @@ describe("permission-true task navigation", () => {
     const items = visibleNav(branchCan, noTenant);
     const names = items.map((item) => item.label);
     expect(names).toContain("Branches");
-    expect(names).toContain("Tables & QR");
+    expect(names).not.toContain("Tables & QR codes"); // reachable via search/deep link
     expect(names).not.toContain("Shop overview");
     expect(names).not.toContain("Business account");
     expect(names).not.toContain("Plan & bills");
@@ -109,7 +110,7 @@ describe("permission-true task navigation", () => {
     const owner = searchableNav(() => true);
     expect(searchNav(owner, "tax").map((item) => item.label)).toEqual(["Tax & charges"]);
     expect(searchNav(owner, "riders").map((item) => item.label)).toEqual(["Delivery board"]);
-    expect(searchNav(owner, "qr").map((item) => item.label)).toEqual(["Tables & QR"]);
+    expect(searchNav(owner, "qr").map((item) => item.label)).toEqual(["Tables & QR codes"]);
     expect(searchNav(owner, "staff").map((item) => item.label)).toContain("Team");
     // Phase 0 vocabulary: owner words on screen, old words still find it.
     expect(searchNav(owner, "extra choices").map((item) => item.label)).toContain("Extra choices");
@@ -146,12 +147,14 @@ describe("navigation state and active location", () => {
     });
     const owner = visibleNav(() => true);
     const byLabel = (label: string) => owner.find((item) => item.label === label)!;
-    expect(isNavItemActive(owner, byLabel("Shop profile"), "/app/store", "?tab=details")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Look & colours"), "/app/store", "?tab=look")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Own web address"), "/app/store", "?tab=domain")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=details")).toBe(false);
-    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=tables-qr")).toBe(false);
-    expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=tables-qr")).toBe(true);
+    // Wave 2: Shop-workspace tabs light Shop overview; branch detail
+    // lights Branches; Business account lights itself.
+    for (const tab of ["details", "look", "domain", "online", "policies", "delivery", "tables-qr", "boundary", "tax"])
+      expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", `?tab=${tab}`), tab).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store", "?tab=business")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Business account"), "/app/store", "?tab=business")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Branches"), "/app/store/branches/x/hours")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store/branches/x/hours")).toBe(false);
     expect(activeNavGroup(owner, owner, "/app/orders/abc")).toBe("Daily work");
     expect(activeNavGroup(owner, owner, "/app/store", "?tab=tables-qr")).toBe("Shop");
   });
@@ -167,6 +170,11 @@ describe("navigation state and active location", () => {
     expect(parseCollapsedNavGroups(null)).toEqual([
       "Daily work", "Menu", "Insights", "Shop", "Business",
     ]);
+    // N-5: owner first use keeps Shop open; saved preference wins.
+    expect(parseCollapsedNavGroups(null, { shopOpenByDefault: true })).toEqual([
+      "Daily work", "Menu", "Insights", "Business",
+    ]);
+    expect(parseCollapsedNavGroups('["Shop"]', { shopOpenByDefault: true })).toEqual(["Shop"]);
     expect(parseCollapsedNavGroups("not json")).toEqual([]);
     expect(parseCollapsedNavGroups('["Menu","Shop","Gone"]')).toEqual(["Menu", "Shop"]);
     expect(parseCollapsedNavGroups(serializeCollapsedNavGroups(["Shop", "Gone"]))).toEqual(["Shop"]);
@@ -197,15 +205,15 @@ describe("J-06 entitlement-true ordinary nav (five states)", () => {
     expect(searchableWithCtx(() => true, () => true, basicCtx).map((i) => i.label)).not.toContain("Look & colours");
   });
   it("unknown verdict and grandfathered data keep the home", () => {
-    const unknown = visibleNav(() => true, () => true, { branchCount: null }).map((i) => i.label);
+    const unknown = searchableWithCtx(() => true, () => true, { branchCount: null }).map((i) => i.label);
     expect(unknown).toContain("Look & colours");
     expect(unknown).toContain("Branch prices");
-    const grandfathered = visibleNav(() => true, () => true, {
+    const grandfathered = searchableWithCtx(() => true, () => true, {
       ...basicCtx,
       hasGrandfathered: () => true,
     }).map((i) => i.label);
     expect(grandfathered).toContain("Own web address");
-    const unchecked = visibleNav(() => true, () => true, {
+    const unchecked = searchableWithCtx(() => true, () => true, {
       ...basicCtx,
       hasGrandfathered: () => undefined,
     }).map((i) => i.label);
@@ -215,12 +223,12 @@ describe("J-06 entitlement-true ordinary nav (five states)", () => {
     const ctx = { ...basicCtx, hasEntitlement: (k: string) => k === "store.digital_menu" };
     const labels = visibleNav(() => true, () => true, ctx).map((i) => i.label);
     expect(labels).not.toContain("Delivery settings");
-    expect(labels).not.toContain("Tables & QR");
+    expect(labels).not.toContain("Tables & QR codes");
     expect(labels).toContain("Preview menu");
     const noMenu = visibleNav(() => true, () => true, { ...basicCtx, hasEntitlement: () => false }).map((i) => i.label);
     expect(noMenu).not.toContain("Preview menu");
     expect(searchNav(attemptNav(() => true), "delivery settings").map((i) => i.label)).toContain("Delivery settings");
-    expect(searchNav(attemptNav(() => true), "tables").map((i) => i.label)).toContain("Tables & QR");
+    expect(searchNav(attemptNav(() => true), "tables").map((i) => i.label)).toContain("Tables & QR codes");
     expect(searchNav(attemptNav(() => true), "advanced reports").map((i) => i.label)).toContain("Advanced reports");
     expect(searchNav(attemptNav(() => true), "phone alerts").map((i) => i.label)).toContain("Phone alerts");
     expect(searchNav(attemptNav(() => true), "printing").map((i) => i.label)).toContain("Printing on this device");

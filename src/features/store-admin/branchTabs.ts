@@ -1,25 +1,27 @@
 /**
- * Branch workspace (B3, UX-012/029/031): every branch setting lives as a
- * tab of /app/store/branches/:branchId/:tab — Basics, Address & map,
- * Opening hours, Ways to order, Delivery, Orders & payments,
- * Tables & QR, Printers, Employees. Delivery / Orders & payments / Tables & QR
- * embed the same page components their Shop-workspace / Delivery-area
- * homes render, with the branch fixed (no picker inside a branch).
+ * Branch workspace (B3, UX-012/029/031; UX-SM-01 SM-04/05/06): every
+ * branch setting lives as a tab of /app/store/branches/:branchId/:tab
+ * — Basics, Address & map, Opening hours, Ways to order, Delivery
+ * areas, Payment ways, Tables & QR codes, Branch printers, Team at
+ * this branch. Delivery areas and Tables & QR codes embed the same
+ * editor components their Shop-workspace homes render, with the
+ * branch fixed (no picker inside a branch) — never a link-out tab.
  *
  * This module is the single source for tab identity, old section-name
  * aliases and tab visibility, so the workspace, deep links and tests
- * cannot drift apart. Visibility is the role matrix as shipped:
+ * cannot drift apart. Visibility mirrors the verified API gates:
  * - Basics/Address/Hours/Ways: the branch route's store.view read;
- *   editing stays whole-business store.manage (page-enforced).
- * - Delivery and Orders & payments: whole-business store.manage, the
- *   exact gate their old homes had (Delivery settings tab, Shop tab).
- * - Tables & QR: tables.manage OR whole-business store.manage, the
- *   backend any-of its Shop tab keeps — a branch manager who could set
- *   up tables before still can, here and there.
- * - Printers: store.manage OR branches.manage in this branch — the
- *   exact write gate of PUT /printing/branches/{id}/settings, so the tab is hidden
- *   from people who could only look at disabled controls.
- * - Employees: assignments-read in this branch or whole-business.
+ *   editing is store.manage or branches.manage here (page-enforced).
+ * - Delivery areas: store.manage OR branches.manage in this branch
+ *   (the delivery settings/zones write gate, verified SM-01).
+ * - Payment ways: whole-business store.manage ONLY (PUT
+ *   /branches/{id}/payment-methods allows nothing else, verified
+ *   SM-01) — a branch-only manager never sees the tab (N-3).
+ * - Tables & QR codes: tables.manage in THIS branch OR whole-business
+ *   store.manage — tables.manage held only in another branch does
+ *   not open this branch's table setup.
+ * - Branch printers: store.manage OR branches.manage in this branch.
+ * - Team at this branch: assignments-read in this branch or whole-business.
  * The Shop-workspace tabs and /app/delivery?tab=settings stay as the
  * whole-shop entry points with a (synced) branch picker; their old
  * standalone routes keep redirecting to the Shop tab (B2), because a
@@ -49,8 +51,8 @@ export const BRANCH_TABS: BranchTab[] = [
   { key: "ways-to-order", label: "Ways to order" },
   { key: "delivery", label: "Delivery areas" },
   { key: "orders-payments", label: "Payment ways" },
-  { key: "tables-qr", label: "Table setup" },
-  { key: "printers", label: "Printers" },
+  { key: "tables-qr", label: "Tables & QR codes" },
+  { key: "printers", label: "Branch printers" },
   { key: "people", label: "Team at this branch" },
 ];
 
@@ -110,7 +112,9 @@ export function resolveBranchSection(
 export interface BranchTabAccess {
   /** Whole-business store.manage (tenant set, not a branch role). */
   canManageShop: boolean;
-  /** tables.manage in the effective (whole-business ∪ branch) set. */
+  /** store.manage OR branches.manage in THIS branch (delivery gate). */
+  canManageBranch: boolean;
+  /** tables.manage in THIS branch (whole-business ∪ this branch only). */
   canManageTables: boolean;
   /** access assignments-read in this branch or whole-business. */
   canSeePeople: boolean;
@@ -124,6 +128,7 @@ export function visibleBranchTabs(access: BranchTabAccess): BranchTab[] {
   return BRANCH_TABS.filter((t) => {
     switch (t.key) {
       case "delivery":
+        return access.canManageBranch;
       case "orders-payments":
         return access.canManageShop;
       case "tables-qr":

@@ -8,6 +8,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import {
   ErrorState,
+  ErrorSummary,
   Field,
   PageHeader,
   SaveStatus,
@@ -62,10 +63,10 @@ const BUSINESS_LABELS: Record<string, string> = {
 type Form = Record<string, string>;
 
 /**
- * Shop details (redesign P2): whole-shop identity, contacts and pictures.
- * Money settings live in Orders & payments; slug/theme/domains live in
- * Online shop — one home per setting. Profile and branding are
- * separate backend saves and are labelled as such.
+ * Shop profile: whole-shop identity, contacts and pictures. Tax &
+ * charges, Shop link & sharing, Look & colours and Own web address
+ * are their own destinations — one home per setting. Profile and
+ * pictures are separate backend saves and are labelled as such.
  */
 export default function StorePage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
@@ -82,6 +83,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [picturesSaved, setPicturesSaved] = useState(false);
   const initializedFor = useRef<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
@@ -148,7 +150,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         await fn();
         setMsg(ok);
         if (section === "profile") setProfileBaseline(profileSnapshot(form, isPublic, businessType));
-        else setPictureBaseline(pictureSnapshot(form));
+        else { setPictureBaseline(pictureSnapshot(form)); setPicturesSaved(true); }
         await queryClient.invalidateQueries({ queryKey: qk.store });
       } catch (e) {
         setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
@@ -174,6 +176,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           coverUrl: brandingUrlToSave(coverUrl),
         });
         setPictureBaseline(pictureSnapshot({ logoUrl, coverUrl }));
+        setPicturesSaved(true);
         setMsg(
           s.isPublic && (s.status === 1 || s.status === "Active")
             ? "Pictures saved. Your logo shows on your shop page now; the cover shows if its switch below is on."
@@ -209,9 +212,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     const ann = announcementError(form.announcementText ?? "", announcementEnabled);
     if (ann) errors.announcementText = ann;
     setFieldErr(errors);
-    const first = Object.keys(errors)[0];
-    if (first) document.getElementById(first)?.focus();
-    return !first;
+    // ErrorSummary (rendered above the form) takes focus and links
+    // to each field with identical wording.
+    return Object.keys(errors).length === 0;
   };
 
   return (
@@ -221,9 +224,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
       {embedded ? null : (
         <>
           <PageHeader
-            title="Shop details"
+            title="Shop profile"
             scope="Whole shop"
-            subtitle="Edit the name, contacts and pictures customers see online."
+            subtitle="Shop name, contacts, location and pictures — whole shop."
           />
         </>
       )}
@@ -237,13 +240,14 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           <ErrorState message={err} />
         </div>
       ) : null}
+      <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
       {profileDirty ? (
         <div className="mb-3">
-          <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop details" />
+          <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop profile" />
         </div>
       ) : null}
 
-      <SectionCard title="Shop details" icon={<StoreIcon className="h-5 w-5 text-brand" aria-hidden />} action={<span className="text-xs font-semibold text-muted">Saves with button below</span>}>
+      <SectionCard title="Shop profile" icon={<StoreIcon className="h-5 w-5 text-brand" aria-hidden />} action={<span className="text-xs font-semibold text-muted">Saves with button below</span>}>
         <div className="space-y-4">
         <div>
         <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">Business identity</h3>
@@ -337,7 +341,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         >
           <Input id="announcementText" maxLength={80} value={form.announcementText ?? ""} onChange={set("announcementText")} disabled={!canManage} />
         </Field>
-        <Switch checked={announcementEnabled} onChange={setAnnouncementEnabled} disabled={!canManage} label="Show this message" />
+        <Switch checked={announcementEnabled} onChange={setAnnouncementEnabled} disabled={!canManage} label="Show this message" layout="label-track-word" wordAfter={announcementEnabled ? "On" : "Off"} />
         {announcementEnabled &&
         announcementEndsAtUtc(form.announcementDate ?? "") !== null &&
         Date.parse(announcementEndsAtUtc(form.announcementDate ?? "")!) <= Date.now() ? (
@@ -361,13 +365,18 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
           Online visibility
         </h3>
-        <Switch checked={isPublic} onChange={setIsPublic} disabled={!canManage} label="Customers can see my shop online" />
+        <Switch checked={isPublic} onChange={setIsPublic} disabled={!canManage} label="Customers can see my shop online" layout="label-track-word" wordAfter={isPublic ? "On" : "Off"} />
+        <p className="mt-1 text-sm text-muted" role="status">
+          {isPublic
+            ? "On: customers can see your shop online when it is open (after you save)."
+            : "Off: customers cannot see or order from your shop online, even when it is open (after you save)."}
+        </p>
         <p className="mb-1 mt-2 text-sm text-muted">
           Money is in {s.defaultCurrency ?? "your shop currency"} · Language: English
           {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
           <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
           <Link className="font-semibold text-brand" to="/app/store?tab=online">
-            Online shop
+            Shop link &amp; sharing
           </Link>
           .
         </p>
@@ -375,19 +384,19 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         </div>
         {canManage ? (
           <StickyActionBar
-            label="Save shop details"
+            label="Save Shop profile"
             className="mt-3"
             // Saved is announced once by the SuccessNote at the top; a
             // permanent "saved" here duplicated it (and showed before
             // any save). Only unsaved/saving live in the sticky bar.
             status={
               busy || profileDirty ? (
-                <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop details" />
+                <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop profile" />
               ) : undefined
             }
           >
           <Button
-            disabled={busy}
+            disabled={busy || !profileDirty}
             onClick={() => {
               if (!validateProfile()) return;
               void run(
@@ -414,12 +423,12 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                     businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
                     expectedConcurrencyStamp: s.concurrencyStamp ?? null,
                   }),
-                "Shop details saved.",
+                "Shop profile saved.",
                 "profile",
               );
             }}
           >
-            {busy ? "Saving…" : "Save shop details"}
+            {busy ? "Saving…" : "Save Shop profile"}
           </Button>
           </StickyActionBar>
         ) : null}
@@ -478,10 +487,13 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         ) : null}
       </SectionCard>
 
-      <SectionCard title="Pictures" action={<span className="text-xs font-semibold text-success">Auto-saved</span>}>
-        <p className="mb-4 text-sm text-muted">
-          Adding or removing a picture saves it immediately.
+      <SectionCard title="Pictures">
+        <p className="mb-2 text-sm text-muted">
+          Pictures save by themselves — no Save button needed.
         </p>
+        {picturesSaved && !pictureDirty ? (
+          <div className="mb-3"><SaveStatus state="saved" what="Pictures" /></div>
+        ) : null}
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">
             Shop logo <span className="font-normal text-muted">(optional)</span>

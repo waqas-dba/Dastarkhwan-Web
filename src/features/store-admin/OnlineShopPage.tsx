@@ -31,10 +31,9 @@ import type { StoreTabPageProps } from "./storeTabs";
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
 /**
- * Online shop (redesign P5 hub): the single home for the public web
- * address (slug), with shop look (theme) and own web address (domain)
- * linked as their own screens. Internal admin vs public appearance stay
- * clearly separated.
+ * Shop link & sharing: the single home for the shop link (address
+ * name/slug) and sharing it. Look & colours and Own web address are
+ * their own destinations.
  */
 export default function OnlineShopPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
@@ -50,6 +49,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [confirmSlug, setConfirmSlug] = useState<string | null>(null);
+  const [slugErr, setSlugErr] = useState<string | null>(null);
   const initializedFor = useRef<string | null>(null);
   const dirty = !!store.data && slug !== store.data.slug;
   const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
@@ -95,9 +95,9 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
       {embedded ? null : (
         <>
           <PageHeader
-            title="Online shop"
+            title="Shop link & sharing"
             scope="Whole shop"
-            subtitle="Manage your shop link and appearance."
+            subtitle="Your shop link and sharing it with customers."
           />
         </>
       )}
@@ -112,7 +112,11 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
         </div>
       ) : null}
 
-      <SectionCard title="Your shop's web address">
+      <SectionCard
+        title="Shop link & sharing"
+        help="The address name is the last part of your shop link. Changing it makes a new link — your old link keeps working, so printed QR codes do not break."
+        helpWord
+      >
         <p className="mb-3 text-sm text-muted">
           {liveDomain
             ? "Your own web address is live — this is the address to print and share with customers:"
@@ -133,7 +137,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             : "Your shop is hidden from customers online."}{" "}
           Turn this on or off in{" "}
           <Link className="font-semibold text-brand" to="/app/store?tab=details">
-            Profile
+            Shop profile
           </Link>
           .
         </p>
@@ -193,8 +197,9 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
               label="Address name"
               htmlFor="slug"
               helper="3 to 80 small letters, numbers or dashes, like my-restaurant."
+              error={slugErr ?? undefined}
             >
-              <Input id="slug" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={!canManage} />
+              <Input id="slug" value={slug} onChange={(e) => { setSlug(e.target.value); setSlugErr(null); }} disabled={!canManage} />
             </Field>
           </div>
           {canManage ? (
@@ -205,9 +210,11 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
                 const next = normalizeSlug(slug);
                 const problem = slugError(next);
                 if (problem) {
-                  setErr(problem);
+                  setSlugErr(problem);
+                  document.getElementById("slug")?.focus();
                   return;
                 }
+                setSlugErr(null);
                 setConfirmSlug(next);
               }}
             >
@@ -220,7 +227,8 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
       <ConfirmDialog
         open={confirmSlug !== null}
         title="Change your shop address?"
-        body={`Customers will find you at the new address: /s/${confirmSlug ?? ""}. Your old address (/s/${s.slug}) keeps working too, so printed links and QR codes do not break.`}
+        body="Your old address keeps working too, so printed links and QR codes do not break."
+        summary={[{ label: "Shop link", from: `/s/${s.slug}`, to: `/s/${confirmSlug ?? ""}` }]}
         confirmLabel="Yes, change address"
         busy={busy}
         onClose={() => setConfirmSlug(null)}

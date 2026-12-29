@@ -131,7 +131,11 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     // visible copy of the warning on Ways to order.
     const warnings = await screen.findAllByText(/Customers will not get a WhatsApp message for their orders/i);
     expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
-    expect(screen.getByRole("button", { name: /Save branch details/i, hidden: true })).not.toBeDisabled();
+    // Warning never blocks: after an edit, Save is enabled (clean
+    // Save is disabled by save language, not by the warning).
+    fireEvent.click(screen.getByRole("tab", { name: /Basics/i }));
+    fireEvent.change(await screen.findByLabelText(/Branch name/i), { target: { value: "Main 2" } });
+    expect(screen.getByRole("button", { name: /Save branch details/i })).not.toBeDisabled();
   });
 
   it("shop number does not cover the branch — warning stays", async () => {
@@ -170,23 +174,25 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
   });
 
-  it("branch ordering points to the one Shop delivery and table settings home", async () => {
+  it("branch Delivery areas tab embeds the editor branch-fixed (SM-04), no link-out", async () => {
     renderPage();
     await screen.findByText(/no phone or WhatsApp number of its own yet/i);
-    for (const label of [/^Delivery areas/, /Payment ways/, /Table setup/, /Team at this branch/])
+    for (const label of [/^Delivery areas/, /Payment ways/, /Tables & QR codes/, /Team at this branch/])
       expect(screen.getByRole("tab", { name: label })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Payment$/i })).toBeNull();
-    // Ways to order points at the canonical Shop delivery settings.
+    // Ways to order points at this branch's Delivery areas tab.
     fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
-    expect(screen.getByRole("link", { name: /Shop → Delivery settings/i }).getAttribute("href")).toBe(
-      "/app/store?tab=delivery&branchId=b1",
+    expect(screen.getByRole("link", { name: /Delivery areas tab/i }).getAttribute("href")).toBe(
+      "/app/store/branches/b1/delivery",
     );
-    // The old branch tab links back to the canonical workspace.
+    // The tab embeds the editor itself, branch fixed: fee field
+    // present, no branch picker, no link-out.
     fireEvent.click(screen.getByRole("tab", { name: /^Delivery areas/ }));
-    expect(await screen.findByRole("link", { name: /Managed in Shop → Delivery settings/i }, { timeout: 8000 })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
-    expect(screen.queryByLabelText(/Delivery fee/i)).toBeNull();
+    expect(await screen.findByLabelText(/Delivery fee/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Delivery settings — Main/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Editing branch$/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Managed in Shop/i })).toBeNull();
   });
 });
 
@@ -218,8 +224,10 @@ describe("branch workspace contextual visibility", () => {
     await waitFor(() =>
       expect(screen.queryByRole("tab", { name: /^Delivery areas/ })).toBeNull(),
     );
-    expect(screen.queryByRole("tab", { name: /^Table setup/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /^Printers/ })).toBeNull();
+    // Dine-in saved ON keeps its tab (read-only setup + turn-off in
+    // Ways to order); flag-off Branch printers stays absent.
+    expect(screen.getByRole("tab", { name: /^Tables & QR codes/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /^Branch printers/ })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
     expect(screen.getByRole("switch", { name: /Takeaway/ })).toBeInTheDocument();

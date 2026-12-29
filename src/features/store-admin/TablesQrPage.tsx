@@ -9,6 +9,7 @@ import {
   ErrorState,
   Field,
   PageHeader,
+  SaveStatus,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -24,17 +25,19 @@ import type { StoreTabPageProps } from "./storeTabs";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
 
 /**
- * Tables & QR (redesign P4): the single setup home for sections, tables,
- * table QR codes, shop/branch QR and table-session lifetime. Floor
- * operations (open tables, bills) stay on /app/tables. Permission-true:
- * table setup is tables.manage OR store.manage (backend any-of), so a
- * Manager can set up tables here; shop/branch QR stays store.manage.
+ * Tables & QR codes: sections, tables, table QR codes, QR codes and
+ * table-session lifetime. One editor, two entry points (UX-SM-01
+ * SM-05): Shop tab (branch picker + whole-shop QR card) and the
+ * branch tab (branch fixed, branch QR only). Floor operations stay
+ * on Tables now. Table setup is tables.manage in the branch being
+ * edited OR whole-business store.manage — tables.manage held only
+ * in another branch leaves this branch read-only. Lifetime + QR
+ * issue/revoke stay whole-business store.manage.
  */
 export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
-  const { can, canTenant } = usePermissions();
+  const { can, canTenant, canInBranch } = usePermissions();
   const canManageStore = canTenant(PERM.storeManage) && !readOnly;
-  const canManageTables = (can(PERM.tablesManage) || canTenant(PERM.storeManage)) && !readOnly;
   const { busy, guard } = useBusyGuard();
     const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches, retry: false });
@@ -65,6 +68,10 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
     dirtyLabel: "table settings",
   });
   const branchId = picker.branchId;
+  // Per-branch gate: the branch being edited decides, never the
+  // working branch's effective set.
+  const canManageTables =
+    (canInBranch(PERM.tablesManage, branchId) || canTenant(PERM.storeManage)) && !readOnly;
   const branch = branchItems.find((b) => b.id === branchId);
   const lifetimeDirty =
     !!branch && lifetime !== "" && lifetime !== String(branch.tableSessionLifetimeHours ?? 12);
@@ -99,7 +106,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
   if (options.length === 0 && (branches.isError || summaries.isError) && !can(PERM.storeView) && !can(PERM.catalogView))
     return (
       <div>
-        <PageHeader title="Table setup" scope="Editing branch: branch list could not be read" subtitle="Set up table areas, tables and QR codes." />
+        <PageHeader title="Tables & QR codes" scope="Editing branch: branch list could not be read" subtitle="Set up table areas, tables and QR codes." />
         <p className="text-sm text-muted">
           Your sign-in can manage tables, but it cannot read the branch list, so table setup cannot
           open here. Ask the shop owner to add shop viewing to your role. Open tables and bills are
@@ -137,11 +144,13 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
     <div>
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
-          This is the one home for table setup and QR codes, one branch at a time. A branch page links here instead of keeping its own copy. Use Tables now for open tables and bills.
+          {fixedBranchId
+            ? "Tables, QR codes and table checks for this branch only. Use Tables now for open tables and bills."
+            : "Tables, QR codes and table checks, one branch at a time — plus the whole-shop QR code below. Use Tables now for open tables and bills."}
         </p>
       ) : (
         <PageHeader
-          title="Table setup"
+          title="Tables & QR codes"
           scope={`Editing branch: ${options.find((b) => b.id === branchId)?.name ?? "none found yet"}`}
           subtitle="The one home for table areas, tables and QR codes. Open tables and bills are on the Tables now screen."
         />
@@ -181,6 +190,13 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               />
             </>
           ) : null}
+          {!canManageTables && !readOnly ? (
+            <p className="mb-3 text-sm text-muted" role="note">
+              You can see tables at this branch, but changing them needs table
+              managing at this branch. Pick a branch you manage tables at, or
+              ask the owner.
+            </p>
+          ) : null}
           <BranchTablesTab
             branchId={branchId}
             storeName={store.data?.name ?? "Our shop"}
@@ -199,8 +215,8 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               onDirtyChange={onVerificationDirty}
             />
           ) : null}
-          {branch && (canManageStore || readOnly) ? (
-            <SectionCard title="Table setting">
+          {branch && canTenant(PERM.storeManage) ? (
+            <SectionCard title="Table setting — this branch">
               <Field
                 label="How long a table stays open (hours)"
                 htmlFor="lifetime"
@@ -213,15 +229,16 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
                   min={1}
                   max={24}
                   value={lifetime}
-                  disabled={readOnly}
+                  disabled={!canManageStore}
                   onChange={(e) => setLifetime(e.target.value)}
                   className="max-w-52"
                 />
               </Field>
               {canManageStore ? (
+              <div className="flex flex-wrap items-center gap-3">
               <Button
                 variant="outline"
-                disabled={busy}
+                disabled={busy || !lifetimeDirty}
                 onClick={() => {
                   const hours = Number(lifetime);
                   if (!Number.isInteger(hours) || hours < 1 || hours > 24) {
@@ -233,16 +250,20 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               >
                 {busy ? "Saving…" : "Save table setting"}
               </Button>
+              <SaveStatus state={busy ? "saving" : lifetimeDirty ? "unsaved" : "pristine"} what="Table setting" />
+              </div>
               ) : null}
             </SectionCard>
           ) : null}
-          {branch && (canManageStore || readOnly) ? <QrTab b={branch} canManage={canManageStore} run={run} /> : null}
+          {branch && canTenant(PERM.storeManage) ? (
+            <QrTab b={branch} canManage={canManageStore} run={run} scope={fixedBranchId ? "branch" : "both"} />
+          ) : null}
           {unsavedLifetimeDialog}
           {picker.switchDialog}
           <p className="mt-4 text-sm text-muted">
             Working the floor?{" "}
             <Link className="font-semibold text-brand" to="/app/tables">
-              Go to Tables
+              Go to Tables now
             </Link>{" "}
             for open tables and bills.
           </p>

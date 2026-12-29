@@ -58,10 +58,10 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
   }, [profile.data]);
 
   return (
-    <SectionCard ariaLabel="Your business" variant="stat" className="mb-6">
-      <h2 className="mb-2 text-base font-semibold">Your business</h2>
+    <SectionCard ariaLabel="Business account" variant="stat" className="mb-6">
+      <h2 className="mb-2 text-base font-semibold">Business account</h2>
       <p className="mb-4 text-sm text-muted">
-        Used for bills and records. Customers see your shop name in Profile.
+        Whole business — used for bills and records. Customers see your shop name from Shop profile.
       </p>
       {profile.data ? (
         <p className="mb-4 text-sm text-ink" role="status">

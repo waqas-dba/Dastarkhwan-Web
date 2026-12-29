@@ -108,11 +108,11 @@ describe("CustomerPoliciesPage", () => {
 
   it("starter outline is the full clause template and bracketed prompts block publishing", async () => {
     renderEditor();
-    expect(await screen.findByText("Not published yet")).toBeTruthy();
+    expect(await screen.findByText("Draft — not live yet, customers cannot see it")).toBeTruthy();
     // No misleading "Draft saved." before anything was ever saved.
     expect(screen.queryByText(/Draft saved/)).toBeNull();
     expect(screen.getByText("No draft saved yet.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Use starter outline" }));
+    fireEvent.click(screen.getByRole("button", { name: /Use starter outline/ }));
     const editor = screen.getByLabelText("Draft content") as HTMLTextAreaElement;
     expect(editor.value).toContain("1. The short version");
     expect(editor.value).toContain("13. Contact us");
@@ -125,9 +125,9 @@ describe("CustomerPoliciesPage", () => {
 
   it("terms starter carries conditional delete-sections and 16 clauses", async () => {
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.click(screen.getByRole("tab", { name: "Ordering Terms" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use starter outline" }));
+    fireEvent.click(screen.getByRole("button", { name: /Use starter outline/ }));
     const editor = screen.getByLabelText("Draft content") as HTMLTextAreaElement;
     expect(editor.value).toContain("16. Where these terms apply");
     expect(editor.value).toContain("[Delete this whole section if your shop does not offer delivery.]");
@@ -137,11 +137,11 @@ describe("CustomerPoliciesPage", () => {
 
   it("starter outline asks before overwriting typed text", async () => {
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "My own privacy words." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Use starter outline" }));
+    fireEvent.click(screen.getByRole("button", { name: /Use starter outline/ }));
     expect(
       screen.getByRole("dialog", { name: "Replace your text with the starter outline?" }),
     ).toBeTruthy();
@@ -155,7 +155,7 @@ describe("CustomerPoliciesPage", () => {
 
   it("publish confirmation names the version-to-be and saves with the draft stamp first", async () => {
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "These are the shop's customer terms." },
     });
@@ -174,7 +174,7 @@ describe("CustomerPoliciesPage", () => {
 
   it("keeps unsaved text when switching between the two policy editors", async () => {
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.change(screen.getByLabelText("Draft content"), { target: { value: "Privacy draft text" } });
     fireEvent.click(screen.getByRole("tab", { name: "Ordering Terms" }));
     fireEvent.change(screen.getByLabelText("Draft content"), { target: { value: "Terms draft text" } });
@@ -188,7 +188,7 @@ describe("CustomerPoliciesPage", () => {
       orderingTerms: emptyDocument(1),
     });
     renderEditor();
-    expect(await screen.findByText(/Published version 2 — customers see this now/)).toBeTruthy();
+    expect(await screen.findByText(/Live now — published version 2, customers see this/)).toBeTruthy();
     expect(screen.getByText(/Current — customers see this/)).toBeTruthy();
     // Unpublished-changes indicator names what customers still see.
     expect(screen.getByText(/Customers still see published version 2/)).toBeTruthy();
@@ -210,7 +210,7 @@ describe("CustomerPoliciesPage", () => {
       orderingTerms: emptyDocument(1),
     });
     renderEditor();
-    await screen.findByText(/Published version 2/);
+    await screen.findByText(/Live now — published version 2/);
     fireEvent.click(screen.getByRole("button", { name: "Take offline (unpublish)" }));
     const dialog = screen.getByRole("dialog", { name: "Take the Privacy Policy offline?" });
     expect(dialog.textContent).toMatch(/stop seeing the Privacy Policy/);
@@ -229,7 +229,7 @@ describe("CustomerPoliciesPage", () => {
       new ApiProblem(409, "store.policy_conflict", "conflict"),
     );
     renderEditor();
-    await screen.findByText(/Published version 2/);
+    await screen.findByText(/Live now — published version 2/);
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "My competing edit." },
     });
@@ -249,7 +249,7 @@ describe("CustomerPoliciesPage", () => {
       new ApiProblem(400, "store.policy_placeholder", "placeholder"),
     );
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "Finished looking text." },
     });
@@ -278,7 +278,7 @@ describe("CustomerPoliciesPage", () => {
       draftConcurrencyStamp: STAMP_2,
     });
     renderEditor();
-    await screen.findByText(/Published version 2/);
+    await screen.findByText(/Live now — published version 2/);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(
       screen.getByRole("dialog", { name: "This text is already published" }),
@@ -312,7 +312,7 @@ describe("CustomerPoliciesPage", () => {
       draftContent: "Privacy saved words.",
     });
     renderEditor();
-    await screen.findByText(/Published version 2/);
+    await screen.findByText(/Live now — published version 2/);
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "Privacy saved words." },
     });
@@ -332,7 +332,7 @@ describe("CustomerPoliciesPage", () => {
 
   it("double-brace and empty-bracket placeholders block publishing like the server", async () => {
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.change(screen.getByLabelText("Draft content"), {
       target: { value: "Welcome to {{shop name}}." },
     });
@@ -358,7 +358,7 @@ describe("CustomerPoliciesPage", () => {
       orderingTerms: emptyDocument(1),
     });
     renderEditor();
-    await screen.findByText("Not published yet");
+    await screen.findByText("Draft — not live yet, customers cannot see it");
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     // SHA-256 of "Line one\nLine two" (CRLF normalized to LF, then
     // trimmed) — the reference the published version will carry.

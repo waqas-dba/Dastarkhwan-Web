@@ -45,9 +45,9 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
   const navVisibility = useNavVisibility();
   // Quick links follow the same contextual rule as nav: known
   // not-included destinations are absent here too; unknown keeps them.
-  const quickVisible = (entitlement?: string) =>
+  const quickVisible = (entitlement?: string, grandfatheredBy?: "domains" | "deals") =>
     navItemInOrdinaryNav(
-      { to: "", label: "", icon: undefined as never, entitlement },
+      { to: "", label: "", icon: undefined as never, entitlement, grandfatheredBy },
       navVisibility,
     );
   const { busy, guard } = useBusyGuard();
@@ -224,43 +224,35 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
       </SectionCard>
 
       {statusName === "Draft" || statusName === "Suspended" ? (
-        <BeforeYouOpen items={checklist} setupHref="/onboarding" setupLabel="Open setup wizard" />
+        <BeforeYouOpen
+          items={checklist}
+          setupHref="/onboarding"
+          setupLabel="Open setup wizard"
+          onRetry={() => {
+            void branches.refetch();
+            if (mayReadPlan) void plan.refetch();
+            if (mayReadMenu) {
+              void defaultMenu.refetch();
+              void menuDetail.refetch();
+            }
+          }}
+        />
       ) : null}
 
       {canManage ? (
-        <SectionCard title="Quick shop settings" ariaLabel="Quick shop settings">
-          <div className="flex flex-wrap gap-2">
-            <Link to="/app/store?tab=details" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Shop profile
-            </Link>
-            {quickVisible("store.digital_menu") ? (
-              <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Online shop
-            </Link>
-            ) : null}
-            {quickVisible("storefront.customization") ? (
-              <Link to="/app/store?tab=look" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Look &amp; colours
-            </Link>
-            ) : null}
-            <Link to="/app/store?tab=policies" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Privacy &amp; terms
-            </Link>
-            {quickVisible("ordering.delivery") ? (
-              <Link to="/app/store?tab=delivery" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Delivery settings
-            </Link>
-            ) : null}
-            <Link to="/app/store?tab=tax" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Tax &amp; charges
-            </Link>
-            {quickVisible("ordering.dine_in") ? (
-              <Link to="/app/store?tab=tables-qr" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-10">
-              Tables &amp; QR
-            </Link>
-            ) : null}
-          </div>
-        </SectionCard>
+        <ShopTaskHub
+          quickVisible={quickVisible}
+          profileState={s.isPublic ? "Customers can see the shop online" : "Hidden from customers online"}
+          branchesState={
+            branches.isSuccess
+              ? `${openBranches} of ${branches.data?.branchCount ?? branchItems.length} set to open`
+              : branches.isError
+                ? "Could not check"
+                : undefined
+          }
+          shopLinkState={`/s/${s.slug}`}
+          taxState={`Tax ${s.taxRatePercent}% · Service charge ${s.serviceChargeRatePercent}%`}
+        />
       ) : null}
 
       {canManage && statusName === "Active" && !s.isPublic && quickVisible("store.digital_menu") ? (
@@ -269,7 +261,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
             Your shop is open, but customers cannot see it online yet.
           </p>
           <Link to="/app/store?tab=online" className={buttonClasses({ size: "compact" })}>
-            Open Online shop settings
+            Open Shop link & sharing
           </Link>
         </SectionCard>
       ) : null}
@@ -306,7 +298,11 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
             </Button>
           </div>
           {(statusName === "Draft" || statusName === "Suspended") && !allReady ? (
-            <p className="mt-2 text-sm text-muted">Complete the “Before you open” list first.</p>
+            <p className="mt-2 text-sm text-muted" role="status">
+              {checklist.some((i) => !i.done && !i.unknown)
+                ? "Finish the Needed steps in “Before you open” first."
+                : "Some checks could not be read — tap Retry in “Before you open”. Start stays off until they can be checked."}
+            </p>
           ) : null}
         </section>
       ) : null}
@@ -338,5 +334,93 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
         }}
       />
     </div>
+  );
+}
+
+/** UX-SM-01 SM-02A task hub: every shop destination has a visible,
+ *  labelled home here (the sidebar keeps only Shop overview +
+ *  Branches). Rows the known plan does not include are absent;
+ *  unknown verdicts keep rows. Tax & charges and Customer policies
+ *  have no plan key and never show a not-in-plan state. State words
+ *  come only from data this page already loaded. */
+function ShopTaskHub({
+  quickVisible,
+  profileState,
+  branchesState,
+  shopLinkState,
+  taxState,
+}: {
+  quickVisible: (entitlement?: string, grandfatheredBy?: "domains" | "deals") => boolean;
+  profileState?: string;
+  branchesState?: string;
+  shopLinkState?: string;
+  taxState?: string;
+}) {
+  const groups: {
+    title: string;
+    rows: { label: string; scope: string; to: string; state?: string; show: boolean }[];
+  }[] = [
+    {
+      title: "Shop details",
+      rows: [
+        { label: "Shop profile", scope: "Whole shop", to: "/app/store?tab=details", state: profileState, show: true },
+        { label: "Business account", scope: "Whole business", to: "/app/store?tab=business", show: true },
+      ],
+    },
+    {
+      title: "Branches",
+      rows: [
+        { label: "Branches", scope: "Each branch separately", to: "/app/store?tab=branches", state: branchesState, show: true },
+      ],
+    },
+    {
+      title: "Selling online",
+      rows: [
+        { label: "Shop link & sharing", scope: "Whole shop", to: "/app/store?tab=online", state: shopLinkState, show: quickVisible("store.digital_menu") },
+        { label: "Look & colours", scope: "Whole shop", to: "/app/store?tab=look", show: quickVisible("storefront.customization") },
+        { label: "Own web address", scope: "Whole shop", to: "/app/store?tab=domain", show: quickVisible("store.custom_domain", "domains") },
+        { label: "Customer policies", scope: "Whole shop", to: "/app/store?tab=policies", state: "Privacy, terms and other customer policies", show: true },
+      ],
+    },
+    {
+      title: "Delivery, tables and money",
+      rows: [
+        { label: "Delivery settings", scope: "Per branch", to: "/app/store?tab=delivery", show: quickVisible("ordering.delivery") },
+        { label: "Tables & QR codes", scope: "Per branch", to: "/app/store?tab=tables-qr", show: quickVisible("ordering.dine_in") },
+        { label: "Building area", scope: "Whole shop", to: "/app/store?tab=boundary", state: "One area for every branch", show: quickVisible("ordering.dine_in") },
+        { label: "Tax & charges", scope: "Whole shop", to: "/app/store?tab=tax", state: taxState, show: true },
+      ],
+    },
+  ];
+  return (
+    <>
+      {groups.map((group) => {
+        const rows = group.rows.filter((r) => r.show);
+        if (rows.length === 0) return null;
+        return (
+          <SectionCard key={group.title} title={group.title} ariaLabel={group.title}>
+            <ul className="divide-y divide-line">
+              {rows.map((row) => (
+                <li key={row.label}>
+                  <Link
+                    to={row.to}
+                    className="flex min-h-touch flex-wrap items-center gap-x-3 gap-y-0.5 py-2 text-start hover:bg-brand-soft/40 lg:min-h-control"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-body font-semibold text-brand">{row.label}</span>
+                      {row.state ? (
+                        <span className="block text-label font-normal text-muted">{row.state}</span>
+                      ) : null}
+                    </span>
+                    <span className="text-caption font-semibold text-muted">{row.scope}</span>
+                    <span aria-hidden className="text-muted">›</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
+        );
+      })}
+    </>
   );
 }

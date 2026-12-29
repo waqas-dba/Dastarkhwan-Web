@@ -20,7 +20,7 @@ import {
   Field,
   PageHeader,
   SuccessNote,
-  problemMessage, SectionCard, ListCard } from "@/components/shared";
+  problemMessage, SectionCard, ListCard, HelpPopover } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { usePermissions } from "@/lib/auth/useSession";
 import { subscriptionApi } from "@/features/subscription/api";
@@ -29,6 +29,7 @@ import { domainsApi, type DomainDto, type DomainVerification } from "./api";
 import { DomainStatusBadge } from "./DomainStatusBadge";
 import { domainOwnershipView, domainServingView, domainStatusView, normalizeHost } from "./status";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
+import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
 
 const DOMAINS_KEY = ["store", "domains"] as const;
@@ -126,26 +127,41 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
         </p>
       ) : (
         <PageHeader
-          title="Connect your own web address"
+          title="Own web address"
           scope="Whole shop"
           subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
         />
       )}
       <p className="mb-6 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-        When your address is proved and chosen as your main address, it opens your shop for
-        customers. Your free /s/ address keeps working too. If an address is not opening your
-        shop, the exact reason is shown under it below.
+        Proved is not live yet: when your address is proved AND chosen as your main address,
+        it opens your shop for customers. Your free /s/ address keeps working too. If an
+        address is not opening your shop, the exact reason is shown under it below.{" "}
+        <HelpPopover
+          label="Proof line"
+          text="The proof line is one line you add where you bought your address. It proves the address is yours. It is shown only once, and proved does not mean live until you choose it as your main address."
+          showWord
+          className="-my-2 align-middle lg:-my-1"
+        />
       </p>
       {entitled === false ? (
-        <p className="mb-6 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Your plan does not include your own web address yet. You can still add an address and
-          prove it is yours, but it will not open your shop for customers until your plan
-          includes it.{" "}
-          <Link className="font-semibold text-brand" to="/app/subscription">
-            See plans that include it
-          </Link>
-          .
-        </p>
+        (domains.data?.length ?? 0) === 0 ? (
+          <div className="mb-6">
+            <NotInPlanExplain
+              title="Own web address is not in your plan"
+              body="You can add and prove an address now, but it will not open your shop until your plan includes it and you choose it as your main address."
+            />
+          </div>
+        ) : (
+          <p className="mb-6 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+            Your plan does not include your own web address yet. An address you already proved
+            keeps its place below; a new address will not open your shop until your plan
+            includes it.{" "}
+            <Link className="font-semibold text-brand" to="/app/subscription">
+              See plans that include it
+            </Link>
+            .
+          </p>
+        )
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -166,7 +182,7 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
           {
             icon: SearchCheck,
             title: "3. Press Check now",
-            body: "We look for the line. When we find it, your address is proved as yours.",
+            body: "We look for the line. When we find it, your address is proved as yours — proved is not live yet; then choose it as your main address.",
           },
         ].map(({ icon: Icon, title, body }) => (
           <ListCard key={title} as="li" divide={false} className="p-4">

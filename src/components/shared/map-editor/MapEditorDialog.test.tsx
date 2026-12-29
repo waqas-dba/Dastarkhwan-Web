@@ -518,3 +518,47 @@ describe("locate + initial centre (UX-006 onboarding reuse)", () => {
     }
   });
 });
+
+describe("non-drag alternatives (SM-09B)", () => {
+  it("pin moves with North/East buttons, no dragging", async () => {
+    const onSave = vi.fn();
+    render(
+      <MapEditorDialog
+        open
+        mode="store-location"
+        initial={{ point: { lat: 31.5, lng: 74.3 } }}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "North" }));
+    fireEvent.click(screen.getByRole("button", { name: "East" }));
+    expect(await screen.findByText(/Pin place: 31\.50010, 74\.30010/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save Location" }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        kind: "location",
+        latitude: 31.5001,
+        longitude: 74.3001,
+      }),
+    );
+  });
+
+  it("polygon corners can be added by numbers, listed, moved and deleted without tapping", async () => {
+    render(<MapEditorDialog open mode="polygon-zone-create" onClose={vi.fn()} onSave={vi.fn()} />);
+    const add = (lat: string, lng: string) => {
+      fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: lat } });
+      fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: lng } });
+      fireEvent.click(screen.getByRole("button", { name: "Add point" }));
+    };
+    add("31.50", "74.30");
+    add("31.51", "74.30");
+    add("31.51", "74.31");
+    expect(await screen.findByRole("button", { name: /Corner 3:/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Corner 1:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "North" }));
+    expect(await screen.findByRole("button", { name: /Corner 1: 31\.50010/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete corner 3" }));
+    expect(screen.queryByRole("button", { name: /Corner 3:/ })).toBeNull();
+  });
+});

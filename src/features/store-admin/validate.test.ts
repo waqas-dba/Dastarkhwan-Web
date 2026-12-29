@@ -7,6 +7,8 @@ import {
   brandingUrlToSave,
   brandingUrlWillBeRefused,
   dayHoursError,
+  dayHoursErrorDetail,
+  weekHoursErrorDetail,
   percentError,
   phoneError,
   slugError,
@@ -87,6 +89,36 @@ describe("dayHoursError", () => {
         })),
       ),
     ).not.toBeNull();
+  });
+});
+
+describe("hours error detail (summary field target, SM-08)", () => {
+  it("names the exact interval and time that is wrong", () => {
+    expect(dayHoursErrorDetail("Monday", 1, [{ opensAt: "09:00", closesAt: "09:00" }]))
+      .toMatchObject({ day: 1, intervalIndex: 0, field: "closesAt" });
+    expect(dayHoursErrorDetail("Tuesday", 2, [{ opensAt: "", closesAt: "22:00" }]))
+      .toMatchObject({ day: 2, intervalIndex: 0, field: "opensAt" });
+    expect(dayHoursErrorDetail("Wednesday", 3, [{ opensAt: "09:00", closesAt: "" }]))
+      .toMatchObject({ day: 3, intervalIndex: 0, field: "closesAt" });
+    // Overlap targets the later interval's open time, in entered order.
+    expect(
+      dayHoursErrorDetail("Thursday", 4, [
+        { opensAt: "14:00", closesAt: "22:00" },
+        { opensAt: "09:00", closesAt: "15:00" },
+      ]),
+    ).toMatchObject({ day: 4, intervalIndex: 0, field: "opensAt" });
+  });
+  it("overnight spill targets the next day's opening time", () => {
+    const days = [
+      { day: 5, intervals: [{ opensAt: "18:00", closesAt: "02:00" }] },
+      { day: 6, intervals: [{ opensAt: "01:00", closesAt: "10:00" }] },
+    ];
+    expect(
+      weekHoursErrorDetail(
+        ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+        days,
+      ),
+    ).toMatchObject({ day: 6, intervalIndex: 0, field: "opensAt" });
   });
 });
 

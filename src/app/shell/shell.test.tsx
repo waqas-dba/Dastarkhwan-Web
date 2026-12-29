@@ -206,7 +206,8 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Shop" }));
     expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Branches" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Tables & QR codes" })).toBeNull();
     fireEvent.pointerDown(document.body);
     expect(document.querySelector("[data-nav-flyout]")).toBeNull();
     // Orders flyout shows the unread count on Orders/Alerts, and
@@ -251,7 +252,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
       fireEvent.mouseEnter(document.querySelector("[data-nav-flyout]")!);
       act(() => vi.advanceTimersByTime(300));
       expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Branches" })).toBeTruthy();
       fireEvent.mouseLeave(document.querySelector("[data-nav-flyout]")!);
       act(() => vi.advanceTimersByTime(300));
       expect(document.querySelector("[data-nav-flyout]")).toBeNull();
@@ -326,7 +327,7 @@ describe("NavList collapsible groups (UX-022)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("button", { name: "Shop group" }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Menu group" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
   });

@@ -72,6 +72,8 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
         onChange={toggle}
         disabled={!canManage || busy}
         label="Show cover picture at the top of my shop page"
+        layout="label-track-word"
+        wordAfter={busy ? "Saving…" : showCover ? "On" : "Off"}
       />
       <p className="mt-1 text-sm text-muted">
         {showCover

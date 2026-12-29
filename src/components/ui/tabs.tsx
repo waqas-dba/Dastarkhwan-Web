@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
@@ -47,6 +47,29 @@ export function Tabs<T extends string>({
   variant?: "soft" | "filled";
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  // UX-SM-01 SM-09C: edge fade + "more tabs" cue when the strip
+  // overflows sideways (9-tab branch strip at 320px) — without it
+  // the off-screen tabs look like they do not exist.
+  const [cue, setCue] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const measureCue = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const left = list.scrollLeft > 4;
+    const right = list.scrollLeft + list.clientWidth < list.scrollWidth - 4;
+    setCue((c) => (c.left === left && c.right === right ? c : { left, right }));
+  }, []);
+  useEffect(() => {
+    measureCue();
+    const list = listRef.current;
+    if (!list) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureCue) : null;
+    ro?.observe(list);
+    window.addEventListener("resize", measureCue);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measureCue);
+    };
+  }, [measureCue, items.length]);
 
   // P0 selected-tab visibility: on a phone the tab strip scrolls
   // sideways and the selected tab (deep link, Back, tab switch) could
@@ -61,7 +84,8 @@ export function Tabs<T extends string>({
     const tabRect = selected.getBoundingClientRect();
     if (tabRect.left < listRect.left) list.scrollLeft += tabRect.left - listRect.left - 8;
     else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right + 8;
-  }, [value]);
+    measureCue();
+  }, [value, measureCue]);
 
   const focusTab = (index: number) => {
     const el = listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index];
@@ -98,15 +122,25 @@ export function Tabs<T extends string>({
     items.find((i) => !i.disabled)?.value;
 
   return (
-    // Keyboard handler lives on the tablist; focus itself is on the
-    // tabs (roving tabindex) — the APG pattern, so the tablist is
-    // deliberately not focusable.
-    // eslint-disable-next-line jsx-a11y/interactive-supports-focus
+    <div className="relative">
+    {cue.left ? (
+      <span aria-hidden data-tab-cue="left" className="pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent" />
+    ) : null}
+    {cue.right ? (
+      <span aria-hidden data-tab-cue="right" className="pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep">
+        More ›
+      </span>
+    ) : null}
+    {/* Keyboard handler lives on the tablist; focus itself is on the
+        tabs (roving tabindex) — the APG pattern, so the tablist is
+        deliberately not focusable. */}
+    {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus */}
     <div
       ref={listRef}
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
+      onScroll={measureCue}
       className={cn("flex gap-1.5 overflow-x-auto pb-1", className)}
     >
       {items.map((item, index) => {
@@ -145,6 +179,7 @@ export function Tabs<T extends string>({
           </Fragment>
         );
       })}
+    </div>
     </div>
   );
 }

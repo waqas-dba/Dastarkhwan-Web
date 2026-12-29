@@ -311,7 +311,7 @@ export default function CustomerPoliciesPage({ onDirtyChange }: StoreTabPageProp
   return (
     <div className="max-w-4xl space-y-3">
       <p className="text-sm text-muted">
-        Customers see policies after publishing. Starter text is a guide, not legal advice. Replace prompts, remove unused sections and have the text checked for your location.
+        Privacy, terms and other customer policies. Customers see policies after publishing. The starter outline is a starting point you must check — it is a guide, not legal advice. Replace prompts, remove unused sections and have the text checked for your location.
       </p>
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Customer policies">
         {kinds.map((item) => (
@@ -334,10 +334,10 @@ export default function CustomerPoliciesPage({ onDirtyChange }: StoreTabPageProp
             <div>
               <p className="font-semibold text-ink">
                 {published
-                  ? `Published version ${published.version} — customers see this now`
+                  ? `Live now — published version ${published.version}, customers see this`
                   : history.length > 0
-                    ? "Not published — customers cannot see it"
-                    : "Not published yet"}
+                    ? "Not live — customers cannot see it"
+                    : "Draft — not live yet, customers cannot see it"}
               </p>
               <p className="text-muted">
                 {published
@@ -364,7 +364,7 @@ export default function CustomerPoliciesPage({ onDirtyChange }: StoreTabPageProp
               role="status"
               className="rounded-control bg-warning/10 px-3 py-2 text-sm font-semibold text-ink"
             >
-              Unpublished changes. Customers still see published version{" "}
+              Draft changes — not live yet. Customers still see published version{" "}
               {published.version} until you publish.
             </p>
           ) : null}
@@ -380,7 +380,7 @@ export default function CustomerPoliciesPage({ onDirtyChange }: StoreTabPageProp
                 else applyStarter();
               }}
             >
-              Use starter outline
+              Use starter outline — a starting point to check
             </Button>
             <Button
               type="button"

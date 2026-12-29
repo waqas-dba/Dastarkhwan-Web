@@ -19,7 +19,7 @@ describe("role matrix", () => {
     expect(labels).toContain("Menu builder");
     expect(labels).toContain("Delivery board");
     expect(labels).not.toContain("Shop overview");
-    expect(labels).toContain("Tables & QR"); // tables.manage tab inside Shop workspace
+    expect(labels).not.toContain("Tables & QR codes"); // Wave 2: search/deep link, route still allowed below
     expect(labels).not.toContain("Plan & bills");
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=details") ?? undefined)).toBe(false);

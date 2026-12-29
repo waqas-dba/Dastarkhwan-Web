@@ -184,12 +184,12 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   await page.goto("/login?returnTo=%2Fapp%2Fstore%2Ftables-qr");
   await signIn(page);
   // Admin IA: Tables & QR is its own Shop destination, one home.
-  await expect(page.getByRole("heading", { name: "Tables & QR", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Tables & QR" })).toHaveAttribute(
+  await expect(page.getByRole("heading", { name: "Tables & QR codes", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Tables & QR codes" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  const section = page.getByRole("heading", { name: "Table ordering" });
+  const section = page.getByRole("heading", { name: "Table ordering checks" });
   await section.scrollIntoViewIfNeeded();
   // Three places kept apart, each pointing at its own home.
   await expect(page.getByText(/The pin that shows where this branch is/)).toBeVisible();

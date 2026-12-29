@@ -7,10 +7,8 @@ import {
   ArrowUp,
   CheckCircle2,
   Clock,
-  CreditCard,
   FileText,
   LayoutTemplate,
-  Lock,
   Palette,
   Rows3,
   Save,
@@ -19,7 +17,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { ApiProblem } from "@/lib/api/problem";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -78,6 +77,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
 
   // Start editing from the saved draft, else what is live, else the default.
   useEffect(() => {
@@ -202,7 +202,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
     <div>
       {embedded ? null : (
       <PageHeader
-        title="Shop look & colours"
+        title="Look & colours"
         subtitle="Choose your shop colours and layout."
         action={
           published ? (
@@ -256,23 +256,14 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
         </div>
       ) : null}
       {lookLocked ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4" role="note">
-          <h2 className="mb-1 flex items-center gap-2 text-base font-semibold text-ink">
-            <Lock className="h-5 w-5 text-muted" aria-hidden /> Changing the look is not in your plan
-          </h2>
-          <p className="mb-3 text-sm text-muted">
-            You can still see your current look below.{" "}
-            {published
-              ? "The look you published stays live for customers — it does not go back to the standard look."
-              : "Customers see the standard look."}{" "}
-            To change colours or style, see Plan &amp; bills for a plan that includes shop look &amp; colours.
-          </p>
-          <Link to="/app/subscription">
-            <Button size="lg">
-              <CreditCard className="h-5 w-5" aria-hidden /> See plans
-            </Button>
-          </Link>
-        </div>
+        <NotInPlanExplain
+          title="Look & colours is not in your plan"
+          body={
+            published
+              ? "You can still see your current look below. The look you published stays live for customers — it does not go back to the standard look."
+              : "You can still see the standard look below. Customers see the standard look."
+          }
+        />
       ) : null}
       {!canManage ? (
         <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -409,13 +400,13 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
                 <div className="flex-1">
-                  <Switch label="Show About — your shop story on the menu page" checked={draft.showAbout} disabled={!canEdit} onChange={(v) => patch({ showAbout: v })} />
+                  <Switch label="Show About — your shop story on the menu page" checked={draft.showAbout} disabled={!canEdit} onChange={(v) => patch({ showAbout: v })} layout="label-track-word" wordAfter={draft.showAbout ? "On" : "Off"} />
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <Clock className="h-5 w-5 shrink-0 text-brand" aria-hidden />
                 <div className="flex-1">
-                  <Switch label="Show Opening hours button and hours links" checked={draft.showHours} disabled={!canEdit} onChange={(v) => patch({ showHours: v })} />
+                  <Switch label="Show Opening hours button and hours links" checked={draft.showHours} disabled={!canEdit} onChange={(v) => patch({ showHours: v })} layout="label-track-word" wordAfter={draft.showHours ? "On" : "Off"} />
                 </div>
               </div>
               <p className="px-3 py-2 text-sm text-muted">
@@ -481,9 +472,9 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
             <p className="mb-3 text-sm text-muted" role="status">
               {published
                 ? unpublished
-                  ? "You have changes that customers cannot see yet. Publish to make them live."
-                  : "Customers see exactly this look right now."
-                : "Nothing published yet — customers see the standard look. Publish to use your look."}
+                  ? "Not live yet — customers see the old look. Publish to put this look live for the whole shop."
+                  : "Live now — customers see exactly this look."
+                : "Not live yet — customers see the standard look. Publish to put this look live for the whole shop."}
               {unsaved && !unpublished ? " Your draft is not saved yet." : ""}
               {configQuery.data?.publishedAtUtc
                 ? ` Published ${new Date(configQuery.data.publishedAtUtc).toLocaleString()}.`
@@ -496,10 +487,10 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                 : ""}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" disabled={!canEdit || busy || configQuery.isFetching} onClick={saveDraft}>
+              <Button variant="outline" size="lg" disabled={!canEdit || busy || configQuery.isFetching || !unsaved} onClick={saveDraft}>
                 <Save className="h-5 w-5" aria-hidden /> Save draft
               </Button>
-              <Button size="lg" disabled={!canEdit || busy || configQuery.isFetching} onClick={publish}>
+              <Button size="lg" disabled={!canEdit || busy || configQuery.isFetching} onClick={() => setConfirmPublish(true)}>
                 <Send className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Publish — make it live"}
               </Button>
               {published && unpublished ? (
@@ -548,6 +539,18 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
           />
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmPublish}
+        title="Put this look live for the whole shop?"
+        body="Customers will see this look on your shop page straight away. Your draft is saved first, then published."
+        confirmLabel="Yes, put it live"
+        busy={busy}
+        onClose={() => setConfirmPublish(false)}
+        onConfirm={() => {
+          setConfirmPublish(false);
+          publish();
+        }}
+      />
       {unsavedDialog}
     </div>
   );
@@ -571,17 +574,11 @@ function radioArrowKeys(e: React.KeyboardEvent<HTMLDivElement>) {
 
 function NotInPlan() {
   return (
-    <div className="mx-auto max-w-md py-10 text-center">
-      <Lock className="mx-auto mb-3 h-10 w-10 text-muted" aria-hidden />
-      <h1 className="mb-2 text-xl font-semibold text-ink">This feature is not in your plan</h1>
-      <p className="mb-5 text-base text-muted">
-        The shop look that is live now stays live for customers. See Plan & bills for a plan that includes shop look to change it.
-      </p>
-      <Link to="/app/subscription">
-        <Button size="lg">
-          <CreditCard className="h-5 w-5" aria-hidden /> See plans
-        </Button>
-      </Link>
+    <div className="mx-auto max-w-md py-10">
+      <NotInPlanExplain
+        title="Look & colours is not in your plan"
+        body="The shop look that is live now stays live for customers."
+      />
     </div>
   );
 }

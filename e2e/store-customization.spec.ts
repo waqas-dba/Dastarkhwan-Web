@@ -101,6 +101,7 @@ test("look pack tap + real preview phone/computer + publish sends v1 config", as
   await expect(page.locator('[data-preview-device="desktop"]')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/look-pack-preview-${testInfo.project.name}.png`, fullPage: true });
   await page.getByRole("button", { name: /Publish — make it live/ }).click();
+  await page.getByRole("button", { name: "Yes, put it live" }).click();
   await expect(page.getByText(/Published! Customers now see the new look/)).toBeVisible();
   const draft = s.customization!.calls!.find((c) => c.path.endsWith("/draft"));
   const config = (draft!.body as { config: Record<string, unknown> }).config;
@@ -115,12 +116,14 @@ test("social links + message save from profile; public page shows them", async (
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=details");
   await page.getByLabel(/Your Instagram link/).fill("https://instagram.com.evil.example/khan");
-  await page.getByRole("button", { name: "Save shop details" }).click();
-  await expect(page.getByText(/not an Instagram link/)).toBeVisible();
+  await page.getByRole("button", { name: "Save Shop profile" }).click();
+  // SM-08: summary item + inline field error, identical words.
+  await expect(page.getByText(/not an Instagram link/)).toHaveCount(2);
+  await expect(page.getByText(/not an Instagram link/).first()).toBeVisible();
   await page.getByLabel(/Your Instagram link/).fill("https://www.instagram.com/khanfoods");
   await page.getByLabel(/^Message/).fill("Eid hours: open after Maghrib");
-  await page.getByRole("button", { name: "Save shop details" }).click();
-  await expect(page.getByText("Shop details saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Save Shop profile" }).click();
+  await expect(page.getByText("Shop profile saved.")).toBeVisible();
   const profileCall = s.b11!.calls.find((c) => c.path === "/store/profile");
   expect(profileCall!.body.instagramUrl).toBe("https://www.instagram.com/khanfoods");
   expect(profileCall!.body.announcementText).toBe("Eid hours: open after Maghrib");
@@ -151,7 +154,7 @@ test("not in plan: published look stays live and is still viewable, controls loc
   await page.screenshot({ path: `${SHOTS}/not-in-plan-${testInfo.project.name}.png`, fullPage: true });
 });
 
-test("Legal & Policies reachable from Online storefront sub-tabs; tablet width", async ({ page }, testInfo) => {
+test("Customer policies reachable from Online storefront sub-tabs; tablet width", async ({ page }, testInfo) => {
   const s = state(true);
   await mockApi(page, s);
   await page.setViewportSize({ width: 768, height: 1024 });
@@ -159,7 +162,7 @@ test("Legal & Policies reachable from Online storefront sub-tabs; tablet width",
   // Live custom domain is the share address (mock domain + entitled plan).
   await expect(page.getByText(/Your own web address is live/)).toBeVisible();
   await expect(page.getByText("https://www.myrestaurant.pk").first()).toBeVisible();
-  await page.getByRole("tab", { name: /Legal & Policies/ }).click();
+  await page.getByRole("tab", { name: /Customer policies/ }).click();
   await expect(page.getByText(/Privacy Policy/).first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/policies-tablet-${testInfo.project.name}.png`, fullPage: true });
 });

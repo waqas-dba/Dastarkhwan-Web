@@ -652,7 +652,9 @@ function TenantShellInner() {
   // Collapsed nav groups (UX-022), persisted per user+business like
   // the rail preference above — one state shared by the desktop
   // sidebar, tablet drawer and phone More, so a group collapsed on
-  // one surface is collapsed on the others. Default: all open.
+  // one surface is collapsed on the others. First use: groups start
+  // collapsed, except Shop for owners (N-5) until they collapse it
+  // themselves; a saved preference always wins.
   const groupKey = `dk-nav-groups:${user?.id ?? ""}:${getSessionTenantId() ?? ""}`;
   const readGroups = (key: string): string[] => {
     try {
@@ -668,7 +670,20 @@ function TenantShellInner() {
   // Key-tagged: after a user/business switch this reads the new key's
   // stored groups at once, so toggle/auto-open can never write the
   // previous business's groups into the new key.
-  const collapsedGroups = groupState.key === groupKey ? groupState.groups : readGroups(groupKey);
+  const hasSavedGroups = (() => {
+    try {
+      return window.localStorage.getItem(groupKey) !== null;
+    } catch {
+      return false;
+    }
+  })();
+  const collapsedGroups = hasSavedGroups
+    ? groupState.key === groupKey
+      ? groupState.groups
+      : readGroups(groupKey)
+    : parseCollapsedNavGroups(null, {
+        shopOpenByDefault: access?.isOwner === true || currentBusiness?.isOwner === true,
+      });
   const persistGroups = (next: string[]) => {
     setGroupState({ key: groupKey, groups: next });
     try {

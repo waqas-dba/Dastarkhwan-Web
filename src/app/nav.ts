@@ -312,22 +312,25 @@ export const NAV: NavItem[] = [
     label: "Shop overview",
     icon: StoreIcon,
     group: "Shop",
-    activePrefixes: ["/app/store/branches/"],
-    activeTabs: ["overview", "online", "policies", "boundary", "tax", "business"],
+    // Shop overview lights for every Shop-workspace tab reached from
+    // the landing hub (Wave 2: those tabs have no sidebar row of their
+    // own). Branch detail lights Branches, not Shop overview.
+    activeTabs: ["overview", "details", "online", "look", "domain", "policies", "delivery", "tables-qr", "boundary", "tax"],
     requirement: {
       tenantAnyOf: [PERM.storeManage],
     },
     synonyms: ["shop overview", "my shop", "shop status", "before you open"],
   },
-  { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
-  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, searchOnly: true, entitlement: "store.digital_menu", activeTabs: ["online", "look", "domain", "policies"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
-  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
-  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "printer", "printers", "print receipt", "kitchen ticket"] },
-  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, entitlement: "ordering.delivery", group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
-  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, entitlement: "ordering.dine_in", group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
+  { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
+  { to: "/app/store?tab=online", label: "Shop link & sharing", icon: Globe, searchOnly: true, entitlement: "store.digital_menu", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "link & sharing", "shop link", "share shop", "share", "website address", "address name", "slug", "look", "colours", "theme", "custom domain"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
+  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket"] },
+  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, entitlement: "ordering.delivery", searchOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
+  { to: "/app/store?tab=tables-qr", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", searchOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
   { to: "/app/store?tab=boundary", label: "Building area", icon: SquareDashed, searchOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
-  { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "orders & payments"] },
+  { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
+  { to: "/app/store?tab=policies", label: "Customer policies", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
 
   {
     to: "/app/team",
@@ -415,8 +418,16 @@ export const DEFAULT_COLLAPSED_NAV_GROUPS = [
  *  stored per user+business by the shell (preference only, no token).
  *  Parsing is forgiving — corrupt or stale values fall back to a
  *  predictable navigation state. */
-export function parseCollapsedNavGroups(raw: string | null): string[] {
-  if (raw === null) return [...DEFAULT_COLLAPSED_NAV_GROUPS];
+export function parseCollapsedNavGroups(
+  raw: string | null,
+  opts?: { shopOpenByDefault?: boolean },
+): string[] {
+  // N-5 (Wave 2): with no saved preference, owners start with the Shop
+  // group open; a saved preference always wins exactly as saved.
+  if (raw === null)
+    return DEFAULT_COLLAPSED_NAV_GROUPS.filter(
+      (g) => !(opts?.shopOpenByDefault && g === "Shop"),
+    );
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);

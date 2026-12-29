@@ -526,7 +526,7 @@ describe("delivery settings contextual visibility", () => {
     state.deliveryInPlan = false;
     state.deliveryEnabled = false;
     renderPage("/app/store?tab=delivery");
-    expect(await screen.findByText("Delivery is not in your plan")).toBeInTheDocument();
+    expect(await screen.findByText("Delivery settings is not in your plan")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Delivery fee/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Save delivery/ })).toBeNull();
   });

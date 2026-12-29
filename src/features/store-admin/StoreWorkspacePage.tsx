@@ -54,8 +54,9 @@ const TABLES_GROUP: StoreTabKey[] = ["tables-qr", "boundary"];
  * Store setup workspace (2026-12-19 IA overhaul): each sidebar item opens
  * its own focused screen directly instead of crowding 10 unrelated tabs
  * into one horizontal strip. Only genuinely cohesive sub-screens share
- * inner tabs: Online storefront (Link & sharing · Look & colours · Custom
- * domain) and Tables & QR (Tables & QR · Building boundary).
+ * inner tabs: Selling online (Shop link & sharing · Look & colours ·
+ * Own web address · Customer policies) and Tables (Tables & QR codes ·
+ * Building area). Header title is the active destination's one name.
  *
  * Unsaved edits: visited tabs stay mounted (hidden), so edits survive a
  * tab switch; switching away from a dirty tab warns first and keeps the
@@ -228,30 +229,31 @@ export default function StoreWorkspacePage() {
           (ordinaryTabs.some((o) => o.key === t.key) || t.key === active),
       )
     : [];
-  const headerTitle =
-    active && STOREFRONT_GROUP.includes(active)
-      ? "Online shop"
-      : active && TABLES_GROUP.includes(active)
-        ? "Tables & QR"
-        : (activeTab?.label ?? "Shop overview");
+  const headerTitle = activeTab?.label ?? "Shop overview";
   const headerSubtitle =
-    active && STOREFRONT_GROUP.includes(active)
-      ? "Manage your shop link, look and policies."
-      : active === "delivery"
-        ? "Set delivery, fees and areas for each branch."
-        : active === "tax"
-          ? "Set shop taxes, charges and discount limits."
-          : active === "details"
-            ? "Edit your shop name, contacts, location and pictures."
-            : active === "business"
-              ? "Manage your business account and downloads."
-              : active && TABLES_GROUP.includes(active)
-                ? "Set up table areas, tables, QR codes, and location checks."
-                : active === "branches"
-                  ? "Open a branch to edit its details and team."
-                  : active === "policies"
-                    ? "Write customer policies and put them live."
-                    : "See whether customers can order right now and finish anything missing.";
+    active === "online"
+      ? "Your shop link and sharing it with customers."
+      : active === "look"
+        ? "Colours and layout customers see on your shop page."
+        : active === "domain"
+          ? "Connect a web address you own to this shop."
+          : active === "policies"
+            ? "Privacy, terms and other customer policies."
+            : active === "delivery"
+              ? "Delivery on or off, fee and areas — per branch."
+              : active === "tax"
+                ? "Tax, service charge and discount approval for the whole shop."
+                : active === "details"
+                  ? "Shop name, contacts, location and pictures — whole shop."
+                  : active === "business"
+                    ? "Business name, downloads and activity — whole business."
+                    : active === "tables-qr"
+                      ? "Tables, QR codes and table checks — per branch, plus the whole-shop QR code."
+                      : active === "boundary"
+                        ? "One building area for every branch, where table ordering is allowed."
+                        : active === "branches"
+                          ? "Open a branch to edit its details and team."
+                          : "See whether customers can order right now and finish anything missing.";
 
   return (
     <div>
@@ -291,7 +293,7 @@ export default function StoreWorkspacePage() {
           title={`${activeTab?.label ?? "This"} is not in your plan`}
           body={
             active === "online"
-              ? "Your plan does not include the online menu, so customers cannot browse or order from your online shop. Anything already set up here stays saved."
+              ? "Your plan does not include the online menu, so customers cannot browse or order from your shop link. Anything already set up here stays saved."
               : "Your plan does not include dine-in ordering at tables, so table setup, QR codes and the building area are paused. Anything already set up here stays saved."
           }
         />
@@ -354,7 +356,11 @@ function BoundaryTab({ onDirtyChange }: StoreTabPageProps) {
       <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
     );
   return (
-    <SectionCard title="Building area">
+    <SectionCard
+        title="Building area"
+        help="The building area is one area for the whole shop, where table ordering is allowed. Delivery areas are different — each branch sets where it delivers to customers."
+        helpWord
+      >
       <BoundaryEditor
         canManage={canManage}
         branchLatitude={store.data.latitude ?? null}

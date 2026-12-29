@@ -6,7 +6,7 @@ import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { AccessDeniedState, Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
+import { AccessDeniedState, Field, PageHeader, ErrorState, ErrorSummary, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -32,13 +32,13 @@ import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import { usePlanEntitlements } from "./planEntitlements";
 import {
   addressLengthError,
-  dayHoursError,
+  dayHoursErrorDetail,
   emailError,
   phoneError,
   whatsAppError,
   branchTodayKey,
   specialDateError,
-  weekHoursError,
+  weekHoursErrorDetail,
   type HourInterval,
 } from "./validate";
 import { BeforeYouOpen } from "./BeforeYouOpen";
@@ -65,6 +65,10 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 // pages import PaymentTab/BranchTablesTab/QrTab from this file, and
 // lazy tabs keep the branch first paint light.
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+const DeliverySettings = lazy(() =>
+  import("@/features/delivery/DeliverySettings").then((m) => ({ default: m.DeliverySettings })),
+);
+const TablesQrPage = lazy(() => import("./TablesQrPage"));
 const EmployeesSection = lazy(() =>
   import("@/features/team/EmployeesSection").then((m) => ({
     default: m.EmployeesSection,
@@ -79,10 +83,11 @@ export default function BranchDetailPage() {
 }
 
 /**
- * Branch workspace (B3, UX-012/029/031): every branch setting is a tab
- * here — Basics, Address & map, Opening hours, Ways to order,
- * Delivery, Orders & payments, Tables & QR, Printers, Employees.
- * No link-as-tab
+ * Branch workspace (B3, UX-012/029/031; UX-SM-01): every branch
+ * setting is a tab here — Basics, Address & map, Opening hours, Ways
+ * to order, Delivery areas, Payment ways, Tables & QR codes, Branch
+ * printers, Team at this branch. Delivery/Tables embed their editors
+ * branch-fixed. No link-as-tab
  * out to another home. Visited tabs stay mounted (hidden) so unsaved
  * edits survive a tab switch; switching away from a dirty tab warns
  * and keeps the edits, leaving the branch with any dirty tab is
@@ -94,13 +99,17 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   const queryClient = useQueryClient();
   const currentTenant = useCurrentTenant();
   const { can, canTenant, canInBranch } = usePermissions();
-  const canManage = canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, id);
+  const canManageShop = canTenant(PERM.storeManage);
+  const canManage = canManageShop || canInBranch(PERM.branchesManage, id);
   const branchCtx = useBranch();
   const canSeePeople =
     canInBranch(PERM.accessAssignmentsRead, id) || canTenant(PERM.accessAssignmentsRead);
   const sections = visibleBranchTabs({
-    canManageShop: canManage,
-    canManageTables: can(PERM.tablesManage),
+    canManageShop,
+    canManageBranch: canManage,
+    // tables.manage in THIS branch (or whole-business) — holding it
+    // in another branch must not open this branch's table setup.
+    canManageTables: canInBranch(PERM.tablesManage, id),
     canSeePeople,
     // Print-settings write gate: store.manage or branches.manage here.
     canManagePrinters: canManage,
@@ -121,12 +130,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     );
   const deliveryNotInPlan = knownNotInPlan("ordering.delivery");
   const dineInNotInPlan = knownNotInPlan("ordering.dine_in");
-  const ordinarySections = sections.filter((t) => {
-    if (t.key === "delivery") return !deliveryNotInPlan;
-    if (t.key === "tables-qr") return !dineInNotInPlan;
-    if (t.key === "printers") return printingFlag.state !== "off";
-    return true;
-  });
   const creationNotice = location.state as { branchCreated?: boolean; copyFailed?: string[] } | null;
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
@@ -135,8 +138,8 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     queryFn: () => storeApi.getHours(id),
     retry: false,
   });
-  // Settings read is anyOf(store.manage, orders.view); editing stays
-  // store.manage-only. Staff with neither get an "unknown" checklist
+  // Settings read is anyOf(store.manage, orders.view); editing is
+  // store.manage or branches.manage here. Staff with neither get an "unknown" checklist
   // item, never a false "incomplete".
   const canReadDelivery = canReadDeliverySettings(can);
   const delivery = useQuery({
@@ -146,6 +149,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     retry: false,
   });
   const deliveryAccess = { canRead: canReadDelivery, canManage };
+  const ordinarySections = sections.filter((t) => {
+    // Already-on keyed features keep their tab so they can be turned
+    // off / seen (delivery editor handles turn-off; tables read-only).
+    if (t.key === "delivery") return !deliveryNotInPlan || delivery.data?.enabled === true;
+    if (t.key === "tables-qr") return !dineInNotInPlan || branch.data?.dineInEnabled === true;
+    if (t.key === "printers") return printingFlag.state !== "off";
+    return true;
+  });
   // OB-07: dine-in needs an active table before the branch can open.
   const tables = useQuery({
     queryKey: ["store", "tables", id],
@@ -320,9 +331,28 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         onChange={requestTab}
       />
       <p className="mb-3 text-sm text-muted">
-        Each tab saves separately.
-        {!dineInNotInPlan ? " Find table QR codes in Shop → Tables & QR." : ""}
+        Each tab saves separately. You are editing {b.name} only.
       </p>
+      {status === "Active" && !frozen ? (() => {
+        const items = branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable);
+        const needed = items.find((i) => !i.done && !i.unknown);
+        const unknown = items.some((i) => i.unknown);
+        return (
+          <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="status">
+            {needed ? (
+              <>Needs setup — next: {needed.label}.{" "}
+                {needed.fixHref ? <Link className="font-semibold text-brand underline" to={needed.fixHref}>{needed.fixLabel ?? "Fix it"}</Link> : null}
+              </>
+            ) : unknown ? (
+              <>Could not check everything for this branch yet.{" "}
+                <button type="button" className="min-h-touch font-semibold text-brand underline lg:min-h-control" onClick={() => { void hours.refetch(); void delivery.refetch(); void tables.refetch(); }}>Retry</button>
+              </>
+            ) : (
+              <>Ready — everything needed for this branch is done.</>
+            )}
+          </p>
+        );
+      })() : null}
       {busy ? (
         <div className="mb-3"><SaveStatus state="saving" /></div>
       ) : anyDirty ? (
@@ -330,7 +360,10 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       ) : null}
 
       {status === "Draft" || status === "Suspended" ? (
-        <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)} />
+        <BeforeYouOpen
+          items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)}
+          onRetry={() => { void branch.refetch(); void hours.refetch(); void delivery.refetch(); void tables.refetch(); }}
+        />
       ) : null}
 
       {visited
@@ -377,8 +410,8 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
               <AddressTab
                 b={b}
                 canManage={canEdit}
-                canManageShop={canManage}
-                canManageTables={can(PERM.tablesManage)}
+                canManageShop={canManageShop}
+                canManageTables={canInBranch(PERM.tablesManage, id)}
                 run={run}
                 onDirtyChange={(d) => reportDirty("address", d)}
               />
@@ -389,28 +422,33 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 b={b}
                 deliveryEnabled={delivery.data?.enabled === true}
                 canManage={canEdit}
-                canOpenTables={can(PERM.tablesManage) || canManage}
-                canManageShop={canManage}
+                canOpenTables={canInBranch(PERM.tablesManage, id) || canManageShop}
                 run={run}
                 onDirtyChange={(d) => reportDirty("ways-to-order", d)}
               />
             ) : key === "delivery" ? (
-              deliveryNotInPlan ? (
-                <NotInPlanExplain
-                  title="Delivery is not in your plan"
-                  body="Your plan does not include delivery ordering, so delivery areas for this branch are not shown."
-                />
-              ) : (
-              <SectionCard title="Delivery settings">
-                <p className="mb-3 text-sm text-muted">
-                  Delivery on/off, fee and areas are managed in Shop → Delivery settings — one home for every branch.
-                </p>
-                <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=delivery&branchId=${id}`}>
-                  Managed in Shop → Delivery settings
-                </Link>
-              </SectionCard>
-              )
+              <div>
+                <h2 className="mb-2 text-section text-ink">Delivery settings — {b.name}</h2>
+                <Suspense fallback={<SkeletonPage />}>
+                  <DeliverySettings
+                    embedded
+                    mode="all"
+                    fixedBranchId={id}
+                    readOnly={frozen}
+                    onDirtyChange={(d) => reportDirty("delivery", d)}
+                  />
+                </Suspense>
+              </div>
             ) : key === "printers" ? (
+              <div>
+                <p className="mb-3 text-sm text-muted">
+                  Branch printers are the printers at {b.name}. Paper size and a test print for
+                  the device in your hand are under{" "}
+                  <Link className="font-semibold text-brand underline" to="/app/settings?section=printing">
+                    Printing on this device
+                  </Link>
+                  .
+                </p>
               <PrinterSettings
                 branchId={id}
                 branchName={b.name}
@@ -426,6 +464,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 frozen={frozen}
                 onDirtyChange={(d) => reportDirty("printers", d)}
               />
+              </div>
             ) : key === "orders-payments" ? (
               <Suspense fallback={<SkeletonPage />}>
                 <OrdersPaymentsPage
@@ -436,20 +475,29 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   onDirtyChange={(d) => reportDirty("orders-payments", d)}
                 />
               </Suspense>
-            ) : dineInNotInPlan ? (
+            ) : dineInNotInPlan && !b.dineInEnabled ? (
               <NotInPlanExplain
-                title="Tables & QR is not in your plan"
-                body="Your plan does not include dine-in ordering at tables, so table setup and QR codes for this branch are not shown. Anything already set up stays saved."
+                title="Tables & QR codes is not in your plan"
+                body="Your plan does not include dine-in ordering at tables, so tables and QR codes for this branch are not shown. Anything already set up stays saved."
               />
             ) : (
-              <SectionCard title={`Tables & QR at ${b.name}`}>
-              <div className="space-y-3">
-                <p className="text-sm text-muted">Table setup and QR codes are managed in Shop → Tables &amp; QR — one home for every branch. Use Tables now for open tables and bills.</p>
-                <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=tables-qr&branchId=${id}`}>
-                  Managed in Shop → Tables &amp; QR
-                </Link>
+              <div>
+                <h2 className="mb-2 text-section text-ink">Tables &amp; QR codes — {b.name}</h2>
+                {dineInNotInPlan ? (
+                  <NotInPlanExplain
+                    title="Tables & QR codes is not in your plan"
+                    body="Dine-in is on at this branch but not in your plan, so this setup is shown read-only. Turn dine-in off in Ways to order, or see plans to change it."
+                  />
+                ) : null}
+                <Suspense fallback={<SkeletonPage />}>
+                  <TablesQrPage
+                    embedded
+                    fixedBranchId={id}
+                    readOnly={frozen || dineInNotInPlan}
+                    onDirtyChange={(d) => reportDirty("tables-qr", d)}
+                  />
+                </Suspense>
               </div>
-              </SectionCard>
             )}
           </div>
         ))}
@@ -483,14 +531,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-/** Link into this branch's Shop delivery settings — whole-business store.manage
- *  only. Staff without it (even orders.view readers) get plain words,
- *  not a link into a tab they cannot use. */
+/** Link into this branch's Delivery areas tab (editor embedded,
+ *  branch fixed). Only for people who may open that tab
+ *  (store.manage or branches.manage here); others get plain words. */
 function DeliveryAreaLink({ branchId, canManage }: { branchId: string; canManage: boolean }) {
-  if (!canManage) return <>Shop delivery settings</>;
+  if (!canManage) return <>this branch&apos;s Delivery areas tab</>;
   return (
-    <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branchId}`}>
-      Shop delivery settings
+    <Link className="font-semibold text-brand" to={branchTabUrl(branchId, "delivery")}>
+      this branch&apos;s Delivery areas tab
     </Link>
   );
 }
@@ -531,7 +579,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
       until ? "Orders paused. They will start again by themselves." : "Orders paused until you turn them back on.",
     );
   };
-  const [localErr, setLocalErr] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const status = enumName(b.status, BRANCH_STATUS);
   const initial = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
   const [form, setForm] = useState(initial);
@@ -560,17 +608,18 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
     // Bottom padding while the sticky save bar can show, so the last
     // rows scroll clear of it instead of ending underneath it.
     <SectionCard variant="stat" className={canManage ? stickyActionBarContentClass : "mb-0"}>
-      <Field label="Branch name" htmlFor="bname">
+      <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
+      <Field label="Branch name" htmlFor="bname" error={fieldErr.bname}>
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" example="0300 1234567" helper="Required before opening. Customers see this branch number.">
+        <Field label="Phone (this branch)" htmlFor="bphone" example="0300 1234567" helper="Required before opening. Customers see this branch number." error={fieldErr.bphone}>
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional example="0300 1234567" helper="Customers send orders to this branch's WhatsApp number.">
+        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional example="0300 1234567" helper="Customers send orders to this branch's WhatsApp number." error={fieldErr.bwa}>
           <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
         </Field>
-        <Field label="Email (this branch)" htmlFor="bemail" optional example="branch@example.com" helper="Customers can email this branch here.">
+        <Field label="Email (this branch)" htmlFor="bemail" optional example="branch@example.com" helper="Customers can email this branch here." error={fieldErr.bemail}>
           <Input id="bemail" type="email" inputMode="email" value={form.email} onChange={set("email")} disabled={!canManage} />
         </Field>
         <Field label="Time zone" htmlFor="btz" helper="The branch clock for opening times.">
@@ -597,7 +646,6 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
           WhatsApp number above — orders still reach your portal without it.
         </p>
       ) : null}
-      {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       {canManage ? (
         <div className="space-y-4">
           <StickyActionBar
@@ -605,21 +653,19 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
             status={<SaveStatus state={dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Branch details" model="live-now" />}
           >
             <Button
+              disabled={!dirty}
               onClick={() => {
-                const problem =
-                  (!form.name.trim()
-                    ? "Please write the branch name."
-                    : form.name.trim().length > 160
-                      ? "The branch name is too long — at most 160 letters."
-                      : null) ??
-                  phoneError("branch phone number", form.phone) ??
-                  whatsAppError("branch WhatsApp number", form.whatsAppNumber) ??
-                  emailError(form.email);
-                if (problem) {
-                  setLocalErr(problem);
-                  return;
-                }
-                setLocalErr(null);
+                const errors: Record<string, string> = {};
+                if (!form.name.trim()) errors.bname = "Please write the branch name.";
+                else if (form.name.trim().length > 160) errors.bname = "The branch name is too long — at most 160 letters.";
+                const phone = phoneError("branch phone number", form.phone);
+                if (phone) errors.bphone = phone;
+                const wa = whatsAppError("branch WhatsApp number", form.whatsAppNumber);
+                if (wa) errors.bwa = wa;
+                const email = emailError(form.email);
+                if (email) errors.bemail = email;
+                setFieldErr(errors);
+                if (Object.keys(errors).length > 0) return;
                 void run(
                   async () => {
                     await storeApi.updateBranch(b.id, {
@@ -794,7 +840,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
     longitude: b.longitude ?? null,
     radiusKm: null,
   });
-  const [localErr, setLocalErr] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [confirmRemovePin, setConfirmRemovePin] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [locNote, setLocNote] = useState<string | null>(null);
@@ -840,44 +886,49 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       try { localStorage.setItem(`dk.addressDraft.${b.id}`, JSON.stringify(next)); } catch { /* ignore */ }
       return next;
     });
-  const addressError = (): string | null => {
+  const addressErrors = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
     const country = form.country.trim().toUpperCase();
     if (country && !/^[A-Z]{2}$/.test(country))
-      return "The country code must be 2 letters, like PK for Pakistan.";
-    if (!form.province.trim()) return "Please write the province or region.";
-    if (!form.district.trim()) return "Please write the district.";
-    if (!form.city.trim()) return "Please write the city.";
-    if (!form.street.trim()) return "Please write the street.";
-    return addressLengthError(form);
+      errors.country = "The country code must be 2 letters, like PK for Pakistan.";
+    if (!form.province.trim()) errors.province = "Please write the province or region.";
+    if (!form.district.trim()) errors.district = "Please write the district.";
+    if (!form.city.trim()) errors.city = "Please write the city.";
+    if (!form.street.trim()) errors.street = "Please write the street.";
+    const length = addressLengthError(form);
+    if (length && Object.keys(errors).length === 0) errors.street = length;
+    return errors;
   };
   return (
     <SectionCard variant="stat" className="mb-0">
-      {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
+      <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
       <div id="building-boundary" className="scroll-mt-28 sm:scroll-mt-4">
         <GeoConcepts
           branchId={b.id}
           current="pin"
           canOpenPin
           canOpenBoundary={canManageShop}
-          canOpenDelivery={canManageShop}
+          canOpenDelivery={canManage || canManageShop}
           canOpenDineIn={canManageTables || canManageShop}
           deliveryNotInPlan={plan.known && !plan.has("ordering.delivery")}
           dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
-        <Field label="Province / Region" htmlFor="province"><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
-        <Field label="District" htmlFor="district"><Input id="district" placeholder="e.g. Lahore" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
-        <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch."><Input id="city" list="known-cities" placeholder="e.g. Lahore" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
-        <Field label="Street" htmlFor="street"><Input id="street" placeholder="e.g. Main Boulevard, Gulberg" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
+        <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan." error={fieldErr.country}><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
+        <Field label="Province / Region" htmlFor="province" error={fieldErr.province}><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
+        <Field label="District" htmlFor="district" error={fieldErr.district}><Input id="district" placeholder="e.g. Lahore" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
+        <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch." error={fieldErr.city}><Input id="city" list="known-cities" placeholder="e.g. Lahore" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
+        <Field label="Street" htmlFor="street" error={fieldErr.street}><Input id="street" placeholder="e.g. Main Boulevard, Gulberg" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
         <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" placeholder="e.g. DHA Phase 2" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
         <Field label="Building" htmlFor="building" optional><Input id="building" placeholder="e.g. Plaza 12, Ground floor" value={form.building} onChange={set("building")} disabled={!canManage} /></Field>
         <Field label="Landmark" htmlFor="landmark" optional helper="Something people know nearby — helps riders find you."><Input id="landmark" value={form.landmark} onChange={set("landmark")} disabled={!canManage} /></Field>
         <Field label="Postal code" htmlFor="postal" optional><Input id="postal" inputMode="numeric" placeholder="e.g. 54000" value={form.postalCode} onChange={set("postalCode")} disabled={!canManage} /></Field>
       </div>
       {canManage ? (
+        <div className="flex flex-wrap items-center gap-3">
         <Button
+          disabled={!dirty}
           onClick={() => {
             const pinProblem =
               (pin.latitude == null) !== (pin.longitude == null)
@@ -887,12 +938,10 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
                   : pin.longitude != null && (!Number.isFinite(pin.longitude) || pin.longitude < -180 || pin.longitude > 180)
                     ? "Longitude must be a number between -180 and 180."
                     : null;
-            const problem = addressError() ?? pinProblem;
-            if (problem) {
-              setLocalErr(problem);
-              return;
-            }
-            setLocalErr(null);
+            const errors = addressErrors();
+            if (pinProblem) errors.pinLat = pinProblem;
+            setFieldErr(errors);
+            if (Object.keys(errors).length > 0) return;
             // One save flow: address then pin, partial failure named.
             void run(async () => {
               await storeApi.updateAddress(b.id, {
@@ -927,6 +976,8 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
         >
           Save address and map place
         </Button>
+        <SaveStatus state={dirty ? "unsaved" : "pristine"} what="Address and map place" />
+        </div>
       ) : null}
 
       <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
@@ -934,16 +985,8 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
         Put the pin on your branch — it is needed before the branch can open, and delivery
         distance is measured from it in a straight line on the map, not by road. If you move
         this pin, circle delivery areas move with it; drawn areas stay where you drew them —
-        check your delivery area after moving the pin. Delivery on/off and fee are in{" "}
-        {canManageShop ? (
-          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery settings
-          </Link>
-        ) : (
-          "Shop → Delivery settings"
-        )}
-        ; areas are on{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />
+        check your delivery area after moving the pin. Delivery on/off, fee and areas are on{" "}
+        <DeliveryAreaLink branchId={b.id} canManage={canManage || canManageShop} />
         .
       </p>
       {pin.latitude == null ? (
@@ -995,7 +1038,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       <SectionCard variant="stat" className="mb-0">
         <p className="text-sm text-muted">
           {canManage
-            ? "Open the map, search or tap where your branch is, then save the address and map place."
+            ? "Open the map, search or tap where your branch is. The pin alone does not save — press “Save address and map place” above to keep it."
             : "Open the map to see where this branch is."}
         </p>
         <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}>
@@ -1047,7 +1090,7 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       ) : null}
       {canManage ? (
         <div className="mt-3 grid max-w-md gap-4 sm:grid-cols-2">
-          <Field label="Latitude (map number)" htmlFor="pinLat" optional helper="Only if you know it — tapping the map is easier.">
+          <Field label="Latitude (map number)" htmlFor="pinLat" optional helper="Only if you know it — tapping the map is easier." error={fieldErr.pinLat}>
             <Input id="pinLat" inputMode="decimal" value={pin.latitude ?? ""} onChange={(e) => setPin((p) => ({ ...p, latitude: e.target.value === "" ? null : Number(e.target.value) }))} />
           </Field>
           <Field label="Longitude (map number)" htmlFor="pinLng" optional helper="Only if you know it — tapping the map is easier.">
@@ -1096,7 +1139,12 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   const [specialIntervals, setSpecialIntervals] = useState<HourInterval[]>([
     { opensAt: "09:00", closesAt: "22:00" },
   ]);
-  const [localErr, setLocalErr] = useState<string | null>(null);
+  // One structured error: the summary jumps to fieldId and the same
+  // words repeat inline at that field (SM-08) — never a summary
+  // pointing at a default/wrong field.
+  const [localError, setLocalError] = useState<{ fieldId: string; message: string } | null>(null);
+  const inlineError = (fieldId: string) =>
+    localError?.fieldId === fieldId ? localError.message : undefined;
   const [confirmRemoveSpecial, setConfirmRemoveSpecial] = useState<string | null>(null);
   const [undoDay, setUndoDay] = useState<{ day: number; intervals: HourInterval[] } | null>(null);
   const [hoursBaseline, setHoursBaseline] = useState("");
@@ -1127,8 +1175,10 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
         />
       </SectionCard>
     );
-  const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) =>
+  const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) => {
+    setLocalError(null); // edited: the old problem may be fixed
     setDays((ds) => ds.map((d, i) => (i === dayIdx ? { ...d, intervals: d.intervals.map((iv, j) => (j === ivIdx ? { ...iv, [key]: value } : iv)) } : d)));
+  };
   // Q-11: past specials collapse away instead of cluttering forever.
   const todayKey = branchTodayKey(hours.data?.timezone);
   const sortedSpecials = [...(hours.data?.specialDates ?? [])].sort((a, b) => a.date.localeCompare(b.date));
@@ -1166,8 +1216,8 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   );
   return (
     <SectionCard variant="stat" className="mb-0">
-      {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
-      <p className="mb-4 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. Leave a day blank to close. Overnight hours can end the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
+      {localError ? <ErrorSummary errors={[localError]} /> : null}
+      <p className="mb-4 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. A day with no times is closed that day. Closing after midnight is fine — write the closing time and it counts as the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
       {hours.data?.status ? (
         <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
           Customers see:{" "}
@@ -1210,17 +1260,30 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
               ) : null}
             </div>
             {d.intervals.length === 0 ? <p className="text-sm text-muted">Closed</p> : null}
-            {d.intervals.map((iv, ii) => (
-              <div key={ii} className="mb-2 flex flex-wrap items-center gap-2">
-                <label className="text-sm">Open <Input type="time" className="w-36" aria-label={`${DAY_NAMES[d.day]} open time ${ii + 1}`} value={iv.opensAt} disabled={!canManage} onChange={(e) => setInterval(di, ii, "opensAt", e.target.value)} /></label>
-                <label className="text-sm">Close <Input type="time" className="w-36" aria-label={`${DAY_NAMES[d.day]} close time ${ii + 1}`} value={iv.closesAt} disabled={!canManage} onChange={(e) => setInterval(di, ii, "closesAt", e.target.value)} /></label>
+            {d.intervals.map((iv, ii) => {
+              const openId = `hours-${d.day}-${ii}-open`;
+              const closeId = `hours-${d.day}-${ii}-close`;
+              const rowError =
+                inlineError(openId) ?? inlineError(closeId);
+              return (
+              <div key={ii} className="mb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                <label className="text-sm">Open <Input id={openId} type="time" className="w-36" aria-label={`${DAY_NAMES[d.day]} open time ${ii + 1}`} aria-invalid={!!inlineError(openId)} aria-describedby={inlineError(openId) ? `${openId}-error` : undefined} value={iv.opensAt} disabled={!canManage} onChange={(e) => setInterval(di, ii, "opensAt", e.target.value)} /></label>
+                <label className="text-sm">Close <Input id={closeId} type="time" className="w-36" aria-label={`${DAY_NAMES[d.day]} close time ${ii + 1}`} aria-invalid={!!inlineError(closeId)} aria-describedby={inlineError(closeId) ? `${closeId}-error` : undefined} value={iv.closesAt} disabled={!canManage} onChange={(e) => setInterval(di, ii, "closesAt", e.target.value)} /></label>
                 {canManage ? (
                   <Button size="sm" variant="ghost" onClick={() => setDays((ds) => ds.map((x, i) => (i === di ? { ...x, intervals: x.intervals.filter((_, j) => j !== ii) } : x)))}>
                     Remove
                   </Button>
                 ) : null}
+                </div>
+                {rowError ? (
+                  <p id={`${localError!.fieldId}-error`} role="alert" className="mt-1 text-label font-medium text-danger">
+                    {rowError}
+                  </p>
+                ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         ); })}
       </div>
@@ -1230,15 +1293,19 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
           : `Open ${[1, 2, 3, 4, 5, 6, 0].map((di) => days[di]).filter((d) => d && d.intervals.length > 0).map((d) => DAY_NAMES[d!.day]).join(", ")}.`}
       </p>
       {canManage ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button
-          className="mt-4"
+          disabled={!hoursDirty}
           onClick={() => {
-            const weekProblem = weekHoursError(DAY_NAMES, days);
+            const weekProblem = weekHoursErrorDetail(DAY_NAMES, days);
             if (weekProblem) {
-              setLocalErr(weekProblem);
+              setLocalError({
+                fieldId: `hours-${weekProblem.day}-${weekProblem.intervalIndex}-${weekProblem.field === "opensAt" ? "open" : "close"}`,
+                message: weekProblem.message,
+              });
               return;
             }
-            setLocalErr(null);
+            setLocalError(null);
             void run(
               async () => {
                 await storeApi.updateHours(
@@ -1262,6 +1329,8 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
         >
           Save opening hours
         </Button>
+        <SaveStatus state={hoursDirty ? "unsaved" : "pristine"} what="Opening hours" />
+        </div>
       ) : null}
 
       {canManage && (allBranches.data ?? []).filter((b) => b.id !== branchId).length > 0 ? (
@@ -1325,27 +1394,44 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
       <h3 className="mb-2 mt-8 text-base font-semibold">Special days (holiday or different hours)</h3>
       <p className="mb-3 text-sm text-muted">Choose a start and end date to apply the same hours across several days.</p>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="First date" htmlFor="spDate"><Input id="spDate" type="date" value={special.date} onChange={(e) => setSpecial((s) => ({ ...s, date: e.target.value }))} disabled={!canManage} /></Field>
-        <Field label="Last date (only if more than one day)" htmlFor="spEndDate" optional><Input id="spEndDate" type="date" value={special.endDate} min={special.date || undefined} onChange={(e) => setSpecial((s) => ({ ...s, endDate: e.target.value }))} disabled={!canManage} /></Field>
-        <Field label="Reason" htmlFor="spReason" optional><Input id="spReason" value={special.reason} onChange={(e) => setSpecial((s) => ({ ...s, reason: e.target.value }))} disabled={!canManage} placeholder="e.g. Eid" /></Field>
+        <Field label="First date" htmlFor="spDate" error={inlineError("spDate")}><Input id="spDate" type="date" value={special.date} onChange={(e) => { setLocalError(null); setSpecial((s) => ({ ...s, date: e.target.value })); }} disabled={!canManage} /></Field>
+        <Field label="Last date (only if more than one day)" htmlFor="spEndDate" optional error={inlineError("spEndDate")}><Input id="spEndDate" type="date" value={special.endDate} min={special.date || undefined} onChange={(e) => { setLocalError(null); setSpecial((s) => ({ ...s, endDate: e.target.value })); }} disabled={!canManage} /></Field>
+        <Field label="Reason" htmlFor="spReason" optional error={inlineError("spReason")}><Input id="spReason" value={special.reason} onChange={(e) => { setLocalError(null); setSpecial((s) => ({ ...s, reason: e.target.value })); }} disabled={!canManage} placeholder="e.g. Eid" /></Field>
         <div className="flex items-end pb-4">
-          <Switch checked={special.closed} disabled={!canManage} onChange={(v) => setSpecial((s) => ({ ...s, closed: v }))} label="Closed all day" />
+          <Switch checked={special.closed} disabled={!canManage} onChange={(v) => setSpecial((s) => ({ ...s, closed: v }))} label="Closed all day" layout="label-track-word" wordAfter={special.closed ? "On" : "Off"} />
         </div>
       </div>
       {!special.closed ? (
-        <div className="mb-3">
+        <div className="mb-3" id="spHours" tabIndex={-1}>
           <p className="mb-2 text-sm text-muted">Open times for this day only (instead of the normal times):</p>
-          {specialIntervals.map((iv, ii) => (
-            <div key={ii} className="mb-2 flex flex-wrap items-center gap-2">
-              <label className="text-sm">Open <Input type="time" className="w-36" value={iv.opensAt} disabled={!canManage} onChange={(e) => setSpecialIntervals((xs) => xs.map((x, j) => (j === ii ? { ...x, opensAt: e.target.value } : x)))} /></label>
-              <label className="text-sm">Close <Input type="time" className="w-36" value={iv.closesAt} disabled={!canManage} onChange={(e) => setSpecialIntervals((xs) => xs.map((x, j) => (j === ii ? { ...x, closesAt: e.target.value } : x)))} /></label>
+          {inlineError("spHours") ? (
+            <p id="spHours-error" role="alert" className="mb-2 text-label font-medium text-danger">
+              {inlineError("spHours")}
+            </p>
+          ) : null}
+          {specialIntervals.map((iv, ii) => {
+            const openId = `sp-hours-${ii}-open`;
+            const closeId = `sp-hours-${ii}-close`;
+            const rowError = inlineError(openId) ?? inlineError(closeId);
+            return (
+            <div key={ii} className="mb-2">
+              <div className="flex flex-wrap items-center gap-2">
+              <label className="text-sm">Open <Input id={openId} type="time" className="w-36" aria-label={`Special day open time ${ii + 1}`} aria-invalid={!!inlineError(openId)} aria-describedby={inlineError(openId) ? `${openId}-error` : undefined} value={iv.opensAt} disabled={!canManage} onChange={(e) => { setLocalError(null); setSpecialIntervals((xs) => xs.map((x, j) => (j === ii ? { ...x, opensAt: e.target.value } : x))); }} /></label>
+              <label className="text-sm">Close <Input id={closeId} type="time" className="w-36" aria-label={`Special day close time ${ii + 1}`} aria-invalid={!!inlineError(closeId)} aria-describedby={inlineError(closeId) ? `${closeId}-error` : undefined} value={iv.closesAt} disabled={!canManage} onChange={(e) => { setLocalError(null); setSpecialIntervals((xs) => xs.map((x, j) => (j === ii ? { ...x, closesAt: e.target.value } : x))); }} /></label>
               {canManage && specialIntervals.length > 1 ? (
                 <Button size="sm" variant="ghost" onClick={() => setSpecialIntervals((xs) => xs.filter((_, j) => j !== ii))}>
                   Remove
                 </Button>
               ) : null}
+              </div>
+              {rowError ? (
+                <p id={`${localError!.fieldId}-error`} role="alert" className="mt-1 text-label font-medium text-danger">
+                  {rowError}
+                </p>
+              ) : null}
             </div>
-          ))}
+            );
+          })}
           {canManage ? (
             <Button size="sm" variant="outline" disabled={specialIntervals.length >= 4} onClick={() => setSpecialIntervals((xs) => [...xs, { opensAt: "09:00", closesAt: "22:00" }])}>
               Add time
@@ -1378,7 +1464,10 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
               const start = new Date(`${special.date}T00:00:00Z`);
               const end = special.endDate ? new Date(`${special.endDate}T00:00:00Z`) : start;
               if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
-                setLocalErr("The last date must be the same day or after the first date.");
+                setLocalError({
+                  fieldId: Number.isNaN(start.getTime()) ? "spDate" : "spEndDate",
+                  message: "The last date must be the same day or after the first date.",
+                });
                 return;
               }
               for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
@@ -1386,34 +1475,46 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
                 if (rangeDates.length > 92) break;
               }
             }
+            // Each problem names its own field: summary target and
+            // inline error are the same words at that field.
+            const startProblem = specialDateError(special.date, new Date(), hours.data?.timezone);
+            const endProblem = special.endDate
+              ? specialDateError(special.endDate, new Date(), hours.data?.timezone)
+              : null;
             const dateProblem =
-              (rangeDates.length > 92
-                ? "That is more than 92 days — save it in smaller stretches."
-                : null) ??
-              specialDateError(special.date, new Date(), hours.data?.timezone) ??
-              (special.endDate
-                ? specialDateError(special.endDate, new Date(), hours.data?.timezone)
-                : null) ??
-              (special.reason.trim().length > 160
-                ? "The reason is too long — at most 160 letters."
-                : null);
+              rangeDates.length > 92
+                ? { fieldId: "spEndDate", message: "That is more than 92 days — save it in smaller stretches." }
+                : startProblem
+                  ? { fieldId: "spDate", message: startProblem }
+                  : endProblem
+                    ? { fieldId: "spEndDate", message: endProblem }
+                    : special.reason.trim().length > 160
+                      ? { fieldId: "spReason", message: "The reason is too long — at most 160 letters." }
+                      : null;
             if (dateProblem) {
-              setLocalErr(dateProblem);
+              setLocalError(dateProblem);
               return;
             }
             // M3: saving with the switch off must send real intervals —
             // isClosed:false + no intervals is the backend's CLEAR call.
             if (!special.closed) {
-              const problem =
-                specialIntervals.length === 0
-                  ? "Please add at least one open time for this day, or turn on “Closed all day”."
-                  : dayHoursError("This special day", specialIntervals);
+              if (specialIntervals.length === 0) {
+                setLocalError({
+                  fieldId: "spHours",
+                  message: "Please add at least one open time for this day, or turn on “Closed all day”.",
+                });
+                return;
+              }
+              const problem = dayHoursErrorDetail("This special day", 0, specialIntervals);
               if (problem) {
-                setLocalErr(problem);
+                setLocalError({
+                  fieldId: `sp-hours-${problem.intervalIndex}-${problem.field === "opensAt" ? "open" : "close"}`,
+                  message: problem.message,
+                });
                 return;
               }
             }
-            setLocalErr(null);
+            setLocalError(null);
             void run(
               async () => {
                 const specialBody = {
@@ -1475,7 +1576,8 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   );
 }
 
-function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageShop, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; canOpenTables: boolean; canManageShop: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; canOpenTables: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [ch, setCh] = useState({
     dineIn: b.dineInEnabled,
     takeaway: b.takeawayEnabled,
@@ -1515,6 +1617,8 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
           disabled={!canManage || (notInPlan && !ch[key])}
           onChange={(v) => setCh((c) => ({ ...c, [key]: v }))}
           label={label}
+          layout="label-track-word"
+          wordAfter={ch[key] ? "On" : "Off"}
         />
         {notInPlan ? (
           <p className="-mt-1 mb-2 text-sm text-muted">
@@ -1541,16 +1645,8 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
       {!deliveryNotInPlan || deliveryEnabled ? (
       <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-        Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it and the fee in{" "}
-        {canManageShop ? (
-          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery settings
-          </Link>
-        ) : (
-          "Shop → Delivery settings"
-        )}
-        , and draw delivery areas on{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />.
+        Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it, the fee and the
+        areas on <DeliveryAreaLink branchId={b.id} canManage={canManage} />.
       </p>
       ) : null}
       {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
@@ -1560,10 +1656,10 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
           Dine-in needs tables with QR codes — set them up on this branch&apos;s{" "}
           {canOpenTables ? (
             <Link className="font-semibold text-brand" to={branchTabUrl(b.id, "tables-qr")}>
-              Tables &amp; QR tab
+              Tables &amp; QR codes tab
             </Link>
           ) : (
-            <>Tables &amp; QR tab</>
+            <>Tables &amp; QR codes tab</>
           )}
           .
         </p>
@@ -1581,21 +1677,21 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
       {canManage ? (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button
+            disabled={!chDirty}
             onClick={() =>
-              void run(
-                () =>
-                  storeApi.updateChannels(b.id, {
-                    dineInEnabled: ch.dineIn,
-                    takeawayEnabled: ch.takeaway,
-                    whatsAppOrderingEnabled: ch.whatsApp,
-                  }),
-                "Ways to order saved.",
-              )
+              void run(async () => {
+                await storeApi.updateChannels(b.id, {
+                  dineInEnabled: ch.dineIn,
+                  takeawayEnabled: ch.takeaway,
+                  whatsAppOrderingEnabled: ch.whatsApp,
+                });
+                setSavedThisVisit(true);
+              }, "Ways to order saved.")
             }
           >
             Save ways to order
           </Button>
-          <SaveStatus state={chDirty ? "unsaved" : "saved"} what="Ways to order" />
+          <SaveStatus state={chDirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Ways to order" model="live-now" />
         </div>
       ) : null}
     </SectionCard>
@@ -1646,22 +1742,15 @@ export function PaymentTab({
   return (
     <SectionCard variant="stat" className="mb-0">
       <p className="mb-3 text-sm text-muted">
-        Delivery on/off and fee are in{" "}
-        {canManage ? (
-          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery settings
-          </Link>
-        ) : (
-          "Shop → Delivery settings"
-        )}
-        ; areas are on{" "}
+        Delivery on/off, fee and areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />
         .
       </p>
-      <h3 className="mb-2 text-base font-semibold">How customers can pay at this branch</h3>
+      <h3 className="mb-1 text-base font-semibold">Payment ways — {b.name}</h3>
+      <p className="mb-2 text-sm text-muted">Cash at the counter and cash on delivery, per branch.</p>
       {unsavedPayDialog}
-      <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" />
-      <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives" />
+      <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" layout="label-track-word" wordAfter={methods.cashAtCounter ? "On" : "Off"} />
+      <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives (cash on delivery)" layout="label-track-word" wordAfter={methods.cashOnDelivery ? "On" : "Off"} />
       <p className="mt-2 text-sm text-muted">Delivery accepts cash on delivery only.</p>
       {!methods.cashAtCounter && !methods.cashOnDelivery ? (
         <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -1669,10 +1758,10 @@ export function PaymentTab({
         </p>
       ) : null}
       {canManage ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button
           variant="outline"
-          className="mt-3"
-          disabled={!methods.cashAtCounter && !methods.cashOnDelivery}
+          disabled={!payDirty || (!methods.cashAtCounter && !methods.cashOnDelivery)}
           onClick={() =>
             void run(
               () =>
@@ -1687,6 +1776,8 @@ export function PaymentTab({
         >
           Save payment ways
         </Button>
+        <SaveStatus state={payDirty ? "unsaved" : "pristine"} what="Payment ways" />
+        </div>
       ) : null}
 
     </SectionCard>
@@ -1766,7 +1857,12 @@ function qrState(query: {
   return "active";
 }
 
-export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; run: Run }) {
+/** QR codes by scope (UX-SM-01 SM-05): the whole-shop QR and this
+ *  branch's QR are separate cards with their own scope lines — the
+ *  branch tab shows only the branch card, the Shop tab shows both.
+ *  Making/stopping a code stops printed copies immediately (truthful
+ *  consequence copy in the confirms below). */
+export function QrTab({ b, canManage, run, scope = "both" }: { b: BranchDto; canManage: boolean; run: Run; scope?: "both" | "branch" | "shop" }) {
   const queryClient = useQueryClient();
   const [confirmDownload, setConfirmDownload] = useState<"store" | "branch" | null>(null);
   const [confirmRotate, setConfirmRotate] = useState<"store" | "branch" | null>(null);
@@ -1828,14 +1924,14 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
     if (state === "active" || state === "unknown") setConfirmRotate(kind);
     else void run(() => issue(kind), issueDone(kind, state));
   };
-  return (
-    <SectionCard variant="stat" className="mb-0">
-      <h3 className="mb-1 text-base font-semibold">Shop QR code <span className="ms-1 text-xs font-normal text-muted">(whole shop)</span></h3>
+  const shopCard = scope !== "branch" ? (
+    <SectionCard variant="stat" className="mb-3" ariaLabel="Shop QR code — whole shop">
+      <h3 className="mb-1 text-base font-semibold">Shop QR code — Whole shop</h3>
       <p className="mb-3 text-sm text-muted">Changes your whole shop — opens the main online menu for any branch.</p>
       {stateLine(storeState)}
       {link?.kind === "store" ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Shop QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
       {canManage ? (
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => startIssue("store", storeState)}>
             <QrCode className="h-5 w-5" aria-hidden /> {issueLabel("store", storeState)}
           </Button>
@@ -1849,8 +1945,12 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
           ) : null}
         </div>
       ) : null}
-      <h3 className="mb-2 text-base font-semibold">This branch&apos;s QR code</h3>
-      <p className="mb-3 text-sm text-muted">Opens this branch&apos;s menu directly.</p>
+    </SectionCard>
+  ) : null;
+  const branchCard = scope !== "shop" ? (
+    <SectionCard variant="stat" className="mb-0" ariaLabel={`Branch QR code — ${b.name}`}>
+      <h3 className="mb-1 text-base font-semibold">Branch QR code — {b.name}</h3>
+      <p className="mb-3 text-sm text-muted">This branch only — opens this branch&apos;s menu directly.</p>
       {stateLine(branchState)}
       {link?.kind === "branch" && link.branchId === b.id ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Branch QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
       {canManage ? (
@@ -1868,6 +1968,12 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
           ) : null}
         </div>
       ) : null}
+    </SectionCard>
+  ) : null;
+  return (
+    <div>
+      {shopCard}
+      {branchCard}
       <ConfirmDialog
         open={confirmRotate !== null}
         title={confirmRotate === "store" ? "Make a new shop QR?" : "Make a new branch QR?"}
@@ -1909,6 +2015,6 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
             }, "New QR picture downloaded. Old prints have stopped working.");
         }}
       />
-    </SectionCard>
+    </div>
   );
 }

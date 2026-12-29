@@ -21,12 +21,16 @@ import { currencyLabel } from "@/lib/format";
 import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 
 /**
- * Delivery settings for one branch (whole-business store.manage):
- * on/off, the flat fee, and the branch's delivery areas (zones — many
- * per branch, each drawn or a distance around the branch pin). One
- * editor (2026-12-19 IA overhaul): Shop > Delivery settings uses
- * mode="all" (on/off, fee, and areas together per branch with a synced
- * branch picker); the branch page keeps mode="zones" with branch fixed.
+ * Delivery settings for one branch: on/off, the flat fee, and the
+ * branch's delivery areas (zones). One editor, two entry points
+ * (UX-SM-01 SM-04): Shop > Delivery settings (synced branch picker)
+ * and the branch Delivery areas tab (branch fixed, no picker).
+ * Write gate (verified SM-01): store.manage OR branches.manage in
+ * that branch; the caller passes readOnly for frozen branches. The
+ * Shop picker offers only branches this person can manage (a
+ * branch-only manager is never offered a branch they cannot edit),
+ * and the editor itself is read-only for a non-managed branch, so a
+ * fixed/deep-linked branch cannot be edited without the gate.
  */
 export function DeliverySettings({
   initialBranchId,
@@ -44,6 +48,9 @@ export function DeliverySettings({
   mode?: "all" | "settings" | "zones";
 }) {
   const branchCtx = useBranch();
+  const { canTenant, canInBranch, isLoading: permissionsLoading } = usePermissions();
+  const canManageBranch = (branchId: string) =>
+    canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, branchId);
   // Branch-only managers (Shop > Delivery admits branches.manage) may
   // not read the whole-shop branch list — BranchesPage/DeliveryBoard
   // gate it the same way. Their picker is their authorized branches
@@ -53,9 +60,15 @@ export function DeliverySettings({
     queryFn: storeApi.listBranches,
     enabled: !fixedBranchId && branchCtx.hasTenantWideAccess,
   });
-  const items = branchCtx.hasTenantWideAccess
+  const allItems = branchCtx.hasTenantWideAccess
     ? (branches.data?.items ?? [])
     : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name, isMain: b.isMain }));
+  // Picker scope: manageable branches only. A fixed branch (branch
+  // workspace tab) keeps its item so its name still resolves; the
+  // editor's own per-branch gate decides edit vs read-only there.
+  const items = fixedBranchId
+    ? allItems
+    : allItems.filter((b) => canManageBranch(b.id));
   const [settingsDirty, setSettingsDirty] = useState(false);
   const picker = useSyncedBranchPicker(
     items.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain })),
@@ -66,26 +79,34 @@ export function DeliverySettings({
   const selectedId = picker.branchId;
   const selectedName = items.find((b) => b.id === selectedId)?.name;
 
-  if (!fixedBranchId && (branches.isLoading || branchCtx.isLoading)) return <SkeletonPage />;
+  if (!fixedBranchId && (branches.isLoading || branchCtx.isLoading || permissionsLoading))
+    return <SkeletonPage />;
   if (!fixedBranchId && branchCtx.hasTenantWideAccess && branches.isError)
     return (
       <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
     );
   if (!fixedBranchId && items.length === 0)
-    return (
+    return allItems.length === 0 ? (
       <Alert tone="info">
         Add a branch first, then set up delivery for it here.{" "}
         <Link className="font-semibold text-brand" to="/app/store?tab=branches">
           Go to branches
         </Link>
       </Alert>
+    ) : (
+      <Alert tone="info">
+        Delivery settings can only be changed by the shop owner or that
+        branch&apos;s manager, and no branch you manage was found. Ask the
+        owner if you need to change delivery.
+      </Alert>
     );
 
   return (
     <div>
       <p className="mb-3 text-sm text-muted">
-        This is the one home for delivery on/off, fee and areas, one branch at a time.
-        A branch page links here instead of keeping its own copy.
+        {fixedBranchId
+          ? "Delivery on/off, fee and areas for this branch only — other branches keep their own."
+          : "Delivery on/off, fee and areas, one branch at a time. Pick the branch, then edit its settings."}
       </p>
       {!fixedBranchId && items.length > 1 ? (
         <Field label="Editing branch" htmlFor="deliveryBranch">
@@ -103,7 +124,7 @@ export function DeliverySettings({
           </Select>
         </Field>
       ) : null}
-      {selectedName ? (
+      {!fixedBranchId && selectedName ? (
         <EditedBranchNote editedId={selectedId} editedName={selectedName} />
       ) : null}
       <BranchDeliverySettings
@@ -135,7 +156,12 @@ function BranchDeliverySettings({
   readOnly?: boolean;
   mode?: "all" | "settings" | "zones";
 }) {
-  const { can, canTenant } = usePermissions();
+  const { can, canTenant, canInBranch } = usePermissions();
+  // Per-branch write gate, checked here as well as in the picker:
+  // store.manage (whole shop) or branches.manage in THIS branch.
+  const canManageHere =
+    canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, branchId);
+  const effectiveReadOnly = readOnly || !canManageHere;
   const queryClient = useQueryClient();
   const settings = useQuery({
     queryKey: qk.deliverySettings(branchId),
@@ -196,7 +222,7 @@ function BranchDeliverySettings({
   if (notInPlan && !saved.enabled) {
     return (
       <NotInPlanExplain
-        title="Delivery is not in your plan"
+        title="Delivery settings is not in your plan"
         body="Your plan does not include delivery ordering, so delivery on/off, the fee and delivery areas are not shown. Customers can still order in the ways your plan includes."
       />
     );
@@ -242,8 +268,8 @@ function BranchDeliverySettings({
         current="delivery"
         canOpenPin={can(PERM.storeView)}
         canOpenBoundary={canTenant(PERM.storeManage)}
-        canOpenDelivery={canTenant(PERM.storeManage)}
-        canOpenDineIn={can(PERM.tablesManage) || canTenant(PERM.storeManage)}
+        canOpenDelivery={canManageHere}
+        canOpenDineIn={canInBranch(PERM.tablesManage, branchId) || canTenant(PERM.storeManage)}
         deliveryNotInPlan={notInPlan}
         dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
       />
@@ -257,14 +283,22 @@ function BranchDeliverySettings({
           <ErrorState message={err} />
         </div>
       ) : null}
+      {!canManageHere && !readOnly ? (
+        <p className="mb-3 text-sm text-muted" role="note">
+          You can see delivery settings for this branch, but changing them
+          needs the shop owner or this branch&apos;s manager.
+        </p>
+      ) : null}
 
       {mode !== "zones" ? (
       <>
       <Switch
         checked={enabled}
-        disabled={busy || readOnly || (notInPlan && !enabled)}
+        disabled={busy || effectiveReadOnly || (notInPlan && !enabled)}
         onChange={setEnabled}
         label="Delivery — you deliver to the customer"
+        layout="label-track-word"
+        wordAfter={enabled ? "On" : "Off"}
       />
       {notInPlan ? (
         <p className="mt-1 text-sm text-muted">
@@ -285,14 +319,14 @@ function BranchDeliverySettings({
             step="0.01"
             value={fee}
             onChange={(e) => setFee(e.target.value)}
-            disabled={busy || readOnly}
+            disabled={busy || effectiveReadOnly}
           />
         </Field>
       </div>
 
-      {!readOnly ? (
+      {!effectiveReadOnly ? (
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <Button className="w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
+          <Button className="w-full sm:w-auto" size="lg" disabled={busy || !dirty} onClick={() => void save()}>
             {busy ? "Saving…" : "Save delivery on/off & fee"}
           </Button>
           <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Delivery settings" model="live-now" />
@@ -338,7 +372,7 @@ function BranchDeliverySettings({
         branchId={branchId}
         branchLatitude={saved.branchLatitude}
         branchLongitude={saved.branchLongitude}
-        readOnly={readOnly}
+        readOnly={effectiveReadOnly}
       />
       ) : null}
     </SectionCard>

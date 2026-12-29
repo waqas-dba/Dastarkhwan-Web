@@ -1050,6 +1050,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                     onRadiusCommit={(previous) => dispatch({ type: "commit", previous })}
                     currentDraft={() => draftRef.current}
                     onReset={() => dispatch({ type: "set", draft: initialDraftRef.current })}
+                    onCenter={(center) => dispatch({ type: "set", draft: { ...draft, center } })}
                   />
                 ) : draft.kind === "polygon" ? (
                   <PolygonPanel
@@ -1075,6 +1076,28 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                       });
                       setSelectedVertex(null);
                       setTool("draw");
+                    }}
+                    onSelectVertex={setSelectedVertex}
+                    onMoveVertex={(index, point) =>
+                      dispatch({
+                        type: "set",
+                        draft: { ...draft, points: movePolygonVertex(draft.points, index, point) },
+                      })
+                    }
+                    onAddPoint={(point) => {
+                      const next = addPolygonVertex(draft, point);
+                      if (next) dispatch({ type: "set", draft: next });
+                    }}
+                    onDeleteVertexAt={(index) => {
+                      dispatch({
+                        type: "set",
+                        draft: {
+                          ...draft,
+                          points: deletePolygonVertex(draft.points, index),
+                          finished: draft.points.length - 1 >= 3 ? draft.finished : false,
+                        },
+                      });
+                      setSelectedVertex(null);
                     }}
                   />
                 ) : (
@@ -1334,6 +1357,41 @@ function PlaceSearch({ onPick }: { onPick: (result: GeocodeResult) => void }) {
   );
 }
 
+const NUDGE_STEP = 0.0001;
+
+/** Move a map point without dragging: four plain buttons, keyboard
+ *  reachable, 44px below lg. One tap moves about 11 metres. */
+function NudgeButtons({
+  label,
+  point,
+  onMove,
+}: {
+  label: string;
+  point: LatLng;
+  onMove: (point: LatLng) => void;
+}) {
+  const btn = "min-h-touch flex-1 px-2 text-sm font-semibold lg:min-h-control";
+  return (
+    <div className="mt-2">
+      <p className="mb-1 text-label text-ink">{label} without dragging</p>
+      <div className="flex gap-1.5" role="group" aria-label={label}>
+        <Button type="button" variant="outline" size="sm" className={btn} onClick={() => onMove({ lat: point.lat + NUDGE_STEP, lng: point.lng })}>
+          North
+        </Button>
+        <Button type="button" variant="outline" size="sm" className={btn} onClick={() => onMove({ lat: point.lat - NUDGE_STEP, lng: point.lng })}>
+          South
+        </Button>
+        <Button type="button" variant="outline" size="sm" className={btn} onClick={() => onMove({ lat: point.lat, lng: point.lng + NUDGE_STEP })}>
+          East
+        </Button>
+        <Button type="button" variant="outline" size="sm" className={btn} onClick={() => onMove({ lat: point.lat, lng: point.lng - NUDGE_STEP })}>
+          West
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: LatLng) => void }) {
   const [latText, setLatText] = useState(point ? String(point.lat) : "");
   const [lngText, setLngText] = useState(point ? String(point.lng) : "");
@@ -1351,7 +1409,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
   return (
     <div>
       <p className="text-label font-normal text-muted">
-        Tap the map or drag the pin. Search or “Locate me” can help you find the place.
+        Tap the map, drag the pin, write the map numbers, or use the move buttons. Search or “Locate me” can help you find the place.
       </p>
       <p className="mt-1.5 text-sm font-semibold text-ink" role="status">
         {point ? `Pin place: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` : "No pin yet."}
@@ -1416,6 +1474,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
       >
         Use these numbers
       </Button>
+      {point ? <NudgeButtons label="Move pin" point={point} onMove={onUse} /> : null}
     </div>
   );
 }
@@ -1429,6 +1488,7 @@ function CirclePanel({
   onRadiusCommit,
   currentDraft,
   onReset,
+  onCenter,
 }: {
   draft: Extract<MapDraft, { kind: "circle" }>;
   centerFixed: boolean;
@@ -1438,6 +1498,7 @@ function CirclePanel({
   onRadiusCommit: (previous: MapDraft) => void;
   currentDraft: () => MapDraft;
   onReset: () => void;
+  onCenter: (center: LatLng) => void;
 }) {
   const [unit, setUnit] = useState<RadiusUnit>(() => bestRadiusUnit(draft.radiusMeters));
   const [text, setText] = useState(() =>
@@ -1480,7 +1541,7 @@ function CirclePanel({
       <p className="text-label font-normal text-muted">
         {centerFixed
           ? "The middle is your branch pin — it does not move here. Drag the circle edge, move the slider, or write the distance."
-          : "Tap the map for the middle, drag the pin to move it, and drag the circle edge to change its size."}
+          : "Tap the map for the middle, drag the pin or use the move buttons, and drag the circle edge or write the distance to change its size."}
       </p>
       <p className="mt-1.5 text-sm font-semibold text-ink" role="status">
         {draft.center
@@ -1563,6 +1624,9 @@ function CirclePanel({
           sliderStart.current = null;
         }}
       />
+      {!centerFixed && draft.center ? (
+        <NudgeButtons label="Move middle" point={draft.center} onMove={onCenter} />
+      ) : null}
       <Button variant="ghost" size="sm" onClick={onReset}>
         <RotateCcw className="h-4 w-4" aria-hidden /> Reset circle
       </Button>
@@ -1576,13 +1640,26 @@ function PolygonPanel({
   selectedVertex,
   onDeleteVertex,
   onClear,
+  onSelectVertex,
+  onMoveVertex,
+  onAddPoint,
+  onDeleteVertexAt,
 }: {
   draft: Extract<MapDraft, { kind: "polygon" }>;
   tool: MapTool;
   selectedVertex: number | null;
   onDeleteVertex: () => void;
   onClear: () => void;
+  onSelectVertex: (index: number | null) => void;
+  onMoveVertex: (index: number, point: LatLng) => void;
+  onAddPoint: (point: LatLng) => void;
+  onDeleteVertexAt: (index: number) => void;
 }) {
+  const [latText, setLatText] = useState("");
+  const [lngText, setLngText] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const selectedPoint =
+    selectedVertex != null ? draft.points[selectedVertex] : undefined;
   return (
     <div>
       <p className="text-label font-normal text-muted">
@@ -1615,6 +1692,105 @@ function PolygonPanel({
           Tap a corner first if you want to delete it.
         </p>
       ) : null}
+      {draft.points.length > 0 ? (
+        <ul className="mt-2 divide-y divide-line" aria-label="Corners">
+          {draft.points.map(([lat, lng], i) => (
+            <li key={i} className="flex items-center gap-1.5 py-1">
+              <button
+                type="button"
+                aria-pressed={selectedVertex === i}
+                onClick={() => onSelectVertex(selectedVertex === i ? null : i)}
+                className={`min-h-touch flex-1 rounded-control px-2 text-start text-sm lg:min-h-control ${
+                  selectedVertex === i ? "bg-brand-soft font-bold text-ink" : "text-ink"
+                }`}
+              >
+                Corner {i + 1}: {lat.toFixed(5)}, {lng.toFixed(5)}
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-touch lg:min-h-control"
+                aria-label={`Delete corner ${i + 1}`}
+                onClick={() => onDeleteVertexAt(i)}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden /> Delete
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {selectedVertex != null && selectedPoint ? (
+        <NudgeButtons
+          label={`Move corner ${selectedVertex + 1}`}
+          point={{ lat: selectedPoint[0], lng: selectedPoint[1] }}
+          onMove={(point) => onMoveVertex(selectedVertex, point)}
+        />
+      ) : null}
+      <div className="mt-3">
+        <p className="text-label text-ink">Add a corner by map numbers (no tapping needed)</p>
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <div>
+            <label htmlFor="map-point-lat" className="mb-1 block text-label text-ink">
+              Latitude
+            </label>
+            <Input
+              id="map-point-lat"
+              inputMode="decimal"
+              value={latText}
+              onChange={(e) => setLatText(e.target.value)}
+              placeholder="31.5204"
+            />
+          </div>
+          <div>
+            <label htmlFor="map-point-lng" className="mb-1 block text-label text-ink">
+              Longitude
+            </label>
+            <Input
+              id="map-point-lng"
+              inputMode="decimal"
+              value={lngText}
+              onChange={(e) => setLngText(e.target.value)}
+              placeholder="74.3587"
+            />
+          </div>
+        </div>
+        {addError ? (
+          <p className="mt-1.5 text-label font-medium text-danger" role="alert">
+            {addError}
+          </p>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2 min-h-touch lg:min-h-control"
+          onClick={() => {
+            const lat = Number(latText);
+            const lng = Number(lngText);
+            if (
+              latText.trim() === "" ||
+              lngText.trim() === "" ||
+              !Number.isFinite(lat) ||
+              !Number.isFinite(lng) ||
+              lat < -90 ||
+              lat > 90 ||
+              lng < -180 ||
+              lng > 180 ||
+              (lat === 0 && lng === 0)
+            ) {
+              setAddError(
+                "Write both map numbers properly — latitude between -90 and 90, longitude between -180 and 180.",
+              );
+              return;
+            }
+            setAddError(null);
+            onAddPoint({ lat, lng });
+          }}
+        >
+          Add point
+        </Button>
+      </div>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { checklistComplete, type ChecklistItem } from "./completeness";
  * from completeness.ts (backend-gate mirror); this shell only maps
  * them onto the shared Checklist/ChecklistSummary so shop overview,
  * branch readiness and onboarding finish cannot disagree. Unreadable
- * facts stay "unknown" (Unchecked) — never claimed missing, never
+ * facts stay "unknown" (Could not check) — never claimed missing, never
  * silently ready. Callers retire it once the shop/branch is open
  * (D2c): StoreOverviewPage shows it only while Draft/Suspended.
  */
@@ -20,11 +20,16 @@ export function BeforeYouOpen({
   onFixTab,
   setupHref,
   setupLabel = "Continue guided setup",
+  onRetry,
 }: {
   items: ChecklistItem[];
   onFixTab?: (tab: string) => void;
   setupHref?: string;
   setupLabel?: string;
+  /** Re-read the facts behind unknown items (UX-SM-01: unknown is
+   *  "Could not check" + Retry, never Needed and never Done, and it
+   *  blocks Start/Re-open until it can be read). */
+  onRetry?: () => void;
 }) {
   const complete = checklistComplete(items);
   const hasMissing = items.some((i) => !i.done && !i.unknown);
@@ -36,7 +41,15 @@ export function BeforeYouOpen({
       ? "This could not be checked yet, so this list cannot say if it is ready."
       : undefined,
     action:
-      !item.done && item.fixHref ? (
+      item.unknown && onRetry ? (
+        <button
+          type="button"
+          className={buttonClasses({ variant: "outline", size: "compact" })}
+          onClick={onRetry}
+        >
+          Retry
+        </button>
+      ) : !item.done && item.fixHref ? (
         <Link className={buttonClasses({ variant: "outline", size: "compact" })} to={item.fixHref}>
           {item.unknown ? "Check it" : (item.fixLabel ?? "Fix")}
         </Link>

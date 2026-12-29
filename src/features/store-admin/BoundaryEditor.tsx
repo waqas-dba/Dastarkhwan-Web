@@ -380,10 +380,12 @@ export function BoundaryEditor({
               disabled={busy}
               onChange={(v) => { markTouched(); setIsActive(v); }}
               label="Building area is on"
+              layout="label-track-word"
+              wordAfter={isActive ? "On" : "Off"}
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => void save()}>
+            <Button disabled={busy || !touched} onClick={() => void save()}>
               {busy ? "Please wait…" : "Save building area"}
             </Button>
             {saved ? (

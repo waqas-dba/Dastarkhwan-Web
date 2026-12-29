@@ -126,17 +126,14 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     const router = renderWorkspace();
     for (const tab of STORE_TABS) {
       await act(async () => { await router.navigate(`/app/store?tab=${tab.key}`); });
-      if (["online", "look", "domain", "policies"].includes(tab.key)) {
-        expect(await screen.findByRole("heading", { name: "Online shop" })).toBeTruthy();
-      } else if (["tables-qr", "boundary"].includes(tab.key)) {
-        expect(await screen.findByRole("heading", { name: "Tables & QR" })).toBeTruthy();
-      } else if (tab.key !== "branches") {
+      // UX-SM-01 one name per destination: header is the tab's own label.
+      if (tab.key !== "branches") {
         expect(await screen.findByRole("heading", { name: tab.label })).toBeTruthy();
       }
     }
   });
 
-  it("tables manager (no whole-business store.manage) can open only Tables & QR and Branches", async () => {
+  it("tables manager (no whole-business store.manage) can open only Tables & QR codes and Branches", async () => {
     fx.can = (p) => ["tables.manage", "store.view"].includes(p);
     fx.canTenant = () => false;
     renderWorkspace("/app/store?tab=tables-qr");
@@ -149,7 +146,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
       const req = routeRequirement("/app/store", `?tab=${tab.key}`);
       expect(requirementMet(fx.can, fx.canTenant, req), tab.key).toBe(tab.key === "tables-qr" || tab.key === "branches");
     }
-    // Bare / unknown-tab /app/store: enters and lands on Table setup.
+    // Bare / unknown-tab /app/store: enters and lands on Tables & QR codes.
     expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store"))).toBe(true);
     expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store", "?tab=nope"))).toBe(true);
     const nobody = () => false;
@@ -186,9 +183,9 @@ describe("dirty guard: edits survive a tab switch, with a warning", () => {
     expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
     expect(await screen.findByText("Look tab content")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Link & sharing/ }).textContent).toContain("unsaved");
+    expect(screen.getByRole("tab", { name: /Shop link & sharing/ }).textContent).toContain("unsaved");
 
-    fireEvent.click(screen.getByRole("tab", { name: /Link & sharing/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Shop link & sharing/ }));
     const back = await screen.findByLabelText(/Online note/);
     expect((back as HTMLInputElement).value).toBe("unsaved name");
   });

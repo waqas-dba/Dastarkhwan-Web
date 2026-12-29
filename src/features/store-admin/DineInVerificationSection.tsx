@@ -190,13 +190,21 @@ export function DineInVerificationSection({
 
   if (query.isLoading || (query.isSuccess && !form))
     return (
-      <SectionCard title="Table ordering">
+      <SectionCard
+        title="Table ordering checks"
+        help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
+        helpWord
+      >
         <p className="text-sm text-muted" role="status">Loading table ordering…</p>
       </SectionCard>
     );
   if (query.isError || !form || !baseline)
     return (
-      <SectionCard title="Table ordering">
+      <SectionCard
+        title="Table ordering checks"
+        help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
+        helpWord
+      >
         <ErrorState
           message={`Table ordering could not be loaded. ${problemMessage(query.error)}`}
           onRetry={() => void query.refetch()}
@@ -244,7 +252,7 @@ export function DineInVerificationSection({
       const loaded = formFromDto(saved);
       setForm(loaded);
       setBaseline(loaded);
-      setMsg("Table ordering saved.");
+      setMsg("Table ordering checks saved.");
       await queryClient.invalidateQueries({ queryKey: qk.dineInVerification(branchId) });
     } catch (e) {
       setErr(problemMessage(e));
@@ -268,7 +276,11 @@ export function DineInVerificationSection({
         : null;
 
   return (
-    <SectionCard title="Table ordering">
+    <SectionCard
+        title="Table ordering checks"
+        help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
+        helpWord
+      >
       <p className="mb-3 text-sm text-muted">
         Only for {branchName}. Choose how table ordering starts, and whether a
         guest who scans a table QR code is asked to share location once, when
@@ -471,7 +483,7 @@ export function DineInVerificationSection({
           <Button variant="outline" disabled={busy || !dirty} onClick={cancel}>
             Cancel
           </Button>
-          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Table ordering" />
+          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "pristine"} what="Table ordering checks" />
         </div>
       ) : null}
 

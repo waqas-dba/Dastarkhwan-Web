@@ -31,6 +31,11 @@ globalThis.Request = class extends OriginalRequest {
 const fx = vi.hoisted(() => ({
   perms: [] as string[],
   tenantPerms: [] as string[],
+  // Permissions held per branch (branch roles). canInBranch must
+  // respect the branch named: tenant set ∪ THAT branch's set only —
+  // a permission held in another branch never counts here.
+  branchPerms: {} as Record<string, string[]>,
+  hasTenantWideAccess: true,
   working: null as { branchId: string; name: string } | null,
   selectBranch: vi.fn(),
 }));
@@ -40,7 +45,10 @@ vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({
     can: (p: string) => fx.perms.includes(p),
     canTenant: (p: string) => fx.tenantPerms.includes(p),
-    canInBranch: (p: string) => fx.perms.includes(p),
+    canInBranch: (p: string, branchId?: string | null) =>
+      fx.tenantPerms.includes(p) ||
+      (fx.branchPerms[branchId ?? fx.working?.branchId ?? ""] ?? []).includes(p),
+    isLoading: false,
     canAny: () => true,
     canAll: () => true,
   }),
@@ -56,8 +64,8 @@ vi.mock("@/lib/branch/BranchContext", () => ({
     selectedBranch: fx.working,
     selectedBranchId: fx.working?.branchId ?? null,
     selectBranch: fx.selectBranch,
-    hasTenantWideAccess: true,
-    isBranchOnly: false,
+    hasTenantWideAccess: fx.hasTenantWideAccess,
+    isBranchOnly: !fx.hasTenantWideAccess,
     isLoading: false,
     branchesUnavailable: false,
     refetch: () => undefined,
@@ -147,13 +155,15 @@ const OWNER_PERMS = ["store.view", "store.manage", "tables.manage", "access.assi
 beforeEach(() => {
   fx.perms = [...OWNER_PERMS];
   fx.tenantPerms = ["store.manage", "access.assignments.read"];
+  fx.branchPerms = {};
+  fx.hasTenantWideAccess = true;
   fx.working = { branchId: "b1", name: "Main" };
   fx.selectBranch.mockClear();
 });
 
 describe("branch tab map + role matrix (unchanged)", () => {
   it("owner sees every branch setting as a tab, in workspace order", () => {
-    const tabs = visibleBranchTabs({ canManageShop: true, canManageTables: true, canSeePeople: true, canManagePrinters: true });
+    const tabs = visibleBranchTabs({ canManageShop: true, canManageBranch: true, canManageTables: true, canSeePeople: true, canManagePrinters: true });
     expect(tabs.map((t) => t.key)).toEqual([
       "basics", "address", "hours", "ways-to-order",
       "delivery", "orders-payments", "tables-qr", "printers", "people",
@@ -161,10 +171,10 @@ describe("branch tab map + role matrix (unchanged)", () => {
     expect(BRANCH_TABS).toHaveLength(9);
   });
 
-  it("branch manager (tables.manage, no whole-shop store.manage): tables tab, no delivery/payment tabs", () => {
-    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: true, canSeePeople: true, canManagePrinters: true }).map((t) => t.key);
+  it("branch manager (branches.manage here, no whole-shop store.manage): delivery+tables tabs, NO payment tab (SM-06/N-3)", () => {
+    const keys = visibleBranchTabs({ canManageShop: false, canManageBranch: true, canManageTables: true, canSeePeople: true, canManagePrinters: true }).map((t) => t.key);
     expect(keys).toContain("tables-qr");
-    expect(keys).not.toContain("delivery");
+    expect(keys).toContain("delivery");
     expect(keys).not.toContain("orders-payments");
     expect(keys).toContain("people");
     // branches.manage in this branch opens Printers (write gate).
@@ -172,7 +182,7 @@ describe("branch tab map + role matrix (unchanged)", () => {
   });
 
   it("staff (store.view only): read tabs only, no people/delivery/payment/tables", () => {
-    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: false, canSeePeople: false, canManagePrinters: false }).map((t) => t.key);
+    const keys = visibleBranchTabs({ canManageShop: false, canManageBranch: false, canManageTables: false, canSeePeople: false, canManagePrinters: false }).map((t) => t.key);
     expect(keys).toEqual(["basics", "address", "hours", "ways-to-order"]);
   });
 });
@@ -277,7 +287,7 @@ describe("branch workspace component", () => {
 
   it("alias deep link /payment lands inside the branch Payment ways tab, branch fixed", async () => {
     renderBranch("/app/store/branches/b1/payment");
-    expect(await screen.findByText(/How customers can pay at this branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText(/Cash at the counter and cash on delivery, per branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/orders-payments");
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     // Whole-shop tax is NOT here any more — it lives in Settings.
@@ -294,7 +304,7 @@ describe("branch workspace component", () => {
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
     expect(screen.queryByRole("tab", { name: /^Delivery/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Payment ways/i })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Table setup/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Tables & QR codes/i })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Team at this branch/i })).toBeNull();
   });
 
@@ -455,5 +465,110 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     rerender(makeUi());
     expect(screen.getByTestId("editing").textContent).toBe("b2");
     fx.selectBranch.mockReset();
+  });
+});
+
+describe("fix cycle 1 Wave1+2 review: per-branch gates + hours errors", () => {
+  it("tables.manage only in another branch: no Tables tab here, direct URL lands on Basics", async () => {
+    // Working branch is Second, where tables.manage is held, so the
+    // effective can() set includes it — Main must still not open.
+    fx.working = { branchId: "b2", name: "Second" };
+    fx.perms = ["store.view", "tables.manage", "orders.view"];
+    fx.tenantPerms = [];
+    fx.branchPerms = { b2: ["tables.manage"] };
+    renderBranch("/app/store/branches/b1/tables-qr");
+    expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
+    expect(screen.queryByRole("tab", { name: /Tables & QR codes/i })).toBeNull();
+  });
+
+  it("Shop Tables & QR: non-managed branch is read-only, managed branch editable", async () => {
+    fx.perms = ["store.view", "tables.manage"];
+    fx.tenantPerms = [];
+    fx.branchPerms = { b1: ["tables.manage"] };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/store?tab=tables-qr&branchId=b2"]}>
+          <TablesQrPage embedded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/changing them needs table/i)).toBeInTheDocument();
+    expect(screen.getByText(/They cannot be changed here/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Number of tables/i)).toBeNull();
+    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
+    expect(picker.value).toBe("b2");
+    fireEvent.change(picker, { target: { value: "b1" } });
+    expect(await screen.findByLabelText(/Number of tables/i)).toBeInTheDocument();
+    expect(screen.queryByText(/changing them needs table/i)).toBeNull();
+  });
+
+  it("Shop Delivery: branch-only manager picker offers only the managed branch", async () => {
+    fx.hasTenantWideAccess = false;
+    fx.working = { branchId: "b2", name: "Second" };
+    fx.perms = ["store.view", "branches.manage", "orders.view"];
+    fx.tenantPerms = [];
+    fx.branchPerms = { b1: ["branches.manage"] };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/store?tab=delivery&branchId=b2"]}>
+          <DeliverySettings embedded mode="all" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // Deep link to the non-managed branch lands on the managed one:
+    // Main's fee (150), no picker offering Second, save available.
+    const fee = await screen.findByLabelText(/Delivery fee/i);
+    expect((fee as HTMLInputElement).value).toBe("150");
+    expect(fee).not.toBeDisabled();
+    expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Save delivery on\/off & fee/i })).toBeInTheDocument();
+  });
+
+  it("Delivery editor fixed to a non-managed branch is read-only", async () => {
+    fx.perms = ["store.view", "branches.manage", "orders.view"];
+    fx.tenantPerms = [];
+    fx.branchPerms = { b1: ["branches.manage"] };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/store/branches/b2/delivery"]}>
+          <DeliverySettings embedded mode="all" fixedBranchId="b2" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const fee = await screen.findByLabelText(/Delivery fee/i);
+    expect((fee as HTMLInputElement).value).toBe("300");
+    expect(fee).toBeDisabled();
+    expect(screen.getByText(/changing them\s+needs the shop owner or this branch/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save delivery/i })).toBeNull();
+  });
+
+  it("hours: summary and inline error are identical and jump to the wrong field", async () => {
+    renderBranch("/app/store/branches/b1/hours");
+    const close = await screen.findByLabelText(/Monday close time 1/i);
+    fireEvent.change(close, { target: { value: "09:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save opening hours/i }));
+    const message = "Monday: the open and close times cannot be the same.";
+    // Summary item + inline error: same words, twice.
+    expect(await screen.findByText("There is a problem")).toBeInTheDocument();
+    expect(screen.getAllByText(message)).toHaveLength(2);
+    expect(close).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByRole("button", { name: message }));
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("special day: past date error targets First date, inline identical", async () => {
+    renderBranch("/app/store/branches/b1/hours");
+    const firstDate = await screen.findByLabelText(/First date/i);
+    fireEvent.change(firstDate, { target: { value: "2020-01-01" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save special day/i }));
+    const message = /That date is in the past/;
+    expect(await screen.findByText("There is a problem")).toBeInTheDocument();
+    expect(screen.getAllByText(message)).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: message }));
+    expect(document.activeElement).toBe(firstDate);
   });
 });

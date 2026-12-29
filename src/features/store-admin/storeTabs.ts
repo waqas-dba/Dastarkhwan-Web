@@ -13,7 +13,7 @@ export { storeTabRedirect, TAX_SETTINGS_URL } from "./storeTabRedirect";
  * cannot drift apart.
  *
  * Role matrix is unchanged from the seven routes: every tab needs
- * whole-business store.manage, except Tables & QR, which keeps its
+ * whole-business store.manage, except Tables & QR codes, which keeps its
  * backend any-of (tables.manage OR store.manage, not tenant-only) so a
  * branch manager who could set up tables before still can — and still
  * sees no other tab. Branches keep their shipped routes (store.view).
@@ -61,10 +61,10 @@ export const STORE_TABS: StoreTab[] = [
     group: "Branches",
     scope: "Branches you can see — open one to edit it",
   },
-  { key: "online", label: "Link & sharing", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
+  { key: "online", label: "Shop link & sharing", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
-  { key: "policies", label: "Legal & Policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
+  { key: "policies", label: "Customer policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   {
     // One home for delivery on/off, fee, and delivery areas per branch.
     // Branch managers keep access via branches.manage.
@@ -77,7 +77,7 @@ export const STORE_TABS: StoreTab[] = [
   },
   {
     key: "tables-qr",
-    label: "Tables & QR",
+    label: "Tables & QR codes",
     requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] },
     wholeShop: false,
     group: "Fulfilment",
@@ -107,7 +107,7 @@ export function storeTabUrl(key: StoreTabKey, extra?: Record<string, string>): s
 /** Requirement for the workspace URL itself, by ?tab=. A named tab keeps
  *  exactly its old route's requirement. No tab / unknown tab: anyone who
  *  may open at least one tab may enter — the workspace lands them on
- *  their first permitted tab (a tables-only manager reaches Tables & QR
+ *  their first permitted tab (a tables-only manager reaches Tables & QR codes
  *  from bare /app/store instead of a refusal). This widens nothing: the
  *  anyOf is tables.manage OR store.manage, and tab visibility inside
  *  still filters whole-shop tabs on whole-business store.manage. */

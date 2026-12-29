@@ -179,10 +179,10 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=policies");
 
-  await expect(page.getByText(/Published version 2 — customers see this now/)).toBeVisible();
+  await expect(page.getByText(/Live now — published version 2, customers see this/)).toBeVisible();
   await expect(page.getByText(/Customers still see published version 2/)).toBeVisible();
   await expect(page.getByText(/Current — customers see this/)).toBeVisible();
-  await page.getByText(/Published version 2 — customers see this now/).scrollIntoViewIfNeeded();
+  await page.getByText(/Live now — published version 2, customers see this/).scrollIntoViewIfNeeded();
   await shot(page, "policies-editor");
 
   await page.getByRole("button", { name: "View version 1" }).click();
@@ -196,7 +196,7 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
   await expect(dialog.getByText(/footer link will disappear/)).toBeVisible();
   await expect(dialog.getByText(/History is kept/)).toBeVisible();
   await dialog.getByRole("button", { name: "Take offline" }).click();
-  await expect(page.getByText(/Not published — customers cannot see it/)).toBeVisible();
+  await expect(page.getByText(/Not live — customers cannot see it/)).toBeVisible();
   await page.goto("/s/shop/privacy");
   await expect(page.getByText(/has not been published by Shop yet/)).toBeVisible();
 
@@ -207,7 +207,7 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
     .getByRole("dialog", { name: "Restore version 1?" })
     .getByRole("button", { name: "Restore version 1" })
     .click();
-  await expect(page.getByText(/Published version 1 — customers see this now/)).toBeVisible();
+  await expect(page.getByText(/Live now — published version 1, customers see this/)).toBeVisible();
   await page.goto("/s/shop/privacy");
   await expect(page.getByText("Published privacy words version one.")).toBeVisible();
   expect(s.customerPolicies?.calls).toContain(
@@ -225,7 +225,7 @@ test("editor: a 409 conflict keeps the typed text and offers the latest draft", 
   });
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=policies");
-  await expect(page.getByText(/Published version 2/)).toBeVisible();
+  await expect(page.getByText(/Live now — published version 2/)).toBeVisible();
   await page.getByLabel("Draft content").fill("My competing edit.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(

@@ -33,7 +33,7 @@ export type ChecklistItem = {
   scope?: string;
 };
 
-const stateWords = { done: "Done", blocked: "Needed", optional: "Optional", unknown: "Unchecked" } as const;
+const stateWords = { done: "Done", blocked: "Needed", optional: "Optional", unknown: "Could not check" } as const;
 
 function nextBlocked(items: readonly ChecklistItem[]): ChecklistItem | undefined {
   return items.find((i) => i.state === "blocked");
@@ -63,7 +63,7 @@ export function ChecklistSummary({
       : next
         ? `${done} of ${needed.length} done — next: ${next.label}`
         : hasUnknown
-          ? `${done} of ${needed.length} done — some steps could not be checked yet.`
+          ? `${done} of ${needed.length} done — could not check some steps. Tap Retry.`
           : `All ${needed.length} needed ${needed.length === 1 ? "step" : "steps"} done.`;
   return (
     <p role="status" className={cn("text-body font-semibold text-ink", className)}>

@@ -174,6 +174,7 @@ describe("MF2 cover switch vs unsaved Look edits", () => {
     // No look draft was saved/published by the cover switch.
     expect(fx.calls.some((c) => c.path === "/store/storefront-config/draft")).toBe(false);
     fireEvent.click(await screen.findByRole("button", { name: /Publish — make it live/ }, { timeout: 8000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /Yes, put it live/ }));
     await waitFor(() => {
       const drafts = fx.calls.filter((c) => c.path === "/store/storefront-config/draft");
       expect(drafts.length).toBeGreaterThanOrEqual(1);

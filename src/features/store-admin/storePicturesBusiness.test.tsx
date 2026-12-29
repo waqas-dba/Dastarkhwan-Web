@@ -82,10 +82,10 @@ beforeEach(() => {
 describe("one picture save model (UX-027)", () => {
   it("no Save pictures button; auto-save copy and cover switch with the picture", async () => {
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Adding or removing a picture saves it immediately/)).toBeTruthy();
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
     // Sticky save bar compensation: pb-52 phone, md:pb-36 desktop,
     // so the last cards scroll clear of the bar.
-    expect(screen.getByRole("group", { name: "Save shop details" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Save Shop profile" })).toBeInTheDocument();
     expect(container.firstElementChild?.className).toContain("pb-52");
     expect(container.firstElementChild?.className).toContain("md:pb-36");
     expect(screen.queryByRole("button", { name: /^Save pictures$/ })).toBeNull();
@@ -121,7 +121,7 @@ describe("one picture save model (UX-027)", () => {
 describe("business identity (UX-011)", () => {
   it("customers don't see this, and tenant status is visible in plain words", async () => {
     wrap(<BusinessSettings />);
-    expect(await screen.findByText(/Used for bills and records. Customers see your shop name/)).toBeTruthy();
+    expect(await screen.findByText(/Whole business — used for bills and records/)).toBeTruthy();
     expect(await screen.findByText(/Suspended by Dastarkhwan/)).toBeTruthy();
     expect(screen.getByText(/Paperwork check/)).toBeTruthy();
     expect((await screen.findByLabelText(/Business name/)) as HTMLInputElement).toBeTruthy();

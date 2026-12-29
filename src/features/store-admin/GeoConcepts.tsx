@@ -64,7 +64,7 @@ export function GeoConcepts({
       to: "/app/store?tab=boundary",
       linkLabel: "Open building area",
       canOpen: canOpenBoundary,
-      closedWords: "The shop owner or a shop manager sets it in Shop → Tables & QR → Building area.",
+      closedWords: "The shop owner or a shop manager sets it in Shop overview → Building area.",
     },
     {
       key: "delivery",
@@ -84,7 +84,7 @@ export function GeoConcepts({
       to: `/app/store?tab=tables-qr&branchId=${branchId}`,
       linkLabel: "Open dine-in check",
       canOpen: canOpenDineIn,
-      closedWords: "Set in Shop → Tables & QR, for this branch.",
+      closedWords: "Set in Tables & QR codes, for this branch.",
     },
   ];
   const cards = allCards.filter((c) => {

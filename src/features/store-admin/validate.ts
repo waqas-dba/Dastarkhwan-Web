@@ -155,25 +155,58 @@ const toMinutes = (hhmm: string): number | null => {
   return h <= 23 && min <= 59 ? h * 60 + min : null;
 };
 
+/** Where an hours problem sits, so the error summary can jump to the
+ *  exact field and the inline error can repeat the same words there
+ *  (UX-SM-01 SM-08). `field` is which of the interval's two times. */
+export interface HoursErrorDetail {
+  message: string;
+  day: number;
+  intervalIndex: number;
+  field: "opensAt" | "closesAt";
+}
+
 /** One day's intervals: ≤4, both times present, open ≠ close, no overlaps.
  *  Overnight (close earlier than open) is allowed, as on the backend. */
-export function dayHoursError(dayName: string, intervals: HourInterval[]): string | null {
-  if (intervals.length > 4) return `${dayName} has too many open times — at most 4 in one day.`;
-  const spans: [number, number][] = [];
-  for (const iv of intervals) {
+export function dayHoursErrorDetail(
+  dayName: string,
+  day: number,
+  intervals: HourInterval[],
+): HoursErrorDetail | null {
+  if (intervals.length > 4)
+    return {
+      message: `${dayName} has too many open times — at most 4 in one day.`,
+      day, intervalIndex: 4, field: "opensAt",
+    };
+  const spans: { start: number; end: number; index: number }[] = [];
+  for (let index = 0; index < intervals.length; index++) {
+    const iv = intervals[index]!;
     const open = toMinutes(iv.opensAt);
     const close = toMinutes(iv.closesAt);
     if (open == null || close == null)
-      return `${dayName}: please fill in both the open and close times.`;
-    if (open === close) return `${dayName}: the open and close times cannot be the same.`;
-    spans.push([open, close > open ? close : close + 24 * 60]);
+      return {
+        message: `${dayName}: please fill in both the open and close times.`,
+        day, intervalIndex: index, field: open == null ? "opensAt" : "closesAt",
+      };
+    if (open === close)
+      return {
+        message: `${dayName}: the open and close times cannot be the same.`,
+        day, intervalIndex: index, field: "closesAt",
+      };
+    spans.push({ start: open, end: close > open ? close : close + 24 * 60, index });
   }
-  spans.sort((a, b) => a[0] - b[0]);
+  spans.sort((a, b) => a.start - b.start);
   for (let i = 1; i < spans.length; i++) {
-    if (spans[i]![0] < spans[i - 1]![1])
-      return `${dayName}: two open times overlap. Please make them separate, like 9:00–13:00 and 17:00–22:00.`;
+    if (spans[i]!.start < spans[i - 1]!.end)
+      return {
+        message: `${dayName}: two open times overlap. Please make them separate, like 9:00–13:00 and 17:00–22:00.`,
+        day, intervalIndex: spans[i]!.index, field: "opensAt",
+      };
   }
   return null;
+}
+
+export function dayHoursError(dayName: string, intervals: HourInterval[]): string | null {
+  return dayHoursErrorDetail(dayName, 0, intervals)?.message ?? null;
 }
 
 /** Branch address field lengths (ValidateAddress caps), plain words. The
@@ -255,12 +288,12 @@ export function specialDateError(
 /** Whole-week hours: per-day rules plus the backend's overnight-spill rule —
  *  a day closing after midnight (e.g. 18:00–02:00) overlaps a next-day
  *  interval opening before that close time. */
-export function weekHoursError(
+export function weekHoursErrorDetail(
   dayNames: string[],
   days: { day: number; intervals: HourInterval[] }[],
-): string | null {
+): HoursErrorDetail | null {
   for (const d of days) {
-    const problem = dayHoursError(dayNames[d.day]!, d.intervals);
+    const problem = dayHoursErrorDetail(dayNames[d.day]!, d.day, d.intervals);
     if (problem) return problem;
   }
   for (const d of days) {
@@ -270,14 +303,25 @@ export function weekHoursError(
       const open = toMinutes(iv.opensAt);
       const close = toMinutes(iv.closesAt);
       if (open == null || close == null || close >= open) continue;
-      for (const niv of next.intervals) {
+      for (let index = 0; index < next.intervals.length; index++) {
+        const niv = next.intervals[index]!;
         const nOpen = toMinutes(niv.opensAt);
         if (nOpen != null && nOpen < close)
-          return `${dayNames[d.day]} stays open past midnight until ${iv.closesAt}, but ${dayNames[next.day]} opens at ${niv.opensAt} — those times overlap. Please change one of them.`;
+          return {
+            message: `${dayNames[d.day]} stays open past midnight until ${iv.closesAt}, but ${dayNames[next.day]} opens at ${niv.opensAt} — those times overlap. Please change one of them.`,
+            day: next.day, intervalIndex: index, field: "opensAt",
+          };
       }
     }
   }
   return null;
+}
+
+export function weekHoursError(
+  dayNames: string[],
+  days: { day: number; intervals: HourInterval[] }[],
+): string | null {
+  return weekHoursErrorDetail(dayNames, days)?.message ?? null;
 }
 
 /** Backend NormalizeSlug exactly: lowercase, every run of non [a-z0-9]

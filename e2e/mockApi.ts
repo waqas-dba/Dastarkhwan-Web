@@ -57,6 +57,8 @@ export interface MockState {
   /** B11 (UX-035) opt-in stateful tenant world; absent = historical
    *  mock behaviour, so older specs are unaffected. */
   b11?: B11World;
+  /** Owner identity for /access/me + /tenants/me (default false). */
+  isOwner?: boolean;
   codCollected?: boolean;
   delivered?: boolean;
   codCalls?: string[];
@@ -529,12 +531,12 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem)) return;
     if (path === "/tenants/me") {
-      return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true }]);
+      return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: state.isOwner === true, isDefault: true }]);
     }
     if (path === "/access/me") {
       return json({
         isMember: true,
-        isOwner: false,
+        isOwner: state.isOwner === true,
         permissions: state.permissions,
         roles: ["Cashier"],
         branches: [],

@@ -45,9 +45,13 @@ export interface HelpPopoverProps {
   /** The explanation, 1–2 short English sentences. */
   text: string;
   className?: string;
+  /** Show the visible word "Help" beside the icon (UX-SM-01: the
+   *  five store-management concept popovers carry the word where
+   *  space allows, so low-literacy owners need not guess the icon). */
+  showWord?: boolean;
 }
 
-export function HelpPopover({ label, text, className }: HelpPopoverProps) {
+export function HelpPopover({ label, text, className, showWord }: HelpPopoverProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const panelId = `help-popover-${uid}`;
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -184,12 +188,14 @@ export function HelpPopover({ label, text, className }: HelpPopoverProps) {
         title={`Help: ${label}`}
         onClick={toggle}
         className={cn(
-          "inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-muted hover:bg-brand-soft hover:text-brand-deep lg:min-h-7 lg:min-w-7",
+          "inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center gap-1 rounded-control text-muted hover:bg-brand-soft hover:text-brand-deep lg:min-h-7 lg:min-w-7",
+          showWord && "px-2 text-body font-semibold",
           open && "bg-brand-soft text-brand-deep",
           className,
         )}
       >
         <Info className="h-4 w-4" aria-hidden />
+        {showWord ? <span aria-hidden>Help</span> : null}
       </button>
       {open && pos
         ? createPortal(

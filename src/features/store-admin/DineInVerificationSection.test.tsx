@@ -148,7 +148,7 @@ describe("dine-in verification config", () => {
     fireEvent.change(mode, { target: { value: "waiter_activation" } });
     expect(await screen.findByText(/waiter must open the table first/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
     expect(fx.puts).toEqual([
       expect.objectContaining({ activationMode: "waiter_activation" }),
     ]);
@@ -181,7 +181,7 @@ describe("dine-in verification config", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Fake circle result" }));
     expect((screen.getByLabelText(/Circle width/) as HTMLInputElement).value).toBe("200");
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
     expect(fx.puts).toEqual([
       {
         branchId: "b1",
@@ -210,7 +210,7 @@ describe("dine-in verification config", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Fake polygon result" }));
     expect(await screen.findByText(/Check area has 3 corners/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
     expect(fx.puts[0]).toMatchObject({
       areaMode: "polygon",
       policy: "qr_only",

@@ -9,6 +9,7 @@ import { SkeletonPage } from "@/components/ui/misc";
 import {
   ConfirmDialog,
   ErrorState,
+  ErrorSummary,
   Field,
   PageHeader,
   SaveStatus,
@@ -48,6 +49,8 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirmMoney, setConfirmMoney] = useState(false);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const initializedFor = useRef<string | null>(null);
   const dirty = baseline !== "" && JSON.stringify(form) !== baseline;
   // The per-branch payment-ways sub-form is part of this tab: its dirty
@@ -121,14 +124,15 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
   const guardedRun = (fn: () => Promise<unknown>, ok: string) => guard(() => run(fn, ok));
 
   const saveMoney = () => {
-    const problem =
-      percentError("tax percent", form.tax) ??
-      percentError("service charge percent", form.service) ??
-      percentError("large-discount approval percent", form.threshold, true);
-    if (problem) {
-      setErr(problem);
-      return;
-    }
+    const errors: Record<string, string> = {};
+    const tax = percentError("tax percent", form.tax);
+    if (tax) errors.tax = tax;
+    const service = percentError("service charge percent", form.service);
+    if (service) errors.serviceCharge = service;
+    const threshold = percentError("large-discount approval percent", form.threshold, true);
+    if (threshold) errors.threshold = threshold;
+    setFieldErr(errors);
+    if (Object.keys(errors).length > 0) return;
     setConfirmMoney(true);
   };
   const doSaveMoney = () =>
@@ -141,17 +145,20 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           () => storeApi.setDiscountThreshold(form.threshold.trim() === "" ? null : Number(form.threshold)),
         ],
       ];
+      const savedSteps: string[] = [];
       for (const [label, step] of steps) {
         try {
           await step();
+          savedSteps.push(label);
         } catch (e) {
           throw new Error(
-            `The ${label} could not be saved: ${problemMessage(e)} Settings before it in this list were saved; please fix this one and save again.`,
+            `The ${label} could not be saved: ${problemMessage(e)} ${savedSteps.length ? `Already saved: ${savedSteps.join(", ")}. ` : "Nothing was saved yet. "}Please fix this one and save again.`,
           );
         }
       }
       setBaseline(JSON.stringify(form));
-    }, "Money settings saved. They apply to new orders only.");
+      setSavedThisVisit(true);
+    }, "Tax & charges saved. They apply to new orders only.");
 
   const taxNum = Number(form.tax) || 0;
   const serviceNum = Number(form.service) || 0;
@@ -161,10 +168,10 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
           {mode === "tax"
-            ? "Tax and charges for the whole shop. How customers pay is set on each branch page (Shop → Branches)."
+            ? "Tax, service charge and discount approval — whole shop. Payment ways are per branch, on each branch page."
             : mode === "branch-payments"
-              ? "How customers pay at this branch. Tax and charges for the whole shop are in Shop → Tax & charges."
-              : "Set shop charges and branch payment options."}
+              ? "Tax & charges for the whole shop are in Shop overview → Tax & charges."
+              : "Tax & charges for the whole shop, and payment ways per branch."}
         </p>
       ) : (
         <PageHeader title="Orders & payments" scope="Whole shop tax; payment ways per branch" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
@@ -182,15 +189,20 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
 
       {mode !== "branch-payments" ? (
       <>
-      <SectionCard title="Tax and charges">
+      <SectionCard
+        title="Tax & charges"
+        help="Tax and service charge are added to new orders only. Discount approval means a discount bigger than your limit needs approval before it can be given."
+        helpWord
+      >
+        <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Tax percent" htmlFor="tax" example="5" helper="Added to new orders only.">
+          <Field label="Tax percent" htmlFor="tax" example="5" helper="Added to new orders only." error={fieldErr.tax}>
             <Input id="tax" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.tax} onChange={set("tax")} disabled={!canManage} />
           </Field>
-          <Field label="Service charge percent" htmlFor="serviceCharge" example="5" helper="Added to new orders only.">
+          <Field label="Service charge percent" htmlFor="serviceCharge" example="5" helper="Added to new orders only." error={fieldErr.serviceCharge}>
             <Input id="serviceCharge" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.service} onChange={set("service")} disabled={!canManage} />
           </Field>
-          <Field label="Large discount needs approval above %" htmlFor="threshold" optional example="20" helper="Leave empty for no limit. Larger discounts need approval.">
+          <Field label="Large discount needs approval above %" htmlFor="threshold" optional example="20" helper="Leave empty for no limit. Larger discounts need approval." error={fieldErr.threshold}>
             <Input id="threshold" type="text" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
           </Field>
         </div>
@@ -202,9 +214,9 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
         {canManage ? (
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" disabled={busy || !dirty} onClick={saveMoney}>
-              {busy ? "Saving…" : "Save money settings"}
+              {busy ? "Saving…" : "Save Tax & charges"}
             </Button>
-            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Money settings" />
+            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Tax & charges" />
           </div>
         ) : null}
       </SectionCard>
@@ -247,11 +259,11 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           />
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
-            Delivery on/off and fee for this branch are set in{" "}
-            <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branch.id}`}>
-              Shop → Delivery settings
+            Delivery on/off, fee and areas for this branch are in{" "}
+            <Link className="font-semibold text-brand" to={`/app/store/branches/${branch.id}/delivery`}>
+              this branch&apos;s Delivery areas tab
             </Link>
-            ; the service area is set on the same Shop delivery settings screen.
+            .
           </p>
         </>
       ) : (
@@ -260,8 +272,17 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
 
       <ConfirmDialog
         open={confirmMoney}
-        title="Save money settings?"
-        body="Tax and service charge changes apply to new orders only. Orders already placed keep their totals."
+        title="Save Tax & charges?"
+        body="These changes apply to new orders only. Orders already placed keep their totals."
+        summary={[
+          { label: "Tax", from: `${s.taxRatePercent}%`, to: `${form.tax}%` },
+          { label: "Service charge", from: `${s.serviceChargeRatePercent}%`, to: `${form.service}%` },
+          {
+            label: "Discount approval above",
+            from: s.discountApprovalThresholdPercent == null ? "No limit" : `${s.discountApprovalThresholdPercent}%`,
+            to: form.threshold.trim() === "" ? "No limit" : `${form.threshold}%`,
+          },
+        ]}
         confirmLabel="Yes, save"
         busy={busy}
         onClose={() => setConfirmMoney(false)}

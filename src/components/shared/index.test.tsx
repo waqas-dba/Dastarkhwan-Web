@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, FilterBar, FilterField, InlineField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { ConfirmDialog, EmptyState, ErrorState, ErrorSummary, Field, FilterBar, FilterField, InlineField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
 import { noteNetworkFailure, resetServerDownCircuit } from "@/lib/api/circuit";
 import { CountBadge } from "@/components/ui/misc";
 import { ApiProblem } from "@/lib/api/problem";
@@ -45,6 +45,31 @@ describe("ConfirmDialog", () => {
     expect(confirm).not.toBeDisabled();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ErrorSummary + ConfirmDialog summary (UX-SM-01 SM-08)", () => {
+  it("summary focuses itself, items focus their field, wording identical", () => {
+    render(
+      <div>
+        <ErrorSummary errors={[{ fieldId: "tax", message: "Tax must be a number." }]} />
+        <input id="tax" defaultValue="abc" />
+      </div>,
+    );
+    expect(screen.getByRole("heading", { name: "There is a problem" })).toBeInTheDocument();
+    expect(document.activeElement).toHaveAttribute("aria-label", "There is a problem");
+    fireEvent.click(screen.getByRole("button", { name: "Tax must be a number." }));
+    expect(document.activeElement).toBe(document.getElementById("tax"));
+    expect((document.getElementById("tax") as HTMLInputElement).value).toBe("abc");
+  });
+  it("confirm shows old to new rows", () => {
+    render(
+      <ConfirmDialog open title="Change tax?" body="New orders only." confirmLabel="Save"
+        summary={[{ label: "Tax", from: "5%", to: "8%" }]} onConfirm={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.getByText("Tax:")).toBeInTheDocument();
+    expect(screen.getByText("5%")).toBeInTheDocument();
+    expect(screen.getByText("8%")).toBeInTheDocument();
   });
 });
 

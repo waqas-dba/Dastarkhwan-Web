@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Children, cloneElement, isValidElement, useEffect, useId, useState } from "react";
+import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Clock, Filter, Info, Lock, PencilLine, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -494,6 +494,7 @@ export function ConfirmDialog({
   onClose,
   busy,
   confirmDisabled,
+  summary,
   children,
 }: {
   open: boolean;
@@ -508,6 +509,9 @@ export function ConfirmDialog({
   /** Confirm stays disabled (without the busy label) until the
    *  caller's own requirement — e.g. a required reason — is met. */
   confirmDisabled?: boolean;
+  /** Old → new rows (UX-SM-01 SM-08): what will change, in words,
+   *  before the person confirms — Tax & charges, shop link. */
+  summary?: readonly { label: string; from: string; to: string }[];
   children?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -539,6 +543,18 @@ export function ConfirmDialog({
       }
     >
       <p className="text-body leading-snug text-ink">{body}</p>
+      {summary && summary.length > 0 ? (
+        <ul className="mt-3 divide-y divide-line rounded-control border border-line px-3" aria-label="What will change">
+          {summary.map((row) => (
+            <li key={row.label} className="flex flex-wrap items-baseline gap-x-2 py-2 text-body">
+              <span className="font-semibold text-ink">{row.label}:</span>
+              <span className="text-muted line-through">{row.from}</span>
+              <span aria-hidden>→</span>
+              <span className="font-semibold text-ink">{row.to}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {children}
       {typed ? (
         <div className="mt-3">
@@ -571,6 +587,7 @@ export function PageHeader({
   title,
   subtitle,
   help,
+  helpWord,
   scope,
   action,
   embedded = false,
@@ -580,6 +597,8 @@ export function PageHeader({
   /** Contextual explanation behind the shared info icon beside the
    *  title — for guidance that used to be a long subtitle. */
   help?: string;
+  /** Show the visible "Help" word beside the icon. */
+  helpWord?: boolean;
   /** The one scope line for this screen (see contract above). */
   scope?: ReactNode;
   action?: ReactNode;
@@ -591,7 +610,7 @@ export function PageHeader({
       <div className="min-w-0">
         <div className="flex items-center gap-1">
           <Heading className="text-title text-ink">{title}</Heading>
-          {help ? <HelpPopover label={title} text={help} className="-my-2 lg:-my-1" /> : null}
+          {help ? <HelpPopover label={title} text={help} showWord={helpWord} className="-my-2 lg:-my-1" /> : null}
         </div>
         {subtitle ? <p className="mt-0.5 text-body text-muted">{subtitle}</p> : null}
         {scope ? (
@@ -613,6 +632,7 @@ export function PageHeader({
 export function SectionCard({
   title,
   help,
+  helpWord,
   icon,
   children,
   ariaLabel,
@@ -629,6 +649,8 @@ export function SectionCard({
   /** Contextual explanation behind the shared info icon beside the
    *  card title — replaces a long descriptive paragraph. */
   help?: string;
+  /** Show the visible "Help" word beside the icon. */
+  helpWord?: boolean;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
@@ -676,7 +698,7 @@ export function SectionCard({
             <h2 className="flex items-center gap-2 text-section text-ink">
               {icon}
               {title}
-              {help ? <HelpPopover label={title} text={help} className="-my-2 lg:-my-1" /> : null}
+              {help ? <HelpPopover label={title} text={help} showWord={helpWord} className="-my-2 lg:-my-1" /> : null}
             </h2>
           ) : <span />}
           {action}
@@ -940,6 +962,55 @@ export function JourneyBar({
         })}
       </ol>
     </nav>
+  );
+}
+
+/** UX-SM-01 SM-08: ONE error summary for multi-field forms.
+ *  Heading "There is a problem", focus moves here on a failed
+ *  save/validation, each item is a button that scrolls to and
+ *  focuses its field. Item wording must be identical to the
+ *  inline field error (the caller passes the same strings).
+ *  Entered values are never cleared by showing this. */
+export function ErrorSummary({
+  errors,
+}: {
+  errors: readonly { fieldId: string; message: string }[];
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const signature = errors.map((e) => `${e.fieldId}:${e.message}`).join("|");
+  useEffect(() => {
+    if (errors.length > 0) ref.current?.focus();
+    // Focus on each NEW set of errors, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+  if (errors.length === 0) return null;
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="alert"
+      aria-label="There is a problem"
+      className="mb-3 rounded-card border border-danger/40 bg-danger-soft p-3 outline-none"
+    >
+      <h2 className="text-body font-bold text-danger">There is a problem</h2>
+      <ul className="mt-1 space-y-0.5">
+        {errors.map((e) => (
+          <li key={e.fieldId}>
+            <button
+              type="button"
+              className="min-h-touch text-start text-body font-medium text-danger underline lg:min-h-control"
+              onClick={() => {
+                const el = document.getElementById(e.fieldId);
+                el?.scrollIntoView?.({ block: "center" });
+                el?.focus();
+              }}
+            >
+              {e.message}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
