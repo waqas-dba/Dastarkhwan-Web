@@ -128,6 +128,40 @@ function wrap(ui: React.ReactNode) {
   );
 }
 
+
+/** UX-PLATFORM-01 helpers: summary-first commission card. */
+const previewFixture = (over: Record<string, unknown> = {}) => ({
+  tenantId: TENANT, mode: "Live", previewKind: "Canonical",
+  periodStartUtc: "2026-11-01T00:00:00Z", periodEndUtc: "2026-12-01T00:00:00Z",
+  currency: "PKR", grossCommission: 300, reversalTotal: 0, manualAdjustmentNet: 0,
+  preCreditNetAmount: 300, accrualCount: 10, adjustmentCount: 0,
+  openExceptionCount: 0, eligibleOrderTotal: 10000, branchBands: [],
+  commissionCreditBalance: 0, overpaymentCreditBalance: 0,
+  estimatedCreditApplied: 0, estimatedAmountDue: 300,
+  pendingFinalState: null, flagOn: true, ...over,
+});
+/** Live shop with a due period (make-bills appropriate). */
+function mockLiveCommission(previewOver: Record<string, unknown> = {}) {
+  api.getEffectiveRate.mockResolvedValue({
+    tenantId: TENANT, atUtc: "2026-12-25T00:00:00Z",
+    legs: [{ level: "Tenant", state: "Set", ratePercent: 3 }],
+    resolvedRatePercent: 3, resolvedSource: "Tenant",
+    exampleOrderTotal: 1000, exampleCommission: 30,
+    enablementMode: "Live", openExceptionCount: 0,
+    planVersionSource: "CurrentPinned",
+  });
+  api.previewCommission.mockResolvedValue(previewFixture(previewOver));
+}
+async function openPreview() {
+  fireEvent.click(await screen.findByRole("button", { name: "Preview next bill" }));
+}
+async function chooseMode(label: RegExp) {
+  fireEvent.click(await screen.findByRole("button", { name: "Change commission mode" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByLabelText(label));
+  return dialog;
+}
+
 const exceptionRow = {
   id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   tenantId: TENANT,
@@ -475,13 +509,21 @@ describe("tenant commission card (mock API)", () => {
     );
   }
 
-  it("shows the full chain with winner, source and Rs example", async () => {
+  it("summary first: mode, rate, source and Rs example; full chain behind Configure rate", async () => {
     renderCard();
-    expect(await screen.findByText(/Rs 25 on a Rs 1,000 order/)).toBeTruthy();
-    expect(screen.getAllByText(/2\.5%/).length).toBeGreaterThan(0);
-    expect(screen.getByText("Plan rate")).toBeTruthy();
-    expect(screen.getByText("applies")).toBeTruthy();
-    expect(screen.getByText(/Off — no commission/)).toBeTruthy();
+    expect(await screen.findByText(/2\.5% commission applies/)).toBeTruthy();
+    expect(screen.getByText(/Source: Plan rate/)).toBeTruthy();
+    expect(screen.getByText(/Rs 25 commission on a Rs 1,000 eligible order/)).toBeTruthy();
+    expect(screen.getByText(/No new orders are charged/)).toBeTruthy();
+    // No permanent chain or switch buttons in the summary.
+    expect(screen.queryByText("applies")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Switch Live/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Branch > Business > Plan/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "How this rate is decided" }));
+    expect((await within(dialog).findAllByText("Plan rate")).length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText("applies")).toBeTruthy();
   });
 
   it("Live enable refusal (flag off) surfaces in plain words", async () => {
@@ -489,10 +531,8 @@ describe("tenant commission card (mock API)", () => {
       new ApiProblem(409, "subscription.commission_disabled", "flag off"),
     );
     renderCard();
-    // Switch buttons stay disabled until the current mode is known.
-    expect(await screen.findByText(/Off — no commission/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Switch Live/ }));
-    const dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/No new orders are charged/)).toBeTruthy();
+    const dialog = await chooseMode(/Live — start charging/);
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
       target: { value: "go live" },
     });
@@ -514,9 +554,8 @@ describe("tenant commission card (mock API)", () => {
       enablement: null, changed: true, finalStatement: "pending_exceptions", warnings: [],
     });
     renderCard();
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    const dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/Orders completing now are charged/)).toBeTruthy();
+    const dialog = await chooseMode(/Off — stop charging/);
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
       target: { value: "closing" },
     });
@@ -530,6 +569,10 @@ describe("tenant commission card (mock API)", () => {
   });
 
   it("credit pay-back needs both keys and names the missing one", async () => {
+    // The both-keys note only appears when credit actually exists.
+    api.previewCommission.mockResolvedValue(
+      previewFixture({ commissionCreditBalance: 500, flagOn: true }),
+    );
     renderCard({ canSubs: false, canCommission: true });
     expect(
       await screen.findByText(/missing the subscription permission/),
@@ -563,7 +606,9 @@ describe("tenant commission card (mock API)", () => {
       generated: [], existing: [statementRow], skippedZeroCount: 0,
       finalStatement: "none", blockedReason: null, changed: false,
     });
+    mockLiveCommission();
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make due bills" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make due bills" }));
@@ -640,7 +685,9 @@ describe("BILL-09 fix cycle (mock API)", () => {
       generated: [], existing: [statementRow], skippedZeroCount: 0,
       finalStatement: "none", blockedReason: null, changed: true,
     });
+    mockLiveCommission();
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make due bills" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make due bills" }));
@@ -658,7 +705,9 @@ describe("BILL-09 fix cycle (mock API)", () => {
       finalStatement: "pending_exceptions",
       blockedReason: "subscription.commission_final_exceptions", changed: false,
     });
+    mockLiveCommission({ pendingFinalState: "pending_exceptions" });
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make final bill" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make final bill" }));
@@ -669,7 +718,9 @@ describe("BILL-09 fix cycle (mock API)", () => {
   });
 
   it("force + reason survive cancel/reopen of final, reset on target change", async () => {
+    mockLiveCommission({ pendingFinalState: "pending_exceptions" });
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make final bill" }));
     let dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByLabelText(/Make it anyway/));
@@ -793,7 +844,10 @@ describe("BILL-09 fix cycle (mock API)", () => {
   it("chain: platform Missing copy only claims no fallback when nothing wins", async () => {
     await liveMode();
     renderCard();
-    expect(await screen.findByText(/a rate above already applies/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Configure rate" }));
+    const chainDialog = await screen.findByRole("dialog");
+    fireEvent.click(within(chainDialog).getByRole("button", { name: "How this rate is decided" }));
+    expect(await within(chainDialog).findByText(/a rate above already applies/)).toBeTruthy();
     expect(screen.queryByText(/nothing to fall back to/)).toBeNull();
   });
 
@@ -817,31 +871,27 @@ describe("BILL-09 fix cycle (mock API)", () => {
     expect(await screen.findByText(/Showing the latest 20 of 27 rate changes/)).toBeTruthy();
   });
 
-  it("Shadow/Live/Off are disabled while the mode is unknown/errored", async () => {
+  it("no mode workflow while the mode is unknown/errored", async () => {
     api.getEffectiveRate.mockRejectedValue(new Error("down"));
     renderCard();
     expect(await screen.findByText(/switching is paused/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Switch to Shadow/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /Switch Live/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Switch off" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Change commission mode" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Switch Live/ })).toBeNull();
   });
 
   it("switch force+reason persist for same target, reset on target change", async () => {
     await liveMode();
     renderCard();
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    let dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/Orders completing now are charged/)).toBeTruthy();
+    let dialog = await chooseMode(/Off — stop charging/);
     fireEvent.click(within(dialog).getByLabelText(/Make the final bill anyway/));
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "closing" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    dialog = await screen.findByRole("dialog");
+    dialog = await chooseMode(/Off — stop charging/);
     expect((within(dialog).getByLabelText(/Make the final bill anyway/) as HTMLInputElement).checked).toBe(true);
     expect((within(dialog).getByLabelText(/^Reason/) as HTMLTextAreaElement).value).toBe("closing");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: /Switch to Shadow/ }));
-    dialog = await screen.findByRole("dialog");
+    dialog = await chooseMode(/Shadow — checking only/);
     expect((within(dialog).getByLabelText(/Make the final bill anyway/) as HTMLInputElement).checked).toBe(false);
     expect((within(dialog).getByLabelText(/^Reason/) as HTMLTextAreaElement).value).toBe("");
   });
@@ -863,10 +913,12 @@ describe("BILL-09 fix cycle (mock API)", () => {
       pendingFinalState: null, flagOn: true,
     });
     renderCard();
-    // Branch picker option + preview band cell (preview loads async).
+    await openPreview();
+    // Preview band cell names the branch (single branch: no picker).
     await waitFor(() =>
-      expect(screen.getAllByText("Main Branch").length).toBeGreaterThanOrEqual(2),
+      expect(screen.getAllByText("Main Branch").length).toBeGreaterThanOrEqual(1),
     );
+    expect(screen.queryByLabelText(/^Branch/)).toBeNull();
   });
 });
 
@@ -998,7 +1050,9 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       finalStatement: "pending_episode",
       blockedReason: "subscription.commission_pending_episode", changed: false,
     });
+    mockLiveCommission({ pendingFinalState: "pending_episode" });
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make final bill" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make final bill" }));
@@ -1018,7 +1072,9 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       finalStatement: "pending_episode",
       blockedReason: "subscription.commission_pending_episode", changed: false,
     });
+    mockLiveCommission({ pendingFinalState: "pending_episode" });
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make final bill" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByLabelText(/Make it anyway/));
@@ -1051,9 +1107,8 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       enablement: null, changed: true, finalStatement: "pending_episode", warnings: [],
     });
     renderCard();
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    const dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/Orders completing now are charged/)).toBeTruthy();
+    const dialog = await chooseMode(/Off — stop charging/);
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
       target: { value: "closing" },
     });
@@ -1082,9 +1137,8 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       enablement: null, changed: true, finalStatement: "pending_episode", warnings: [],
     });
     renderCard();
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    const dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/Orders completing now are charged/)).toBeTruthy();
+    const dialog = await chooseMode(/Off — stop charging/);
     fireEvent.click(
       within(dialog).getByLabelText(/Make the final bill anyway/),
     );
@@ -1110,6 +1164,7 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       }),
     );
     renderCard();
+    await openPreview();
     expect(
       await screen.findByText(/waiting for the subscription period to start/),
     ).toBeTruthy();
@@ -1132,6 +1187,7 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
       }),
     );
     renderCard();
+    await openPreview();
     expect(
       await screen.findByText("Starts 2 Jan 2099 – 1 Feb 2099"),
     ).toBeTruthy();
@@ -1143,6 +1199,7 @@ describe("BILL-11 queue-counts + pending_episode (mock API)", () => {
   it("preview: current slice keeps the plain Period label, no future wording", async () => {
     api.previewCommission.mockResolvedValue(previewWith({}));
     renderCard();
+    await openPreview();
     expect(await screen.findByText("Period")).toBeTruthy();
     expect(screen.queryByText(/not started yet/)).toBeNull();
     expect(screen.queryByText(/^Starts /)).toBeNull();
@@ -1403,9 +1460,14 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     expect(labels).toContain("Branch (name not available) · cccccccc");
     expect(screen.queryByText(/branch names need the support permission/i)).toBeNull();
     fireEvent.change(picker(container), { target: { value: BRANCH } });
-    // Branch rate card + effective-rate chain branch leg both engage.
-    expect(await screen.findByText("Main Branch rate")).toBeTruthy();
-    expect(screen.getByText(/Rate that applies at Main Branch/)).toBeTruthy();
+    // Summary re-scopes to the branch; the branch rate card lives in
+    // Configure rate (multiple branches: selector there too).
+    expect(await screen.findByText(/commission applies at Main Branch/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Branch/), { target: { value: BRANCH } });
+    expect(await within(dialog).findByText("Main Branch rate")).toBeTruthy();
     await waitFor(() =>
       expect(api.getCommissionRate).toHaveBeenCalledWith(
         { kind: "branch", tenantId: TENANT, branchId: BRANCH },
@@ -1414,21 +1476,28 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     expect(api.getEffectiveRate).toHaveBeenCalledWith(TENANT, BRANCH);
   });
 
-  it("support-read path unchanged: supplied branches, no branches-endpoint call", async () => {
+  it("support-read path unchanged: supplied single branch, no picker, no branches-endpoint call", async () => {
     const { container } = renderCard({
       branches: [{ branchId: BRANCH, name: "Main Branch" }],
       branchesUnavailable: false,
       canSubs: true,
     });
-    expect(await screen.findByText(/Rs 25 on a Rs 1,000 order/)).toBeTruthy();
-    expect([...picker(container).options].map((o) => o.textContent)).toContain("Main Branch");
+    expect(await screen.findByText(/Rs 25 commission on a Rs 1,000 eligible order/)).toBeTruthy();
+    // Single branch: no branch dropdown anywhere in the summary.
+    expect(container.querySelector(`#commission-branch-${TENANT}`)).toBeNull();
     expect(api.listCommissionBranches).not.toHaveBeenCalled();
+    // Its rate is still configurable, named, without a selector.
+    fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
+    expect(within(dialog).getByText(/One branch: Main Branch/)).toBeTruthy();
+    expect(await within(dialog).findByText("Main Branch rate")).toBeTruthy();
   });
 
-  it("neither money key: no branches call, picker stays shut with plain copy", async () => {
+  it("neither money key: no branches call, no picker, plain copy", async () => {
     const { container } = renderCard({ canSubs: false, canCommission: false });
     expect(await screen.findByText(/Branch names are not shown for your role/)).toBeTruthy();
-    expect(picker(container).disabled).toBe(true);
+    expect(container.querySelector(`#commission-branch-${TENANT}`)).toBeNull();
     expect(api.listCommissionBranches).not.toHaveBeenCalled();
   });
 
@@ -1443,20 +1512,23 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
       await screen.findByText(/branch-by-branch rates cannot be set here yet/),
     ).toBeTruthy();
     expect(screen.queryByText(/no branches yet/)).toBeNull();
-    expect(picker(container).disabled).toBe(true);
+    expect(container.querySelector(`#commission-branch-${TENANT}`)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(picker(container).disabled).toBe(false));
-    expect([...picker(container).options].map((o) => o.textContent)).toContain("Main Branch");
+    // Retry recovers: one branch, so still no picker, error gone.
+    await waitFor(() =>
+      expect(screen.queryByText(/branch-by-branch rates cannot be set here yet/)).toBeNull(),
+    );
+    expect(api.listCommissionBranches).toHaveBeenCalledTimes(2);
   });
 
-  it("genuinely zero branches: honest empty copy, no error", async () => {
+  it("genuinely zero branches: honest empty copy, no error, no picker", async () => {
     api.listCommissionBranches.mockResolvedValue([]);
     const { container } = renderCard();
     expect(
       await screen.findByText(/This shop has no branches yet, so only the shop-level picture/),
     ).toBeTruthy();
     expect(screen.queryByText(/Branches could not be loaded/)).toBeNull();
-    expect(picker(container).disabled).toBe(true);
+    expect(container.querySelector(`#commission-branch-${TENANT}`)).toBeNull();
   });
 
   // Render with the QueryClient exposed so tests can force a branch
@@ -1495,7 +1567,7 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
   async function selectBranch(container: HTMLElement) {
     await waitFor(() => expect(anyPicker(container).disabled).toBe(false));
     fireEvent.change(anyPicker(container), { target: { value: BRANCH } });
-    expect(await screen.findByText("Main Branch rate")).toBeTruthy();
+    expect(await screen.findByText(/commission applies at Main Branch/)).toBeTruthy();
   }
   async function openCorrection(amount = "10", reason = "fix it") {
     fireEvent.click(screen.getByRole("button", { name: "Add correction" }));
@@ -1509,9 +1581,10 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     return dialog;
   }
 
-  it("orphaned selection: refetch without the branch un-scopes everything and closes the correction", async () => {
+  it("orphaned selection: refetch without the branch un-scopes the correction, summary re-scopes to the sole remaining branch", async () => {
     const { container, qc } = renderCardQc();
     await selectBranch(container);
+    fireEvent.click(screen.getByRole("button", { name: /Charged orders at Main Branch/ }));
     const dialog = await openCorrection();
     expect(within(dialog).getByText(/recorded against Main Branch/)).toBeTruthy();
     // Branch deleted elsewhere: successful refetch no longer lists it.
@@ -1523,16 +1596,18 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
         queryKey: ["platform", "commission", "branches", TENANT],
       });
     });
-    await waitFor(() => expect(anyPicker(container).value).toBe(""));
-    expect(screen.queryByText("Main Branch rate")).toBeNull();
-    expect(screen.getByText("Rate that applies")).toBeTruthy();
-    expect(screen.queryByText(/Rate that applies at/)).toBeNull();
+    await waitFor(() => expect(anyPicker(container)).toBeNull());
+    expect(screen.queryByText(/commission applies at Main Branch/)).toBeNull();
+    // One branch remains, so the summary rate is that branch's rate.
+    expect(await screen.findByText(/commission applies at Other Branch/)).toBeTruthy();
     expect(screen.queryByText(/Charged orders at/)).toBeNull();
     // Correction dialog closed and reset — the branch correction
     // must not silently become a shop-level one.
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
-      expect(api.getEffectiveRate).toHaveBeenLastCalledWith(TENANT, undefined),
+      expect(api.getEffectiveRate).toHaveBeenLastCalledWith(
+        TENANT, "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      ),
     );
     expect(api.listCommissionAccruals).toHaveBeenLastCalledWith(
       TENANT,
@@ -1566,15 +1641,15 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     await selectBranch(container);
     await openCorrection();
     rerenderCard(TENANT2, { tenantName: "Other Shop" });
-    await waitFor(() => expect(anyPicker(container).disabled).toBe(false));
-    expect(anyPicker(container).value).toBe("");
-    expect(
-      [...anyPicker(container).options].map((o) => o.textContent),
-    ).toContain("Other Branch");
-    expect(screen.queryByText("Main Branch rate")).toBeNull();
+    await waitFor(() => expect(anyPicker(container)).toBeNull());
+    expect(screen.queryByText(/commission applies at Main Branch/)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The new shop's sole branch scopes its summary; the old shop's
+    // branch id never carries across.
     await waitFor(() =>
-      expect(api.getEffectiveRate).toHaveBeenLastCalledWith(TENANT2, undefined),
+      expect(api.getEffectiveRate).toHaveBeenLastCalledWith(
+        TENANT2, "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      ),
     );
     expect(api.getEffectiveRate).not.toHaveBeenCalledWith(TENANT2, BRANCH);
   });
@@ -1588,7 +1663,10 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     const { container, rerenderCard } = renderCardQc({
       branchesUnavailable: false,
       canSubs: true,
-      branches: [{ branchId: BRANCH, name: "Main Branch" }],
+      branches: [
+        { branchId: BRANCH, name: "Main Branch" },
+        { branchId: "cccccccc-cccc-cccc-cccc-cccccccccccc", name: "Second Branch" },
+      ],
     });
     await selectBranch(container);
     const dialog = await openCorrection();
@@ -1680,7 +1758,10 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     const props = {
       branchesUnavailable: false,
       canSubs: true,
-      branches: [{ branchId: BRANCH, name: "Main Branch" }],
+      branches: [
+        { branchId: BRANCH, name: "Main Branch" },
+        { branchId: "cccccccc-cccc-cccc-cccc-cccccccccccc", name: "Second Branch" },
+      ],
     };
     const { container, rerenderCard } = renderCardQc(props);
     await selectBranch(container);
@@ -1688,11 +1769,12 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
       ...props,
       branches: [
         { branchId: "dddddddd-dddd-dddd-dddd-dddddddddddd", name: "Other Branch" },
+        { branchId: "cccccccc-cccc-cccc-cccc-cccccccccccc", name: "Second Branch" },
       ],
     });
     await waitFor(() => expect(anyPicker(container).value).toBe(""));
-    expect(screen.queryByText("Main Branch rate")).toBeNull();
-    expect(screen.getByText("Rate that applies")).toBeTruthy();
+    expect(screen.queryByText(/commission applies at Main Branch/)).toBeNull();
+    expect(screen.getByText(/commission applies/)).toBeTruthy();
     expect(api.listCommissionBranches).not.toHaveBeenCalled();
   });
 
@@ -1722,11 +1804,14 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     expect(screen.queryByText(/Try again in a moment/)).toBeNull();
     expect(screen.queryByText(/shop-level picture below still works/)).toBeNull();
     expect(screen.queryByText(/retry above/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
     expect(
-      screen.getByText(/cannot be set because this shop could not be found/),
+      within(dialog).getByText(/cannot be set because this shop could not be found/),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(picker(container).disabled).toBe(true);
+    expect(container.querySelector(`#commission-branch-${TENANT}`)).toBeNull();
   });
 
   it("failed refetch keeps the last good list and selection, with a stale warning", async () => {
@@ -1743,10 +1828,9 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     expect(
       await screen.findByText(/The branch list could not be refreshed/),
     ).toBeTruthy();
-    // Picker and branch rate card stay usable on the last good list.
     expect(anyPicker(container).disabled).toBe(false);
     expect(anyPicker(container).value).toBe(BRANCH);
-    expect(screen.getByText("Main Branch rate")).toBeTruthy();
+    expect(screen.getByText(/commission applies at Main Branch/)).toBeTruthy();
     expect(screen.queryByText(/Only the shop-level picture is shown until they load/)).toBeNull();
     // Retry recovers and the warning clears.
     api.listCommissionBranches.mockResolvedValue([
@@ -1756,7 +1840,8 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     await waitFor(() =>
       expect(screen.queryByText(/could not be refreshed/)).toBeNull(),
     );
-    expect(anyPicker(container).value).toBe(BRANCH);
+    expect(anyPicker(container)).toBeNull();
+    expect(screen.getByText(/commission applies at Main Branch/)).toBeTruthy();
   });
 
   it("statement-detail bands render branchName; null keeps the plain fallback", async () => {
@@ -1890,9 +1975,8 @@ describe("BILL-11 submitted-instance guards (mock API)", () => {
       enablement: null, changed: true, finalStatement: "none", warnings: [],
     });
     renderCard();
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    const dialog = await screen.findByRole("dialog");
+    expect(await screen.findByText(/Orders completing now are charged/)).toBeTruthy();
+    const dialog = await chooseMode(/Off — stop charging/);
     fireEvent.click(within(dialog).getByLabelText(/Make the final bill anyway/));
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
       target: { value: "closing" },
@@ -1906,8 +1990,7 @@ describe("BILL-11 submitted-instance guards (mock API)", () => {
     // Close while switching, reopen a different target, type its
     // reason (force reset), then the switch-off lands.
     closeX(dialog);
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Shadow" }));
-    const reopened = await screen.findByRole("dialog");
+    const reopened = await chooseMode(/Shadow — checking only/);
     fireEvent.change(within(reopened).getByLabelText(/^Reason/), {
       target: { value: "check only" },
     });
@@ -1954,7 +2037,9 @@ describe("BILL-11 submitted-instance guards (mock API)", () => {
         generated: [], existing: [statementRow], skippedZeroCount: 0,
         finalStatement: "none", blockedReason: null, changed: false,
       });
+    mockLiveCommission({ pendingFinalState: "pending_exceptions" });
     renderCard();
+    await openPreview();
     fireEvent.click(await screen.findByRole("button", { name: "Make final bill" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByLabelText(/Make it anyway/));
@@ -2514,5 +2599,255 @@ describe("CT-04/CT-06 dashboard + trial readiness (real BE payload shape)", () =
       rows: [{ subscriptionStatus: "Trialing", ready: true, blockers: ["FlagOff"] }],
     })).toThrow(/Ready with blockers/);
     expect(assertTrialActivation(activationPayload).rows[0]?.ready).toBe(false);
+  });
+});
+
+describe("UX-PLATFORM-01 commission summary (mock API)", () => {
+  function renderCard() {
+    return wrap(
+      <TenantCommissionCard
+        tenantId={TENANT}
+        tenantName="Green Grocers"
+        branches={[{ branchId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Main Branch" }]}
+        canSubs
+        canCommission
+        active
+        notify={vi.fn()}
+      />,
+    );
+  }
+
+  it("Shadow: checking only, preview labelled, no make-bills buttons", async () => {
+    api.getEffectiveRate.mockResolvedValue({
+      tenantId: TENANT, atUtc: "2026-12-25T00:00:00Z",
+      legs: [{ level: "Platform", state: "Set", ratePercent: 1 }],
+      resolvedRatePercent: 1, resolvedSource: "Platform",
+      exampleOrderTotal: 1000, exampleCommission: 10,
+      enablementMode: "Shadow", openExceptionCount: 2,
+      planVersionSource: "CurrentPinned",
+    });
+    api.previewCommission.mockResolvedValue(
+      previewFixture({ mode: "Shadow", previewKind: "Shadow" }),
+    );
+    renderCard();
+    expect(await screen.findByText(/1% commission applies/)).toBeTruthy();
+    expect(screen.getByText(/Source: Standard Dastarkhwan rate/)).toBeTruthy();
+    expect(screen.getByText(/Rs 10 commission on a Rs 1,000 eligible order/)).toBeTruthy();
+    expect(screen.getByText(/Worked out for checking only/)).toBeTruthy();
+    expect(screen.getByText(/not charged and never sees shadow figures/)).toBeTruthy();
+    await openPreview();
+    expect(await screen.findByText(/Shadow figures are for checking only/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make due bills" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make final bill" })).toBeNull();
+    expect(screen.getByText(/No commission bill is due to make right now/)).toBeTruthy();
+  });
+
+  it("Off with no work: summary plain, preview makes nothing", async () => {
+    api.previewCommission.mockResolvedValue(
+      previewFixture({
+        grossCommission: 0, preCreditNetAmount: 0, accrualCount: 0,
+        eligibleOrderTotal: 0, estimatedAmountDue: 0,
+      }),
+    );
+    renderCard();
+    expect(await screen.findByText(/No new orders are charged/)).toBeTruthy();
+    await openPreview();
+    expect((await screen.findAllByText(/Previewing never creates a bill/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Make due bills" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make final bill" })).toBeNull();
+  });
+
+  it("no rate: alert in summary and Live blocked until a rate is set", async () => {
+    api.getEffectiveRate.mockResolvedValue({
+      tenantId: TENANT, atUtc: "2026-12-25T00:00:00Z",
+      legs: [
+        { level: "Tenant", state: "Missing", ratePercent: null },
+        { level: "Platform", state: "Missing", ratePercent: null },
+      ],
+      resolvedRatePercent: null, resolvedSource: null,
+      exampleOrderTotal: 1000, exampleCommission: null,
+      enablementMode: "None", openExceptionCount: 0,
+      planVersionSource: "CurrentPinned",
+    });
+    renderCard();
+    expect(await screen.findByText(/No commission rate reaches this shop/)).toBeTruthy();
+    const dialog = await chooseMode(/Live — start charging/);
+    expect(within(dialog).getByText(/Live needs a rate that reaches this shop first/)).toBeTruthy();
+    expect(
+      (within(dialog).getByRole("button", { name: "Switch Live" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("configure rate: precedence, plan/platform links, explicit 0% is real", async () => {
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Branch > Business > Plan/)).toBeTruthy();
+    expect(within(dialog).getByText(/An explicit 0% is real/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Plan rate/ }));
+    expect(within(dialog).getByRole("link", { name: /Open Plans/ })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Platform standard rate/ }));
+    expect(within(dialog).getByRole("link", { name: /Open Money/ })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Business rate/ }));
+    expect(await within(dialog).findByText("This shop's own rate")).toBeTruthy();
+  });
+
+  it("statements list: compact rows, view bill, payment status pointed at Billing", async () => {
+    api.listCommissionStatements.mockResolvedValue({
+      items: [statementRow], page: 1, pageSize: 5, totalCount: 1,
+    });
+    renderCard();
+    expect(await screen.findByText("Commission bills")).toBeTruthy();
+    expect(await screen.findByText(/Asked to pay/)).toBeTruthy();
+    expect(screen.getByText(/payment status is on the invoice in Billing/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View bill" })).toBeTruthy();
+  });
+
+  it("single branch: summary reads the sole branch's rate, Live not blocked by a shop-level miss", async () => {
+    const sole = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    api.getEffectiveRate.mockImplementation(async (_t: string, branchId?: string) => ({
+      tenantId: TENANT, atUtc: "2026-12-25T00:00:00Z",
+      legs: branchId
+        ? [{ level: "Branch", state: "Set", ratePercent: 4 }]
+        : [{ level: "Tenant", state: "Missing", ratePercent: null }],
+      resolvedRatePercent: branchId ? 4 : null,
+      resolvedSource: branchId ? "Branch" : null,
+      exampleOrderTotal: 1000, exampleCommission: branchId ? 40 : null,
+      enablementMode: "None", openExceptionCount: 0,
+      planVersionSource: "CurrentPinned",
+    }));
+    renderCard();
+    expect(await screen.findByText(/4% commission applies at Main Branch/)).toBeTruthy();
+    expect(screen.getByText(/Source: Branch rate/)).toBeTruthy();
+    expect(screen.queryByText(/No commission rate reaches this shop/)).toBeNull();
+    expect(api.getEffectiveRate).toHaveBeenCalledWith(TENANT, sole);
+    expect(api.getEffectiveRate).not.toHaveBeenCalledWith(TENANT, undefined);
+    const dialog = await chooseMode(/Live — start charging/);
+    expect(within(dialog).queryByText(/Live needs a rate/)).toBeNull();
+    expect(
+      (within(dialog).getByRole("button", { name: "Switch Live" }) as HTMLButtonElement).disabled,
+    ).toBe(true); // reason still required
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "go live" } });
+    expect(
+      (within(dialog).getByRole("button", { name: "Switch Live" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it("multi-branch: Configure Branch leg follows the configure selection, not the summary scope", async () => {
+    const branchA = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const branchB = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    api.getEffectiveRate.mockImplementation(async (_t: string, branchId?: string) => ({
+      tenantId: TENANT, atUtc: "2026-12-25T00:00:00Z",
+      legs: [
+        {
+          level: "Branch",
+          state: branchId ? "Set" : "Inherit",
+          ratePercent: branchId === branchB ? 7 : branchId === branchA ? 5 : null,
+        },
+        { level: "PlanVersion", state: "Set", ratePercent: 2 },
+      ],
+      resolvedRatePercent: branchId === branchB ? 7 : branchId === branchA ? 5 : 2,
+      resolvedSource: branchId ? "Branch" : "PlanVersion",
+      exampleOrderTotal: 1000, exampleCommission: 20,
+      enablementMode: "None", openExceptionCount: 0,
+      planVersionSource: "CurrentPinned",
+    }));
+    wrap(
+      <TenantCommissionCard
+        tenantId={TENANT}
+        tenantName="Green Grocers"
+        branches={[
+          { branchId: branchA, name: "Alpha Branch" },
+          { branchId: branchB, name: "Beta Branch" },
+        ]}
+        canSubs
+        canCommission
+        active
+        notify={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/2% commission applies/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    // No configure branch chosen yet: no borrowed summary leg.
+    expect(within(dialog).getByText(/Choose a branch below to see its rate/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Branch/), { target: { value: branchB } });
+    expect(await within(dialog).findByText(/7% set for Beta Branch/)).toBeTruthy();
+    expect(within(dialog).queryByText(/5% set/)).toBeNull();
+    expect(api.getEffectiveRate).toHaveBeenCalledWith(TENANT, branchB);
+  });
+
+  it("Live with a due period: Make due bills offered, final not", async () => {
+    mockLiveCommission();
+    renderCard();
+    await openPreview();
+    expect(await screen.findByRole("button", { name: "Make due bills" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make final bill" })).toBeNull();
+  });
+
+  it("pending-issuance statement: Make due bills offered even with no preview work", async () => {
+    api.previewCommission.mockResolvedValue(previewFixture({
+      periodStartUtc: null, periodEndUtc: null, grossCommission: 0,
+      preCreditNetAmount: 0, accrualCount: 0, eligibleOrderTotal: 0,
+      estimatedAmountDue: 0, flagOn: true,
+    }));
+    api.listCommissionStatements.mockResolvedValue({
+      items: [{ ...statementRow, issuanceState: "PendingIssuance", invoiceId: null }],
+      page: 1, pageSize: 5, totalCount: 1,
+    });
+    renderCard();
+    expect(await screen.findByText(/invoice not issued yet/)).toBeTruthy();
+    await openPreview();
+    expect(await screen.findByRole("button", { name: "Make due bills" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make final bill" })).toBeNull();
+  });
+
+  it("flag off: final bill not offered, matching the preview copy", async () => {
+    api.previewCommission.mockResolvedValue(previewFixture({
+      flagOn: false, pendingFinalState: "pending_flag",
+    }));
+    renderCard();
+    await openPreview();
+    expect(await screen.findByText(/no new bill can be made until the flag is back on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make final bill" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make due bills" })).toBeNull();
+  });
+
+  it("commission-only: Configure Plans link hidden with a plain reason", async () => {
+    wrap(
+      <TenantCommissionCard
+        tenantId={TENANT}
+        tenantName="Green Grocers"
+        branches={[{ branchId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Main Branch" }]}
+        canSubs={false}
+        canCommission
+        active
+        notify={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Configure rate" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Plan rate/ }));
+    expect(within(dialog).queryByRole("link", { name: /Open Plans/ })).toBeNull();
+    expect(within(dialog).getByText(/Plans is not open to your role/)).toBeTruthy();
+    expect(within(dialog).getByText(/platform\.subscriptions\.manage/)).toBeTruthy();
+  });
+
+  it("no stranded credit: no pay-back button and no both-keys note", async () => {
+    wrap(
+      <TenantCommissionCard
+        tenantId={TENANT}
+        tenantName="Green Grocers"
+        branches={[{ branchId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Main Branch" }]}
+        canSubs={false}
+        canCommission
+        active
+        notify={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/commission applies/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Pay back stranded credit/ })).toBeNull();
+    expect(screen.queryByText(/missing the subscription permission/)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/lib/i18n/language";
 
 /** §16 global dialog standard (2026-12-16): ONE dialog for the whole app.
  *  Compact header (title + close), scrolling content, optional sticky
@@ -456,6 +457,7 @@ export function Dialog({
    *  a real browser. See the back-stack contract above. */
   closeOnBack?: boolean;
 }) {
+  const { lang } = useLanguage();
   void rounded;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -514,7 +516,7 @@ export function Dialog({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={lang === "ur" ? "بند کریں" : "Close"}
               data-dialog-close
               className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft lg:min-h-button lg:min-w-9"
             >

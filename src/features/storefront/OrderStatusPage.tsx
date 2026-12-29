@@ -261,13 +261,13 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
           {receipt.customerName ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Name</dt>
-              <dd className="text-right font-semibold text-ink">{receipt.customerName}</dd>
+              <dd className="text-end font-semibold text-ink">{receipt.customerName}</dd>
             </div>
           ) : null}
           {receipt.deliveryAddress ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Deliver to</dt>
-              <dd className="text-right font-semibold text-ink">
+              <dd className="text-end font-semibold text-ink">
                 {receipt.deliveryAddress}
                 {receipt.deliveryInstructions ? (
                   <span className="block font-medium text-muted">{receipt.deliveryInstructions}</span>
@@ -279,37 +279,37 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             // backend fields) — never hide them (R2-FE-08).
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Delivery instructions</dt>
-              <dd className="text-right font-semibold text-ink">{receipt.deliveryInstructions}</dd>
+              <dd className="text-end font-semibold text-ink">{receipt.deliveryInstructions}</dd>
             </div>
           ) : null}
           {receipt.notes ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Your note</dt>
-              <dd className="text-right font-semibold text-ink">{receipt.notes}</dd>
+              <dd className="text-end font-semibold text-ink">{receipt.notes}</dd>
             </div>
           ) : null}
           {receipt.status != null ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Order status</dt>
-              <dd className="text-right font-semibold text-ink">{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
+              <dd className="text-end font-semibold text-ink">{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
             </div>
           ) : null}
           {receipt.statusReason ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Reason</dt>
-              <dd className="text-right font-semibold text-ink">{receipt.statusReason}</dd>
+              <dd className="text-end font-semibold text-ink">{receipt.statusReason}</dd>
             </div>
           ) : null}
           {receipt.paymentStatus != null ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Payment</dt>
-              <dd className="text-right font-semibold text-ink">{paymentStatusText(enumName(receipt.paymentStatus, PAYMENT_STATUS))}</dd>
+              <dd className="text-end font-semibold text-ink">{paymentStatusText(enumName(receipt.paymentStatus, PAYMENT_STATUS))}</dd>
             </div>
           ) : null}
           {receipt.paymentIntent != null ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Paying by</dt>
-              <dd className="text-right font-semibold text-ink">{paymentIntentText(enumName(receipt.paymentIntent, PAYMENT_INTENT))}</dd>
+              <dd className="text-end font-semibold text-ink">{paymentIntentText(enumName(receipt.paymentIntent, PAYMENT_INTENT))}</dd>
             </div>
           ) : null}
           {receipt.amountPaid != null && receipt.amountPaid > 0 ? (
@@ -687,7 +687,7 @@ export default function OrderStatusPage() {
               to={`/s/${slug}`}
               className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
+              <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> Back to menu
             </Link>
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
@@ -953,7 +953,7 @@ export default function OrderStatusPage() {
                 {orderTypeLabel(status.orderType ?? receipt?.orderType, receipt?.tableName) ? (
                   <div className="flex items-center justify-between gap-3">
                     <dt className="text-muted">Order type</dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       {orderTypeLabel(status.orderType ?? receipt?.orderType, receipt?.tableName)}
                       {receipt?.branchName ? ` · ${receipt.branchName}` : ""}
                     </dd>
@@ -962,7 +962,7 @@ export default function OrderStatusPage() {
                 {(status.statusReason ?? receipt?.statusReason) ? (
                   <div className="flex items-start justify-between gap-3">
                     <dt className="text-muted">Reason</dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       {status.statusReason ?? receipt?.statusReason}
                     </dd>
                   </div>
@@ -971,7 +971,7 @@ export default function OrderStatusPage() {
                   <dt className="flex items-center gap-1.5 text-muted">
                     <Banknote className="h-4 w-4" aria-hidden /> Payment
                   </dt>
-                  <dd className="text-right font-semibold text-ink">
+                  <dd className="text-end font-semibold text-ink">
                     {paymentStatusText(enumName(status.paymentStatus, PAYMENT_STATUS))}
                   </dd>
                 </div>
@@ -979,7 +979,7 @@ export default function OrderStatusPage() {
                   <dt className="flex items-center gap-1.5 text-muted">
                     <Route className="h-4 w-4" aria-hidden /> Progress
                   </dt>
-                  <dd className="text-right font-semibold text-ink">
+                  <dd className="text-end font-semibold text-ink">
                     {fulfillmentText(fulfillmentName)}
                   </dd>
                 </div>
@@ -988,7 +988,7 @@ export default function OrderStatusPage() {
                     <dt className="flex items-center gap-1.5 text-muted">
                       <Clock className="h-4 w-4" aria-hidden /> Ordered at
                     </dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       {formatDateTime(status.createdAtUtc)}
                     </dd>
                   </div>

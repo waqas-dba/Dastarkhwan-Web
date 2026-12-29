@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,6 +104,7 @@ import { DealBadge, DealComponentsEditor, DealComponentsLine, DeleteProductDialo
  * only "Put live now" publishes it.
  */
 export default function MenuBuilderPage() {
+  const t = useT(workflowMessages);
   const queryClient = useQueryClient();
   const { isLoading: accessLoading, canTenant } = usePermissions();
   // D-146F: without the plan's online-menu feature every catalog write is
@@ -282,7 +285,7 @@ export default function MenuBuilderPage() {
   if (menus.isError || defaultMenu.isError) {
     return (
       <div>
-        <PageHeader title="Your menu" scope="Whole shop — one menu, branch prices can differ" />
+        <PageHeader title={t("catalog.menuTitle")} scope={t("catalog.scope")} />
         <ErrorState
           message={`Your menu could not be loaded. ${problemMessage(menus.error ?? defaultMenu.error)}`}
           onRetry={() => {
@@ -305,12 +308,12 @@ export default function MenuBuilderPage() {
     // ending underneath it.
     <div className={bar?.show ? stickyActionBarContentClass : undefined}>
       <PageHeader
-        title="Your menu"
-        scope="Whole shop — one menu, branch prices can differ"
+        title={t("catalog.menuTitle")}
+        scope={t("catalog.scope")}
         subtitle={
           detail.data?.menu.isPublished
-            ? "Live for customers."
-            : "Not live yet — tap “Put live now” when ready."
+            ? t("catalog.liveForCustomers")
+            : t("catalog.notLiveYet")
         }
         action={
           detail.data ? (
@@ -1488,7 +1491,7 @@ function Builder({
             {filtering || !collapsed["__other"] ? (
               <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
             ) : (
-              <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden />
             )}
             <span className="text-base font-bold">Other foods</span>
             <span className="text-sm text-muted">
@@ -1804,7 +1807,7 @@ function GroupHeader({
           className="flex min-w-0 flex-1 items-center gap-2 rounded-card text-start"
         >
           {collapsed ? (
-            <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
+            <ChevronRight className="h-5 w-5 shrink-0 rtl:-scale-x-100" aria-hidden />
           ) : (
             <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
           )}

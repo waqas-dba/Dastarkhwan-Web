@@ -855,7 +855,7 @@ export function CartDrawer({
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
           >
-            {checkoutLabel} <ArrowRight className="h-5 w-5" aria-hidden />
+            {checkoutLabel} <ArrowRight className="h-5 w-5 rtl:-scale-x-100" aria-hidden />
           </Button>
         </div>
       )}

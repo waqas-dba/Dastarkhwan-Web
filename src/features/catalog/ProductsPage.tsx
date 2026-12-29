@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -52,6 +54,7 @@ function SizesAddonsSummary({ p, extraChoiceNames }: { p: ProductDto; extraChoic
 }
 
 export default function ProductsPage() {
+  const t = useT(workflowMessages);
   const queryClient = useQueryClient();
   const { can, canTenant } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
@@ -211,14 +214,14 @@ export default function ProductsPage() {
   return (
     <div>
       <PageHeader
-        title="Your foods"
-        scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Everything you sell."
+        title={t("catalog.foodsTitle")}
+        scope={t("catalog.scope")}
+        subtitle={t("catalog.foodsSubtitle")}
         action={
           <div className="flex flex-wrap gap-2">
             {canManage ? (
               <Link to="/app/menu/import" className={buttonClasses({ variant: "outline" })}>
-                <Upload className="h-5 w-5" aria-hidden /> Bring in a list
+                <Upload className="h-5 w-5" aria-hidden /> {t("catalog.bringList")}
               </Link>
             ) : null}
             {canExport ? (
@@ -230,13 +233,13 @@ export default function ProductsPage() {
                   ))}
                 </Select>
                 <Button variant="outline" disabled={busy} onClick={() => void exportCsv()}>
-                  <Download className="h-5 w-5" aria-hidden /> Save a copy of this menu
+                  <Download className="h-5 w-5" aria-hidden /> {t("catalog.saveMenuCopy")}
                 </Button>
               </>
             ) : null}
             {canManage && !dealsNotEntitled ? (
               <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ variant: "outline" })}>
-                <Plus className="h-5 w-5" aria-hidden /> Add deal
+                <Plus className="h-5 w-5" aria-hidden /> {t("catalog.addDeal")}
               </Link>
             ) : null}
             {canManage ? (

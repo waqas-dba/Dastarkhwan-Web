@@ -1,4 +1,8 @@
 import { useRef, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
+import { commonMessages } from "@/lib/i18n/common";
+import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
@@ -70,6 +74,8 @@ function shownCount(loading: boolean, failed: boolean, value: number | undefined
  * queries only fire for people whose job includes them.
  */
 export default function DashboardPage() {
+  const t = useT(workflowMessages);
+  const tc = useT(commonMessages);
   const queryClient = useQueryClient();
   const {
     can,
@@ -450,28 +456,28 @@ export default function DashboardPage() {
       {/* No page-level New order button here (owner, 2026-12-17): the
           shell owns the one persistent action. */}
       <PageHeader
-        title="Today"
+        title={t("dash.title")}
         scope={
           selectedBranch ? (
             <>
-              Working branch: {selectedBranch.name}
+              {tc("shell.workingBranch")} <Bidi>{selectedBranch.name}</Bidi>
               {selectedBranch.status && branchWords ? (
                 <Badge tone={branchWords.tone}>{branchWords.label}</Badge>
               ) : null}
             </>
           ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
-            "Working branch: All branches"
+            tc("shell.workingBranchAll")
           ) : store.data?.name ? (
-            `Whole shop: ${store.data.name}`
+            interpolateNodes(t("dash.wholeShopNamed"), { name: <Bidi>{store.data.name}</Bidi> })
           ) : (
-            "Whole shop"
+            t("dash.wholeShop")
           )
         }
       />
 
       {onboardingIncomplete || menuNotLive ? (
         <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
-          <h2 className="mb-2 text-base font-bold">Finish setting up your restaurant</h2>
+          <h2 className="mb-2 text-base font-bold">{t("dash.finishSetup")}</h2>
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete && setupStep !== null ? (
               <li>
@@ -529,7 +535,7 @@ export default function DashboardPage() {
         <div className="min-w-0">
           {can(PERM.ordersView) ? (
             <section aria-label="Needs you now">
-              <h2 className="mb-2 flex items-center gap-2 text-section"><BellRing className="h-6 w-6 text-warning" aria-hidden /> Needs you now</h2>
+              <h2 className="mb-2 flex items-center gap-2 text-section"><BellRing className="h-6 w-6 text-warning" aria-hidden /> {t("dash.needsYouNow")}</h2>
               {newOrders.isError ? (
                 <ErrorState
                   message={problemMessage(newOrders.error)}
@@ -674,7 +680,7 @@ export default function DashboardPage() {
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
                       : "See all new orders"}
-                    <ChevronRight className="h-5 w-5" aria-hidden />
+                    <ChevronRight className="h-5 w-5 rtl:-scale-x-100" aria-hidden />
                   </Link>
                 </>
               )}
@@ -685,8 +691,8 @@ export default function DashboardPage() {
         <div className="min-w-0 space-y-3">
           {can(PERM.ordersView) ? (
             <section aria-label="Working orders">
-              <h2 className="mb-2 text-section">Working orders</h2>
-              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line">
+              <h2 className="mb-2 text-section">{t("dash.workingOrders")}</h2>
+              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line rtl:divide-x-reverse">
                 {(
                   [
                     { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
@@ -752,7 +758,7 @@ export default function DashboardPage() {
                       : "Check what is on the menu."}
                 </span>
               </span>
-              <ChevronRight className="h-6 w-6 shrink-0 text-muted" aria-hidden />
+              <ChevronRight className="h-6 w-6 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
             </Link>
           ) : null}
 
@@ -771,7 +777,7 @@ export default function DashboardPage() {
                 </p>
               ) : summary.data ? (
                 <>
-                  <h2 className="mb-1 text-section">Today&apos;s money</h2>
+                  <h2 className="mb-1 text-section">{t("dash.todaysMoney")}</h2>
                   <p className="text-base">
                     Today so far:{" "}
                     <span className="font-extrabold text-price">
@@ -864,7 +870,7 @@ export default function DashboardPage() {
                 Order alerts not seen yet:{" "}
                 <strong>{shownCount(unread.isLoading, unread.isError, unread.data)}</strong>
               </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
             </Link>
           ) : null}
 
@@ -963,7 +969,7 @@ export default function DashboardPage() {
                   {shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
                 </strong>
               </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted rtl:-scale-x-100" aria-hidden />
             </Link>
           ) : null}
 

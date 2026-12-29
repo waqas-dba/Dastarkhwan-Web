@@ -603,7 +603,7 @@ export default function PlatformLoginPage() {
             />
             <div className="mb-4 rounded-control bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
-              <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-muted">
+              <ol className="mb-3 list-decimal space-y-1 ps-5 text-sm text-muted">
                 <li>Install an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).</li>
                 <li>In the app, tap <span className="font-medium text-ink">+</span> and scan this QR code — or choose "Enter a setup key" and type the key below.</li>
                 <li>The app now shows a 6-digit code that changes every 30 seconds. Type that code below.</li>

@@ -205,6 +205,52 @@ img { max-width: 100%; }
 }
 ::selection { background: rgb(var(--color-accent) / .58); color: rgb(var(--color-ink)); }
 
+/* Interface language: Urdu (ur-PK, RTL) — owner approval
+   2026-12-28. Interface text only; business-entered data renders
+   as typed (D-151). Noto Nastaliq Urdu is locally bundled and
+   lazy-loaded by the language provider when Urdu is selected;
+   this system stack carries text until/if it lands. Nastaliq is
+   tall and joining: it needs a generous line-height and NO
+   letter-spacing (tracking breaks letter joins), so the compact
+   English leading/tracking utilities are relaxed under :lang(ur)
+   by these unlayered rules. Latin digits, money and dates stay
+   en-PK and are bidi-isolated where rendered (lib/i18n/bidi). */
+html[lang^="ur"] body {
+  font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+  line-height: 1.9;
+}
+html[lang^="ur"] :where(button, a, label, input, select, textarea, th, td, li, p, span, h1, h2, h3, h4) {
+  letter-spacing: normal !important;
+}
+html[lang^="ur"] :where(.leading-none, .leading-tight, .leading-snug) { line-height: 1.7; }
+/* Urdu text inside the English interface (help-popover explanation,
+   اردو selector buttons): the html[lang^="ur"] rules above never
+   reach it, so scope the Nastaliq stack + tall leading to any
+   element carrying lang="ur…" itself. */
+[lang^="ur"] {
+  font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+  line-height: 1.9;
+  letter-spacing: normal;
+}
+[lang^="ur"]:where(.leading-none, .leading-tight, .leading-snug),
+[lang^="ur"] :where(.leading-none, .leading-tight, .leading-snug) { line-height: 1.7; }
+html[lang^="ur"] .sf-root :is(h1, h2, h3),
+html[lang^="ur"] .marketing-home :is(h1, h2),
+html[lang^="ur"] .marketing-page-head h1 {
+  font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif;
+  letter-spacing: normal;
+}
+/* Values typed left-to-right stay left-to-right in an RTL form:
+   email / phone / URL / numeric fields never mirror. */
+[dir="rtl"] :is(input[type="email"], input[type="tel"], input[type="url"], input[type="number"]) {
+  direction: ltr;
+  text-align: left;
+}
+/* Directional decorations authored for LTR flip with the layout:
+   the active nav edge bar moves to the inline-start edge. */
+[dir="rtl"] .workspace-nav-link.is-active { box-shadow: inset -3px 0 0 rgb(var(--color-brand)); }
+[dir="rtl"] .workspace-sidebar .workspace-nav-link.is-active { box-shadow: none; }
+
 /* Shared interaction language: visible status, strong controls, quiet panels. */
 .theme-toggle { border: 1px solid rgb(var(--color-line)); background: rgb(var(--color-surface)); color: rgb(var(--color-ink)); transition: background .16s ease, border-color .16s ease, transform .16s ease; }
 .theme-toggle:hover { border-color: rgb(var(--color-strong)); background: rgb(var(--color-brand-soft)); }

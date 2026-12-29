@@ -1257,14 +1257,14 @@ export function PlanWizard({
                         <span className="min-w-0">
                           <span className="block text-sm font-medium text-ink">
                             {f.name || featureLabel(f.key)}
-                            <Badge tone="info" className="ml-2">
+                            <Badge tone="info" className="ms-2">
                               {featureKindLabel(featureTypeName(f.type))}
                             </Badge>
                             {isMandatory ? (
-                              <Badge tone="brand" className="ml-2">Required</Badge>
+                              <Badge tone="brand" className="ms-2">Required</Badge>
                             ) : null}
                             {isCustom ? (
-                              <Badge tone="warning" className="ml-2">
+                              <Badge tone="warning" className="ms-2">
                                 Custom key — display only
                               </Badge>
                             ) : null}
@@ -1414,7 +1414,7 @@ export function PlanWizard({
           disabled={saveMut.isPending}
           onClick={() => (step === 0 ? requestClose() : setStep(step - 1))}
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
+          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
         </Button>
         {step < STEPS.length - 1 ? (
           <Button
@@ -1432,7 +1432,7 @@ export function PlanWizard({
               if (validateStep(step)) setStep(step + 1);
             }}
           >
-            Next: {STEPS[step + 1]} <ArrowRight className="h-4 w-4" aria-hidden />
+            Next: {STEPS[step + 1]} <ArrowRight className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
           </Button>
         ) : (
           <Button

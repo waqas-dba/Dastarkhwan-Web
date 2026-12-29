@@ -4,6 +4,10 @@ import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { searchNav, type NavItem } from "../nav";
 import { useModalBehaviour } from "@/components/ui/dialog";
+import { useLanguage } from "@/lib/i18n/language";
+import { useT } from "@/lib/i18n/messages";
+import { commonMessages, groupLabel, navLabel, navSearchSynonyms } from "@/lib/i18n/common";
+import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
 
 /**
  * Searchable navigation (Ctrl/Cmd+K): permission-true — only screens the
@@ -26,12 +30,22 @@ export function NavSearch({
    *  features; their pages explain and route to Plan & bills. */
   attemptItems?: NavItem[];
 }) {
+  const { lang } = useLanguage();
+  const t = useT(commonMessages);
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const results = searchNav(query.trim() ? (attemptItems ?? items) : items, query);
+  const localise = (list: NavItem[]) =>
+    list.map((i) => ({
+      ...i,
+      label: navLabel(lang, i.label),
+      group: i.group ? groupLabel(lang, i.group) : i.group,
+      // Match the label/group in English AND Urdu, either interface.
+      synonyms: [...(i.synonyms ?? []), ...navSearchSynonyms(i.label, i.group)],
+    }));
+  const results = searchNav(localise(query.trim() ? (attemptItems ?? items) : items), query);
 
   useModalBehaviour(open, onClose, panelRef);
 
@@ -61,7 +75,7 @@ export function NavSearch({
     <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[10vh]">
       <button
         type="button"
-        aria-label="Close search"
+        aria-label={t("shell.closeSearch")}
         tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 cursor-default bg-ink/40"
@@ -70,7 +84,7 @@ export function NavSearch({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Find a screen"
+        aria-label={t("shell.findScreen")}
         tabIndex={-1}
         className="relative w-full max-w-md rounded-card border border-line bg-surface shadow-pop outline-none"
       >
@@ -81,12 +95,12 @@ export function NavSearch({
             type="search"
             inputMode="search"
             autoComplete="off"
-            aria-label="Find a screen"
+            aria-label={t("shell.findScreen")}
             role="combobox"
             aria-expanded={results.length > 0}
             aria-controls="nav-search-results"
             aria-activedescendant={results[active] ? `nav-search-${results[active].to}` : undefined}
-            placeholder="Find a screen… try “tax” or “riders”"
+            placeholder={t("shell.findScreenHintLong")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -111,7 +125,7 @@ export function NavSearch({
           />
           <button
             type="button"
-            aria-label="Close search"
+            aria-label={t("shell.closeSearch")}
             onClick={onClose}
             className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-muted hover:bg-brand-soft"
           >
@@ -120,10 +134,10 @@ export function NavSearch({
         </div>
         {results.length === 0 ? (
           <p className="px-4 py-4 text-sm text-muted" role="status">
-            No screen matches “{query}”. Try a plain word like orders, menu, tax or staff.
+            {interpolateNodes(t("shell.noScreenMatchesHint"), { query: <Bidi>{query}</Bidi> })}
           </p>
         ) : (
-          <ul id="nav-search-results" role="listbox" aria-label="Screens" className="max-h-[50vh] overflow-y-auto p-1.5">
+          <ul id="nav-search-results" role="listbox" aria-label={t("shell.screens")} className="max-h-[50vh] overflow-y-auto p-1.5">
             {results.map((item, idx) => (
               <li key={item.to} role="option" id={`nav-search-${item.to}`} aria-selected={idx === active}>
                 <button

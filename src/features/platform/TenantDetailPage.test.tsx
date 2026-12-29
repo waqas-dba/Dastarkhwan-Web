@@ -23,7 +23,21 @@ const getTenantOrdersMock = vi.fn();
 const getTenantInvoicesMock = vi.fn();
 const listSubscriptionAuditMock = vi.fn();
 const listTenantsMock = vi.fn();
+const setOverridesMock = vi.fn();
+const extendTrialMock = vi.fn();
+const commissionMocks = {
+  getEffectiveRate: vi.fn(),
+  previewCommission: vi.fn(),
+  listCommissionStatements: vi.fn(),
+  listCommissionAdjustments: vi.fn(),
+  listCommissionAccruals: vi.fn(),
+  listCommissionBranches: vi.fn(),
+  getCommissionRate: vi.fn(),
+  getCommissionRateHistory: vi.fn(),
+};
 const listDomainsMock = vi.fn();
+const listPaymentsMock = vi.fn();
+const listCorrectionsMock = vi.fn();
 let granted = new Set<string>();
 let detailFixture: unknown;
 let plansFixture: unknown;
@@ -132,7 +146,7 @@ vi.mock("./api", () => ({
   createTenant: vi.fn(),
   deleteTenant: (...args: unknown[]) => deleteTenantMock(...args),
   extendGrace: (...args: unknown[]) => extendGraceMock(...args),
-  extendTrial: vi.fn(async () => ({})),
+  extendTrial: (...args: unknown[]) => extendTrialMock(...args),
   getTenant: vi.fn(async () => detailFixture),
   getTenantInvoices: (...args: unknown[]) => getTenantInvoicesMock(...args),
   getTenantOrder: vi.fn(),
@@ -146,7 +160,7 @@ vi.mock("./api", () => ({
   listUsers: vi.fn(async () => ({ items: [], totalCount: 0, page: 1, pageSize: 50 })),
   reactivateSubscription: (...args: unknown[]) => reactivateMock(...args),
   recordCashPayment: (...args: unknown[]) => recordCashMock(...args),
-  setOverrides: vi.fn(async () => ({})),
+  setOverrides: (...args: unknown[]) => setOverridesMock(...args),
   getTenantAgreement: vi.fn(async () => null),
   listTenantAgreementHistory: vi.fn(async () => []),
   recordTenantAgreement: vi.fn(),
@@ -155,10 +169,35 @@ vi.mock("./api", () => ({
   tenantLifecycle: (...args: unknown[]) => tenantLifecycleMock(...args),
 }));
 
+vi.mock("./moneyCorrections", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./moneyCorrections")>();
+  return {
+    ...actual,
+    listTenantPayments: (...args: unknown[]) => listPaymentsMock(...args),
+    listMoneyCorrections: (...args: unknown[]) => listCorrectionsMock(...args),
+  };
+});
+
+vi.mock("./commission", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./commission")>();
+  return {
+    ...actual,
+    getEffectiveRate: (...args: unknown[]) => commissionMocks.getEffectiveRate(...args),
+    previewCommission: (...args: unknown[]) => commissionMocks.previewCommission(...args),
+    listCommissionStatements: (...args: unknown[]) => commissionMocks.listCommissionStatements(...args),
+    listCommissionAdjustments: (...args: unknown[]) => commissionMocks.listCommissionAdjustments(...args),
+    listCommissionAccruals: (...args: unknown[]) => commissionMocks.listCommissionAccruals(...args),
+    listCommissionBranches: (...args: unknown[]) => commissionMocks.listCommissionBranches(...args),
+    getCommissionRate: (...args: unknown[]) => commissionMocks.getCommissionRate(...args),
+    getCommissionRateHistory: (...args: unknown[]) => commissionMocks.getCommissionRateHistory(...args),
+  };
+});
+
 vi.mock("./platformAccess", () => ({
   P: {
     supportRead: "platform.support.read",
     subscriptionsManage: "platform.subscriptions.manage",
+    commissionManage: "platform.commission.manage",
     subscriptionsAudit: "platform.subscriptions.audit",
     tenantsManageStatus: "tenants.manage_status",
     tenantsDelete: "tenants.delete",
@@ -205,6 +244,12 @@ async function openTab(name: RegExp) {
   return tab;
 }
 
+async function openSection(name: RegExp) {
+  const tab = await screen.findByRole("tab", { name });
+  fireEvent.click(tab);
+  return tab;
+}
+
 async function openDeleteDialog() {
   const button = await screen.findByRole("button", { name: "Delete tenant" });
   fireEvent.click(button);
@@ -238,6 +283,50 @@ beforeEach(() => {
   });
   listDomainsMock.mockReset();
   listDomainsMock.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 100 });
+  setOverridesMock.mockReset();
+  setOverridesMock.mockResolvedValue({});
+  extendTrialMock.mockReset();
+  extendTrialMock.mockResolvedValue({});
+  commissionMocks.getEffectiveRate.mockReset();
+  commissionMocks.getEffectiveRate.mockResolvedValue({
+    tenantId: TENANT_ID, atUtc: "2026-12-25T00:00:00Z",
+    legs: [
+      { level: "Branch", state: "Inherit", ratePercent: null },
+      { level: "Tenant", state: "Inherit", ratePercent: null },
+      { level: "PlanVersion", state: "Inherit", ratePercent: null },
+      { level: "Platform", state: "Set", ratePercent: 1 },
+    ],
+    resolvedRatePercent: 1, resolvedSource: "Platform",
+    exampleOrderTotal: 1000, exampleCommission: 10,
+    enablementMode: "None", openExceptionCount: 0, planVersionSource: "CurrentPinned",
+  });
+  commissionMocks.previewCommission.mockReset();
+  commissionMocks.previewCommission.mockResolvedValue({
+    tenantId: TENANT_ID, mode: "Live", previewKind: "Canonical",
+    periodStartUtc: null, periodEndUtc: null, currency: "PKR",
+    grossCommission: 0, reversalTotal: 0, manualAdjustmentNet: 0,
+    preCreditNetAmount: 0, accrualCount: 0, adjustmentCount: 0,
+    openExceptionCount: 0, eligibleOrderTotal: 0, branchBands: [],
+    commissionCreditBalance: 0, overpaymentCreditBalance: 0,
+    estimatedCreditApplied: 0, estimatedAmountDue: 0,
+    pendingFinalState: null, flagOn: false,
+  });
+  commissionMocks.listCommissionStatements.mockReset();
+  commissionMocks.listCommissionStatements.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 5 });
+  commissionMocks.listCommissionAdjustments.mockReset();
+  commissionMocks.listCommissionAdjustments.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 10 });
+  commissionMocks.listCommissionAccruals.mockReset();
+  commissionMocks.listCommissionAccruals.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 10 });
+  commissionMocks.listCommissionBranches.mockReset();
+  commissionMocks.listCommissionBranches.mockResolvedValue([]);
+  commissionMocks.getCommissionRate.mockReset();
+  commissionMocks.getCommissionRate.mockResolvedValue({ scope: "Tenant", current: null, scheduled: null });
+  commissionMocks.getCommissionRateHistory.mockReset();
+  commissionMocks.getCommissionRateHistory.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 20 });
+  listPaymentsMock.mockReset();
+  listPaymentsMock.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+  listCorrectionsMock.mockReset();
+  listCorrectionsMock.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
   listTenantsMock.mockReset();
   listTenantsMock.mockResolvedValue({
     items: [{
@@ -271,10 +360,12 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     expect(listSubscriptionAuditMock).toHaveBeenCalledWith(1, 50, TENANT_ID);
   });
 
-  it("deep-links a tab via ?tab= and badges tabs that need attention", async () => {
+  it("deep-links a tab + section via ?tab=subscription&section=billing and badges tabs that need attention", async () => {
     detailFixture = activeDetail(subscriptionFixture({ status: "PastDue", graceEndsAtUtc: "2026-12-20T00:00:00Z" }));
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
     expect(await screen.findByRole("heading", { name: "Invoices" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Billing" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("location")).toHaveTextContent("section=billing");
     const billingTab = screen.getByRole("tab", { name: /^Subscription/ });
     expect(billingTab).toHaveAttribute("aria-selected", "true");
     expect(billingTab.getAttribute("aria-label")).toMatch(/need attention/);
@@ -290,21 +381,29 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     expect(screen.queryByRole("button", { name: "Delete tenant" })).not.toBeInTheDocument();
 
     await openTab(/^Subscription/);
-    expect(await screen.findByText(/Invoices and subscription changes need the subscription admin permission/)).toBeInTheDocument();
+    // Support-read: Plan + Features sections only, read-only summary.
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Features" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Billing" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Read-only for your role/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Invoices" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Assign plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Assign a plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Manage subscription/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Record cash/ })).not.toBeInTheDocument();
     expect(getTenantInvoicesMock).not.toHaveBeenCalled();
+    expect(commissionMocks.getEffectiveRate).not.toHaveBeenCalled();
   });
 
   it("feature keys never show in read views — plain names only (UX-066)", async () => {
     detailFixture = activeDetail(subscriptionFixture());
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    await screen.findByText("What their plan includes");
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=features`);
+    await screen.findByRole("heading", { name: "Features" });
     expect(screen.queryByText(/store\.max_branches/)).not.toBeInTheDocument();
     expect(screen.queryByText(/orders\.custom_thing/)).not.toBeInTheDocument();
     // Unknown key humanised, known key plain-named.
-    expect(screen.getAllByText("Custom thing").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Custom thing")).length).toBeGreaterThan(0);
   });
 });
 
@@ -319,10 +418,14 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     wrap();
     // Summary is clean but Billing/Business never opened: qualified claim.
     expect(await screen.findByText(/Nothing in the summary needs attention/)).toBeInTheDocument();
-    expect(screen.getByText(/checked when you open Subscription and Store & branches/)).toBeInTheDocument();
+    expect(screen.getByText(/checked when you open Subscription → Billing and Store & branches/)).toBeInTheDocument();
     expect(screen.queryByText(/^Nothing needs attention:/)).not.toBeInTheDocument();
 
     await openTab(/^Subscription/);
+    // Plan section alone does not load invoices.
+    await screen.findByRole("heading", { name: "Plan" });
+    expect(getTenantInvoicesMock).not.toHaveBeenCalled();
+    await openSection(/^Billing$/);
     await screen.findByRole("heading", { name: "Invoices" });
     await openTab(/Store & branches/);
     await screen.findByRole("heading", { name: "Custom domains" });
@@ -340,7 +443,8 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     expect(await screen.findByText(/Nothing in the summary needs attention/)).toBeInTheDocument();
 
     await openTab(/^Subscription/);
-    expect(await screen.findByText("Invoices could not be loaded.")).toBeInTheDocument();
+    await openSection(/^Billing$/);
+    expect((await screen.findAllByText("Invoices could not be loaded.")).length).toBeGreaterThan(0);
     await openTab(/Store & branches/);
     await screen.findByRole("heading", { name: "Custom domains" });
     await openTab(/Overview/);
@@ -358,6 +462,7 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     listDomainsMock.mockRejectedValue(new Error("boom"));
     wrap();
     await openTab(/^Subscription/);
+    await openSection(/^Billing$/);
     await screen.findByRole("heading", { name: "Invoices" });
     await openTab(/Store & branches/);
     expect(await screen.findByText("Custom domains could not be loaded.")).toBeInTheDocument();
@@ -367,28 +472,39 @@ describe("TenantDetailPage tabs (UX-015)", () => {
   });
 
 describe("TenantDetailPage invoices (UX-013)", () => {
-  it("renders exactly one invoices table with the merged columns, in the billing tab", async () => {
+  it("renders exactly one invoices table with the merged columns, in the Billing section", async () => {
     wrap();
     await openTab(/^Subscription/);
+    await openSection(/^Billing$/);
     expect(await screen.findByText("INV-2026-001")).toBeInTheDocument();
     expect(screen.getAllByText("INV-2026-001")).toHaveLength(1);
     expect(screen.getAllByText("INV-2026-002")).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: "Invoices" })).toHaveLength(1);
-    for (const col of ["Invoice", "Status", "Total", "Paid", "Still owed", "Issued / due"]) {
+    for (const col of ["Invoice", "Type", "Total", "Paid", "Outstanding", "Status", "Due", "Actions"]) {
       expect(screen.getByRole("columnheader", { name: col })).toBeInTheDocument();
     }
     expect(screen.getByText("All 2 invoice(s) for this business.")).toBeInTheDocument();
+    // Outstanding summary + recently paid + part-paid row truth.
+    expect(screen.getByText("Outstanding balance")).toBeInTheDocument();
+    expect(screen.getByText(/INV-2026-001 ·/)).toBeInTheDocument();
   });
 });
 
 describe("assign-plan pre-check (UX-044)", () => {
-  it("disables the whole form with a plain reason when a current subscription exists", async () => {
+  it("never offers assignment while a current subscription exists (Active)", async () => {
     detailFixture = activeDetail(subscriptionFixture());
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    expect(await screen.findByText(/already has a current subscription \(Growth, Active\)/)).toBeInTheDocument();
-    expect(screen.getByText(/assigning now would be refused/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Plan/)).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Assign plan" })).toBeDisabled();
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getByText("Growth v2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Assign a plan" })).not.toBeInTheDocument();
+    // Manage offers only Active-valid actions: grace + suspend, never
+    // trial extension or reactivate.
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /Extend grace period/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Suspend subscription/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Extend trial/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Reactivate/ })).not.toBeInTheDocument();
     expect(assignPlanMock).not.toHaveBeenCalled();
   });
 
@@ -403,15 +519,15 @@ describe("assign-plan pre-check (UX-044)", () => {
       effectiveAtUtc: "2026-01-01T00:00:00Z", monthlyPrice: 5000, annualPrice: 50000,
       currency: "PKR", trialDays: 14, entitlements: [],
     }];
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    const planSelect = await screen.findByLabelText(/^Plan/);
-    expect(planSelect).toBeEnabled();
-    await screen.findByRole("option", { name: "Growth" });
-    fireEvent.change(planSelect, { target: { value: "plan1" } });
-    const assign = await screen.findByRole("button", { name: "Assign plan" });
-    await waitFor(() => expect(assign).toBeEnabled());
-    fireEvent.click(assign);
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
     const dialog = await screen.findByRole("dialog");
+    const planSelect = within(dialog).getByLabelText(/^Plan/);
+    await within(dialog).findByRole("option", { name: "Growth" });
+    fireEvent.change(planSelect, { target: { value: "plan1" } });
+    const check = await within(dialog).findByRole("button", { name: "Check and assign" });
+    await waitFor(() => expect(check).toBeEnabled());
+    fireEvent.click(check);
     expect(within(dialog).getByText(/subscribed to Growth version v3, monthly \(30 days\)/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Assign plan" }));
     await waitFor(() => expect(assignPlanMock).toHaveBeenCalledTimes(1));
@@ -445,15 +561,17 @@ describe("assign-plan pre-check (UX-044)", () => {
         { featureKey: "store.max_branches", booleanValue: null, numericValue: 3, unlimited: false },
       ],
     }];
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    const planSelect = await screen.findByLabelText(/^Plan/);
-    await screen.findByRole("option", { name: "Growth" });
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
+    const assignDialog = await screen.findByRole("dialog");
+    const planSelect = within(assignDialog).getByLabelText(/^Plan/);
+    await within(assignDialog).findByRole("option", { name: "Growth" });
     fireEvent.change(planSelect, { target: { value: "plan1" } });
     expect(await screen.findByText(/missing required feature\(s\): Online ordering/)).toBeInTheDocument();
     expect(screen.getByText(/Assigning it would be refused/)).toBeInTheDocument();
     // Plain name only — the raw key never shows.
     expect(screen.queryByText(/orders\.online_ordering/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Assign plan" })).toBeDisabled();
+    expect(within(assignDialog).getByRole("button", { name: "Check and assign" })).toBeDisabled();
     expect(assignPlanMock).not.toHaveBeenCalled();
   });
 
@@ -479,25 +597,26 @@ describe("assign-plan pre-check (UX-044)", () => {
         { featureKey: "store.max_branches", booleanValue: null, numericValue: null, unlimited: true },
       ],
     }];
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    const planSelect = await screen.findByLabelText(/^Plan/);
-    await screen.findByRole("option", { name: "Growth" });
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
+    const assignDialog = await screen.findByRole("dialog");
+    const planSelect = within(assignDialog).getByLabelText(/^Plan/);
+    await within(assignDialog).findByRole("option", { name: "Growth" });
     fireEvent.change(planSelect, { target: { value: "plan1" } });
-    const assign = await screen.findByRole("button", { name: "Assign plan" });
+    const assign = await within(assignDialog).findByRole("button", { name: "Check and assign" });
     await waitFor(() => expect(assign).toBeEnabled());
     expect(screen.queryByText(/missing required feature/)).not.toBeInTheDocument();
   });
 
-  it("cash entry is disabled with a visible reason when no invoice is payable", async () => {
+  it("cash entry is absent with a visible reason when no invoice is payable", async () => {
     detailFixture = activeDetail(subscriptionFixture());
     invoicesFixture = {
       items: [{ ...defaultInvoices().items[0] }],
       totalCount: 1, page: 1, pageSize: 100,
     };
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    const cash = await screen.findByRole("button", { name: "Record cash payment" });
-    await waitFor(() => expect(cash).toBeDisabled());
-    expect(screen.getByText(/no invoice is waiting for payment/)).toBeInTheDocument();
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByText(/No invoice is waiting for payment/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record cash payment" })).not.toBeInTheDocument();
   });
 });
 
@@ -506,12 +625,17 @@ describe("money confirm + read-back and distinct Suspend labels (UX-045)", () =>
     detailFixture = activeDetail(subscriptionFixture({
       status: "PastDue", graceEndsAtUtc: "2026-12-20T00:00:00Z", graceExtensionDays: 7,
     }));
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    await screen.findByRole("button", { name: "Grace extension" });
-    fireEvent.change(document.getElementById("td-action-reason")!, { target: { value: "Owner travelling" } });
-    fireEvent.change(document.getElementById("td-days")!, { target: { value: "14" } });
-    fireEvent.click(screen.getByRole("button", { name: "Grace extension" }));
-    const dialog = await screen.findByRole("dialog");
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    // PastDue attention + one Manage entry; reactivate is never offered.
+    expect(await screen.findByText(/Payment is overdue/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /Reactivate/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Go to outstanding invoices/ })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Manage grace period/ }));
+    dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Extra grace days/), { target: { value: "14" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Owner travelling" } });
     expect(within(dialog).getByText(/Grace end moves from/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Total grace days granted becomes 21/)).toBeInTheDocument();
     expect(extendGraceMock).not.toHaveBeenCalled();
@@ -522,9 +646,8 @@ describe("money confirm + read-back and distinct Suspend labels (UX-045)", () =>
 
   it("record cash reads back invoice, amount and business before recording", async () => {
     detailFixture = activeDetail(subscriptionFixture());
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
     const cash = await screen.findByRole("button", { name: "Record cash payment" });
-    await waitFor(() => expect(cash).toBeEnabled());
     fireEvent.click(cash);
     const dialog = await screen.findByRole("dialog");
     const d = within(dialog);
@@ -540,30 +663,32 @@ describe("money confirm + read-back and distinct Suspend labels (UX-045)", () =>
     expect(await screen.findByText(/Cash payment recorded for Chai House: .* against invoice INV-2026-002/)).toBeInTheDocument();
   });
 
-  it("reactivate confirms with read-back; unavailable actions explain themselves in visible text", async () => {
+  it("Suspended: Manage offers reactivate only, with read-back before confirming", async () => {
     detailFixture = activeDetail(subscriptionFixture({ status: "Suspended" }));
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    const reactivate = await screen.findByRole("button", { name: "Reactivate subscription" });
-    expect(reactivate).toBeEnabled();
-    // Suspend/extend-trial unavailable reasons are visible text, not title-only.
-    expect(screen.getByRole("button", { name: "Suspend subscription" })).toBeDisabled();
-    expect(screen.getByText(/Suspend subscription is not available while the subscription is Suspended/)).toBeInTheDocument();
-    expect(screen.getByText(/Extend trial is not available/)).toBeInTheDocument();
-    fireEvent.click(reactivate);
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByText(/Paid plan access is off/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
     const dialog = await screen.findByRole("dialog");
+    // Unavailable actions are absent, never disabled buttons.
+    expect(within(dialog).queryByRole("button", { name: /Suspend subscription/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Extend trial/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /grace/i })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Reactivate subscription/ }));
     expect(within(dialog).getByText(/Growth subscription \(Suspended\) becomes active again/)).toBeInTheDocument();
     expect(reactivateMock).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate subscription" }));
     await waitFor(() => expect(reactivateMock).toHaveBeenCalledTimes(1));
   });
 
-  it("expired-and-period-ended reactivate is pre-refused with the sanctioned alternative named", async () => {
+  it("Expired: assign + grace revival offered, reactivate absent when the period has ended", async () => {
     detailFixture = activeDetail(subscriptionFixture({
       status: "Expired", currentPeriodEndsAtUtc: "2026-01-01T00:00:00Z",
     }));
-    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
-    expect(await screen.findByRole("button", { name: "Reactivate subscription" })).toBeDisabled();
-    expect(screen.getByText(/cannot be reactivated directly\. Extend its grace period instead/)).toBeInTheDocument();
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByRole("button", { name: "Assign a plan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Extend grace to revive" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reactivate/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage subscription" })).not.toBeInTheDocument();
   });
 
   it("business suspend and subscription suspend are distinctly labelled with unequal consequences", async () => {
@@ -578,8 +703,9 @@ describe("money confirm + read-back and distinct Suspend labels (UX-045)", () =>
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await openTab(/^Subscription/);
-    fireEvent.click(await screen.findByRole("button", { name: "Suspend subscription" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Manage subscription" }));
     dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Suspend subscription/ }));
     expect(within(dialog).getByText(/only the paid plan — it does not suspend the whole business/)).toBeInTheDocument();
     expect(suspendSubscriptionMock).not.toHaveBeenCalled();
     expect(tenantLifecycleMock).not.toHaveBeenCalled();
@@ -608,6 +734,151 @@ describe("back preserves tenant list state (UX-067)", () => {
     const search = await screen.findByLabelText("Search tenants");
     fireEvent.change(search, { target: { value: "chai" } });
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/platform/tenants?q=chai"));
+  });
+});
+
+
+describe("UX-PLATFORM-01 sections and state-valid actions", () => {
+  it("Trialing: Manage offers extend trial + suspend, never grace/reactivate/assign", async () => {
+    detailFixture = activeDetail(subscriptionFixture({
+      status: "Trialing", trialEndsAtUtc: "2027-01-10T00:00:00Z",
+    }));
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByText(/Free trial ends/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Assign a plan" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /grace/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Reactivate/ })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Extend trial/ }));
+    fireEvent.change(within(dialog).getByLabelText(/Extra trial days/), { target: { value: "7" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Extend trial" }));
+    await waitFor(() => expect(extendTrialMock).toHaveBeenCalledWith(TENANT_ID, 7, ""));
+  });
+
+  it("no subscription: assign is the entry, no Manage, Features explains itself", async () => {
+    detailFixture = activeDetail(null);
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByRole("button", { name: "Assign a plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage subscription" })).not.toBeInTheDocument();
+    await openSection(/^Features$/);
+    expect(await screen.findByText(/No subscription yet — features come with a plan/)).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("section=features");
+  });
+
+  it("old links keep working: ?tab=billing lands on Plan, ?tab=store on Store & branches", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Plan" })).toHaveAttribute("aria-selected", "true");
+    expect(getTenantInvoicesMock).not.toHaveBeenCalled();
+  });
+
+  it("commission permission without subscription permission: Commission open, Billing absent, no invoice fetch", async () => {
+    granted = new Set(["platform.support.read", "platform.commission.manage"]);
+    detailFixture = activeDetail(subscriptionFixture());
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=commission`);
+    expect(await screen.findByText(/1% commission applies/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: Standard Dastarkhwan rate/)).toBeInTheDocument();
+    expect(screen.getByText(/Rs 10 commission on a Rs 1,000 eligible order/)).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Billing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Commission" })).toHaveAttribute("aria-selected", "true");
+    expect(getTenantInvoicesMock).not.toHaveBeenCalled();
+    // One branch: no branch dropdown in the summary.
+    expect(screen.queryByLabelText(/^Branch/)).not.toBeInTheDocument();
+  });
+
+  it("editing one feature preserves every unrelated override in the full-replacement payload", async () => {
+    detailFixture = activeDetail(subscriptionFixture({
+      entitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 5, unlimited: false, source: "Override" },
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false, source: "Override" },
+        { featureKey: "ordering.takeaway", booleanValue: true, numericValue: null, unlimited: false, source: "Plan" },
+      ],
+    }));
+    featuresFixture = {
+      items: [
+        { key: "store.max_branches", name: "Branches", type: "Numeric", active: true, mandatory: true, unlimitedAllowed: true, unit: "branches" },
+        { key: "catalog.deals", name: "Deals", type: "Boolean", active: true, mandatory: false, unlimitedAllowed: false },
+        { key: "ordering.takeaway", name: "Takeaway ordering", type: "Boolean", active: true, mandatory: false, unlimitedAllowed: false },
+      ],
+      totalCount: 3, page: 1, pageSize: 100,
+    };
+    versionsFixture = [{
+      id: "ver1", planId: "plan1", versionNumber: 2, status: "Published",
+      effectiveAtUtc: "2026-01-01T00:00:00Z", monthlyPrice: 5000, annualPrice: 50000,
+      currency: "PKR", trialDays: 14,
+      entitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 1, unlimited: false },
+        { featureKey: "catalog.deals", booleanValue: false, numericValue: null, unlimited: false },
+        { featureKey: "ordering.takeaway", booleanValue: true, numericValue: null, unlimited: false },
+      ],
+    }];
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=features`);
+    // Override rows name the plan value they replace.
+    expect(await screen.findByText(/plan value: 1 branches/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Branches" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Effective now/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/Limit/), { target: { value: "3" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save feature" }));
+    await waitFor(() => expect(setOverridesMock).toHaveBeenCalledTimes(1));
+    const payload = setOverridesMock.mock.calls[0]![1] as { featureKey: string }[];
+    // Deals override rides through untouched; only Branches changed.
+    expect(payload).toContainEqual({ featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false });
+    expect(payload).toContainEqual({ featureKey: "store.max_branches", booleanValue: null, numericValue: 3, unlimited: false });
+    expect(payload).toHaveLength(2);
+  });
+
+  it("resetting a feature to the plan value removes only that override", async () => {
+    detailFixture = activeDetail(subscriptionFixture({
+      entitlements: [
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false, source: "Override" },
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 5, unlimited: false, source: "Override" },
+      ],
+    }));
+    featuresFixture = {
+      items: [
+        { key: "catalog.deals", name: "Deals", type: "Boolean", active: true, mandatory: false, unlimitedAllowed: false },
+        { key: "store.max_branches", name: "Branches", type: "Numeric", active: true, mandatory: true, unlimitedAllowed: true, unit: "branches" },
+      ],
+      totalCount: 2, page: 1, pageSize: 100,
+    };
+    versionsFixture = [{
+      id: "ver1", planId: "plan1", versionNumber: 2, status: "Published",
+      effectiveAtUtc: "2026-01-01T00:00:00Z", monthlyPrice: 5000, annualPrice: 50000,
+      currency: "PKR", trialDays: 14,
+      entitlements: [
+        { featureKey: "catalog.deals", booleanValue: false, numericValue: null, unlimited: false },
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 1, unlimited: false },
+      ],
+    }];
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=features`);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Deals" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/Use plan value \(Off\)/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save feature" }));
+    await waitFor(() => expect(setOverridesMock).toHaveBeenCalledTimes(1));
+    expect(setOverridesMock.mock.calls[0]![1]).toEqual([
+      { featureKey: "store.max_branches", booleanValue: null, numericValue: 5, unlimited: false },
+    ]);
+  });
+
+  it("Billing row actions: view, record cash only when payable, overpayment becomes credit in review", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByText("INV-2026-002")).toBeInTheDocument();
+    // Paid invoice has no Record cash row action; the payable one does.
+    expect(screen.getAllByRole("button", { name: "Record cash" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Record cash" }));
+    const dialog = await screen.findByRole("dialog");
+    const d = within(dialog);
+    expect(d.getByLabelText(/^Invoice/)).toHaveValue("inv2");
+    fireEvent.change(d.getByLabelText(/Amount received/), { target: { value: "4000" } });
+    expect(d.getByText(/extra .* will be held as credit/)).toBeInTheDocument();
+    fireEvent.click(d.getByRole("button", { name: "Check and record" }));
+    expect(d.getByText("Extra held as credit")).toBeInTheDocument();
+    expect(recordCashMock).not.toHaveBeenCalled();
   });
 });
 
@@ -697,5 +968,221 @@ describe("TenantDetailPage delete tenant (UX-014, preserved in Overview danger s
     expect(await screen.findByRole("button", { name: "Restore business" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete tenant" })).not.toBeInTheDocument();
     expect(screen.queryByText("Danger section")).not.toBeInTheDocument();
+  });
+});
+
+describe("UX-PLATFORM-01 fix cycle 1 (mock API)", () => {
+  function setupFeatures(opts: {
+    entitlements: Record<string, unknown>[];
+    features: Record<string, unknown>[];
+    planEntitlements: Record<string, unknown>[];
+    status?: string;
+  }) {
+    detailFixture = activeDetail(subscriptionFixture({
+      status: opts.status ?? "Active",
+      entitlements: opts.entitlements,
+    }));
+    featuresFixture = {
+      items: opts.features, totalCount: opts.features.length, page: 1, pageSize: 100,
+    };
+    versionsFixture = [{
+      id: "ver1", planId: "plan1", versionNumber: 2, status: "Published",
+      effectiveAtUtc: "2026-01-01T00:00:00Z", monthlyPrice: 5000, annualPrice: 50000,
+      currency: "PKR", trialDays: 14, entitlements: opts.planEntitlements,
+    }];
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=features`);
+  }
+  const branchesFeature = {
+    key: "store.max_branches", name: "Branches", type: "Numeric",
+    active: true, mandatory: false, unlimitedAllowed: true, unit: "branches",
+  };
+  const dealsFeature = {
+    key: "catalog.deals", name: "Deals", type: "Boolean",
+    active: true, mandatory: false, unlimitedAllowed: false,
+  };
+
+  it("downgrade: unlimited to a finite limit offers force + reason", async () => {
+    setupFeatures({
+      entitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: null, unlimited: true, source: "Override" },
+      ],
+      features: [branchesFeature],
+      planEntitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 1, unlimited: false },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Branches" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/Set a limit/));
+    fireEvent.change(within(dialog).getByLabelText(/Limit/), { target: { value: "3" } });
+    expect(within(dialog).getByText(/This gives the business less than it has now/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Force this downgrade/)).toBeInTheDocument();
+  });
+
+  it("downgrade: unlimited reset to the plan limit offers force + reason", async () => {
+    setupFeatures({
+      entitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: null, unlimited: true, source: "Override" },
+      ],
+      features: [branchesFeature],
+      planEntitlements: [
+        { featureKey: "store.max_branches", booleanValue: null, numericValue: 1, unlimited: false },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Branches" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/Use plan value \(1 branches\)/));
+    expect(within(dialog).getByText(/This gives the business less than it has now/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Force this downgrade/)).toBeInTheDocument();
+  });
+
+  it("downgrade: Boolean On reset to plan Off offers force + reason", async () => {
+    setupFeatures({
+      entitlements: [
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false, source: "Override" },
+      ],
+      features: [dealsFeature],
+      planEntitlements: [
+        { featureKey: "catalog.deals", booleanValue: false, numericValue: null, unlimited: false },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Deals" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/Use plan value \(Off\)/));
+    expect(within(dialog).getByText(/This gives the business less than it has now/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Force this downgrade/)).toBeInTheDocument();
+  });
+
+  it("mandatory Boolean cannot be switched Off, directly or via plan reset", async () => {
+    setupFeatures({
+      entitlements: [
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false, source: "Override" },
+      ],
+      features: [{ ...dealsFeature, mandatory: true }],
+      planEntitlements: [
+        { featureKey: "catalog.deals", booleanValue: false, numericValue: null, unlimited: false },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Deals" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/^Off$/));
+    expect(within(dialog).getByText(/required in every plan, so it cannot be switched off/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save feature" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByLabelText(/Use plan value \(Off\)/));
+    expect(within(dialog).getByText(/required in every plan, so it cannot be switched off/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save feature" })).toBeDisabled();
+    expect(setOverridesMock).not.toHaveBeenCalled();
+  });
+
+  it("feature not in the plan reads Not included, never From the plan", async () => {
+    setupFeatures({
+      entitlements: [],
+      features: [dealsFeature],
+      planEntitlements: [],
+    });
+    expect((await screen.findAllByText("Deals")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Not included in this plan")).toBeInTheDocument();
+    expect(screen.queryByText("From the plan")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Not included").length).toBeGreaterThan(0);
+  });
+
+  it("Expired subscription: feature editing stays blocked (base behaviour)", async () => {
+    setupFeatures({
+      entitlements: [
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false, source: "Plan" },
+      ],
+      features: [dealsFeature],
+      planEntitlements: [
+        { featureKey: "catalog.deals", booleanValue: true, numericValue: null, unlimited: false },
+      ],
+      status: "Expired",
+    });
+    expect(await screen.findByText(/This subscription has ended, so its features cannot be changed/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Deals" })).not.toBeInTheDocument();
+  });
+
+  it("Draft invoice is not counted as owed", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    const base = defaultInvoices().items[1]!;
+    invoicesFixture = {
+      items: [
+        { ...base, id: "inv-draft", number: "INV-DRAFT", status: "Draft", outstanding: 9000, total: 9000, paid: 0, purpose: "Renewal" },
+        { ...base, purpose: "Renewal" },
+      ],
+      totalCount: 2, page: 1, pageSize: 100,
+    };
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByText("INV-DRAFT")).toBeInTheDocument();
+    // Only the issued Rs 3,000 counts; the draft's Rs 9,000 does not.
+    expect(screen.getByText("Unpaid invoices")).toBeInTheDocument();
+    const summary = screen.getByText("Outstanding balance").closest("div")!;
+    expect(summary.textContent).toMatch(/3,000/);
+    expect(summary.textContent).not.toMatch(/12,000|9,000/);
+    fireEvent.click(screen.getByRole("button", { name: "Still owed" }));
+    expect(screen.queryByText("INV-DRAFT")).not.toBeInTheDocument();
+    expect(screen.getByText("INV-2026-002")).toBeInTheDocument();
+  });
+
+  it("commission invoice row Correct hidden without the commission key", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    const base = defaultInvoices().items[1]!;
+    invoicesFixture = {
+      items: [
+        { ...base, id: "inv-plan", number: "INV-PLAN", purpose: "Renewal" },
+        { ...base, id: "inv-comm", number: "INV-COMM", purpose: "Commission" },
+      ],
+      totalCount: 2, page: 1, pageSize: 100,
+    };
+    // ALL holds subscriptions.manage but not commission.manage.
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByText("INV-COMM")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Correct" })).toHaveLength(1);
+  });
+
+  it("section the role cannot open: shown Plan and URL normalized to it", async () => {
+    granted = new Set(["platform.support.read"]);
+    detailFixture = activeDetail(subscriptionFixture());
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("section=plan"),
+    );
+    expect(screen.getByTestId("location")).not.toHaveTextContent("section=billing");
+    expect(getTenantInvoicesMock).not.toHaveBeenCalled();
+  });
+
+  it("invalid section without a tab does not force Subscription open", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    wrap(`/platform/tenants/${TENANT_ID}?section=banana`);
+    expect(await screen.findByRole("tab", { name: /Overview/ })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).not.toHaveTextContent("section="),
+    );
+    expect(screen.queryByRole("heading", { name: "Plan" })).not.toBeInTheDocument();
+  });
+
+  it("payment and correction history say latest N of total when truncated", async () => {
+    detailFixture = activeDetail(subscriptionFixture());
+    listPaymentsMock.mockResolvedValue({
+      items: [{
+        id: "pay1", invoiceId: "inv2", invoiceNumber: "INV-2026-002",
+        amount: 2000, currency: "PKR", method: "Cash", status: "Approved",
+        purpose: "Renewal", paidAtUtc: "2026-12-02T00:00:00Z", remarks: null,
+      }],
+      totalCount: 73, page: 1, pageSize: 50,
+    });
+    listCorrectionsMock.mockResolvedValue({
+      items: [{
+        id: "cor1", tenantId: TENANT_ID, invoiceId: "inv2", paymentId: null,
+        kind: "Credit", amount: 100, currency: "PKR", days: 0,
+        reason: "goodwill", before: "owed 3000", after: "owed 2900",
+        createdAtUtc: "2026-12-03T00:00:00Z",
+      }],
+      totalCount: 61, page: 1, pageSize: 50,
+    });
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=billing`);
+    expect(await screen.findByText(/Showing the latest 1 of 73 payments/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Correction history" }));
+    expect(await screen.findByText(/Showing the latest 1 of 61 corrections/)).toBeInTheDocument();
   });
 });

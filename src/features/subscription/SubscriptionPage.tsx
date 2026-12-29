@@ -1,4 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { Bidi, interpolateNodes } from "@/lib/i18n/bidi";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -167,6 +170,7 @@ type ConfirmState =
   | null;
 
 export default function SubscriptionPage() {
+  const t = useT(workflowMessages);
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isLoading: permissionsLoading, canTenant } = usePermissions();
@@ -682,7 +686,7 @@ export default function SubscriptionPage() {
 
   const noPlanSection = (
     <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
-      <h2 className="mb-2 text-base font-semibold">Your plan</h2>
+      <h2 className="mb-2 text-base font-semibold">{t("sub.yourPlan")}</h2>
       <AssignedPlanNotice
         facts={{ assignmentState: "setup_pending" }}
         onRetry={canManage ? () => void retrySetup() : undefined}
@@ -719,7 +723,7 @@ export default function SubscriptionPage() {
 
   const planSection = sub ? (
     <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
-      <h2 className="mb-2 break-words text-base font-semibold">Your plan: {sub.planName}</h2>
+      <h2 className="mb-2 break-words text-base font-semibold">{interpolateNodes(t("sub.yourPlanNamed"), { name: <Bidi>{sub.planName}</Bidi> })}</h2>
       <dl className="space-y-1 text-base">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <dt>Status</dt>
@@ -913,7 +917,7 @@ export default function SubscriptionPage() {
   const changePlanSection =
     sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
       <SectionCard ariaLabel="Change your plan" id="change-plan" className="mt-4 scroll-mt-20">
-        <h2 className="mb-2 text-base font-semibold">Change your plan</h2>
+        <h2 className="mb-2 text-base font-semibold">{t("sub.changePlan")}</h2>
         <p className="mb-3 text-sm text-muted">
           Dastarkhwan gave your shop its starting plan — new shops do not choose a plan and do
           not start with a free trial.{" "}
@@ -940,7 +944,7 @@ export default function SubscriptionPage() {
 
   const howToPaySection = (
     <SectionCard ariaLabel="How to pay" id="how-to-pay" className="scroll-mt-20">
-      <h2 className="mb-2 text-base font-semibold">How to pay your bill</h2>
+      <h2 className="mb-2 text-base font-semibold">{t("sub.howToPay")}</h2>
       <JourneyBar
         label="Paying your bill steps"
         steps={["Pay the bill", "Tell us you paid", "We check and confirm"]}
@@ -1297,7 +1301,7 @@ export default function SubscriptionPage() {
 
   return (
     <div>
-      <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." scope="Whole business" />
+      <PageHeader title={t("sub.title")} subtitle={t("sub.subtitle")} scope={t("sub.scope")} />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {panelSettling ? (
@@ -1365,7 +1369,7 @@ export default function SubscriptionPage() {
         <Suspense
           fallback={
             <SectionCard ariaLabel="Commission">
-              <h2 className="mb-2 text-base font-semibold">Commission</h2>
+              <h2 className="mb-2 text-base font-semibold">{t("sub.commission")}</h2>
               <SectionSkeleton label="commission" />
             </SectionCard>
           }
@@ -1393,7 +1397,7 @@ export default function SubscriptionPage() {
 
       {effectiveTab === "bills" ? (
       <SectionCard ariaLabel="Bills" id="bills">
-        <h2 className="mb-3 text-base font-semibold">Bills</h2>
+        <h2 className="mb-3 text-base font-semibold">{t("sub.bills")}</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
         ) : invoices.isError ? (

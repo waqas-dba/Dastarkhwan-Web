@@ -665,7 +665,7 @@ describe("optional reason on cancel / plan change", () => {
   it("J-09: no agreement recorded shows no agreed-terms block", async () => {
     state.current = activeSub();
     renderPage();
-    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("Your agreed terms")).not.toBeInTheDocument();
   });
 
@@ -693,7 +693,7 @@ describe("optional reason on cancel / plan change", () => {
   it("reason is not shown when no cancellation stands", async () => {
     state.current = activeSub({ cancellationReason: "Old reason" });
     renderPage();
-    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("Reason you gave")).not.toBeInTheDocument();
     expect(screen.queryByText("Old reason")).not.toBeInTheDocument();
   });
@@ -733,7 +733,7 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("tab", { name: "My plan" })).toBeInTheDocument();
     await openTab("My plan");
-    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
   });
 });

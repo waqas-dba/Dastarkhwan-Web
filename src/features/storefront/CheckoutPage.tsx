@@ -1238,7 +1238,7 @@ function CheckoutForm({
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted">Payment</dt>
-                  <dd className="text-right font-semibold text-ink">
+                  <dd className="text-end font-semibold text-ink">
                     {placedSnapshot.paymentIntent === 1
                       ? "Cash on delivery — pay the rider when your order arrives"
                       : placedSnapshot.paymentIntent === 0
@@ -1252,14 +1252,14 @@ function CheckoutForm({
                   <dt className="text-muted">
                     {restoredSnapshot && !liveStatusKnown ? "Status when placed" : "Status"}
                   </dt>
-                  <dd className="text-right font-semibold text-ink">
+                  <dd className="text-end font-semibold text-ink">
                     {placedStatusText(placedSnapshot.status)}
                   </dd>
                 </div>
                 {shopPhone ? (
                   <div className="flex justify-between gap-3">
                     <dt className="text-muted">Shop phone</dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       <a href={telHref(shopPhone) ?? undefined} className="font-extrabold text-brand-deep underline">
                         Call {shopPhone}
                       </a>
@@ -1379,7 +1379,7 @@ function CheckoutForm({
         <p className="mt-1 text-base text-muted">Tap Add on any food you like.</p>
         {/* After a branch switch this empty cart may be the new
             branch's own — say where the previous cart went. */}
-        <div className="mt-3 text-left">
+        <div className="mt-3 text-start">
           <BranchSwitchCartBanner
             slug={slug}
             branchCode={branch?.code ?? null}
@@ -1449,7 +1449,7 @@ function CheckoutForm({
           aria-invalid={errors.orderType ? true : undefined}
           aria-describedby={errors.orderType ? "co-order-type-error" : undefined}
         >
-          <legend className="float-left mb-3 w-full text-lg font-extrabold tracking-tight text-ink">
+          <legend className="float-start mb-3 w-full text-lg font-extrabold tracking-tight text-ink">
             How will you get your order?
           </legend>
           {errors.orderType ? (
@@ -1858,7 +1858,7 @@ function CheckoutForm({
             public profile. No toggles / none enabled → no choice offered and
             no intent sent, exactly as before. Cash only — no online payment. */}
         <fieldset className={SHOP_CARD_CLASS}>
-          <legend className="float-left mb-3 flex w-full items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+          <legend className="float-start mb-3 flex w-full items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
             <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
               <Banknote className="h-5 w-5" />
             </span>
@@ -2286,7 +2286,7 @@ function CheckoutForm({
           <Button
             type="submit"
             size="lg"
-            className="min-h-[64px] w-full justify-between gap-3 rounded-control px-5 text-left text-[17px] font-extrabold shadow-bar"
+            className="min-h-[64px] w-full justify-between gap-3 rounded-control px-5 text-start text-[17px] font-extrabold shadow-bar"
             disabled={mutation.isPending || waState === "preparing" || disabledReason !== null}
             onClick={handlePlaceOrderClick}
           >
@@ -2386,7 +2386,7 @@ function CheckoutInner({
               to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
               className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
+              <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> Back to menu
             </Link>
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">

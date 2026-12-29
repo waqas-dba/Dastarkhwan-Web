@@ -1,16 +1,25 @@
 /**
- * Commission card on a shop's Subscription tab (BILL-09, D-174): the rate
- * that actually applies (full chain), shop/branch rate cards,
- * Shadow/Live switch, preview + make bills, manual corrections,
- * per-order charges, and stranded-credit pay-back.
+ * Commission section on a shop's Subscription tab (UX-PLATFORM-01,
+ * D-174): plain summary first (mode, effective rate + source,
+ * current period, commission so far, payable, orders waiting), then
+ * focused workflows — Configure rate dialog (Branch > Business >
+ * Plan version > Platform standard), one mode workflow, preview
+ * behind an action, compact bills list, adjustments and stranded
+ * credit only when their conditions are met.
  *
  * Permission-true: reads open with either platform money key; writes
  * render only with platform.commission.manage; credit pay-back needs
- * BOTH keys and says which one is missing.
+ * BOTH keys and says which one is missing. Born-dark truth is kept:
+ * nothing here charges while the flag is off, and Live is reviewed
+ * before it is switched on. Shadow is platform-only, never
+ * shop-visible; no backfill; commission debt never suspends trading.
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState, Field, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
+import { useT } from "@/lib/i18n/messages";
+import { platformMessages, PLATFORM_HELP } from "@/lib/i18n/platform";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -33,15 +42,19 @@ import {
   listCommissionAccruals,
   listCommissionAdjustments,
   listCommissionBranches,
+  listCommissionStatements,
   PENDING_EPISODE_FORCE_NOT_SAVED,
   previewCommission,
+  rateExample,
   rateSourceLabel,
+  statementKindLabel,
 } from "./commission";
 import {
   CommissionPreviewTools,
   CommissionRateCard,
   EffectiveRateChain,
   NO_COMMISSION_KEY,
+  StatementDetailDialog,
 } from "./CommissionShared";
 import { karachiDate } from "./shared";
 import type { Notify } from "./TenantDetailBilling";
@@ -60,6 +73,7 @@ export default function TenantCommissionCard({
   active,
   notify,
   branchesUnavailable = false,
+  onOpenBilling,
 }: {
   tenantId: string;
   tenantName: string;
@@ -73,7 +87,11 @@ export default function TenantCommissionCard({
    *  (BILL-11, either money key). Support-read callers pass the list
    *  and never trigger that call. */
   branchesUnavailable?: boolean;
+  /** Jump to the Billing section to record a commission invoice
+   *  payment (only wired where that section is reachable). */
+  onOpenBilling?: () => void;
 }) {
+  const t = useT(platformMessages);
   const qc = useQueryClient();
   // Selection is tagged with its tenant: a tenant switch can never
   // carry a branch id across, even for one render.
@@ -140,14 +158,64 @@ export default function TenantCommissionCard({
   const branchStale =
     loadBranches && branchLoad.isError && branchLoad.data !== undefined;
   const branchName = shownBranches.find((b) => b.branchId === branchId)?.name;
+  // Summary scope: the picked branch, or the sole branch when there is
+  // exactly one (no picker is shown then, but its branch rate is the
+  // rate that actually applies — a shop-level read would report a
+  // false rate, or no rate at all when only the branch has one, and
+  // would wrongly block Live). Multi-branch "All branches" stays
+  // shop-level. While the branch directory is still loading the scope
+  // is not known yet, so the read waits rather than flashing a
+  // shop-level rate that may not apply; a directory error falls back
+  // to the shop-level picture the error copy promises.
+  const soleBranch = shownBranches.length === 1 ? shownBranches[0] : undefined;
+  const summaryBranchId = branchId || soleBranch?.branchId || "";
+  const summaryBranchName = branchName ?? soleBranch?.name;
   // Mode + open exceptions come from the effective-rate read (no extra
   // endpoint invented); the chain below reuses the same cached query.
   const effective = useQuery({
-    queryKey: ["platform", "commission", "effective", tenantId, branchId],
-    queryFn: () => getEffectiveRate(tenantId, branchId || undefined),
-    enabled: active,
+    queryKey: ["platform", "commission", "effective", tenantId, summaryBranchId],
+    queryFn: () => getEffectiveRate(tenantId, summaryBranchId || undefined),
+    enabled: active && branchState !== "loading",
   });
   const mode = effective.data?.enablementMode;
+  // A disabled query is not "loading" to React Query, but while the
+  // branch directory loads the rate scope is genuinely unknown —
+  // show loading, never the no-rate alert.
+  const effectiveLoading = effective.isLoading
+    || (active && branchState === "loading" && !effective.data);
+  const [configureOpen, setConfigureOpen] = useState(false);
+  const [rateLevel, setRateLevel] = useState<"tenant" | "branch" | "plan" | "platform">("tenant");
+  const [configureBranchId, setConfigureBranchId] = useState("");
+  const [chainOpen, setChainOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
+  const [accrualsOpen, setAccrualsOpen] = useState(false);
+  const [statementPage, setStatementPage] = useState(1);
+  const [statementId, setStatementId] = useState<string | null>(null);
+  // Summary figures come from the same non-claiming preview the
+  // Preview action uses (cached under the same key): current period,
+  // commission so far, payable, credit held. Shadow shops read their
+  // shadow preview, labelled as checking-only.
+  const summaryPreviewMode = mode === "Shadow" ? "Shadow" : "Live";
+  const summaryPreview = useQuery({
+    queryKey: ["platform", "commission", "preview", tenantId, summaryPreviewMode],
+    queryFn: () => previewCommission(tenantId, summaryPreviewMode),
+    enabled: active && effective.isSuccess,
+  });
+  const statements = useQuery({
+    queryKey: ["platform", "commission", "statements", "tenant", tenantId, statementPage],
+    queryFn: () => listCommissionStatements({ tenantId, page: statementPage, pageSize: 5 }),
+    enabled: active,
+  });
+  // First-page observer (same key/fetch as the list's page 1, so no
+  // extra request): a statement waiting to be issued must keep the
+  // make-due action offered even after the list is paged away from
+  // it, because generate-due is what drains that backlog.
+  const firstStatements = useQuery({
+    queryKey: ["platform", "commission", "statements", "tenant", tenantId, 1],
+    queryFn: () => listCommissionStatements({ tenantId, page: 1, pageSize: 5 }),
+    enabled: active,
+  });
 
   function invalidate() {
     void qc.invalidateQueries({ queryKey: ["platform", "commission"] });
@@ -156,7 +224,8 @@ export default function TenantCommissionCard({
   }
 
   // --- Shadow / Live / Off ---------------------------------------------------
-  const [switchDialog, setSwitchDialog] = useState<"Shadow" | "Live" | "Off" | null>(null);
+  const [modeOpen, setModeOpen] = useState(false);
+  const [modeTarget, setModeTarget] = useState<"Shadow" | "Live" | "Off" | null>(null);
   const [switchReason, setSwitchReason] = useState("");
   const [forceFinal, setForceFinal] = useState(false);
   // Reason + force survive Cancel/reopen of the SAME target (retry
@@ -170,14 +239,10 @@ export default function TenantCommissionCard({
   // The toast likewise describes the submitted target/force snapshot,
   // never whatever the dialog shows by the time the answer lands.
   const switchInstanceRef = useRef<object | null>(null);
-  function openSwitch(target: "Shadow" | "Live" | "Off") {
+  function openMode() {
     switchInstanceRef.current = null;
-    if (lastSwitchTargetRef.current !== target) {
-      setSwitchReason("");
-      setForceFinal(false);
-      lastSwitchTargetRef.current = target;
-    }
-    setSwitchDialog(target);
+    setModeTarget(null);
+    setModeOpen(true);
   }
   const switchMut = useMutation({
     mutationFn: (v: { target: "Shadow" | "Live" | "Off"; reason: string; force: boolean }) =>
@@ -187,7 +252,7 @@ export default function TenantCommissionCard({
     onSuccess: (result, v) => {
       const target = v.target;
       if (switchInstanceRef.current === v) {
-        setSwitchDialog(null);
+        setModeOpen(false);
         setSwitchReason("");
         setForceFinal(false);
         lastSwitchTargetRef.current = null;
@@ -206,7 +271,7 @@ export default function TenantCommissionCard({
         );
       else if (target === "Shadow")
         parts.push(
-          `Commission is now Shadow for ${tenantName}: worked out for checking only, the shop is not charged. Check the shadow preview below before going Live.`,
+          `Commission is now Shadow for ${tenantName}: worked out for checking only, the shop is not charged. Check the shadow preview before going Live.`,
         );
       else
         parts.push(
@@ -219,7 +284,7 @@ export default function TenantCommissionCard({
       notify("success", parts.join(" "));
     },
     onError: (e, v) => {
-      if (switchInstanceRef.current === v) setSwitchDialog(null);
+      if (switchInstanceRef.current === v) setModeOpen(false);
       notify("error", commissionErrText(e));
     },
   });
@@ -327,7 +392,7 @@ export default function TenantCommissionCard({
   const adjustments = useQuery({
     queryKey: ["platform", "commission", "adjustments", tenantId, adjustmentPage],
     queryFn: () => listCommissionAdjustments(tenantId, adjustmentPage, 10),
-    enabled: active,
+    enabled: active && adjustmentsOpen,
   });
   const [accrualPage, setAccrualPage] = useState(1);
   const [shadowOnly, setShadowOnly] = useState(false);
@@ -340,7 +405,7 @@ export default function TenantCommissionCard({
         page: accrualPage,
         pageSize: 10,
       }),
-    enabled: active,
+    enabled: active && accrualsOpen,
   });
 
   // Orphaned selection cleanup (the derived branchId above already
@@ -360,383 +425,772 @@ export default function TenantCommissionCard({
   }, [orphaned, tenantId]);
 
   const canConvert = canSubs && canCommission;
+  const modeLabel = mode === "Live" ? "Live" : mode === "Shadow" ? "Shadow" : mode === "None" ? "Off" : null;
+  const resolvedRate = effective.data?.resolvedRatePercent;
+  const legRate = (level: string) => effective.data?.legs.find((l) => l.level === level);
+  const sourceText = (() => {
+    switch (effective.data?.resolvedSource) {
+      case "Platform": return "Source: Standard Dastarkhwan rate";
+      case "Tenant": return "Source: This shop's own rate";
+      case "Branch": return "Source: Branch rate";
+      case "PlanVersion":
+      case "Plan": return "Source: Plan rate";
+      default: return null;
+    }
+  })();
+  const preview = summaryPreview.data;
+  const makeBills: "both" | "due" | "final" | "none" = (() => {
+    if (!preview || !mode) return "none";
+    const hasWork = preview.accrualCount > 0 || preview.adjustmentCount > 0 || preview.preCreditNetAmount !== 0;
+    // A statement already made but waiting to be issued is drained by
+    // generate-due even when the preview shows no new work (and
+    // whatever the mode now is) — never strand it behind "none".
+    const hasPendingIssuance = (firstStatements.data?.items ?? [])
+      .some((s) => s.issuanceState === "PendingIssuance");
+    const due = preview.flagOn && (hasPendingIssuance
+      || (mode === "Live" && hasWork
+        && preview.periodEndUtc != null && new Date(preview.periodEndUtc).getTime() <= Date.now()));
+    // Final matches due: flag off means no new bill can be made (the
+    // preview copy says so), so it is not offered either.
+    const final = preview.flagOn && (preview.pendingFinalState != null
+      || (mode === "None" && hasWork));
+    if (due && final) return "both";
+    if (due) return "due";
+    if (final) return "final";
+    return "none";
+  })();
+  const issuedAskedTotal = statements.data && statements.data.totalCount === statements.data.items.length
+    ? statements.data.items
+        .filter((s) => s.issuanceState === "Issued" && s.invoiceId)
+        .reduce((sum, s) => sum + s.amountDueAtIssue, 0)
+    : null;
+  const strandedCredit = preview?.commissionCreditBalance;
+  // Only a known positive balance offers pay-back; an unknown balance
+  // (preview loading/failed) never dresses up as stranded credit.
+  const showStranded = canConvert && mode === "None"
+    && strandedCredit != null && strandedCredit > 0;
+  const configureBranch = shownBranches.find((b) => b.branchId === configureBranchId)
+    ?? soleBranch;
+  // The Configure dialog's Branch leg describes the branch chosen in
+  // Configure, not the summary scope: when they differ, read that
+  // branch's effective legs (same cached query the chain uses).
+  const configureEffective = useQuery({
+    queryKey: ["platform", "commission", "effective", tenantId, configureBranch?.branchId ?? ""],
+    queryFn: () => getEffectiveRate(tenantId, configureBranch?.branchId),
+    enabled: active && configureOpen && !!configureBranch
+      && configureBranch.branchId !== summaryBranchId,
+  });
+  const configureBranchLeg = !configureBranch
+    ? undefined
+    : configureBranch.branchId === summaryBranchId
+      ? legRate("Branch")
+      : configureEffective.data?.legs.find((l) => l.level === "Branch");
+
+  const modeTargets: ("Shadow" | "Live" | "Off")[] = (["Shadow", "Live", "Off"] as const)
+    .filter((t) => t !== modeLabel);
+  const modeConsequence = (target: "Shadow" | "Live" | "Off") =>
+    target === "Live"
+      ? "Orders completing from now are charged at the rate that applies and billed afterwards. Older orders are never charged — no backdating."
+      : target === "Shadow"
+        ? mode === "Live"
+          ? "Charging stops from now and a final bill is made for what was charged up to now. Shadow figures are for checking only; the shop never sees them."
+          : "Commission is worked out for checking only. The shop is not charged and never sees shadow figures."
+        : "No new orders are charged. A final bill is made for what was charged up to now, or left waiting if orders still need a rate.";
 
   return (
-    <SectionCard title="Commission">
+    <SectionCard title={t("card.commission")} help={PLATFORM_HELP.commission} className="mb-0">
       <div className="space-y-4">
-        <p className="text-sm text-muted">
-          A percent of each completed order's full total (including tax, service and delivery,
-          after discounts), billed to the shop afterwards on its own “Commission bill” — never
-          added to the plan bill, and never taken from the customer. Unpaid commission never
-          stops the shop trading.
-        </p>
-
-        <div className="flex flex-wrap items-end gap-2">
-          <Field
-            label="Branch"
-            htmlFor={`commission-branch-${tenantId}`}
-            helper={
-              branchState === "blocked"
-                ? "Branch names are not shown for your role, so only the shop-level picture is shown here. Branch rates themselves still apply to orders."
-                : branchState === "error"
-                  ? branch404
-                    ? "This shop could not be found, so its branches cannot be shown here."
-                    : "Branches could not be loaded — see below. Only the shop-level picture is shown until they load."
-                  : branchState === "loading"
-                    ? "Loading this shop's branches…"
-                    : branchState === "empty"
-                      ? "This shop has no branches yet, so only the shop-level picture is shown here."
-                      : "Rates can differ per branch. “All branches” shows the shop-level picture."
-            }
-          >
-            <Select
-              id={`commission-branch-${tenantId}`}
-              value={branchId}
-              disabled={branchState !== "ready"}
-              onChange={(e) => {
-                setSel({ tenantId, id: e.target.value });
-                setAccrualPage(1);
-                // Branch is a correction field: changing it is a
-                // different correction, so it gets a fresh key.
-                if (adjustKeyRef.current) adjustKeyRef.current = newIdempotencyKey();
-              }}
-            >
-              <option value="">All branches (shop level)</option>
-              {shownBranches.map((b) => (
-                <option key={b.branchId} value={b.branchId}>{b.name}</option>
-              ))}
-            </Select>
-          </Field>
-          <p className="pb-2 text-sm text-ink" role="status">
-            State:{" "}
-            {effective.isLoading ? (
+        {/* Summary first ---------------------------------------------- */}
+        <div className="space-y-2">
+          <p className="flex flex-wrap items-center gap-2 text-sm text-ink" role="status">
+            <span className="font-semibold">Mode:</span>
+            {effectiveLoading ? (
               "loading…"
             ) : effective.isError ? (
               "could not be loaded"
             ) : (
               <Badge tone={mode === "Live" ? "success" : mode === "Shadow" ? "warning" : "neutral"}>
-                {enablementModeLabel(mode)}
+                {modeLabel ?? enablementModeLabel(mode)}
               </Badge>
             )}
+            <span className="text-muted">
+              {mode === "Live"
+                ? "Orders completing now are charged; older orders are never charged."
+                : mode === "Shadow"
+                  ? "Worked out for checking only — the shop is not charged and never sees shadow figures."
+                  : mode === "None"
+                    ? "No new orders are charged."
+                    : ""}
+            </span>
           </p>
-        </div>
-        {branchState === "error" ? (
-          branch404 ? (
-            <ErrorState message="This shop could not be found, so its branches cannot be loaded here. Check you opened the right shop." />
-          ) : (
+
+          {shownBranches.length > 1 ? (
+            <Field
+              label="Branch"
+              htmlFor={`commission-branch-${tenantId}`}
+              helper="Rates can differ per branch. “All branches” shows the shop-level picture."
+            >
+              <Select
+                id={`commission-branch-${tenantId}`}
+                value={branchId}
+                disabled={branchState !== "ready"}
+                onChange={(e) => {
+                  setSel({ tenantId, id: e.target.value });
+                  setAccrualPage(1);
+                  if (adjustKeyRef.current) adjustKeyRef.current = newIdempotencyKey();
+                }}
+              >
+                <option value="">All branches (shop level)</option>
+                {shownBranches.map((b) => (
+                  <option key={b.branchId} value={b.branchId}>{b.name}</option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+          {branchState === "error" ? (
+            branch404 ? (
+              <ErrorState message="This shop could not be found, so its branches cannot be loaded here. Check you opened the right shop." />
+            ) : (
+              <ErrorState
+                message="Branches could not be loaded, so branch-by-branch rates cannot be set here yet. The shop-level picture below still works. Try again in a moment."
+                onRetry={() => void branchLoad.refetch()}
+              />
+            )
+          ) : branchStale ? (
             <ErrorState
-              message="Branches could not be loaded, so branch-by-branch rates cannot be set here yet. The shop-level picture below still works. Try again in a moment."
+              message="The branch list could not be refreshed. The last list loaded is still in use below and may be out of date."
               onRetry={() => void branchLoad.refetch()}
             />
-          )
-        ) : branchStale ? (
-          <ErrorState
-            message="The branch list could not be refreshed. The last list loaded is still in use below and may be out of date."
-            onRetry={() => void branchLoad.refetch()}
-          />
+          ) : branchState === "blocked" ? (
+            <p className="text-sm text-muted" role="note">
+              Branch names are not shown for your role, so only the shop-level picture is shown
+              here. Branch rates themselves still apply to orders.
+            </p>
+          ) : branchState === "loading" ? (
+            <p className="text-sm text-muted" role="status">Loading this shop's branches…</p>
+          ) : branchState === "empty" ? (
+            <p className="text-sm text-muted" role="note">
+              This shop has no branches yet, so only the shop-level picture is shown here.
+            </p>
+          ) : null}
+
+          {effectiveLoading ? (
+            <Skeleton className="h-16 w-full" />
+          ) : effective.isError ? (
+            <ErrorState
+              message={`Commission for this shop could not be loaded. ${commissionErrText(effective.error)}`}
+              onRetry={() => void effective.refetch()}
+            />
+          ) : resolvedRate != null ? (
+            <div className="text-sm text-ink" role="status">
+              <p>
+                <span className="text-base font-semibold">
+                  {formatRatePercent(resolvedRate)} commission applies
+                  {summaryBranchName ? ` at ${summaryBranchName}` : ""}
+                </span>
+                {sourceText ? <span className="block text-muted">{sourceText}</span> : null}
+                <span className="block text-muted">
+                  {effective.data!.exampleCommission != null
+                    ? `Rs ${effective.data!.exampleCommission.toLocaleString("en-PK")} commission on a Rs ${effective.data!.exampleOrderTotal.toLocaleString("en-PK")} eligible order.`
+                    : `${rateExample(resolvedRate)}.`}
+                  {resolvedRate === 0
+                    ? summaryBranchId
+                      ? " Free on purpose — this branch pays no commission."
+                      : " Free on purpose — this shop pays no commission, unless a special rate is set for a branch; that branch's orders are counted at the branch rate."
+                    : ""}
+                </span>
+              </p>
+            </div>
+          ) : (
+            <p className="rounded-control border border-danger/50 bg-danger/5 px-3 py-2 text-sm" role="alert">
+              <strong>No commission rate reaches this shop.</strong> Completed orders wait for a
+              rate — they are never charged 0% silently. Set a business, branch, plan or standard
+              rate in “Configure rate”.
+            </p>
+          )}
+
+          {effective.isSuccess ? (
+            summaryPreview.isLoading ? (
+              <Skeleton className="h-12 w-full" />
+            ) : summaryPreview.isError ? (
+              <p className="text-sm text-muted" role="note">
+                Current-period figures could not be loaded.{" "}
+                <Button size="sm" variant="outline" onClick={() => void summaryPreview.refetch()}>
+                  Retry
+                </Button>
+              </p>
+            ) : preview ? (
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                  <dt className="text-muted">Current period</dt>
+                  <dd className="text-end font-medium">
+                    {preview.periodStartUtc && preview.periodEndUtc
+                      ? `${karachiDate(preview.periodStartUtc)} – ${karachiDate(preview.periodEndUtc)}`
+                      : "No period yet"}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                  <dt className="text-muted">{mode === "Shadow" ? "Shadow commission so far" : "Commission so far"}</dt>
+                  <dd className="text-end font-medium">{money(preview.grossCommission, preview.currency)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                  <dt className="text-muted">{mode === "Shadow" ? "Would be payable (shadow)" : "Payable on next bill"}</dt>
+                  <dd className="text-end font-medium">{money(preview.estimatedAmountDue, preview.currency)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                  <dt className="text-muted">Orders waiting for a rate</dt>
+                  <dd className="text-end font-medium">{effective.data!.openExceptionCount}</dd>
+                </div>
+                {issuedAskedTotal != null && issuedAskedTotal > 0 ? (
+                  <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                    <dt className="text-muted">Asked to pay on issued bills</dt>
+                    <dd className="text-end font-medium">{money(issuedAskedTotal, "PKR")}</dd>
+                  </div>
+                ) : null}
+                {preview.commissionCreditBalance > 0 ? (
+                  <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+                    <dt className="text-muted">Commission credit held</dt>
+                    <dd className="text-end font-medium">{money(preview.commissionCreditBalance, preview.currency)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            ) : null
+          ) : null}
+
+          <p className="text-sm text-muted">
+            A percent of each completed order's full total (including tax, service and delivery,
+            after discounts), billed afterwards on its own commission bill — never added to the
+            plan bill, never taken from the customer. Unpaid commission never stops the shop trading.
+          </p>
+        </div>
+
+        {/* Actions ----------------------------------------------------- */}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setConfigureOpen(true)}>
+            {canCommission ? "Configure rate" : "See rates"}
+          </Button>
+          {canCommission && mode ? (
+            <Button size="sm" variant="outline" onClick={() => openMode()}>
+              Change commission mode
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" aria-expanded={previewOpen}
+            onClick={() => setPreviewOpen((v) => !v)}>
+            {previewOpen ? "Hide preview" : "Preview next bill"}
+          </Button>
+          {canCommission ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!adjustKeyRef.current) adjustKeyRef.current = newIdempotencyKey();
+                setAdjustOpen(true);
+              }}
+            >
+              Add correction
+            </Button>
+          ) : null}
+          {showStranded ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!convertKeyRef.current) convertKeyRef.current = newIdempotencyKey();
+                setConvertOpen(true);
+              }}
+            >
+              Pay back stranded credit
+            </Button>
+          ) : null}
+        </div>
+        {!canCommission ? (
+          <p className="text-sm text-muted" role="note">{NO_COMMISSION_KEY}</p>
+        ) : !mode && effective.isError ? (
+          <p className="text-sm text-muted" role="note">
+            The current mode could not be loaded, so switching is paused — retry above first.
+            Nothing is switched blind.
+          </p>
+        ) : null}
+        {canConvert && mode !== "None" && mode
+          && strandedCredit != null && strandedCredit > 0 ? (
+          <p className="text-sm text-muted" role="note">
+            Stranded credit can be paid back only after commission is switched off — while it is
+            on, credit is used on the next bill.
+          </p>
+        ) : !canConvert && (canSubs || canCommission)
+          && strandedCredit != null && strandedCredit > 0 ? (
+          <p className="text-sm text-muted" role="note">
+            Paying stranded credit back needs both the subscription and commission permissions
+            {!canSubs && canCommission
+              ? " — your role is missing the subscription permission."
+              : canSubs && !canCommission
+                ? " — your role is missing the commission permission."
+                : "."}
+          </p>
         ) : null}
 
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-ink">
-            Rate that applies{branchName ? ` at ${branchName}` : ""}
-          </h3>
-          <EffectiveRateChain
-            tenantId={tenantId}
-            branchId={branchId || undefined}
-            branchName={branchName}
-            enabled={active}
-          />
-        </div>
-
-        <div className="grid gap-3 lg:grid-cols-2">
-          <CommissionRateCard
-            scope={{ kind: "tenant", tenantId }}
-            title="This shop's own rate"
-            emptyText="The plan rate applies; if the plan sets none, the standard rate applies."
-            canWrite={canCommission}
-            enabled={active}
-          />
-          {branchId ? (
-            <CommissionRateCard
-              scope={{ kind: "branch", tenantId, branchId }}
-              title={`${branchName ?? "Branch"} rate`}
-              emptyText="This shop's rate applies; then the plan rate, then the standard rate."
+        {previewOpen ? (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold text-ink">Preview next bill</h3>
+            <CommissionPreviewTools
+              tenantId={tenantId}
+              tenantName={tenantName}
               canWrite={canCommission}
-              enabled={active}
+              notify={notify}
+              branchName={(id) => shownBranches.find((b) => b.branchId === id)?.name}
+              makeBills={makeBills}
+              initialMode={mode === "Shadow" ? "Shadow" : "Live"}
             />
-          ) : (
-            <SectionCard title="Branch rate">
-              <p className="text-sm text-muted">
-                {branchState === "blocked"
-                  ? "Branch-by-branch rates cannot be set from this view because branch names are not shown for your role. "
-                  : branchState === "error"
-                    ? branch404
-                      ? "Branch-by-branch rates cannot be set because this shop could not be found. "
-                      : "Branch-by-branch rates cannot be set until the branch list loads — retry above. "
-                    : branchState === "loading"
-                      ? "Branch-by-branch rates open once the branch list loads above. "
-                      : branchState === "empty"
-                        ? "This shop has no branches yet, so there is no branch rate to set. "
-                        : "Pick a branch above to set a rate just for that branch. "} With no branch rate, the
-                shop rate applies, then the plan rate, then the standard rate. A branch rate of
-                0% makes that branch free on purpose.
-              </p>
-            </SectionCard>
-          )}
-        </div>
-
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-ink">Shadow / Live / Off</h3>
-          <p className="mb-2 text-sm text-muted">
-            Shadow works commission out for checking only — the shop is not charged and never sees
-            shadow figures. Live charges orders completing from the moment you switch it on;
-            older orders are never charged. Switching off (or Live → Shadow) makes a final bill
-            for what was charged up to then, or leaves it waiting if orders still need a rate.
-            Live also needs the “Commission billing” feature flag on for this shop and a rate
-            that reaches it — you will be told plainly if either is missing.
-          </p>
-          {canCommission ? (
-            <>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={!mode || mode === "Shadow"} onClick={() => openSwitch("Shadow")}>
-                Switch to Shadow
-              </Button>
-              <Button size="sm" disabled={!mode || mode === "Live"} onClick={() => openSwitch("Live")}>
-                Switch Live (start charging)
-              </Button>
-              <Button size="sm" variant="outline" disabled={!mode || mode === "None"} onClick={() => openSwitch("Off")}>
-                Switch off
-              </Button>
-            </div>
-            {!mode ? (
-              <p className="mt-2 text-sm text-muted" role="note">
-                {effective.isError
-                  ? "The current state could not be loaded, so switching is paused — retry loading the rate above first. Nothing is switched blind."
-                  : "Loading the current state — switching opens once it is known."}
-              </p>
-            ) : null}
-            </>
-          ) : (
-            <p className="text-sm text-muted" role="note">{NO_COMMISSION_KEY}</p>
-          )}
-        </div>
-
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-ink">Preview and bills</h3>
-          <CommissionPreviewTools
-            tenantId={tenantId}
-            tenantName={tenantName}
-            canWrite={canCommission}
-            notify={notify}
-            branchName={(id) => shownBranches.find((b) => b.branchId === id)?.name}
-          />
-        </div>
-
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-ink">Corrections and credit</h3>
-          <p className="mb-2 text-sm text-muted">
-            A correction adds to or reduces the next commission bill, before that bill is made
-            (for example commission charged on an order the shop never collected). Giving credit
-            on a commission bill that has already been issued is a different act — that is done
-            under “Fix a money mistake” — so never use both for the same mistake, or the shop is
-            credited twice. A correction needs the shop to have been Live at some point. Paying
-            stranded credit back needs both money permissions and the shop switched off — while
-            Live, credit is used on the next bill instead.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {canCommission ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  // Keep the key across cancel/reopen with the same
-                  // fields: if the first save reached the server but
-                  // its answer was lost, resubmitting replays it
-                  // instead of correcting twice. Field changes and
-                  // success mint/clear it (see handlers below).
-                  if (!adjustKeyRef.current) adjustKeyRef.current = newIdempotencyKey();
-                  setAdjustOpen(true);
-                }}
-              >
-                Add correction
-              </Button>
-            ) : null}
-            {canConvert ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (!convertKeyRef.current) convertKeyRef.current = newIdempotencyKey();
-                  setConvertOpen(true);
-                }}
-              >
-                Pay back stranded credit
-              </Button>
-            ) : (
-              <p className="text-sm text-muted" role="note">
-                Paying stranded credit back needs both the subscription and commission
-                permissions
-                {!canSubs && canCommission
-                  ? " — your role is missing the subscription permission."
-                  : canSubs && !canCommission
-                    ? " — your role is missing the commission permission."
-                    : "."}
-              </p>
-            )}
           </div>
-          <div className="mt-3">
-            <h4 className="mb-1 text-sm font-medium text-ink">Refunds and corrections</h4>
-            {adjustments.isLoading ? (
-              <Skeleton className="h-12 w-full" />
-            ) : adjustments.isError ? (
-              <ErrorState
-                message={`Corrections could not be loaded. ${commissionErrText(adjustments.error)}`}
-                onRetry={() => void adjustments.refetch()}
-              />
-            ) : (adjustments.data?.items.length ?? 0) === 0 ? (
-              <p className="text-sm text-muted">None yet.</p>
-            ) : (
-              <>
-                <ul className="space-y-1 text-sm">
-                  {adjustments.data!.items.map((a) => (
-                    <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-line/60 pb-1">
-                      <span>
-                        {adjustmentKindLabel(a.kind)} · {karachiDate(a.createdAtUtc)}
-                        {a.statementId ? " · on a bill" : a.isShadow ? " · shadow" : " · waiting for next bill"}
-                        {a.reason ? <span className="block text-xs text-muted">“{a.reason}”</span> : null}
-                      </span>
-                      <span className="font-medium">
-                        {a.kind === "ManualDebit" ? "+" : "−"}{money(a.amount, a.currency)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <Pager
-                  page={adjustmentPage}
-                  pageSize={10}
-                  totalCount={adjustments.data!.totalCount}
-                  onPage={setAdjustmentPage}
-                  noun="corrections"
-                />
-              </>
-            )}
-          </div>
-        </div>
+        ) : null}
 
+        {/* Statements -------------------------------------------------- */}
         <div>
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-ink">
-              Charged orders{branchName ? ` at ${branchName}` : ""}
-            </h3>
-            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
-              <input
-                type="checkbox"
-                className="h-4 w-4 shrink-0"
-                checked={shadowOnly}
-                onChange={(e) => { setShadowOnly(e.target.checked); setAccrualPage(1); }}
-              />
-              Shadow only (checking)
-            </label>
-          </div>
-          {accruals.isLoading ? (
-            <Skeleton className="h-16 w-full" />
-          ) : accruals.isError ? (
+          <h3 className="mb-1 text-sm font-semibold text-ink">Commission bills</h3>
+          {statements.isLoading ? (
+            <Skeleton className="h-12 w-full" />
+          ) : statements.isError ? (
             <ErrorState
-              message={`Charged orders could not be loaded. ${commissionErrText(accruals.error)}`}
-              onRetry={() => void accruals.refetch()}
+              message={`Commission bills could not be loaded. ${commissionErrText(statements.error)}`}
+              onRetry={() => void statements.refetch()}
             />
-          ) : (accruals.data?.items.length ?? 0) === 0 ? (
-            <EmptyState
-              kind="waiting" title="No charged orders yet"
-              body={
-                shadowOnly
-                  ? "No shadow charges. Switch the shop to Shadow and completed orders will be worked out here for checking."
-                  : "Completed orders appear here once commission is Live (or Shadow, with the shadow filter) and a rate applies."
-              }
-            />
+          ) : (statements.data?.items.length ?? 0) === 0 ? (
+            <p className="text-sm text-muted">No commission bills yet.</p>
           ) : (
             <>
-              <TableShell>
-                <thead>
-                  <tr className="border-b border-line">
-                    <th className={thCls}>Order</th>
-                    <th className={thCls}>How ordered</th>
-                    <th className={thCls}>Order total</th>
-                    <th className={thCls}>Rate</th>
-                    <th className={thCls}>Commission</th>
-                    <th className={thCls}>Bill</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accruals.data!.items.map((a) => (
-                    <tr key={a.id} className="border-b border-line/60 last:border-0">
-                      <td className={tdCls}>
-                        {a.orderNumber}
-                        <span className="block text-xs text-muted">{formatDateTime(a.completedAtUtc)}</span>
-                      </td>
-                      <td className={tdCls}>{a.channel} · {a.orderType}</td>
-                      <td className={tdCls}>{money(a.orderTotal, a.currency)}</td>
-                      <td className={tdCls}>
-                        {formatRatePercent(a.ratePercent)}
-                        <span className="block text-xs text-muted">{rateSourceLabel(a.rateSource)}</span>
-                      </td>
-                      <td className={tdCls}>{money(a.commissionAmount, a.currency)}</td>
-                      <td className={tdCls}>
-                        {a.isShadow ? "Shadow — never billed" : a.statementId ? "On a bill" : "Not billed yet"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
+              <ul className="divide-y divide-line/60 text-sm">
+                {statements.data!.items.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                    <span>
+                      <span className="font-medium">
+                        {karachiDate(s.periodStartUtc)} – {karachiDate(s.periodEndUtc)}
+                      </span>{" "}
+                      <Badge tone="neutral">{statementKindLabel(s.kind)}</Badge>
+                      <span className="block text-xs text-muted">
+                        Asked to pay {money(s.amountDueAtIssue, s.currency)} · {s.accrualCount} order(s) ·{" "}
+                        {s.issuanceState === "Issued"
+                          ? `invoice issued${s.dueAtUtc ? `, due ${karachiDate(s.dueAtUtc)}` : ""} — payment status is on the invoice in Billing`
+                          : s.issuanceState === "PendingIssuance"
+                            ? "invoice not issued yet"
+                            : "no invoice needed"}
+                      </span>
+                    </span>
+                    <span className="flex flex-wrap gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setStatementId(s.id)}>
+                        View bill
+                      </Button>
+                      {onOpenBilling && canSubs && s.invoiceId && s.issuanceState === "Issued" ? (
+                        <Button size="sm" variant="outline" onClick={onOpenBilling}>
+                          Record payment in Billing
+                        </Button>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
               <Pager
-                page={accrualPage}
-                pageSize={10}
-                totalCount={accruals.data!.totalCount}
-                onPage={setAccrualPage}
-                noun="orders"
+                page={statementPage}
+                pageSize={5}
+                totalCount={statements.data!.totalCount}
+                onPage={setStatementPage}
+                noun="bills"
               />
             </>
           )}
+        </div>
+
+        {/* Adjustments + charged orders, behind toggles ---------------- */}
+        <div>
+          <Button size="sm" variant="outline" aria-expanded={adjustmentsOpen}
+            onClick={() => setAdjustmentsOpen((v) => !v)}>
+            {adjustmentsOpen ? "Hide refunds and corrections" : "Refunds and corrections"}
+          </Button>
+          {adjustmentsOpen ? (
+            <div className="mt-2">
+              {adjustments.isLoading ? (
+                <Skeleton className="h-12 w-full" />
+              ) : adjustments.isError ? (
+                <ErrorState
+                  message={`Corrections could not be loaded. ${commissionErrText(adjustments.error)}`}
+                  onRetry={() => void adjustments.refetch()}
+                />
+              ) : (adjustments.data?.items.length ?? 0) === 0 ? (
+                <p className="text-sm text-muted">None yet.</p>
+              ) : (
+                <>
+                  <ul className="space-y-1 text-sm">
+                    {adjustments.data!.items.map((a) => (
+                      <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-line/60 pb-1">
+                        <span>
+                          {adjustmentKindLabel(a.kind)} · {karachiDate(a.createdAtUtc)}
+                          {a.statementId ? " · on a bill" : a.isShadow ? " · shadow" : " · waiting for next bill"}
+                          {a.reason ? <span className="block text-xs text-muted">“{a.reason}”</span> : null}
+                        </span>
+                        <span className="font-medium">
+                          {a.kind === "ManualDebit" ? "+" : "−"}{money(a.amount, a.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Pager
+                    page={adjustmentPage}
+                    pageSize={10}
+                    totalCount={adjustments.data!.totalCount}
+                    onPage={setAdjustmentPage}
+                    noun="corrections"
+                  />
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" aria-expanded={accrualsOpen}
+              onClick={() => setAccrualsOpen((v) => !v)}>
+              {accrualsOpen ? "Hide charged orders" : `Charged orders${branchName ? ` at ${branchName}` : ""}`}
+            </Button>
+            {accrualsOpen ? (
+              <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0"
+                  checked={shadowOnly}
+                  onChange={(e) => { setShadowOnly(e.target.checked); setAccrualPage(1); }}
+                />
+                Shadow only (checking)
+              </label>
+            ) : null}
+          </div>
+          {accrualsOpen ? (
+            <div className="mt-2">
+              {accruals.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : accruals.isError ? (
+                <ErrorState
+                  message={`Charged orders could not be loaded. ${commissionErrText(accruals.error)}`}
+                  onRetry={() => void accruals.refetch()}
+                />
+              ) : (accruals.data?.items.length ?? 0) === 0 ? (
+                <EmptyState
+                  kind="waiting" title="No charged orders yet"
+                  body={
+                    shadowOnly
+                      ? "No shadow charges. Switch the shop to Shadow and completed orders will be worked out here for checking."
+                      : "Completed orders appear here once commission is Live (or Shadow, with the shadow filter) and a rate applies."
+                  }
+                />
+              ) : (
+                <>
+                  <TableShell minWidthClassName="min-w-0">
+                    <thead className="hidden md:table-header-group">
+                      <tr className="border-b border-line">
+                        <th className={thCls}>Order</th>
+                        <th className={thCls}>How ordered</th>
+                        <th className={thCls}>Order total</th>
+                        <th className={thCls}>Rate</th>
+                        <th className={thCls}>Commission</th>
+                        <th className={thCls}>Bill</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {accruals.data!.items.map((a) => (
+                        <tr key={a.id} className="block border-b border-line/60 py-1 last:border-0 md:table-row md:py-0">
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">Order</span>
+                            <span>
+                              {a.orderNumber}
+                              <span className="block text-xs text-muted">{formatDateTime(a.completedAtUtc)}</span>
+                            </span>
+                          </td>
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">How ordered</span>
+                            <span>{a.channel} · {a.orderType}</span>
+                          </td>
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">Order total</span>
+                            <span>{money(a.orderTotal, a.currency)}</span>
+                          </td>
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">Rate</span>
+                            <span>
+                              {formatRatePercent(a.ratePercent)}
+                              <span className="block text-xs text-muted">{rateSourceLabel(a.rateSource)}</span>
+                            </span>
+                          </td>
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">Commission</span>
+                            <span>{money(a.commissionAmount, a.currency)}</span>
+                          </td>
+                          <td className={`${tdCls} flex items-center justify-between gap-3 md:table-cell`}>
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted md:hidden">Bill</span>
+                            <span>{a.isShadow ? "Shadow — never billed" : a.statementId ? "On a bill" : "Not billed yet"}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </TableShell>
+                  <Pager
+                    page={accrualPage}
+                    pageSize={10}
+                    totalCount={accruals.data!.totalCount}
+                    onPage={setAccrualPage}
+                    noun="orders"
+                  />
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 
-      <Dialog
-        open={switchDialog != null}
-        onClose={() => setSwitchDialog(null)}
-        title={
-          switchDialog === "Live"
-            ? `Switch commission Live for ${tenantName}?`
-            : switchDialog === "Shadow"
-              ? `Switch commission to Shadow for ${tenantName}?`
-              : `Switch commission off for ${tenantName}?`
-        }
-      >
+      {/* Configure rate dialog ------------------------------------------ */}
+      <Dialog open={configureOpen} onClose={() => setConfigureOpen(false)}
+        title={`Configure commission rate — ${tenantName}`} wide>
+        <div className="space-y-3">
+          <p className="text-sm text-muted">
+            The closest rate wins: <strong className="text-ink">Branch &gt; Business &gt; Plan
+            version &gt; Platform standard</strong>. Nothing set at a level means “use the next
+            level”. An explicit 0% is real — free at that level, and it stops wider levels applying.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Rate level">
+            {([
+              ["tenant", "Business rate", legRate("Tenant")],
+              ["branch", "Branch rate", configureBranchLeg],
+              ["plan", "Plan rate", legRate("PlanVersion")],
+              ["platform", "Platform standard rate", legRate("Platform")],
+            ] as const).map(([level, label, leg]) => (
+              <Button
+                key={level}
+                variant={rateLevel === level ? "primary" : "outline"}
+                aria-pressed={rateLevel === level}
+                className="justify-start"
+                onClick={() => setRateLevel(level)}
+              >
+                <span className="text-start">
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block text-xs font-normal opacity-80">
+                    {level === "branch" && !configureBranch
+                      ? shownBranches.length > 1
+                        ? "Choose a branch below to see its rate"
+                        : "No branch rate to set yet"
+                      : !leg && (effectiveLoading || configureEffective.isLoading)
+                        ? "Loading…"
+                        : level === "branch" && !leg && configureEffective.isError
+                          ? "That branch's rate could not be loaded"
+                          : leg?.state === "Set" && leg.ratePercent != null
+                            ? `${formatRatePercent(leg.ratePercent)} set${level === "branch" && configureBranch ? ` for ${configureBranch.name}` : ""}`
+                            : "Nothing set — uses the next level"}
+                  </span>
+                </span>
+              </Button>
+            ))}
+          </div>
+
+          {rateLevel === "tenant" ? (
+            <CommissionRateCard
+              scope={{ kind: "tenant", tenantId }}
+              title="This shop's own rate"
+              emptyText="The plan rate applies; if the plan sets none, the standard rate applies."
+              canWrite={canCommission}
+              enabled={configureOpen}
+              embedded
+            />
+          ) : null}
+          {rateLevel === "branch" ? (
+            branchState === "blocked" ? (
+              <p className="text-sm text-muted">
+                Branch-by-branch rates cannot be set from this view because branch names are not
+                shown for your role. With no branch rate, the shop rate applies, then the plan
+                rate, then the standard rate.
+              </p>
+            ) : branchState === "error" ? (
+              <p className="text-sm text-muted">
+                {branch404
+                  ? "Branch-by-branch rates cannot be set because this shop could not be found."
+                  : "Branch-by-branch rates cannot be set until the branch list loads — retry in the summary above."}
+              </p>
+            ) : branchState === "loading" ? (
+              <p className="text-sm text-muted" role="status">Loading this shop's branches…</p>
+            ) : shownBranches.length === 0 ? (
+              <p className="text-sm text-muted">
+                This shop has no branches yet, so there is no branch rate to set. The shop rate
+                applies, then the plan rate, then the standard rate.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {shownBranches.length > 1 ? (
+                  <Field label="Branch" htmlFor={`commission-configure-branch-${tenantId}`}>
+                    <Select
+                      id={`commission-configure-branch-${tenantId}`}
+                      value={configureBranch?.branchId ?? ""}
+                      onChange={(e) => setConfigureBranchId(e.target.value)}
+                    >
+                      <option value="">Choose a branch…</option>
+                      {shownBranches.map((b) => (
+                        <option key={b.branchId} value={b.branchId}>{b.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : (
+                  <p className="text-sm text-muted">One branch: {shownBranches[0]!.name}.</p>
+                )}
+                {configureBranch ? (
+                  <CommissionRateCard
+                    key={configureBranch.branchId}
+                    scope={{ kind: "branch", tenantId, branchId: configureBranch.branchId }}
+                    title={`${configureBranch.name} rate`}
+                    emptyText="This shop's rate applies; then the plan rate, then the standard rate."
+                    canWrite={canCommission}
+                    enabled={configureOpen}
+                    embedded
+                  />
+                ) : (
+                  <p className="text-sm text-muted">Choose a branch to see or set its rate. A branch rate of 0% makes that branch free on purpose.</p>
+                )}
+              </div>
+            )
+          ) : null}
+          {rateLevel === "plan" ? (
+            <div className="space-y-2 text-sm text-ink">
+              <p>
+                {legRate("PlanVersion")?.state === "Set" && legRate("PlanVersion")?.ratePercent != null
+                  ? `The shop's plan version sets ${formatRatePercent(legRate("PlanVersion")!.ratePercent)}.`
+                  : "The shop's plan version sets no commission rate, so the standard rate applies unless a business or branch rate is set."}
+              </p>
+              <p className="text-muted">
+                The plan rate is set on the plan version in Plans — changing it there is the plan
+                workflow, not a per-shop setting.
+              </p>
+              {canSubs ? (
+                <Link to="/platform/plans" className="inline-flex min-h-touch items-center font-medium text-brand underline lg:min-h-control">
+                  Open Plans to change the plan rate
+                </Link>
+              ) : (
+                <p className="text-muted" role="note">
+                  Plans is not open to your role — changing the plan rate needs the subscription
+                  permission (platform.subscriptions.manage), which the commission permission
+                  alone does not give. Ask a platform admin who holds it.
+                </p>
+              )}
+            </div>
+          ) : null}
+          {rateLevel === "platform" ? (
+            <div className="space-y-2 text-sm text-ink">
+              <p>
+                {legRate("Platform")?.state === "Set" && legRate("Platform")?.ratePercent != null
+                  ? `The standard Dastarkhwan rate is ${formatRatePercent(legRate("Platform")!.ratePercent)}.`
+                  : "No standard rate is set — shops with no closer rate wait for a rate."}
+              </p>
+              <p className="text-muted">
+                The standard rate applies to every shop without a closer rate, so it is changed in
+                the commission queue, not per shop.
+              </p>
+              <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center font-medium text-brand underline lg:min-h-control">
+                Open Money → Commission for the standard rate
+              </Link>
+            </div>
+          ) : null}
+
+          <div>
+            <Button size="sm" variant="outline" aria-expanded={chainOpen}
+              onClick={() => setChainOpen((v) => !v)}>
+              {chainOpen ? "Hide how this rate is decided" : "How this rate is decided"}
+            </Button>
+            {chainOpen ? (
+              <div className="mt-2">
+                <h3 className="mb-1 text-sm font-semibold text-ink">
+                  Rate that applies
+                  {(configureBranch?.name ?? summaryBranchName)
+                    ? ` at ${configureBranch?.name ?? summaryBranchName}`
+                    : ""}
+                </h3>
+                <EffectiveRateChain
+                  tenantId={tenantId}
+                  branchId={configureBranch?.branchId ?? (summaryBranchId || undefined)}
+                  branchName={configureBranch?.name ?? summaryBranchName}
+                  enabled={configureOpen}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Mode workflow dialog -------------------------------------------- */}
+      <Dialog open={modeOpen} onClose={() => setModeOpen(false)}
+        title={`Commission mode — ${tenantName}`}>
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (!switchReason.trim()) return;
+            if (!modeTarget || !switchReason.trim()) return;
+            if (modeTarget === "Live" && resolvedRate == null) return;
             const v = {
-              target: switchDialog!,
+              target: modeTarget,
               reason: switchReason.trim(),
               force:
                 forceFinal &&
-                (switchDialog === "Off" || (switchDialog === "Shadow" && mode === "Live")),
+                (modeTarget === "Off" || (modeTarget === "Shadow" && mode === "Live")),
             };
             switchInstanceRef.current = v;
             switchMut.mutate(v);
           }}
-          className="space-y-2"
+          className="space-y-3"
         >
-          <p className="text-sm text-ink">
-            {switchDialog === "Live"
-              ? "Orders completing from now will be charged commission at the rate that applies, and billed afterwards. Orders completed before now are never charged. Make sure the shop knows its rate before you do this."
-              : switchDialog === "Shadow"
-                ? mode === "Live"
-                  ? "Charging stops from now. A final bill is made for what was charged up to now (or left waiting if orders still need a rate). Shadow figures are for checking only."
-                  : "Commission will be worked out for checking only. The shop is not charged and never sees shadow figures."
-                : "Charging stops from now; orders completing after this are never charged. A final bill is made for what was charged up to now (or left waiting if orders still need a rate). Switching off always works, even if the feature flag is off."}
+          <p className="text-sm text-muted" role="status">
+            Now: <strong className="text-ink">{modeLabel}</strong>
+            {resolvedRate != null
+              ? ` · ${formatRatePercent(resolvedRate)} commission applies${sourceText ? ` (${sourceText.replace("Source: ", "")})` : ""}`
+              : " · no rate reaches this shop"}
           </p>
-          {(switchDialog === "Off" || (switchDialog === "Shadow" && mode === "Live")) ? (
+          <fieldset>
+            <legend className="mb-1 text-sm font-semibold text-ink">Change to</legend>
+            <div className="space-y-1">
+              {modeTargets.map((target) => (
+                <label key={target} className="flex min-h-touch cursor-pointer items-start gap-2 rounded-control border border-line px-3 py-2 text-sm text-ink lg:min-h-control">
+                  <input
+                    type="radio"
+                    aria-label={target === "Live" ? "Live — start charging" : target === "Shadow" ? "Shadow — checking only" : "Off — stop charging"}
+                    name={`commission-mode-${tenantId}`}
+                    value={target}
+                    checked={modeTarget === target}
+                    onChange={() => {
+                      if (lastSwitchTargetRef.current !== target) {
+                        setSwitchReason("");
+                        setForceFinal(false);
+                        lastSwitchTargetRef.current = target;
+                      }
+                      setModeTarget(target);
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                  />
+                  <span>
+                    <span className="block font-semibold">
+                      {target === "Live" ? "Live — start charging" : target === "Shadow" ? "Shadow — checking only" : "Off — stop charging"}
+                    </span>
+                    <span className="block text-muted">{modeConsequence(target)}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {modeTarget === "Live" && resolvedRate == null ? (
+            <div className="rounded-control bg-warning/10 px-3 py-2 text-sm text-ink" role="alert">
+              <p className="font-medium">Live needs a rate that reaches this shop first.</p>
+              <Button size="sm" variant="outline" className="mt-2"
+                onClick={() => { setModeOpen(false); setConfigureOpen(true); }}>
+                Configure rate
+              </Button>
+            </div>
+          ) : null}
+          {modeTarget === "Live" && preview && !preview.flagOn ? (
+            <p className="rounded-control bg-warning/10 px-3 py-2 text-sm text-ink" role="note">
+              Commission billing is switched off right now (feature flag), so Live will be refused
+              until the flag is on for this shop. Nothing charges while it is off.
+            </p>
+          ) : null}
+          {(modeTarget === "Off" || (modeTarget === "Shadow" && mode === "Live")) ? (
             <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-control">
               <input
                 type="checkbox"
@@ -746,6 +1200,12 @@ export default function TenantCommissionCard({
               />
               Make the final bill anyway, even if orders are waiting for a rate
             </label>
+          ) : null}
+          {modeTarget ? (
+            <p className="text-sm text-ink" role="status">
+              <strong>Check:</strong> {tenantName} goes from {modeLabel} to {modeTarget}.{" "}
+              {modeConsequence(modeTarget)}
+            </p>
           ) : null}
           <Field label="Reason" htmlFor={`commission-switch-reason-${tenantId}`} helper="Kept in the audit record.">
             <Textarea
@@ -757,22 +1217,25 @@ export default function TenantCommissionCard({
               required
             />
           </Field>
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" onClick={() => setSwitchDialog(null)} disabled={switchMut.isPending}>
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={() => setModeOpen(false)} disabled={switchMut.isPending}>
               Cancel
             </Button>
             <Button
               type="submit"
-              variant={switchDialog === "Off" ? "destructive" : "primary"}
-              disabled={switchMut.isPending || !switchReason.trim()}
+              variant={modeTarget === "Off" ? "destructive" : "primary"}
+              disabled={switchMut.isPending || !modeTarget || !switchReason.trim()
+                || (modeTarget === "Live" && resolvedRate == null)}
             >
               {switchMut.isPending
                 ? "Working…"
-                : switchDialog === "Live"
+                : modeTarget === "Live"
                   ? "Switch Live"
-                  : switchDialog === "Shadow"
+                  : modeTarget === "Shadow"
                     ? "Switch to Shadow"
-                    : "Switch off"}
+                    : modeTarget === "Off"
+                      ? "Switch off"
+                      : "Choose a mode"}
             </Button>
           </div>
         </form>
@@ -781,8 +1244,9 @@ export default function TenantCommissionCard({
       <Dialog open={adjustOpen} onClose={() => setAdjustOpen(false)} title="Add commission correction">
         <p className="mb-2 text-sm text-muted">
           This changes the next commission bill before it is made. Credit on a bill already
-          issued is given under “Fix a money mistake” instead — do not use both for the same
-          mistake.
+          issued is given in Billing under “Correct a money mistake” instead — do not use both
+          for the same mistake, or the shop is credited twice. A correction needs the shop to
+          have been Live at some point.
         </p>
         <form
           onSubmit={(e) => {
@@ -919,6 +1383,8 @@ export default function TenantCommissionCard({
           </div>
         </form>
       </Dialog>
+
+      <StatementDetailDialog statementId={statementId} onClose={() => setStatementId(null)} />
     </SectionCard>
   );
 }

@@ -183,10 +183,13 @@ describe("J-09 Commercial Terms card", () => {
         onChanged={vi.fn()}
       />,
     );
-    expect(await screen.findByText(/Rs\. 1,000 a month fixed/)).toBeInTheDocument();
+    // Summary first: status/price/validity/renewal, terms behind manage.
+    expect(await screen.findByText("Current agreement")).toBeInTheDocument();
     expect(screen.getByText(/agreed price stays at renewal/)).toBeInTheDocument();
+    expect(screen.queryByText(/Rs\. 1,000 a month fixed/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Agreement history" }));
+    fireEvent.click(screen.getByRole("button", { name: "View / manage agreement" }));
+    expect(await screen.findByText(/Rs\. 1,000 a month fixed/)).toBeInTheDocument();
     expect(await screen.findByText("Replaced")).toBeInTheDocument();
     expect(screen.getByText(/Renegotiated/)).toBeInTheDocument();
 
@@ -232,9 +235,10 @@ describe("J-09 Commercial Terms card", () => {
       />,
     );
     expect(await screen.findByText(/assign a plan first/)).toBeInTheDocument();
-    expect(
-      await screen.findByRole("button", { name: "Replace agreement" }),
-    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "View / manage agreement" }));
+    // Record/replace is absent (not a disabled button) without a
+    // current subscription; ending the existing agreement still works.
+    expect(screen.queryByRole("button", { name: "Replace agreement" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "End agreement" }));
     const confirm = await screen.findByRole("button", { name: "End agreement" });
@@ -265,6 +269,7 @@ describe("J-09 Commercial Terms card", () => {
     expect(await screen.findByText(/No private agreement is recorded/)).toBeInTheDocument();
     expect(screen.getByText(/that price still applies and stays at renewal/)).toBeInTheDocument();
     expect(screen.queryByText(/normal price applies/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View / manage agreement" }));
     expect(screen.getByRole("button", { name: "Record agreement" })).not.toBeDisabled();
   });
 

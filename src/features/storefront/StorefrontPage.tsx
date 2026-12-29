@@ -818,7 +818,7 @@ function StorefrontInner({
                               onClick={() => setSelectedItem(item)}
                             >
                               <div className="flex flex-col items-start sm:flex-row sm:items-center">
-                                <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:mr-3 sm:h-24 sm:w-24">
+                                <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:me-3 sm:h-24 sm:w-24">
                                   {item.imageUrl ? (
                                     <img src={resolveMediaUrl(item.imageUrl) ?? undefined} srcSet={mediaSrcSet(item.imageUrl)} sizes="(min-width: 640px) 96px, 100vw" width={640} height={360} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />
                                   ) : (
@@ -837,7 +837,7 @@ function StorefrontInner({
                                         type="button"
                                         aria-label={`See ${item.name}`}
                                         onClick={(e) => { e.stopPropagation(); setSelectedItem(item); }}
-                                        className="min-h-touch text-left"
+                                        className="min-h-touch text-start"
                                       >
                                         {item.name}
                                       </button>
@@ -880,7 +880,7 @@ function StorefrontInner({
                               key={item.orderCode}
                               onClick={() => setSelectedItem(item)}
                               className={cn(
-                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand [content-visibility:auto] [contain-intrinsic-size:auto_170px]",
+                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-start last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand [content-visibility:auto] [contain-intrinsic-size:auto_170px]",
                               )}
                             >
                               <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
@@ -889,7 +889,7 @@ function StorefrontInner({
                                     type="button"
                                     aria-label={`See ${item.name}`}
                                     onClick={(e) => { e.stopPropagation(); setSelectedItem(item); }}
-                                    className="min-h-touch text-left"
+                                    className="min-h-touch text-start"
                                   >
                                     {item.name}
                                   </button>
@@ -941,7 +941,7 @@ function StorefrontInner({
                                       handleCardAdd(item);
                                     }}
                                     aria-label={cardAddLabel(item)}
-                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-control bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="absolute -bottom-2 -end-2 z-10 flex h-11 w-11 items-center justify-center rounded-control bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                                   >
                                     {addedCode === item.orderCode ? <span aria-hidden className="text-base font-extrabold">✓</span> : <Plus className="h-5 w-5" aria-hidden />}
                                   </button>
@@ -961,7 +961,7 @@ function StorefrontInner({
                                   key={item.orderCode}
                                   className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
                                 >
-                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-card bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
+                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-card bg-surface text-start ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
                                       <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-card bg-warm">
                                         {item.imageUrl ? (
@@ -983,18 +983,18 @@ function StorefrontInner({
                                           </div>
                                         )}
                                       </div>
-                                      <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-left">
+                                      <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-start">
                                         <h4 className="break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg" title={item.name}>
                                           {item.name}
                                         </h4>
                                         {item.description ? (
-                                          <p className="line-clamp-2 w-full break-words text-left text-label font-normal leading-snug text-ink">
+                                          <p className="line-clamp-2 w-full break-words text-start text-label font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
                                         <DealInfo item={item} />
                                         <ChoiceChips item={item} />
-                                        <p className="mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-right text-[19px] font-bold tabular-nums text-brand-deep">
+                                        <p className="mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-end text-[19px] font-bold tabular-nums text-brand-deep">
                                           {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>

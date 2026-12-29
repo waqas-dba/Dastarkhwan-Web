@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
@@ -32,6 +34,7 @@ import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
 export default function SettingsPage() {
+  const t = useT(workflowMessages);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useTenantSession();
@@ -180,9 +183,9 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader
-        title="Settings"
-        subtitle="Your personal account, password, screen appearance and this device's settings."
-        scope="My account"
+        title={t("settings.title")}
+        subtitle={t("settings.subtitle")}
+        scope={t("settings.scope")}
       />
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -203,8 +206,8 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <SectionCard ariaLabel="Your account" className="mb-6">
-        <h2 className="mb-3 text-base font-semibold">Your account</h2>
+      <SectionCard ariaLabel={t("settings.yourAccount")} className="mb-6">
+        <h2 className="mb-3 text-base font-semibold">{t("settings.yourAccount")}</h2>
         <dl className="space-y-1.5 text-base">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dt className="text-muted">Name</dt>

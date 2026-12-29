@@ -11,13 +11,18 @@ import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { CountBadge } from "@/components/ui/misc";
+import { useLanguage } from "@/lib/i18n/language";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages, type WorkflowKey } from "@/lib/i18n/workflows";
+import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
+import { Bidi } from "@/lib/i18n/bidi";
 
 export type InfoPageKey = "contact" | "branches" | "policy";
 
-const NAV: { key: InfoPageKey | "menu"; label: string; shortLabel: string; icon: typeof Clock; path: (slug: string) => string }[] = [
-  { key: "menu", label: "Menu", shortLabel: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
-  { key: "contact", label: "Contact us", shortLabel: "Contact", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
-  { key: "branches", label: "Branches", shortLabel: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
+const NAV: { key: InfoPageKey | "menu"; labelKey: WorkflowKey; shortLabelKey: WorkflowKey; icon: typeof Clock; path: (slug: string) => string }[] = [
+  { key: "menu", labelKey: "shop.menu", shortLabelKey: "shop.menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
+  { key: "contact", labelKey: "shop.contactUs", shortLabelKey: "shop.contact", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
+  { key: "branches", labelKey: "shop.branches", shortLabelKey: "shop.branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
 ];
 
 /** Shop page links. Layouts: "inline" sits inside the header bar
@@ -36,10 +41,11 @@ export function ShopInfoNav({
   layout?: "row" | "inline" | "menu";
   onNavigate?: () => void;
 }) {
+  const t = useT(workflowMessages);
   if (layout === "menu") {
     return (
-      <nav aria-label="Shop pages" className="flex flex-col gap-1 p-2">
-        {NAV.map(({ key, label, icon: Icon, path }) => {
+      <nav aria-label={t("shop.pages")} className="flex flex-col gap-1 p-2">
+        {NAV.map(({ key, labelKey, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
@@ -53,7 +59,7 @@ export function ShopInfoNav({
               )}
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden />
-              {label}
+              {t(labelKey)}
             </Link>
           );
         })}
@@ -62,14 +68,14 @@ export function ShopInfoNav({
   }
   if (layout === "inline") {
     return (
-      <nav aria-label="Shop pages" className="flex flex-nowrap items-center justify-center gap-1 xl:gap-2">
-        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
+      <nav aria-label={t("shop.pages")} className="flex flex-nowrap items-center justify-center gap-1 xl:gap-2">
+        {NAV.map(({ key, labelKey, shortLabelKey, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
-              aria-label={label}
+              aria-label={t(labelKey)}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
@@ -81,8 +87,8 @@ export function ShopInfoNav({
               )}
             >
               <Icon className="hidden h-5 w-5 shrink-0 min-[480px]:block" aria-hidden />
-              <span className="sm:hidden">{shortLabel}</span>
-              <span className="hidden sm:inline">{label}</span>
+              <span className="sm:hidden">{t(shortLabelKey)}</span>
+              <span className="hidden sm:inline">{t(labelKey)}</span>
             </Link>
           );
         })}
@@ -90,15 +96,15 @@ export function ShopInfoNav({
     );
   }
   return (
-    <nav aria-label="Shop pages" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav aria-label={t("shop.pages")} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
-        {NAV.map(({ key, label, icon: Icon, path }) => {
+        {NAV.map(({ key, labelKey, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
-              aria-label={label}
+              aria-label={t(labelKey)}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
@@ -110,7 +116,7 @@ export function ShopInfoNav({
               )}
             >
               <Icon className="h-5 w-5" aria-hidden />
-              {label}
+              {t(labelKey)}
             </Link>
           );
         })}
@@ -151,6 +157,7 @@ export function ShopMobileMenu({
    *  default Dastarkhwan green on a coloured shop. */
   profile?: StoreProfile | null;
 }) {
+  const t = useT(workflowMessages);
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
@@ -161,14 +168,14 @@ export function ShopMobileMenu({
         type="button"
         onClick={() => setOpen(true)}
         aria-expanded={open}
-        aria-label="Open shop pages menu"
+        aria-label={t("shop.openPagesMenu")}
         className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 min-[970px]:hidden"
       >
         <MenuIcon className="h-7 w-7" aria-hidden />
       </button>
       {open
         ? createPortal(
-            <div ref={menuRef} tabIndex={-1} className="sf-root fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages" {...shopLookRootProps(profile)}>
+            <div ref={menuRef} tabIndex={-1} className="sf-root fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label={t("shop.pages")} {...shopLookRootProps(profile)}>
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               <ShopLogo
@@ -177,20 +184,20 @@ export function ShopMobileMenu({
                 className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"
                 fallbackClassName="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand"
               />
-              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
+              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink"><Bidi>{shopName}</Bidi></span>
             </span>
             <button
               type="button"
               data-dialog-close
               onClick={() => setOpen(false)}
-              aria-label="Close menu"
+              aria-label={t("public.closeMenu")}
               className="flex min-h-touch min-w-touch shrink-0 items-center justify-center text-ink transition active:scale-95"
             >
               <X className="h-7 w-7" aria-hidden />
             </button>
           </div>
-          <nav aria-label="Shop pages" className="flex flex-1 flex-col px-6 pb-16 pt-4">
-            {NAV.map(({ key, label, icon: Icon, path }) => {
+          <nav aria-label={t("shop.pages")} className="flex flex-1 flex-col px-6 pb-4 pt-4">
+            {NAV.map(({ key, labelKey, icon: Icon, path }) => {
               const isActive = active === key;
               return (
                 <Link
@@ -206,11 +213,14 @@ export function ShopMobileMenu({
                   )}
                 >
                   <Icon className="ms-3 h-6 w-6 shrink-0" aria-hidden />
-                  {label}
+                  {t(labelKey)}
                 </Link>
               );
             })}
           </nav>
+          <div className="px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <LanguageSelector />
+          </div>
             </div>,
             document.body,
           )
@@ -246,6 +256,8 @@ export function ShopNavbar({
   /** Which shop page is showing, for the centered nav highlight. */
   active?: InfoPageKey | "menu";
 }) {
+  const { lang } = useLanguage();
+  const t = useT(workflowMessages);
   const smallLabel = method === "pickup" ? "Picking up from" : method === "dinein" ? "Eating at" : "Delivering to";
   const logo = (
     <ShopLogo
@@ -303,7 +315,7 @@ export function ShopNavbar({
             // small screens included, logo or not.
             className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg"
           >
-            {profile.name}
+            <Bidi>{profile.name}</Bidi>
           </span>
         </a>
         <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[970px]:flex">
@@ -311,23 +323,26 @@ export function ShopNavbar({
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
         <div className="hidden min-w-0 max-w-48 shrink items-center justify-end min-[1080px]:flex">{locationButton}</div>
-        <nav className="flex shrink-0 items-center" aria-label="Primary">
+        <nav className="flex shrink-0 items-center" aria-label={t("shop.primary")}>
           <button
             type="button"
             onClick={onCart}
-            aria-label={cartCount > 0 ? `Cart ${cartCount} item${cartCount === 1 ? "" : "s"}` : "Cart"}
+            aria-label={cartCount > 0 ? (lang === "ur" ? t("shop.cartItems", { count: cartCount }) : `Cart ${cartCount} item${cartCount === 1 ? "" : "s"}`) : t("shop.cart")}
             className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-bold text-ink transition hover:text-brand-deep active:scale-95"
           >
-            <span className="order-2 hidden sm:inline">Cart</span>{" "}
+            <span className="order-2 hidden sm:inline">{t("shop.cart")}</span>{" "}
             <span className="relative order-1 flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
               {/* DS-06: one CountBadge geometry; cart count is an
                   information count = brand fill (doc 08 §3.8). The
                   button's aria-label already names the count. */}
-              <CountBadge count={cartCount} tone="brand" label="items in cart" className="absolute -right-2 -top-2" />
+              <CountBadge count={cartCount} tone="brand" label="items in cart" className="absolute -end-2 -top-2" />
             </span>
           </button>
         </nav>
+        <span className="hidden min-[970px]:inline-flex">
+          <LanguageSelector compact />
+        </span>
         <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} profile={profile} />
         </div>
       </div>
@@ -348,7 +363,7 @@ export function ShopNavbar({
         <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
           {locationLabel ?? "Select delivery or pickup"}
         </span>{" "}
-        <span className="shrink-0 text-sm font-bold text-brand-deep">Change</span>
+        <span className="shrink-0 text-sm font-bold text-brand-deep">{t("shop.change")}</span>
         <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       </button>
     </header>

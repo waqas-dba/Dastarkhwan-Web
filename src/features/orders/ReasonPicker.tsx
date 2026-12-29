@@ -76,7 +76,7 @@ export function ReasonPicker({
             disabled={disabled}
             onClick={() => onChoice(reason)}
             className={cn(
-              "flex w-full items-center gap-2 border px-4 text-left text-base font-medium min-h-touchxl rounded-control disabled:opacity-60",
+              "flex w-full items-center gap-2 border px-4 text-start text-base font-medium min-h-touchxl rounded-control disabled:opacity-60",
               choice === reason
                 ? "border-brand bg-brand-soft text-brand-deep"
                 : "border-strong bg-surface text-ink",

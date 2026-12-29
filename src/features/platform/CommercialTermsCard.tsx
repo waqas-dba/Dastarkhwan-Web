@@ -22,8 +22,10 @@ import type { Notify } from "./TenantDetailBilling";
 /**
  * J-09 Commercial Terms: the explicit private agreement record for one
  * business (platform.subscriptions.manage — the parent mounts this
- * only for canSubs, the same permission the API requires). Current
- * agreement, record/replace, end, and full history. A reason is
+ * only for canSubs, the same permission the API requires). Summary
+ * first (status / agreed price / validity / renewal); terms, record/
+ * replace, end, and full history sit behind "View / manage
+ * agreement". A reason is
  * required for every change and is audited server-side with
  * before/after facts; history rows are never deleted. The agreement
  * governs the subscription price only, never commission.
@@ -78,10 +80,6 @@ function AgreementFacts({ agreement }: { agreement: SubscriptionAgreementDto }) 
             : renewalBehaviourLabel(agreement.renewalBehaviour)}
         </dd>
       </div>
-      <div className="border-b border-line/60 pb-1 sm:col-span-2">
-        <dt className="text-muted">What was agreed</dt>
-        <dd className="whitespace-pre-wrap break-words font-medium">{agreement.terms}</dd>
-      </div>
     </dl>
   );
 }
@@ -119,7 +117,7 @@ export default function CommercialTermsCard({
   const qc = useQueryClient();
   const [recordOpen, setRecordOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [price, setPrice] = useState("");
@@ -142,7 +140,7 @@ export default function CommercialTermsCard({
   const history = useQuery({
     queryKey: ["platform", "tenant", tenantId, "agreement", "history"],
     queryFn: () => listTenantAgreementHistory(tenantId),
-    enabled: active && (historyOpen || (current.isSuccess && !agreement)),
+    enabled: active && (manageOpen || (current.isSuccess && !agreement)),
   });
   // Pinned version's catalogue price — the exact comparison the
   // backend's legacy inference makes (agreed ≠ catalogue = deal).
@@ -257,11 +255,10 @@ export default function CommercialTermsCard({
   }
 
   return (
-    <SectionCard title="Commercial terms (private agreement)">
+    <SectionCard title="Commercial agreement" className="mb-0">
       <p className="mb-3 text-sm text-muted">
-        A private price agreement with {tenantName}, written down plainly: what was agreed, the
-        price, how long it runs, and what happens at renewal. It covers the plan price only —
-        commission is separate.
+        A private price agreement with {tenantName}. It covers the plan price only — commission
+        is separate.
       </p>
       {current.isLoading ? (
         <Skeleton className="h-16 w-full" />
@@ -301,26 +298,19 @@ export default function CommercialTermsCard({
         </p>
       )}
 
+      {agreement ? (
+        <p className="mt-2 text-sm">
+          <Badge tone="success">Current agreement</Badge>
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           size="sm"
-          disabled={!hasCurrentSubscription || current.isLoading}
-          onClick={openRecord}
-        >
-          {agreement ? "Replace agreement" : "Record agreement"}
-        </Button>
-        {agreement ? (
-          <Button size="sm" variant="outline" onClick={() => setEndOpen(true)}>
-            End agreement
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
           variant="outline"
-          aria-expanded={historyOpen}
-          onClick={() => setHistoryOpen((v) => !v)}
+          aria-expanded={manageOpen}
+          onClick={() => setManageOpen((v) => !v)}
         >
-          {historyOpen ? "Hide history" : "Agreement history"}
+          {manageOpen ? "Hide agreement details" : "View / manage agreement"}
         </Button>
       </div>
       {!hasCurrentSubscription ? (
@@ -330,8 +320,27 @@ export default function CommercialTermsCard({
         </p>
       ) : null}
 
-      {historyOpen ? (
-        <div className="mt-3">
+      {manageOpen ? (
+        <div className="mt-3 space-y-3">
+          {agreement ? (
+            <div className="text-sm">
+              <p className="font-semibold text-ink">What was agreed</p>
+              <p className="whitespace-pre-wrap break-words">{agreement.terms}</p>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {hasCurrentSubscription ? (
+              <Button size="sm" disabled={current.isLoading} onClick={openRecord}>
+                {agreement ? "Replace agreement" : "Record agreement"}
+              </Button>
+            ) : null}
+            {agreement ? (
+              <Button size="sm" variant="outline" onClick={() => setEndOpen(true)}>
+                End agreement
+              </Button>
+            ) : null}
+          </div>
+          <h3 className="text-sm font-semibold text-ink">Agreement history</h3>
           {history.isLoading ? (
             <Skeleton className="h-16 w-full" />
           ) : history.isError ? (

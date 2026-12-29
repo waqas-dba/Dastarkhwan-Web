@@ -2,6 +2,9 @@ import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { breadcrumbFor } from "../nav";
+import { useLanguage } from "@/lib/i18n/language";
+import { useT } from "@/lib/i18n/messages";
+import { commonMessages, groupLabel, navLabel } from "@/lib/i18n/common";
 
 /**
  * Breadcrumb from the nav model / route handle. Top-level screens show
@@ -19,6 +22,8 @@ export function Breadcrumb({
   pathname: string;
   handleGroup?: string;
 }) {
+  const { lang } = useLanguage();
+  const t = useT(commonMessages);
   const crumb = breadcrumbFor(pathname);
   if (!crumb) return null;
   // A group the nav model suppressed (it repeats the title/parent)
@@ -28,7 +33,7 @@ export function Breadcrumb({
   if (group) {
     segments.push({
       key: "group",
-      node: <span className="shrink-0 font-medium">{group}</span>,
+      node: <span className="shrink-0 font-medium">{groupLabel(lang, group)}</span>,
     });
   }
   for (const ancestor of crumb.ancestors) {
@@ -39,7 +44,7 @@ export function Breadcrumb({
           to={ancestor.to}
           className="inline-flex min-h-touch min-w-0 items-center truncate font-semibold text-brand hover:underline"
         >
-          {ancestor.label}
+          {navLabel(lang, ancestor.label)}
         </Link>
       ),
     });
@@ -49,17 +54,17 @@ export function Breadcrumb({
       key: "current",
       node: (
         <span aria-current="page" className="truncate">
-          {crumb.current}
+          {navLabel(lang, crumb.current)}
         </span>
       ),
     });
   }
   if (segments.length === 0) return null;
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm text-muted">
+    <nav aria-label={t("shell.breadcrumb")} className="flex min-w-0 items-center gap-1 text-sm text-muted">
       {segments.map((segment, idx) => (
         <Fragment key={segment.key}>
-          {idx > 0 ? <ChevronRight className="h-4 w-4 shrink-0" aria-hidden /> : null}
+          {idx > 0 ? <ChevronRight className="h-4 w-4 shrink-0 rtl:-scale-x-100" aria-hidden /> : null}
           {segment.node}
         </Fragment>
       ))}

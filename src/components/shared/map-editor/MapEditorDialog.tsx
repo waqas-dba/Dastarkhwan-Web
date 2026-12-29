@@ -967,7 +967,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
             }}
           />
           {/* Floating map controls */}
-          <div className="absolute left-2 top-[4.25rem] z-10 flex flex-col gap-1.5">
+          <div className="absolute start-2 top-[4.25rem] z-10 flex flex-col gap-1.5">
             <MapControlButton label="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
               <Plus className="h-5 w-5" aria-hidden />
             </MapControlButton>
@@ -997,7 +997,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
           </div>
 
           {/* Side / bottom panel */}
-          <div className="absolute bottom-9 left-2 right-2 z-10 max-h-[46%] overflow-y-auto rounded-card border border-line bg-surface/95 p-3 shadow-pop backdrop-blur sm:bottom-auto sm:left-auto sm:right-2 sm:top-2 sm:max-h-[calc(100%-1rem)] sm:w-72">
+          <div className="absolute bottom-9 start-2 end-2 z-10 max-h-[46%] overflow-y-auto rounded-card border border-line bg-surface/95 p-3 shadow-pop backdrop-blur sm:bottom-auto sm:start-auto sm:end-2 sm:top-2 sm:max-h-[calc(100%-1rem)] sm:w-72">
             <button
               type="button"
               className="flex min-h-touch w-full items-center justify-between text-start text-sm font-bold text-ink lg:min-h-option"
@@ -1245,7 +1245,7 @@ function PlaceSearch({ onPick }: { onPick: (result: GeocodeResult) => void }) {
   };
 
   return (
-    <div className="absolute left-2 right-2 top-2 z-10 sm:right-auto sm:w-80">
+    <div className="absolute start-2 end-2 top-2 z-10 sm:end-auto sm:w-80">
       <form
         className="flex gap-1.5"
         onSubmit={(e) => {

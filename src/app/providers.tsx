@@ -27,6 +27,7 @@ import {
   type SessionKind,
 } from "@/lib/auth/session";
 import { ThemeProvider } from "@/lib/theme/theme";
+import { LanguageProvider } from "@/lib/i18n/language";
 import { ApiProblem } from "@/lib/api/problem";
 const VersionRefreshBanner = lazy(() =>
   import("./versionBanner").then((m) => ({ default: m.VersionRefreshBanner })),
@@ -247,6 +248,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, []);
 
   return (
+    <LanguageProvider>
     <ThemeProvider>
       <QueryClientProvider client={client}>
         <ServerDownBanner />
@@ -256,6 +258,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         {children}
       </QueryClientProvider>
     </ThemeProvider>
+    </LanguageProvider>
   );
 }
 

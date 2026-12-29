@@ -76,8 +76,7 @@ export function Tabs<T extends string>({
       .filter(({ item }) => !item.disabled);
     if (enabled.length === 0) return;
     const current = enabled.findIndex(({ item }) => item.value === value);
-    // In RTL the visual "next" tab is ArrowLeft (APG); English-only app
-    // today, but the check is one line and keeps the pattern honest.
+    // In RTL (Urdu interface) the visual "next" tab is ArrowLeft (APG).
     const rtl =
       typeof document !== "undefined" &&
       getComputedStyle(listRef.current ?? document.body).direction === "rtl";

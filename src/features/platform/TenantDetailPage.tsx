@@ -26,9 +26,14 @@ import {
 } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Feedback, errText, num, pick, str } from "./shared";
-import TenantDetailBilling, { type Notify } from "./TenantDetailBilling";
+import TenantDetailBilling, {
+  visibleSubscriptionSections, type Notify, type SubscriptionSection,
+} from "./TenantDetailBilling";
 import TenantCommissionCard from "./TenantCommissionCard";
 import { listCommissionStatements } from "./commission";
+import { useT } from "@/lib/i18n/messages";
+import { platformMessages, PLATFORM_HELP, type PlatformKey } from "@/lib/i18n/platform";
+import { Bidi, interpolateNodes, Ltr } from "@/lib/i18n/bidi";
 
 /**
  * Platform tenant detail as a tabbed workspace (B4, UX-015): Overview /
@@ -46,7 +51,11 @@ import { listCommissionStatements } from "./commission";
  *    Activity tab exists only with platform.subscriptions.audit. No tab
  *    fires a request its role cannot use. No impersonation anywhere.
  *  - The active tab lives in ?tab= so a tab can be deep-linked and the
- *    browser Back button walks tabs before leaving the page.
+ *    browser Back button walks tabs before leaving the page. Inside
+ *    Subscription, the secondary section lives in ?section=
+ *    (plan/billing/commission/features, e.g.
+ *    ?tab=subscription&section=plan); old links without it land on
+ *    Plan, and the store/subscription tab aliases keep working.
  *  - Back to the tenant list preserves list search/filter/page (UX-067):
  *    the list keeps its state in its own URL and passes that URL here in
  *    router state; a direct visit falls back to the plain list.
@@ -54,12 +63,12 @@ import { listCommissionStatements } from "./commission";
 
 type TabId = "overview" | "business" | "billing" | "orders" | "activity";
 
-const TAB_LABEL: Record<TabId, string> = {
-  overview: "Overview",
-  business: "Store & branches",
-  billing: "Subscription",
-  orders: "Orders (support)",
-  activity: "Activity & Audit",
+const TAB_LABEL_KEY: Record<TabId, PlatformKey> = {
+  overview: "tab.overview",
+  business: "tab.storeBranches",
+  billing: "tab.subscription",
+  orders: "tab.ordersSupport",
+  activity: "tab.activityAudit",
 };
 
 const LIFECYCLE_LABEL: Record<string, string> = {
@@ -222,6 +231,7 @@ function DeleteTenantDialog({
 }
 
 export default function TenantDetailPage() {
+  const t = useT(platformMessages);
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -248,8 +258,51 @@ export default function TenantDetailPage() {
     ? ["overview", "business", "billing", "orders", "activity"]
     : ["overview", "business", "billing", "orders"];
   const rawTab = searchParams.get("tab");
+  const rawSection = searchParams.get("section");
+  const validSection: SubscriptionSection | null =
+    rawSection === "plan" || rawSection === "billing"
+      || rawSection === "commission" || rawSection === "features"
+      ? rawSection
+      : null;
+  // The shown section is permission-true: a section the role cannot
+  // open falls back to Plan (the URL is normalized to match below).
+  const openableSections = visibleSubscriptionSections(canSubs, canCommission);
+  const section: SubscriptionSection =
+    validSection && openableSections.includes(validSection) ? validSection : "plan";
   const requestedTab = (rawTab === "store" ? "business" : rawTab === "subscription" ? "billing" : rawTab) as TabId | null;
-  const tab: TabId = requestedTab && tabs.includes(requestedTab) ? requestedTab : "overview";
+  const tab: TabId = requestedTab && tabs.includes(requestedTab)
+    ? requestedTab
+    : !rawTab && validSection
+      ? "billing"
+      : "overview";
+  // Normalize the URL (replace, so Back does not revisit the bad
+  // link) to the section actually shown: an unopenable or invalid
+  // section never stays in the address bar claiming another screen,
+  // and a section param outside Subscription is dropped. An invalid
+  // section with no tab does not force Subscription open.
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams);
+    let changed = false;
+    if (commissionOnly) {
+      if (rawTab !== null && rawTab !== "billing" && rawTab !== "subscription") {
+        params.set("tab", "billing");
+        changed = true;
+      }
+      if (rawSection !== null && rawSection !== "commission") {
+        params.set("section", "commission");
+        changed = true;
+      }
+    } else if (tab === "billing") {
+      if (rawSection !== section) {
+        params.set("section", section);
+        changed = true;
+      }
+    } else if (rawSection !== null) {
+      params.delete("section");
+      changed = true;
+    }
+    if (changed) setSearchParams(params, { replace: true });
+  }, [commissionOnly, tab, section, rawTab, rawSection, searchParams, setSearchParams]);
   // Tabs stay mounted after first open so form state, loaded queries and
   // in-tab feedback survive switching; unvisited tabs fetch nothing.
   const [visited, setVisited] = useState<Set<TabId>>(() => new Set([tab]));
@@ -257,10 +310,19 @@ export default function TenantDetailPage() {
     setVisited((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
   }, [tab]);
 
-  function selectTab(next: TabId) {
+  function selectTab(next: TabId, nextSection?: SubscriptionSection) {
     const params = new URLSearchParams(searchParams);
     if (next === "overview") params.delete("tab");
     else params.set("tab", next);
+    if (next === "billing") params.set("section", nextSection ?? section);
+    else params.delete("section");
+    setSearchParams(params);
+  }
+
+  function selectSection(next: SubscriptionSection) {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", "billing");
+    params.set("section", next);
     setSearchParams(params);
   }
 
@@ -302,7 +364,7 @@ export default function TenantDetailPage() {
   const invoices = useQuery({
     queryKey: ["platform", "tenant", id, "invoices"],
     queryFn: () => getTenantInvoices(id),
-    enabled: !!id && canSubs && !commissionOnly && visited.has("billing"),
+    enabled: !!id && canSubs && !commissionOnly && tab === "billing" && section === "billing",
   });
   const [ordersPage, setOrdersPage] = useState(1);
   const orders = useQuery({
@@ -368,23 +430,23 @@ export default function TenantDetailPage() {
   // --- Attention items + tab badges (from already-loaded summary data) -----
   const subStatus = subscription ? subscriptionStatusName(subscription.status) : null;
   const payableCount = (invoices.data?.items ?? []).filter(isPayableInvoice).length;
-  const attention: { text: string; tab: TabId }[] = [];
+  const attention: { text: string; tab: TabId; section?: SubscriptionSection }[] = [];
   if (tenant && tenant.status !== "Active") {
     attention.push({ text: `Business is ${tenant.status}${tenant.statusReason ? ` — ${tenant.statusReason}` : ""}.`, tab: "overview" });
   }
   if (!subscription) {
-    attention.push({ text: "No subscription — assign a plan so the shop can trade on a paid plan.", tab: "billing" });
+    attention.push({ text: "No subscription — assign a plan so the shop can trade on a paid plan.", tab: "billing", section: "plan" });
   } else if (subStatus === "PastDue") {
-    attention.push({ text: `Subscription is past due${subscription.graceEndsAtUtc ? `; grace ends ${formatDate(subscription.graceEndsAtUtc)}` : ""}.`, tab: "billing" });
+    attention.push({ text: `Subscription is past due${subscription.graceEndsAtUtc ? `; grace ends ${formatDate(subscription.graceEndsAtUtc)}` : ""}.`, tab: "billing" , section: "plan" });
   } else if (subStatus === "Suspended") {
-    attention.push({ text: "Subscription is suspended — paid plan access is off until reactivated.", tab: "billing" });
+    attention.push({ text: "Subscription is suspended — paid plan access is off until reactivated.", tab: "billing" , section: "plan" });
   } else if (subStatus === "Expired" || subStatus === "Cancelled") {
-    attention.push({ text: `Subscription has ${subStatus.toLowerCase()} — assign a new plan${subStatus === "Expired" ? " or extend grace to revive it" : ""}.`, tab: "billing" });
+    attention.push({ text: `Subscription has ${subStatus.toLowerCase()} — assign a new plan${subStatus === "Expired" ? " or extend grace to revive it" : ""}.`, tab: "billing" , section: "plan" });
   } else if (subStatus === "Pending") {
-    attention.push({ text: "Subscription is pending — first payment is still awaited.", tab: "billing" });
+    attention.push({ text: "Subscription is pending — first payment is still awaited.", tab: "billing" , section: "plan" });
   }
   if (payableCount > 0) {
-    attention.push({ text: `${payableCount} invoice(s) still owed — cash can be recorded in Subscription.`, tab: "billing" });
+    attention.push({ text: `${payableCount} invoice(s) still owed — cash can be recorded in Subscription → Billing.`, tab: "billing", section: "billing" });
   }
   if (!store) {
     attention.push({ text: "No store found for this business yet.", tab: "business" });
@@ -415,21 +477,21 @@ export default function TenantDetailPage() {
             ? " Custom domains waiting for DNS proof are checked when you open Store & branches."
             : "")
       : invoices.isError && domains.isError
-        ? "Invoices and custom domains could not be loaded, so money still owed and domains waiting for DNS proof could not be checked — open Subscription and Store & branches and retry."
+        ? "Invoices and custom domains could not be loaded, so money still owed and domains waiting for DNS proof could not be checked — open Subscription → Billing and Store & branches and retry."
         : invoices.isError
-          ? "Invoices could not be loaded, so money still owed could not be checked — open Subscription and retry."
+          ? "Invoices could not be loaded, so money still owed could not be checked — open Subscription → Billing and retry."
             + (domainCheckPending
               ? " Custom domains waiting for DNS proof are checked when you open Store & branches."
               : "")
           : domains.isError
             ? "Custom domains could not be loaded, so domains waiting for DNS proof could not be checked — open Store & branches and retry."
               + (invoiceCheckPending
-                ? " Invoices still owed are checked when you open Subscription."
+                ? " Invoices still owed are checked when you open Subscription → Billing."
                 : "")
             : invoiceCheckPending && domainCheckPending
-              ? "Invoices still owed and custom domains waiting for DNS proof are checked when you open Subscription and Store & branches — open those tabs for the full picture."
+              ? "Invoices still owed and custom domains waiting for DNS proof are checked when you open Subscription → Billing and Store & branches — open those tabs for the full picture."
               : invoiceCheckPending
-                ? "Invoices still owed are checked when you open Subscription — open that tab for the full picture."
+                ? "Invoices still owed are checked when you open Subscription → Billing — open that section for the full picture."
                 : "Custom domains waiting for DNS proof are checked when you open Store & branches — open that tab for the full picture.";
 
   if (commissionOnly) {
@@ -437,12 +499,12 @@ export default function TenantDetailPage() {
     return (
       <div className="space-y-4">
         <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Money → Commission
+          <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> Money → Commission
         </Link>
         <PageHeader
-          scope="Platform · one business: commission"
-          title={shopName ? `Commission — ${shopName}` : "Shop commission"}
-          subtitle="Commission for this shop only."
+          scope={t("scope.oneBusinessCommission")}
+          title={shopName ? t("title.commissionFor", { name: shopName }) : t("title.shopCommission")}
+          help={PLATFORM_HELP.commissionOnly}
         />
         <Alert tone="info">
           Your role holds the commission permission, so commission for this shop is open to you
@@ -497,12 +559,12 @@ export default function TenantDetailPage() {
   return (
     <div className="space-y-4">
       <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> All tenants
+        <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden /> {t("action.allTenants")}
       </Link>
       <PageHeader
-        scope={`Platform · one business: ${tenant.name}`}
+        scope={interpolateNodes(t("scope.oneBusiness"), { name: <Bidi>{tenant.name}</Bidi> })}
         title={tenant.name}
-        subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
+        help={PLATFORM_HELP.businessWorkspace}
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
       <Alert tone="info">
@@ -513,16 +575,16 @@ export default function TenantDetailPage() {
 
       <Tabs
         idPrefix="td"
-        label="Tenant detail"
+        label={t("tab.tenantDetail")}
         variant="filled"
-        items={tabs.map((t) => {
-          const count = badgeCount(t);
+        items={tabs.map((tabId) => {
+          const count = badgeCount(tabId);
           return {
-            value: t,
-            ariaLabel: count > 0 ? `${TAB_LABEL[t]}, ${count} item(s) need attention` : TAB_LABEL[t],
+            value: tabId,
+            ariaLabel: count > 0 ? t("tab.itemsNeedAttention", { label: t(TAB_LABEL_KEY[tabId]), count }) : t(TAB_LABEL_KEY[tabId]),
             label: (
               <>
-                {TAB_LABEL[t]}
+                {t(TAB_LABEL_KEY[tabId])}
                 {count > 0 ? <Badge tone="warning" className="ms-1.5">{count}</Badge> : null}
               </>
             ),
@@ -536,18 +598,18 @@ export default function TenantDetailPage() {
       {visited.has("overview") ? (
         <div role="tabpanel" id="td-panel-overview" aria-labelledby="td-tab-overview" hidden={tab !== "overview"} className="space-y-4">
           {tabFeedback("overview")}
-          <SectionCard title="At a glance">
+          <SectionCard title={t("card.atGlance")} help={PLATFORM_HELP.atGlance}>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Subscription</dt><dd className="min-w-0 break-words font-medium">{subscription ? `${subscription.planName} · ${subStatus}` : "None yet"}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Store</dt><dd className="min-w-0 break-words font-medium">{store ? `${store.slug} · ${store.isPublic ? "Public" : "Not public"} · ${store.branches.length} branch(es)` : "No store yet"}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.business")}</dt><dd className="min-w-0 break-words font-medium"><Bidi>{tenant.name}</Bidi></dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.businessStatus")}</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.subscription")}</dt><dd className="min-w-0 break-words font-medium">{subscription ? `${subscription.planName} · ${subStatus}` : "None yet"}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.store")}</dt><dd className="min-w-0 break-words font-medium">{store ? `${store.slug} · ${store.isPublic ? "Public" : "Not public"} · ${store.branches.length} branch(es)` : "No store yet"}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.joined")}</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.statusChanged")}</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
           </SectionCard>
 
-          <SectionCard title="Needs attention">
+          <SectionCard title={t("card.needsAttention")} help={PLATFORM_HELP.needsAttention}>
             {attention.length === 0 && !attentionChecksPending ? (
               <p className="text-sm text-muted">Nothing needs attention: the business is active, subscribed and its store is public.</p>
             ) : attention.length === 0 ? (
@@ -562,8 +624,8 @@ export default function TenantDetailPage() {
                   <li key={a.text} className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2 last:border-0 last:pb-0">
                     <span>{a.text}</span>
                     {a.tab !== "overview" ? (
-                      <Button size="sm" variant="outline" onClick={() => selectTab(a.tab)}>
-                        Open {TAB_LABEL[a.tab]}
+                      <Button size="sm" variant="outline" onClick={() => selectTab(a.tab, a.section)}>
+                        {t("action.openTab", { label: t(TAB_LABEL_KEY[a.tab]) })}
                       </Button>
                     ) : null}
                   </li>
@@ -579,7 +641,7 @@ export default function TenantDetailPage() {
           </SectionCard>
 
           {canLifecycle || canShowDelete ? (
-            <SectionCard title="Business lifecycle">
+            <SectionCard title={t("card.businessLifecycle")} help={PLATFORM_HELP.lifecycle}>
               {routineActions.length > 0 ? (
                 <>
                   <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive (500 characters at most).">
@@ -637,17 +699,17 @@ export default function TenantDetailPage() {
       {visited.has("business") ? (
         <div role="tabpanel" id="td-panel-business" aria-labelledby="td-tab-business" hidden={tab !== "business"} className="space-y-4">
           {tabFeedback("business")}
-          <SectionCard title="Business details">
+          <SectionCard title={t("card.businessDetails")}>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Name</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Tenant ID</dt><dd className="break-all font-mono text-xs">{tenant.id}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
-              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.name")}</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.status")}</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.tenantId")}</dt><dd className="break-all font-mono text-xs"><Ltr>{tenant.id}</Ltr></dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.joined")}</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">{t("fact.statusChanged")}</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
           </SectionCard>
 
-          <SectionCard title="Store and branches">
+          <SectionCard title={t("card.storeBranches")}>
             {store ? (
               <div className="space-y-2 text-sm">
                 <p><span className="font-medium">{store.slug}</span> · {store.status} · {store.isPublic ? "Public" : "Not public"}</p>
@@ -667,7 +729,7 @@ export default function TenantDetailPage() {
             )}
           </SectionCard>
 
-          <SectionCard title="Custom domains">
+          <SectionCard title={t("card.customDomains")} help={PLATFORM_HELP.customDomains}>
             {domains.isLoading ? (
               <Skeleton className="h-16 w-full" />
             ) : domains.isError ? (
@@ -683,16 +745,13 @@ export default function TenantDetailPage() {
                   const view = domainStatusView(d.status);
                   return (
                     <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-1">
-                      <span className="font-medium">{d.host}{d.isPrimary ? " · main address" : ""}</span>
+                      <span className="font-medium"><Ltr>{d.host}</Ltr>{d.isPrimary ? " · main address" : ""}</span>
                       <Badge tone={view.tone}>{view.label}</Badge>
                     </li>
                   );
                 })}
               </ul>
             )}
-            <p className="mt-2 text-sm text-muted">
-              Read-only here — the business manages its own domains; platform oversight is under Domains.
-            </p>
           </SectionCard>
         </div>
       ) : null}
@@ -708,7 +767,9 @@ export default function TenantDetailPage() {
             canSubs={canSubs}
             canCommission={canCommission}
             branches={(store?.branches ?? []).map((b) => ({ branchId: b.branchId, name: b.name }))}
-            active={visited.has("billing")}
+            active={tab === "billing"}
+            section={section}
+            onSectionChange={selectSection}
             invoices={{
               items: invoices.data?.items ?? [],
               totalCount: invoices.data?.totalCount ?? 0,
@@ -725,7 +786,7 @@ export default function TenantDetailPage() {
       {visited.has("orders") ? (
         <div role="tabpanel" id="td-panel-orders" aria-labelledby="td-tab-orders" hidden={tab !== "orders"} className="space-y-4">
           {tabFeedback("orders")}
-          <SectionCard title="Orders (support view)">
+          <SectionCard title={t("card.ordersSupport")}>
             <p className="mb-3 text-sm text-muted">
               Read-only support view. Customer contact details, addresses and notes are hidden;
               there is no “view as this business” mode.
@@ -784,11 +845,7 @@ export default function TenantDetailPage() {
       {canAudit && visited.has("activity") ? (
         <div role="tabpanel" id="td-panel-activity" aria-labelledby="td-tab-activity" hidden={tab !== "activity"} className="space-y-4">
           {tabFeedback("activity")}
-          <SectionCard title="Subscription activity for this business">
-            <p className="mb-3 text-sm text-muted">
-              Who changed this business's subscription, and when. Newest first; this record
-              cannot be edited.
-            </p>
+          <SectionCard title={t("card.subscriptionActivity")} help={PLATFORM_HELP.subscriptionActivity}>
             <Field label="Filter by action" htmlFor="td-audit-filter">
               <Select id="td-audit-filter" value={auditFilter} onChange={(e) => { setAuditFilter(e.target.value); setAuditPage(1); }}>
                 <option value="all">All actions</option>

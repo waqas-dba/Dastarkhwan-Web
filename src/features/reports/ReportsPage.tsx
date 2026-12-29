@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { PERM } from "@/lib/permissions";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
@@ -49,6 +51,7 @@ export function canSeeReports(can: (permission: string) => boolean): boolean {
 }
 
 export default function ReportsPage() {
+  const t = useT(workflowMessages);
   const { can, canTenant } = usePermissions();
   const allowed = canSeeReports(can);
   const branchCtx = useBranch();
@@ -194,7 +197,7 @@ export default function ReportsPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Reports" scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)} />
+        <PageHeader title={t("reports.title")} scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : (branchCtx.branches ?? []).map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)} />
         <EmptyState
           kind="blocked" title="Reports are for the owner, managers and cashiers"
           body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
@@ -332,7 +335,7 @@ export default function ReportsPage() {
             ) : null}
           </div>
           <SectionCard ariaLabel="Orders breakdown" className="mb-6">
-            <h2 className="mb-1 text-base font-semibold">Orders in this period</h2>
+            <h2 className="mb-1 text-base font-semibold">{t("reports.ordersInPeriod")}</h2>
             <p className="mb-3 text-sm text-muted">
               Every order placed in this period is counted once in each list below — including
               cancelled and refused orders — so each list adds up to the Orders total above.
@@ -381,7 +384,7 @@ export default function ReportsPage() {
 
       {advancedNotEntitled && advancedAttempt ? (
         <SectionCard ariaLabel="Advanced reports" className="mb-6">
-          <h2 className="mb-1 text-base font-semibold">Advanced reports</h2>
+          <h2 className="mb-1 text-base font-semibold">{t("reports.advanced")}</h2>
           <p className="text-sm text-muted">
             Advanced reports are not included in your plan, so the detailed reports — sales each
             day, best-selling food, how customers paid, branches compared and team activity — are
@@ -401,7 +404,7 @@ export default function ReportsPage() {
       ) : advancedNotEntitled ? null : (
         <>
       <SectionCard ariaLabel="Daily sales" className="mb-6">
-        <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
+        <h2 className="mb-1 text-base font-semibold">{t("reports.salesEachDay")}</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
         <p className="mb-3 text-sm text-muted">
           Days in this table are Pakistan days, like the totals above. “Orders” counts every
@@ -467,7 +470,7 @@ export default function ReportsPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard ariaLabel="Best selling items" className="mb-0">
-          <h2 className="mb-1 text-base font-semibold">Best-selling food (top 10)</h2>
+          <h2 className="mb-1 text-base font-semibold">{t("reports.bestSelling")}</h2>
           <p className="mb-3 text-sm text-muted">Finished orders only. Money is the food total before order discounts, so it can be more than Sales. Each size counts as its own line; a deal counts as the deal, not its foods.</p>
           <SectionState
             query={topProducts}
@@ -490,7 +493,7 @@ export default function ReportsPage() {
           </ol>
         </SectionCard>
         <SectionCard ariaLabel="How customers paid" className="mb-0">
-          <h2 className="mb-3 text-base font-semibold">How customers paid</h2>
+          <h2 className="mb-3 text-base font-semibold">{t("reports.howPaid")}</h2>
           <p className="mb-3 text-sm text-muted">
             For counting the cash drawer at day end. This counts money on the day it was taken;
             “Money collected” above counts orders placed in this period, so the two can differ
@@ -523,7 +526,7 @@ export default function ReportsPage() {
         </SectionCard>
         {!branch && branchCount > 1 ? (
           <SectionCard ariaLabel="Branches compared" className="mb-0">
-            <h2 className="mb-1 text-base font-semibold">Branches compared</h2>
+            <h2 className="mb-1 text-base font-semibold">{t("reports.branchesCompared")}</h2>
             <p className="mb-3 text-sm text-muted">
               Orders count every order placed at the branch in this period, including
               cancelled and refused. Sales count finished orders only; collected is money
@@ -555,7 +558,7 @@ export default function ReportsPage() {
           </SectionCard>
         ) : null}
         <SectionCard ariaLabel="Team activity" className="mb-0">
-          <h2 className="mb-1 text-base font-semibold">Team activity</h2>
+          <h2 className="mb-1 text-base font-semibold">{t("reports.teamActivity")}</h2>
           <p className="mb-3 text-sm text-muted">
             Who did what in this period: orders each person made or finished, and money each
             person recorded taking or giving back. One order can appear under two people —

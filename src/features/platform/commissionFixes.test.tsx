@@ -363,8 +363,21 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
       />,
     );
   }
+  const ACTION_BUTTON: Record<string, RegExp> = {
+    "void-invoice": /Cancel an unpaid invoice/,
+    credit: /Give credit on an invoice/,
+    "void-payment": /Cancel a payment record/,
+    refund: /Record money handed back/,
+    extend: /Extend the paid period/,
+  };
   function chooseAction(value: string) {
-    fireEvent.change(screen.getByLabelText(/What needs fixing/), { target: { value } });
+    // Guided workflow: open it, go back to step 1 if mid-flow, choose.
+    if (!screen.queryByRole("dialog")) {
+      fireEvent.click(screen.getByRole("button", { name: "Correct a money mistake" }));
+    }
+    const back = screen.queryByRole("button", { name: "Back" });
+    if (back) fireEvent.click(back);
+    fireEvent.click(screen.getByRole("button", { name: ACTION_BUTTON[value] }));
   }
 
   it("commission/unknown bills are never offered for void, whoever asks", async () => {
@@ -380,7 +393,7 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
 
   it("without commission key, credit on commission/unknown bills is disabled and named", async () => {
     renderCard(false);
-    // Default action is credit.
+    chooseAction("credit");
     const select = (await screen.findByLabelText(/^Invoice/)) as HTMLSelectElement;
     const byValue = new Map([...select.options].map((o) => [o.value, o]));
     expect(byValue.get("inv-plan")!.disabled).toBe(false);
@@ -397,6 +410,7 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
 
   it("with both keys, credit on a commission bill is offered", async () => {
     renderCard(true);
+    chooseAction("credit");
     const select = (await screen.findByLabelText(/^Invoice/)) as HTMLSelectElement;
     const comm = [...select.options].find((o) => o.value === "inv-comm")!;
     expect(comm.disabled).toBe(false);
@@ -437,6 +451,7 @@ describe("record-cash purpose labels (P1.3)", () => {
         notify={vi.fn()}
       />,
     );
+    fireEvent.click(await screen.findByRole("tab", { name: "Billing" }));
     fireEvent.click(await screen.findByRole("button", { name: "Record cash payment" }));
     const dialog = await screen.findByRole("dialog");
     const select = within(dialog).getByLabelText(/^Invoice/) as HTMLSelectElement;
@@ -466,14 +481,19 @@ describe("commission-only tenant landing (P1.2)", () => {
     expect(screen.getByText(/need the support permission \(platform\.support\.read\)/)).toBeTruthy();
     // BILL-11: branch names/rates now open via the branch directory.
     expect(screen.getByText(/Branch names and branch-by-branch rates are open to you/)).toBeTruthy();
-    expect(screen.queryByText(/branch-by-branch rates cannot be set from this view/)).toBeNull();
     await waitFor(() =>
       expect(commission.listCommissionBranches).toHaveBeenCalledWith(TENANT),
     );
-    expect(await screen.findByRole("option", { name: "Main Branch" })).toBeTruthy();
-    // Commission surfaces work: chain + switch controls present.
-    expect(await screen.findByText(/Live — commission is being charged/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Switch off" })).toBeTruthy();
+    // One branch: no branch dropdown; the summary is plain and first.
+    expect(screen.queryByLabelText(/^Branch/)).toBeNull();
+    expect(await screen.findByText(/3% commission applies/)).toBeTruthy();
+    expect(screen.getByText(/Source: Standard Dastarkhwan rate/)).toBeTruthy();
+    // One mode workflow instead of permanent switch buttons.
+    expect(screen.queryByRole("button", { name: "Switch off" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change commission mode" }));
+    const modeDialog = await screen.findByRole("dialog");
+    expect(within(modeDialog).getByLabelText(/Off — stop charging/)).toBeTruthy();
+    fireEvent.click(within(modeDialog).getByRole("button", { name: "Cancel" }));
     // No support tabs/data.
     expect(screen.queryByRole("tab", { name: /Orders/ })).toBeNull();
     expect(screen.queryByText(/Store & branches/)).toBeNull();
@@ -531,6 +551,8 @@ describe("tenant switch remounts commission card (BILL-11 hardening)", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(ui(TENANT));
+    fireEvent.click(await screen.findByRole("tab", { name: "Commission" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refunds and corrections" }));
     // Move corrections to page 2, then open a shop-level correction
     // (no branch picked — the orphan cleanup alone would not close it).
     expect(await screen.findByText(/page 1 of 3/)).toBeTruthy();
@@ -543,6 +565,9 @@ describe("tenant switch remounts commission card (BILL-11 hardening)", () => {
     rerender(ui(TENANT2));
 
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The remounted card starts with corrections closed; reopening
+    // shows page 1 for the new shop, never the old page 2.
+    fireEvent.click(await screen.findByRole("button", { name: "Refunds and corrections" }));
     expect(await screen.findByText(/page 1 of 3/)).toBeTruthy();
     await waitFor(() =>
       expect(commission.listCommissionAdjustments).toHaveBeenCalledWith(TENANT2, 1, 10),

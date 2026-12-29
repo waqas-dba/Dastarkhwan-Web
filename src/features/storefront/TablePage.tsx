@@ -1793,7 +1793,7 @@ export default function TablePage() {
             {slug ? (
               <Link
                 to={`/s/${slug}`}
-                className="-ml-3 inline-flex min-h-touch lg:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
+                className="-ms-3 inline-flex min-h-touch lg:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ms-0"
               >
                 Leave table ordering — shop page
               </Link>
@@ -1984,7 +1984,7 @@ export default function TablePage() {
                   </div>
                   <div className="flex justify-between gap-3">
                     <dt className="text-muted">Payment</dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       On your table bill — pay your waiter or at the counter
                     </dd>
                   </div>
@@ -1992,7 +1992,7 @@ export default function TablePage() {
                     <dt className="text-muted">
                       {snapshotRestored ? "Status when sent" : "Status"}
                     </dt>
-                    <dd className="text-right font-semibold text-ink">
+                    <dd className="text-end font-semibold text-ink">
                       {billOrderStatusText(enumName(sentSnapshot.status, ORDER_STATUS))}
                     </dd>
                   </div>

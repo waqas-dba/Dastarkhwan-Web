@@ -38,6 +38,11 @@ import {
   visiblePlatformNav,
 } from "./platformAccess";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
+import { useLanguage } from "@/lib/i18n/language";
+import { useT } from "@/lib/i18n/messages";
+import { commonMessages, platformNavLabel } from "@/lib/i18n/common";
+import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
+import { Bidi, interpolateNodes, Ltr } from "@/lib/i18n/bidi";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { usePushForeground } from "@/lib/push/usePushForeground";
 import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
@@ -86,6 +91,8 @@ function sheetCls({ isActive }: { isActive: boolean }): string {
  * a left-side slide-over drawer styled to match the desktop rail.
  */
 export default function PlatformShell() {
+  const { lang } = useLanguage();
+  const t = useT(commonMessages);
   const navigate = useNavigate();
   const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
@@ -319,21 +326,21 @@ export default function PlatformShell() {
 
   return (
     <div className="platform-shell min-h-screen bg-page lg:flex">
-      <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">Skip to platform workspace</a>
-      <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label="Platform administration">
+      <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">{t("platform.skip")}</a>
+      <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label={t("platform.administration")}>
         <Link to="/platform" className="platform-brand flex items-center gap-3 px-5 py-5">
           <span className="platform-mark"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
-          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-caption font-semibold uppercase tracking-[0.14em]">Platform</span></span>
+          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-caption font-semibold uppercase tracking-[0.14em]">{t("platform.word")}</span></span>
         </Link>
         <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-card px-3 py-2.5">
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
-          <span><strong className="block text-xs">Staff workspace</strong><span className="block text-caption font-normal">Privileged actions are logged</span></span>
+          <span><strong className="block text-xs">{t("platform.staffWorkspace")}</strong><span className="block text-caption font-normal">{t("platform.privilegedLogged")}</span></span>
         </div>
-        <nav className="platform-rail-nav flex-1 overflow-y-auto px-3 pb-4" aria-label="Platform sections">
+        <nav className="platform-rail-nav flex-1 overflow-y-auto px-3 pb-4" aria-label={t("platform.sections")}>
           <div className="flex flex-col gap-1">
             {navItems.map((item) => {
               const Icon = ICONS[item.to] ?? Gauge;
-              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
+              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{platformNavLabel(lang, item.label)}{badgeEl(item.to, platformNavLabel(lang, item.label))}</NavLink>;
             })}
           </div>
         </nav>
@@ -343,12 +350,12 @@ export default function PlatformShell() {
             className="flex min-h-touch lg:min-h-control items-center font-semibold underline"
             onClick={() => { setProfileSaved(false); setProfileName(null); setProfileOpen(true); }}
           >
-            My profile
+            {t("platform.myProfile")}
           </button>
           <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch lg:min-h-control items-center font-semibold underline">
             Set up my authenticator
           </Link>
-          Dastarkhwan · Internal administration
+          Dastarkhwan · {t("platform.internalAdministration")}
         </div>
       </aside>
 
@@ -365,22 +372,23 @@ export default function PlatformShell() {
                 onClick={() => setMenuOpen(true)}
               >
                 <Menu className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="max-[359px]:sr-only">Menu</span>
+                <span className="max-[359px]:sr-only">{t("platform.menu")}</span>
               </Button>
               <div className="min-w-0">
                 <p className="hidden text-caption font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
                 <p className="truncate text-sm font-semibold">
-                  <span className="lg:hidden">{currentLabel}</span>
-                  <span className="hidden lg:inline">Internal administration</span>
+                  <span className="lg:hidden">{platformNavLabel(lang, currentLabel)}</span>
+                  <span className="hidden lg:inline">{t("platform.internalAdministration")}</span>
                 </p>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.join(" · ")}</span> : null}
+              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}<Bidi>{role}</Bidi></span>))}</span> : null}
+              <LanguageSelector className="hidden lg:inline-flex" />
               <ThemeToggle className="max-sm:px-2.5 max-sm:[&_span]:hidden" />
-              <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-control" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
+              <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-control" aria-label={t("shell.signOut")} onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="max-sm:sr-only">{signingOut ? "Signing out…" : "Sign out"}</span>
+                <span className="max-sm:sr-only">{signingOut ? t("shell.signingOut") : t("shell.signOut")}</span>
               </Button>
             </div>
           </div>
@@ -389,7 +397,7 @@ export default function PlatformShell() {
           <div className="fixed inset-0 z-[60] lg:hidden">
             <button
               type="button"
-              aria-label="Close platform menu"
+              aria-label={t("platform.closeMenu")}
               tabIndex={-1}
               onClick={() => setMenuOpen(false)}
               className="absolute inset-0 cursor-default bg-black/50"
@@ -399,7 +407,7 @@ export default function PlatformShell() {
               id="platform-mobile-drawer"
               role="dialog"
               aria-modal="true"
-              aria-label="Platform menu"
+              aria-label={t("platform.menu")}
               tabIndex={-1}
               className="platform-sidebar absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto shadow-pop outline-none"
             >
@@ -408,13 +416,13 @@ export default function PlatformShell() {
                   <span className="platform-mark shrink-0"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
                   <span className="min-w-0">
                     <span className="block truncate text-base font-bold leading-tight">Dastarkhwan</span>
-                    <span className="block text-caption font-semibold uppercase tracking-[0.14em]">Platform</span>
+                    <span className="block text-caption font-semibold uppercase tracking-[0.14em]">{t("platform.word")}</span>
                   </span>
                 </Link>
                 <button
                   type="button"
                   data-dialog-close
-                  aria-label="Close menu"
+                  aria-label={t("shell.closeMenu")}
                   onClick={() => setMenuOpen(false)}
                   className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-[#e7f0eb] hover:bg-white/10"
                 >
@@ -423,7 +431,7 @@ export default function PlatformShell() {
               </div>
               <div className="platform-rail-note mx-4 my-3 flex items-center gap-2 rounded-card px-3 py-2.5">
                 <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
-                <span><strong className="block text-xs">Staff workspace</strong><span className="block text-caption font-normal">Privileged actions are logged</span></span>
+                <span><strong className="block text-xs">{t("platform.staffWorkspace")}</strong><span className="block text-caption font-normal">{t("platform.privilegedLogged")}</span></span>
               </div>
               <div className="flex flex-1 flex-col gap-1 px-3 pb-4">
                 {navItems.map((item) => {
@@ -437,15 +445,18 @@ export default function PlatformShell() {
                       onClick={() => setMenuOpen(false)}
                     >
                       <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                      <span className="min-w-0 truncate">{item.label}</span>
-                      {badgeEl(item.to, item.label)}
+                      <span className="min-w-0 truncate">{platformNavLabel(lang, item.label)}</span>
+                      {badgeEl(item.to, platformNavLabel(lang, item.label))}
                     </NavLink>
                   );
                 })}
               </div>
+              <div className="px-4 pb-2">
+                <LanguageSelector onDarkBar />
+              </div>
               <div className="platform-rail-footer border-t border-white/10 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs">
                 {access.roles.length > 0 ? (
-                  <p className="mb-2 truncate text-caption font-normal text-[#a8b5ad]">Signed in as {access.roles.join(" · ")}</p>
+                  <p className="mb-2 truncate text-caption font-normal text-[#a8b5ad]">{interpolateNodes(t("platform.signedInAs"), { roles: access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}<Bidi>{role}</Bidi></span>)) })}</p>
                 ) : null}
                 <button
                   type="button"
@@ -458,7 +469,7 @@ export default function PlatformShell() {
                   }}
                 >
                   <Users className="h-4 w-4 shrink-0" aria-hidden />
-                  My profile
+                  {t("platform.myProfile")}
                 </button>
                 <Link
                   to="/platform/login?setup=1"
@@ -478,19 +489,19 @@ export default function PlatformShell() {
                   }}
                 >
                   <LogOut className="h-4 w-4 shrink-0" aria-hidden />
-                  {signingOut ? "Signing out…" : "Sign out"}
+                  {signingOut ? t("shell.signingOut") : t("shell.signOut")}
                 </button>
               </div>
             </nav>
           </div>
         ) : null}
-        <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} title="My profile">
+        <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} title={t("platform.myProfile")}>
           {me.isLoading ? (
             <Skeleton className="h-24 w-full" />
           ) : me.isError || !me.data ? (
             <div className="space-y-3">
               <p className="text-sm text-ink" role="alert">Your profile could not be loaded.</p>
-              <Button variant="outline" onClick={() => void me.refetch()}>Try again</Button>
+              <Button variant="outline" onClick={() => void me.refetch()}>{t("common.tryAgain")}</Button>
             </div>
           ) : (
             <>
@@ -503,9 +514,9 @@ export default function PlatformShell() {
               className="space-y-3"
             >
               <div className="text-sm">
-                <p><span className="text-muted">Email:</span> <span className="font-medium">{me.data.email}</span></p>
+                <p><span className="text-muted">Email:</span> <span className="font-medium"><Ltr>{me.data.email}</Ltr></span></p>
                 {me.data.mobile ? (
-                  <p><span className="text-muted">Mobile:</span> <span className="font-medium">{me.data.mobile}</span></p>
+                  <p><span className="text-muted">Mobile:</span> <span className="font-medium"><Ltr>{me.data.mobile}</Ltr></span></p>
                 ) : null}
                 <p className="text-muted">Email and mobile cannot be changed here.</p>
               </div>
@@ -569,7 +580,7 @@ export default function PlatformShell() {
             <SectionCard variant="stat" className="text-center mb-0">
               <p className="text-base font-medium text-ink">This screen is not part of your role.</p>
               <p className="mt-1 text-sm text-muted">
-                Your role ({access.roles.join(", ") || "no role yet"}) does not include it. If you need it,
+                Your role ({access.roles.length > 0 ? access.roles.map((role, i) => (<span key={role}>{i > 0 ? ", " : ""}<Bidi>{role}</Bidi></span>)) : "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
               <Button className="mt-4 min-h-touch lg:min-h-control" onClick={() => navigate(firstAllowedPath(access.can))}>

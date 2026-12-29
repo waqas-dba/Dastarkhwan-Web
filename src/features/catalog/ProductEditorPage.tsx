@@ -792,7 +792,7 @@ function ProductEditorInner() {
         className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
         onClick={() => (dirty ? setLeaveConfirm(true) : navigate("/app/menu/products"))}
       >
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
+        <ArrowLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden /> All foods
       </button>
       {unsavedDialog}
       {zeroDialog}

@@ -2,24 +2,33 @@ import { Check, Moon, Palette, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { APP_COLOR_PRESETS, DEFAULT_APP_COLOR } from "@/lib/theme/color";
 import { useTheme, type ThemeMode } from "@/lib/theme/theme";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
+import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
 
-const modes: { id: ThemeMode; label: string; Icon: typeof Sun }[] = [
-  { id: "light", label: "Light", Icon: Sun }, { id: "dark", label: "Dark", Icon: Moon },
+const modes: { id: ThemeMode; labelKey: "settings.light" | "settings.dark"; Icon: typeof Sun }[] = [
+  { id: "light", labelKey: "settings.light", Icon: Sun }, { id: "dark", labelKey: "settings.dark", Icon: Moon },
 ];
 
 export function AppearanceSection() {
+  const t = useT(workflowMessages);
   const { mode, color, setMode, setColor, resetColor } = useTheme();
   return (
     <section className="appearance-panel" aria-labelledby="appearance-title">
       <div className="min-w-0">
-        <p className="section-kicker">Your display</p>
-        <h2 id="appearance-title">Choose how Dastarkhwan looks</h2>
-        <p className="text-muted">This choice stays on this phone or computer. Your shop’s own colours are separate.</p>
+        <p className="section-kicker">{t("settings.yourDisplay")}</p>
+        <h2 id="appearance-title">{t("settings.chooseLook")}</h2>
+        <p className="text-muted">{t("settings.lookNote")}</p>
         <fieldset className="mt-4">
-          <legend className="mb-2 text-sm font-bold">Appearance</legend>
-          <div className="appearance-options" role="group" aria-label="Appearance mode">
-            {modes.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}><Icon aria-hidden />{label}</button>)}
+          <legend className="mb-2 text-sm font-bold">{t("settings.appearance")}</legend>
+          <div className="appearance-options" role="group" aria-label={t("settings.appearanceMode")}>
+            {modes.map(({ id, labelKey, Icon }) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}><Icon aria-hidden />{t(labelKey)}</button>)}
           </div>
+        </fieldset>
+        <fieldset className="mt-4">
+          <legend className="mb-2 text-sm font-bold">{t("settings.language")}</legend>
+          <LanguageSelector />
+          <p className="mt-2 text-sm text-muted">{t("settings.languageNote")}</p>
         </fieldset>
       </div>
       <div className="appearance-colour">

@@ -6,6 +6,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { cn } from "@/lib/utils";
+import { useLanguage } from "@/lib/i18n/language";
+import type { BilingualText } from "@/lib/i18n/messages";
+import { HelpPopover } from "./help";
 
 /** @internal Shared aria wiring for Field/InlineField: inject
  *  aria-describedby / aria-invalid / aria-required into the control
@@ -109,6 +112,7 @@ export function Field({
   htmlFor,
   example,
   helper,
+  help,
   error,
   optional,
   required,
@@ -116,6 +120,10 @@ export function Field({
 }: {
   label: string;
   htmlFor: string;
+  /** Contextual explanation behind the shared info icon (Program B
+   *  phase 1). Guidance only — validation, warnings and financial
+   *  consequences stay visible in helper/error, never in here. */
+  help?: BilingualText;
   /** Format example, bare ("0300 1234567", "450"). Rendered as
    *  "Example: …" above the field. */
   example?: string;
@@ -127,6 +135,7 @@ export function Field({
   required?: boolean;
   children: ReactNode;
 }) {
+  const { lang } = useLanguage();
   const describedBy =
     [
       example ? `${htmlFor}-example` : null,
@@ -138,17 +147,20 @@ export function Field({
   const control = attachFieldAria(children, htmlFor, describedBy, error, required && !optional);
   return (
     <div className="mb-field">
-      <label htmlFor={htmlFor} className="mb-1 block text-label text-ink">
-        {label}
-        {optional ? (
-          <span className="ms-1 font-normal text-muted">(optional)</span>
-        ) : required ? (
-          <span className="ms-1 font-normal text-muted">(needed)</span>
-        ) : null}
-      </label>
+      <div className="mb-1 flex items-center gap-1">
+        <label htmlFor={htmlFor} className="text-label text-ink">
+          {label}
+          {optional ? (
+            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(اختیاری)" : "(optional)"}</span>
+          ) : required ? (
+            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(ضروری)" : "(needed)"}</span>
+          ) : null}
+        </label>
+        {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
+      </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-1 text-label font-normal text-muted">
-          Example: {example}
+          {lang === "ur" ? "مثال:" : "Example:"} {example}
         </p>
       ) : null}
       {control}
@@ -180,6 +192,7 @@ export function InlineField({
   htmlFor,
   example,
   helper,
+  help,
   error,
   optional,
   required,
@@ -188,6 +201,8 @@ export function InlineField({
 }: {
   label: string;
   htmlFor: string;
+  /** Contextual explanation behind the shared info icon. */
+  help?: BilingualText;
   example?: string;
   helper?: string;
   error?: string;
@@ -197,6 +212,7 @@ export function InlineField({
   className?: string;
   children: ReactNode;
 }) {
+  const { lang } = useLanguage();
   const describedBy =
     [
       example ? `${htmlFor}-example` : null,
@@ -208,17 +224,20 @@ export function InlineField({
   const control = attachFieldAria(children, htmlFor, describedBy, error, required && !optional);
   return (
     <div className={cn("min-w-0", className)}>
-      <label htmlFor={htmlFor} className="mb-0.5 block text-caption text-ink">
-        {label}
-        {optional ? (
-          <span className="ms-1 font-normal text-muted">(optional)</span>
-        ) : required ? (
-          <span className="ms-1 font-normal text-muted">(needed)</span>
-        ) : null}
-      </label>
+      <div className="mb-0.5 flex items-center gap-1">
+        <label htmlFor={htmlFor} className="text-caption text-ink">
+          {label}
+          {optional ? (
+            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(اختیاری)" : "(optional)"}</span>
+          ) : required ? (
+            <span className="ms-1 font-normal text-muted">{lang === "ur" ? "(ضروری)" : "(needed)"}</span>
+          ) : null}
+        </label>
+        {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
+      </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-0.5 text-caption font-normal text-muted">
-          Example: {example}
+          {lang === "ur" ? "مثال:" : "Example:"} {example}
         </p>
       ) : null}
       {control}
@@ -555,12 +574,16 @@ export function ConfirmDialog({
 export function PageHeader({
   title,
   subtitle,
+  help,
   scope,
   action,
   embedded = false,
 }: {
   title: string;
   subtitle?: string;
+  /** Contextual explanation behind the shared info icon beside the
+   *  title — for guidance that used to be a long subtitle. */
+  help?: BilingualText;
   /** The one scope line for this screen (see contract above). */
   scope?: ReactNode;
   action?: ReactNode;
@@ -570,7 +593,10 @@ export function PageHeader({
   return (
     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
-        <Heading className="text-title text-ink">{title}</Heading>
+        <div className="flex items-center gap-1">
+          <Heading className="text-title text-ink">{title}</Heading>
+          {help ? <HelpPopover label={title} text={help} className="-my-2 lg:-my-1" /> : null}
+        </div>
         {subtitle ? <p className="mt-0.5 text-body text-muted">{subtitle}</p> : null}
         {scope ? (
           <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-body font-semibold text-brand-deep" role="note" data-scope-line>
@@ -590,6 +616,7 @@ export function PageHeader({
  *  from here so every card matches. */
 export function SectionCard({
   title,
+  help,
   icon,
   children,
   ariaLabel,
@@ -603,6 +630,9 @@ export function SectionCard({
   ...rest
 }: {
   title?: string;
+  /** Contextual explanation behind the shared info icon beside the
+   *  card title — replaces a long descriptive paragraph. */
+  help?: BilingualText;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
@@ -650,6 +680,7 @@ export function SectionCard({
             <h2 className="flex items-center gap-2 text-section text-ink">
               {icon}
               {title}
+              {help ? <HelpPopover label={title} text={help} className="-my-2 lg:-my-1" /> : null}
             </h2>
           ) : <span />}
           {action}
@@ -786,6 +817,7 @@ export function Pager({
   noun?: string;
   className?: string;
 }) {
+  const { lang } = useLanguage();
   const pages = Math.max(1, Math.ceil(totalCount / pageSize));
   if (totalCount === 0) return null;
   const from = (page - 1) * pageSize + 1;
@@ -799,16 +831,17 @@ export function Pager({
       aria-label={`${noun} pages`}
     >
       <p className="text-body text-muted" role="status">
-        Showing {from}–{to} of {totalCount} {noun}
-        {pages > 1 ? ` · page ${page} of ${pages}` : ""}
+        {lang === "ur"
+          ? `${from}–${to} از ${totalCount} ${noun}${pages > 1 ? ` · صفحہ ${page} از ${pages}` : ""}`
+          : `Showing ${from}–${to} of ${totalCount} ${noun}${pages > 1 ? ` · page ${page} of ${pages}` : ""}`}
       </p>
       {pages > 1 ? (
         <span className="flex gap-2">
           <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-            Previous
+            {lang === "ur" ? "پچھلا" : "Previous"}
           </Button>
           <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-            Next
+            {lang === "ur" ? "اگلا" : "Next"}
           </Button>
         </span>
       ) : null}
@@ -973,3 +1006,5 @@ export function SaveStatus({
     </p>
   );
 }
+
+export { HelpPopover } from "./help";

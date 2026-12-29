@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { navSearchSynonyms } from "@/lib/i18n/common";
 import {
   activeNavGroup,
   breadcrumbFor,
@@ -116,6 +117,17 @@ describe("permission-true task navigation", () => {
     expect(searchNav(owner, "add-ons").map((item) => item.label)).toContain("Extra choices");
     expect(searchNav(owner, "building area").map((item) => item.label)).toContain("Building area");
     expect(searchNav(searchableNav(canFor(WAITER)), "tax")).toEqual([]);
+    // Both surfaces (NavSearch, phone More) augment items with
+    // English+Urdu label/group synonyms: either language finds the
+    // screen whatever the interface language is.
+    const bilingual = owner.map((i) => ({
+      ...i,
+      synonyms: [...(i.synonyms ?? []), ...navSearchSynonyms(i.label, i.group)],
+    }));
+    expect(searchNav(bilingual, "آرڈرز").map((i) => i.label)).toContain("Orders");
+    expect(searchNav(bilingual, "orders").map((i) => i.label)).toContain("Orders");
+    expect(searchNav(bilingual, "پلان و بل").map((i) => i.label)).toContain("Plan & bills");
+    expect(searchNav(bilingual, "روزمرہ کام").map((i) => i.label)).toContain("Orders"); // Urdu group name
     // Printer words find the branch Printers tab (via Branches) and
     // device printing (via Settings); ticket/receipt words find the
     // screens that print them.

@@ -4,6 +4,11 @@
   try {
     var dark = localStorage.getItem("dk.theme.mode") === "dark";
     var root = document.documentElement;
+    /* Interface language before first paint (EN default, ur-PK/RTL
+       only on the stored manual choice; provider keeps it in sync). */
+    var urdu = localStorage.getItem("dk.language") === "ur";
+    root.lang = urdu ? "ur-PK" : "en";
+    root.dir = urdu ? "rtl" : "ltr";
     root.classList.toggle("dark", dark);
     root.style.colorScheme = dark ? "dark" : "light";
     var cached = JSON.parse(localStorage.getItem("dk.theme.vars.v1") || "null");

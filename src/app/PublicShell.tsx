@@ -4,6 +4,9 @@ import { Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages, type WorkflowKey } from "@/lib/i18n/workflows";
+import { LanguageSelector } from "@/lib/i18n/LanguageSelector";
 
 /** Lazy-loaded by the router (2026-12-26 bundle trim): the marketing
  *  header/footer is not part of a customer's first load, so it must
@@ -11,16 +14,17 @@ import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
  *  Keep this module out of shells.tsx / any entry-graph import. */
 /** Marketing/public shell — header and footer. */
 export function PublicShell() {
+  const t = useT(workflowMessages);
   useFocusMainOnRouteChange();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
   useEffect(() => setMenuOpen(false), [location.pathname]);
-  const links = [
-    { to: "/features", label: "Features" },
-    { to: "/how-it-works", label: "How it works" },
-    { to: "/pricing", label: "Prices" },
-    { to: "/faq", label: "Questions" },
-    { to: "/contact", label: "Contact" },
+  const links: { to: string; labelKey: WorkflowKey }[] = [
+    { to: "/features", labelKey: "public.features" },
+    { to: "/how-it-works", labelKey: "public.howItWorks" },
+    { to: "/pricing", labelKey: "public.prices" },
+    { to: "/faq", labelKey: "public.questions" },
+    { to: "/contact", labelKey: "public.contact" },
   ];
   return (
     <div className="marketing-shell flex min-h-screen flex-col bg-warm">
@@ -33,7 +37,7 @@ export function PublicShell() {
           <Link to="/" className="flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap text-base font-bold text-brand-deep sm:gap-2 sm:text-lg">
             <StoreIcon className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" aria-hidden /> Dastarkhwan
           </Link>
-          <nav className="hidden items-center gap-1 text-sm lg:flex" aria-label="Main">
+          <nav className="hidden items-center gap-1 text-sm lg:flex" aria-label={t("public.main")}>
             {links.map((l) => (
               <NavLink
                 key={l.to}
@@ -45,24 +49,25 @@ export function PublicShell() {
                   )
                 }
               >
-                {l.label}
+                {t(l.labelKey)}
               </NavLink>
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <LanguageSelector className="hidden md:inline-flex" />
             <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
             <Link to="/login" className="hidden min-h-touch lg:min-h-control items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
-              Sign in
+              {t("public.signIn")}
             </Link>
             <Link to="/register" className="inline-flex min-h-touch lg:min-h-control items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-sm font-semibold text-on-brand sm:px-4 sm:text-base">
-              Get started
+              {t("public.getStarted")}
             </Link>
             <button
               type="button"
               className="flex min-h-touch lg:min-h-control min-w-touch items-center justify-center rounded-control text-brand-deep lg:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-label={menuOpen ? t("public.closeMenu") : t("public.openMenu")}
               onClick={() => setMenuOpen((o) => !o)}
             >
               {menuOpen ? <X className="h-6 w-6" aria-hidden /> : <Menu className="h-6 w-6" aria-hidden />}
@@ -70,7 +75,7 @@ export function PublicShell() {
           </div>
         </div>
         {menuOpen ? (
-          <nav id="public-mobile-nav" aria-label="Main" className="border-t border-line px-4 py-2 lg:hidden">
+          <nav id="public-mobile-nav" aria-label={t("public.main")} className="border-t border-line px-4 py-2 lg:hidden">
             {links.map((l) => (
               <Link
                 key={l.to}
@@ -78,7 +83,7 @@ export function PublicShell() {
                 onClick={() => setMenuOpen(false)}
                 className="flex min-h-touch lg:min-h-control items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
               >
-                {l.label}
+                {t(l.labelKey)}
               </Link>
             ))}
             <Link
@@ -86,12 +91,15 @@ export function PublicShell() {
               onClick={() => setMenuOpen(false)}
               className="flex min-h-touch lg:min-h-control items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
             >
-              Sign in
+              {t("public.signIn")}
             </Link>
             {/* Below sm the header has no room for the toggle beside the
                 brand, so it lives here with its plain Dark/Light label. */}
             <div className="flex min-h-touch lg:min-h-control items-center px-0 py-1 sm:hidden">
               <ThemeToggle className="text-base" />
+            </div>
+            <div className="flex min-h-touch items-center px-0 py-1 md:hidden">
+              <LanguageSelector />
             </div>
           </nav>
         ) : null}
@@ -104,10 +112,10 @@ export function PublicShell() {
           <span className="flex items-center gap-2 font-semibold text-ink">
             <StoreIcon className="h-5 w-5 text-brand" aria-hidden /> Dastarkhwan
           </span>
-          <nav className="flex flex-wrap gap-x-2" aria-label="Footer">
-            {[...links, { to: "/privacy", label: "Privacy" }, { to: "/terms", label: "Terms" }].map((l) => (
+          <nav className="flex flex-wrap gap-x-2" aria-label={t("public.footer")}>
+            {[...links, { to: "/privacy", labelKey: "public.privacy" as WorkflowKey }, { to: "/terms", labelKey: "public.terms" as WorkflowKey }].map((l) => (
               <Link key={l.to} to={l.to} className="flex min-h-touch items-center rounded-control px-2 hover:text-brand-deep">
-                {l.label}
+                {t(l.labelKey)}
               </Link>
             ))}
           </nav>

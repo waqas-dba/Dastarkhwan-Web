@@ -1,4 +1,6 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { useT } from "@/lib/i18n/messages";
+import { workflowMessages } from "@/lib/i18n/workflows";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -43,6 +45,8 @@ const EXTRA_FILTER_KEYS = ["branchId", "channel", "orderType", "paymentStatus", 
 const ALL_FILTER_KEYS = ["status", "search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
 
 export default function OrdersPage() {
+  const t = useT(workflowMessages);
+  const tw = t;
   const { can } = usePermissions();
   const branchCtx = useBranch();
   const gate = usePlanGate();
@@ -175,8 +179,8 @@ export default function OrdersPage() {
   return (
     <div>
       <PageHeader
-        title="Orders"
-        subtitle="Tap an order to see it and take action."
+        title={t("orders.title")}
+        subtitle={t("orders.subtitle")}
         scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
         action={
           <div className="flex flex-wrap gap-2">
@@ -186,7 +190,7 @@ export default function OrdersPage() {
                 a direct request either way. */}
             {canDownloadOrdersCsv(can) ? (
               <Button variant="outline" className="min-h-touch lg:min-h-control" onClick={() => void exportCsv()}>
-                <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
+                <Download className="h-5 w-5" aria-hidden /> {t("orders.saveCopyCsv")}
               </Button>
             ) : null}
             {/* No page-level New order button (owner, 2026-12-17): the
@@ -202,17 +206,17 @@ export default function OrdersPage() {
       ) : null}
       <Tabs
         idPrefix="orders"
-        label="Order status"
+        label={t("orders.status")}
         variant="filled"
         className="mb-3"
         items={TABS.map((t) => ({
           value: t.status || "all",
-          label: t.status === "" ? "All orders" : <OrderStatusBadge status={Number(t.status)} />,
+          label: t.status === "" ? tw("orders.all") : <OrderStatusBadge status={Number(t.status)} />,
         }))}
         value={params.get("status") || "all"}
         onChange={(v) => setParam("status", v === "all" ? "" : v)}
       />
-      <FilterBar label="Find orders">
+      <FilterBar label={t("orders.find")}>
         <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-0 flex-1 basis-52">
           <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input

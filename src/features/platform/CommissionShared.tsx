@@ -66,6 +66,7 @@ export function CommissionRateCard({
   emptyText,
   canWrite,
   enabled = true,
+  embedded = false,
 }: {
   scope: RateScope;
   title: string;
@@ -73,6 +74,9 @@ export function CommissionRateCard({
   emptyText: string;
   canWrite: boolean;
   enabled?: boolean;
+  /** Inside another dialog (Configure rate): set/clear forms render
+   *  inline in the card instead of opening a nested dialog. */
+  embedded?: boolean;
 }) {
   const qc = useQueryClient();
   const key = ["platform", "commission", "rate", rateScopeKey(scope)];
@@ -192,6 +196,131 @@ export function CommissionRateCard({
   }
 
   const state = query.data;
+  const setForm = (
+        <form onSubmit={submitSet} className="space-y-1">
+          <Field
+            label="Commission percent"
+            htmlFor={`rate-${rateScopeKey(scope)}`}
+            error={check.error}
+            helper="Type the percent itself: 3 means 3% (Rs 30 on a Rs 1,000 order). 0 means free on purpose. To use the wider level's rate instead, clear this rate — do not leave this empty."
+          >
+            <Input
+              id={`rate-${rateScopeKey(scope)}`}
+              type="text" inputMode="decimal"
+              min="0"
+              max="100"
+              step="0.0001"
+              value={rate}
+              onChange={(e) => { setRate(e.target.value); setConfirming(false); }}
+              required
+            />
+          </Field>
+          {check.value != null && !check.error ? (
+            <p className="text-sm text-muted" role="status">{rateExample(check.value)}.</p>
+          ) : null}
+          {check.warning ? (
+            <p className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+              {check.warning}
+            </p>
+          ) : null}
+          <Field label="Starts" htmlFor={`rate-when-${rateScopeKey(scope)}`}>
+            <Select
+              id={`rate-when-${rateScopeKey(scope)}`}
+              value={when}
+              onChange={(e) => setWhen(e.target.value as "now" | "date")}
+            >
+              <option value="now">From now</option>
+              <option value="date">From a future date (scheduled)</option>
+            </Select>
+          </Field>
+          {when === "date" ? (
+            <Field
+              label="Start date"
+              htmlFor={`rate-date-${rateScopeKey(scope)}`}
+              error={dateError}
+              helper="Start of that day, Pakistan time. Orders before it keep the old rate."
+            >
+              <Input
+                id={`rate-date-${rateScopeKey(scope)}`}
+                type="date"
+                min={todayKarachi}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                required
+              />
+            </Field>
+          ) : state?.scheduled ? (
+            <p className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="note">
+              A scheduled change to {formatRatePercent(state.scheduled.ratePercent)} on{" "}
+              {karachiDate(state.scheduled.effectiveFromUtc)} is still set and will still happen,
+              even after this save.
+            </p>
+          ) : null}
+          <Field label="Reason" htmlFor={`rate-reason-${rateScopeKey(scope)}`} helper="Kept in the audit record. The shop never sees this.">
+            <Textarea
+              id={`rate-reason-${rateScopeKey(scope)}`}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              required
+            />
+          </Field>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={closeDialog} disabled={busy}>Cancel</Button>
+            <Button
+              type="submit"
+              disabled={busy || check.value == null || !!check.error || !!dateError || !reason.trim()}
+            >
+              {busy
+                ? "Saving…"
+                : confirming
+                  ? `Yes, set ${formatRatePercent(check.value)}`
+                  : check.needsConfirm
+                    ? "Check and continue"
+                    : when === "date"
+                      ? "Schedule rate"
+                      : "Set rate from now"}
+            </Button>
+          </div>
+        </form>
+  );
+  const clearForm = (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!reason.trim()) return;
+            const v = { reason: reason.trim(), emptyText, scope };
+            rateInstanceRef.current = v;
+            clearMut.mutate(v);
+          }}
+          className="space-y-1"
+        >
+          <p className="text-sm text-ink">
+            Clearing removes the current rate{state?.scheduled ? " and cancels the scheduled change" : ""}.{" "}
+            {emptyText} Orders already charged are not changed.
+            {scope.kind === "platform"
+              ? " With no standard rate, new orders for shops with no other rate will wait in the exceptions queue."
+              : ""}
+          </p>
+          <Field label="Reason" htmlFor={`rate-clear-reason-${rateScopeKey(scope)}`} helper="Kept in the audit record. The shop never sees this.">
+            <Textarea
+              id={`rate-clear-reason-${rateScopeKey(scope)}`}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              required
+            />
+          </Field>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={closeDialog} disabled={busy}>Cancel</Button>
+            <Button type="submit" variant="destructive" disabled={busy || !reason.trim()}>
+              {busy ? "Clearing…" : "Clear rate"}
+            </Button>
+          </div>
+        </form>
+  );
   return (
     <SectionCard title={title}>
       <Feedback success={success} error={error} />
@@ -288,132 +417,28 @@ export function CommissionRateCard({
         </div>
       )}
 
-      <Dialog open={dialog === "set"} onClose={closeDialog} title={`${title} — set rate`}>
-        <form onSubmit={submitSet} className="space-y-1">
-          <Field
-            label="Commission percent"
-            htmlFor={`rate-${rateScopeKey(scope)}`}
-            error={check.error}
-            helper="Type the percent itself: 3 means 3% (Rs 30 on a Rs 1,000 order). 0 means free on purpose. To use the wider level's rate instead, clear this rate — do not leave this empty."
-          >
-            <Input
-              id={`rate-${rateScopeKey(scope)}`}
-              type="text" inputMode="decimal"
-              min="0"
-              max="100"
-              step="0.0001"
-              value={rate}
-              onChange={(e) => { setRate(e.target.value); setConfirming(false); }}
-              required
-            />
-          </Field>
-          {check.value != null && !check.error ? (
-            <p className="text-sm text-muted" role="status">{rateExample(check.value)}.</p>
-          ) : null}
-          {check.warning ? (
-            <p className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
-              {check.warning}
-            </p>
-          ) : null}
-          <Field label="Starts" htmlFor={`rate-when-${rateScopeKey(scope)}`}>
-            <Select
-              id={`rate-when-${rateScopeKey(scope)}`}
-              value={when}
-              onChange={(e) => setWhen(e.target.value as "now" | "date")}
-            >
-              <option value="now">From now</option>
-              <option value="date">From a future date (scheduled)</option>
-            </Select>
-          </Field>
-          {when === "date" ? (
-            <Field
-              label="Start date"
-              htmlFor={`rate-date-${rateScopeKey(scope)}`}
-              error={dateError}
-              helper="Start of that day, Pakistan time. Orders before it keep the old rate."
-            >
-              <Input
-                id={`rate-date-${rateScopeKey(scope)}`}
-                type="date"
-                min={todayKarachi}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </Field>
-          ) : state?.scheduled ? (
-            <p className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="note">
-              A scheduled change to {formatRatePercent(state.scheduled.ratePercent)} on{" "}
-              {karachiDate(state.scheduled.effectiveFromUtc)} is still set and will still happen,
-              even after this save.
-            </p>
-          ) : null}
-          <Field label="Reason" htmlFor={`rate-reason-${rateScopeKey(scope)}`} helper="Kept in the audit record. The shop never sees this.">
-            <Textarea
-              id={`rate-reason-${rateScopeKey(scope)}`}
-              rows={2}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-            />
-          </Field>
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" onClick={closeDialog} disabled={busy}>Cancel</Button>
-            <Button
-              type="submit"
-              disabled={busy || check.value == null || !!check.error || !!dateError || !reason.trim()}
-            >
-              {busy
-                ? "Saving…"
-                : confirming
-                  ? `Yes, set ${formatRatePercent(check.value)}`
-                  : check.needsConfirm
-                    ? "Check and continue"
-                    : when === "date"
-                      ? "Schedule rate"
-                      : "Set rate from now"}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-
-      <Dialog open={dialog === "clear"} onClose={closeDialog} title={`${title} — clear rate`}>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!reason.trim()) return;
-            const v = { reason: reason.trim(), emptyText, scope };
-            rateInstanceRef.current = v;
-            clearMut.mutate(v);
-          }}
-          className="space-y-1"
-        >
-          <p className="text-sm text-ink">
-            Clearing removes the current rate{state?.scheduled ? " and cancels the scheduled change" : ""}.{" "}
-            {emptyText} Orders already charged are not changed.
-            {scope.kind === "platform"
-              ? " With no standard rate, new orders for shops with no other rate will wait in the exceptions queue."
-              : ""}
-          </p>
-          <Field label="Reason" htmlFor={`rate-clear-reason-${rateScopeKey(scope)}`} helper="Kept in the audit record. The shop never sees this.">
-            <Textarea
-              id={`rate-clear-reason-${rateScopeKey(scope)}`}
-              rows={2}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-            />
-          </Field>
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" onClick={closeDialog} disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="destructive" disabled={busy || !reason.trim()}>
-              {busy ? "Clearing…" : "Clear rate"}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
+      {embedded && dialog === "set" ? (
+        <div className="mt-3 rounded-control border border-line p-3">
+          <h3 className="mb-2 text-sm font-semibold text-ink">{title} — set rate</h3>
+          {setForm}
+        </div>
+      ) : null}
+      {embedded && dialog === "clear" ? (
+        <div className="mt-3 rounded-control border border-line p-3">
+          <h3 className="mb-2 text-sm font-semibold text-ink">{title} — clear rate</h3>
+          {clearForm}
+        </div>
+      ) : null}
+      {!embedded ? (
+        <Dialog open={dialog === "set"} onClose={closeDialog} title={`${title} — set rate`}>
+          {setForm}
+        </Dialog>
+      ) : null}
+      {!embedded ? (
+        <Dialog open={dialog === "clear"} onClose={closeDialog} title={`${title} — clear rate`}>
+          {clearForm}
+        </Dialog>
+      ) : null}
     </SectionCard>
   );
 }
@@ -575,19 +600,19 @@ function PreviewFigures({
                 : `${karachiDate(preview.periodStartUtc)} – ${karachiDate(preview.periodEndUtc)}`
               : "No period yet (commission is not on for this shop)",
           ],
-          ["Orders charged", `${preview.accrualCount} · ${money(preview.eligibleOrderTotal, preview.currency)} of orders`],
-          ["Commission on orders", money(preview.grossCommission, preview.currency)],
-          ["Less refunds given back", money(preview.reversalTotal, preview.currency)],
+          ["Eligible orders", `${preview.accrualCount} · ${money(preview.eligibleOrderTotal, preview.currency)} of orders`],
+          ["Commission", money(preview.grossCommission, preview.currency)],
+          ["Refund adjustments", money(preview.reversalTotal, preview.currency)],
           [
             "Corrections",
             `${preview.manualAdjustmentNet < 0 ? "−" : "+"}${money(Math.abs(preview.manualAdjustmentNet), preview.currency)} (${preview.adjustmentCount})`,
           ],
           ["Bill before credit", money(preview.preCreditNetAmount, preview.currency)],
           [
-            "Credit that would be used",
+            "Available credit that would be used",
             `${money(preview.estimatedCreditApplied, preview.currency)} of ${money(preview.commissionCreditBalance + preview.overpaymentCreditBalance, preview.currency)} held`,
           ],
-          ["Shop would be asked to pay", money(preview.estimatedAmountDue, preview.currency)],
+          ["Payable on next bill", money(preview.estimatedAmountDue, preview.currency)],
           ["Orders waiting for a rate", String(preview.openExceptionCount)],
         ].map(([k, v]) => (
           <div key={k} className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
@@ -630,6 +655,8 @@ export function CommissionPreviewTools({
   canWrite,
   notify,
   branchName,
+  makeBills = "both",
+  initialMode = "Live",
 }: {
   tenantId: string;
   tenantName?: string;
@@ -637,9 +664,14 @@ export function CommissionPreviewTools({
   notify: (kind: "success" | "error", message: string) => void;
   /** Branch display names for the preview bands (tenant tab). */
   branchName?: (branchId: string) => string | undefined;
+  /** Which make-bill actions the backend state makes appropriate.
+   *  The tenant Commission section passes this from mode + preview;
+   *  the Money queue keeps both. "none" = preview only. */
+  makeBills?: "both" | "due" | "final" | "none";
+  initialMode?: "Live" | "Shadow";
 }) {
   const qc = useQueryClient();
-  const [mode, setMode] = useState<"Live" | "Shadow">("Live");
+  const [mode, setMode] = useState<"Live" | "Shadow">(initialMode);
   const [dialog, setDialog] = useState<"due" | "final" | null>(null);
   const [force, setForce] = useState(false);
   const [reason, setReason] = useState("");
@@ -749,7 +781,7 @@ export function CommissionPreviewTools({
           helper={
             mode === "Shadow"
               ? "Shadow figures are for checking only — the shop is never charged for them."
-              : "What the next bill would look like. Previewing charges nothing and can be repeated."
+              : "What the next bill would look like. Previewing never creates a bill or changes any record, and can be repeated."
           }
         >
           <Select
@@ -777,12 +809,28 @@ export function CommissionPreviewTools({
       ) : null}
 
       {canWrite ? (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => openDialog("due")}>Make due bills</Button>
-          <Button size="sm" variant="outline" onClick={() => openDialog("final")}>
-            Make final bill
-          </Button>
-        </div>
+        preview.data && !preview.data.flagOn ? (
+          <p className="text-sm text-muted" role="note">
+            No commission bill can be made while commission billing is switched off (feature
+            flag). Previewing never creates a bill or changes any record.
+          </p>
+        ) : makeBills === "none" ? (
+          <p className="text-sm text-muted" role="note">
+            No commission bill is due to make right now. Previewing never creates a bill or
+            changes any record.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {makeBills === "both" || makeBills === "due" ? (
+              <Button size="sm" onClick={() => openDialog("due")}>Make due bills</Button>
+            ) : null}
+            {makeBills === "both" || makeBills === "final" ? (
+              <Button size="sm" variant="outline" onClick={() => openDialog("final")}>
+                Make final bill
+              </Button>
+            ) : null}
+          </div>
+        )
       ) : (
         <p className="text-sm text-muted" role="note">{NO_COMMISSION_KEY}</p>
       )}
