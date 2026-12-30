@@ -156,15 +156,16 @@ export const stickyActionBarContentClass = "pb-52 md:pb-36";
  *  in words, plus optional SaveStatus; the caller owns the
  *  buttons and the save boundary words.
  *
- *  Geometry: sticks above the phone bottom nav including its
- *  raised centre button, which protrudes above the bar
- *  (5.5rem + safe-area clears it), md+ sits bottom-4. z-bar (20) keeps it
+ *  Geometry: flush full-width surface (no floating card), sticks
+ *  above the phone bottom nav including its raised centre button
+ *  (5.5rem + safe-area clears it), md+ flush bottom-0. z-bar (20) keeps it
  *  under topbar/nav/dialog/toast in the token order. Pair with
  *  stickyActionBarContentClass on the content wrapper. */
 export function StickyActionBar({
   label,
   status,
   aboveBottomNav = true,
+  inset = "page",
   className,
   children,
 }: {
@@ -175,6 +176,10 @@ export function StickyActionBar({
   /** True (default) when the phone bottom nav is on screen; false
    *  on shells without it (platform, dialogs' own footers). */
   aboveBottomNav?: boolean;
+  /** Which padding the flush surface spans: "page" (default) cancels
+   *  main's px-3/4/6; "card" cancels a SectionCard's p-card/sm:p-page
+   *  for bars that live inside a card. */
+  inset?: "page" | "card";
   className?: string;
   children: ReactNode;
 }) {
@@ -184,15 +189,21 @@ export function StickyActionBar({
       aria-label={label}
       data-sticky-action-bar
       className={cn(
-        "sticky z-bar flex flex-wrap items-center gap-2.5 rounded-card border border-line bg-surface p-3 shadow-pop",
+        // Flush full-width surface (owner 2026-12-30: floating card
+        // looked deshaped): spans the page padding edge to edge,
+        // top border + upward shadow only, no rounded card.
+        "sticky z-bar flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-2.5 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.35)]",
+        inset === "card"
+          ? "-mx-[0.875rem] px-[0.875rem] sm:-mx-4 sm:px-4"
+          : "-mx-3 px-3 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6",
         aboveBottomNav
-          ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4"
-          : "bottom-[max(1rem,env(safe-area-inset-bottom))]",
+          ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+          : "bottom-0 pb-[max(0.625rem,env(safe-area-inset-bottom))]",
         className,
       )}
     >
       {status}
-      <span className="ms-auto flex flex-wrap items-center gap-2.5">{children}</span>
+      <span className="flex w-full items-stretch gap-2 sm:ms-auto sm:w-auto">{children}</span>
     </div>
   );
 }

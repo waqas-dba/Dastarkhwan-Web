@@ -385,6 +385,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         {canManage ? (
           <StickyActionBar
             label="Save Shop profile"
+            inset="card"
             className="mt-3"
             // Saved is announced once by the SuccessNote at the top; a
             // permanent "saved" here duplicated it (and showed before
@@ -396,6 +397,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             }
           >
           <Button
+            className="flex-1 sm:flex-none"
             disabled={busy || !profileDirty}
             onClick={() => {
               if (!validateProfile()) return;

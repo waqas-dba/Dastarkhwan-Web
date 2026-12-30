@@ -805,9 +805,11 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
         <div className="space-y-4">
           <StickyActionBar
             label="Save branch details"
+            inset="card"
             status={<SaveStatus state={dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Branch details" model="live-now" />}
           >
             <Button
+              className="flex-1 sm:flex-none"
               disabled={!dirty}
               onClick={() => {
                 const errors: Record<string, string> = {};

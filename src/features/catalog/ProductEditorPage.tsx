@@ -2083,10 +2083,15 @@ function ProductEditorInner() {
           navigate(backTo);
         }}
       />
+      </div>
+      <aside className="sticky top-4 hidden lg:block" aria-label="Customer preview and checklist">
+        <div className="rounded-card border border-line bg-surface p-3.5">{previewCard}</div>
+      </aside>
+      </div>
       {canManage && !savedNew ? (
         <StickyActionBar
           label={isDeal ? "Save this deal" : "Save this food"}
-          status={<span className="min-w-0 flex-1 basis-64">
+          status={<span className="min-w-0 flex-1 basis-full sm:basis-72">
             {photoUploading && !busy ? (
               <span className="font-semibold">Photo sending…</span>
             ) : busy || dirty || !isNew ? (
@@ -2097,7 +2102,7 @@ function ProductEditorInner() {
             ) : (
               <span className="text-sm text-muted">{statusWords}</span>
             )}
-            <fieldset className="mt-1.5">
+            <fieldset className="mt-1.5 max-w-md">
               <legend className="sr-only">When you save</legend>
               <span className="flex gap-1.5" role="radiogroup" aria-label="When you save">
                 {([
@@ -2106,7 +2111,7 @@ function ProductEditorInner() {
                 ] as const).map((opt) => (
                   <label
                     key={opt.value}
-                    className={`relative flex min-h-touch flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 text-center transition sm:flex-none sm:px-3 ${
+                    className={`relative flex min-h-touch flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 text-center transition ${
                       publishChoice === opt.value ? "border-brand bg-brand-soft text-brand-deep" : "border-line bg-surface text-ink"
                     } ${busy ? "cursor-not-allowed opacity-50" : ""}`}
                   >
@@ -2128,7 +2133,7 @@ function ProductEditorInner() {
                 ))}
               </span>
             </fieldset>
-            <span className="mt-1 block text-sm text-muted">
+            <span className="mt-1 block text-xs text-muted sm:text-sm">
               {publishChoice === "live"
                 ? isNew
                   ? "Customers will see it in its group."
@@ -2144,18 +2149,16 @@ function ProductEditorInner() {
           </span>}
         >
           <Button
-            size="lg"
             variant="ghost"
-            className="min-w-0 flex-1 px-2 sm:flex-none"
+            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
             disabled={busy}
             onClick={() => (dirty ? setLeaveConfirm(true) : navigate(backTo))}
           >
             Cancel
           </Button>
           <Button
-            size="lg"
             variant="outline"
-            className="min-w-0 flex-1 px-2 sm:flex-none"
+            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
             onClick={() => void save(publishChoice, "new")}
             disabled={busy || photoUploading}
           >
@@ -2165,8 +2168,7 @@ function ProductEditorInner() {
               : publishChoice === "live" ? "Save live and new" : "Save and new"}
           </Button>
           <Button
-            size="lg"
-            className="min-w-0 flex-1 px-2 sm:flex-none"
+            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
             onClick={() => void save(publishChoice, "close")}
             disabled={busy || photoUploading}
           >
@@ -2177,11 +2179,6 @@ function ProductEditorInner() {
           </Button>
         </StickyActionBar>
       ) : null}
-      </div>
-      <aside className="sticky top-4 hidden lg:block" aria-label="Customer preview and checklist">
-        <div className="rounded-card border border-line bg-surface p-3.5">{previewCard}</div>
-      </aside>
-      </div>
     </div>
   );
 }

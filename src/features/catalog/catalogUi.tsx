@@ -163,7 +163,7 @@ export function PublishBar({
   return (
     <StickyActionBar
       label="Put your menu live"
-      className="mt-4 border-warning/60 p-2.5"
+      className="mt-4 border-warning/60"
       status={
         <>
           <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-warning" />

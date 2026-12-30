@@ -134,6 +134,25 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
   await expect(page.getByRole("radio", { name: /Live now/ })).toBeChecked();
   await expect(page.getByRole("button", { name: "Save live and new" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
+  // Bar shape (owner 2026-12-30): flush full-width surface, not a
+  // floating card; three action buttons one equal height.
+  const barGeometry = await page.evaluate(() => {
+    const bar = document.querySelector("[data-sticky-action-bar]") as HTMLElement;
+    const main = document.querySelector("main") as HTMLElement;
+    const heights = ["Cancel", "Save live and new", "Save live and close"].map((name) => {
+      const el = [...bar.querySelectorAll("button")].find((b) => b.textContent?.trim() === name) as HTMLElement;
+      return Math.round(el.getBoundingClientRect().height);
+    });
+    return {
+      barWidth: Math.round(bar.getBoundingClientRect().width),
+      mainWidth: Math.round(main.getBoundingClientRect().width),
+      radius: getComputedStyle(bar).borderTopLeftRadius,
+      heights,
+    };
+  });
+  expect(barGeometry.barWidth).toBeGreaterThanOrEqual(barGeometry.mainWidth - 1);
+  expect(barGeometry.radius).toBe("0px");
+  expect(new Set(barGeometry.heights).size).toBe(1);
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-sticky-actions-${label}.png` });
   await page.locator("label", { hasText: "For later" }).click();
   await expect(page.getByRole("button", { name: "Save and new" })).toBeVisible();

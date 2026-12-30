@@ -65,7 +65,9 @@ describe("StickyActionBar shell", () => {
     expect(bar.className).toContain("sticky");
     expect(bar.className).toContain("z-bar");
     expect(bar.className).toContain("bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]");
-    expect(bar.className).toContain("md:bottom-4");
+    expect(bar.className).toContain("md:bottom-0");
+    expect(bar.className).toContain("border-t");
+    expect(bar.className).not.toContain("rounded-card");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save food" })).toBeInTheDocument();
   });
@@ -77,8 +79,19 @@ describe("StickyActionBar shell", () => {
       </StickyActionBar>,
     );
     expect(screen.getByRole("group", { name: "Save" }).className).toContain(
-      "bottom-[max(1rem,env(safe-area-inset-bottom))]",
+      "bottom-0",
     );
     expect(stickyActionBarContentClass).toBe("pb-52 md:pb-36");
+  });
+
+  it("in-card inset spans card padding, never page padding", () => {
+    render(
+      <StickyActionBar label="Save branch" inset="card">
+        <button>Save</button>
+      </StickyActionBar>,
+    );
+    const bar = screen.getByRole("group", { name: "Save branch" });
+    expect(bar.className).toContain("-mx-[0.875rem]");
+    expect(bar.className).not.toContain("lg:-mx-6");
   });
 });
