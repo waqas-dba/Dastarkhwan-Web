@@ -3042,7 +3042,7 @@ function FinishStep({
           {ready ? "Go to my restaurant home" : "Finish later — go to home"}
         </Button>
         {!ready && branch ? (
-          <Link to={`/app/store/branches/${branch.id}/basics`} className={buttonClasses({ variant: "outline", className: "w-full" })}>
+          <Link to={`/app/store/branches/${branch.id}/details`} className={buttonClasses({ variant: "outline", className: "w-full" })}>
             Finish my branch details
           </Link>
         ) : null}

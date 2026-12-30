@@ -11,7 +11,6 @@ import {
   Home,
   Layers,
   Link2,
-  LayoutDashboard,
   LayoutGrid,
   ListTree,
   MapPin,
@@ -113,15 +112,24 @@ const REPORTS: PermissionRequirement = {
   anyOf: [PERM.billingView, PERM.tenantsMembersRead],
 };
 
+/** The eight flat sidebar homes (P0, owner approved 2026-12-30).
+ *  Every destination belongs to exactly one home; the sidebar, tablet
+ *  rail and phone More show homes only — one level, no expandable
+ *  groups, no flyouts. Children stay reachable inside their home
+ *  (in-page section strip, Shop hub, Settings sections) and by
+ *  search shortcut; none is search-only. */
+export type NavHomeKey =
+  | "today" | "orders" | "menu" | "shop" | "reports" | "team" | "plan" | "settings";
+
 export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
   requirement?: PermissionRequirement;
-  /** Sidebar / More-sheet group heading. A heading is drawn whenever an
-   *  item's group differs from the previous visible item's group, so items
-   *  of one group must stay next to each other in NAV. */
-  group?: string;
+  /** The one sidebar home this destination lives under. */
+  home: NavHomeKey;
+  /** Set only on the eight primary home items visibleNav returns. */
+  homeKey?: NavHomeKey;
   /** Extra route prefixes that light this item up, including workspace
    *  detail pages that sit below the destination route. */
   activePrefixes?: string[];
@@ -136,9 +144,10 @@ export interface NavItem {
   /** Plain words a person may type in nav search for this screen
    *  (tax, riders, colours…). Search only — never a route or label. */
   synonyms?: string[];
-  /** Search-only destination (an inner sub-tab): findable by its plain
-   *  words in nav search, never a duplicate sidebar/More row. */
-  searchOnly?: boolean;
+  /** Inner destination of a home (a Shop tab, a Settings section,
+   *  Advanced reports): reached inside its home and by search
+   *  shortcut, never a duplicate sidebar/More row. */
+  childOnly?: boolean;
   /** J-06 five-state visibility: plan entitlement that must be included
    *  for this item to sit in ordinary nav. Known not-included = absent
    *  from nav; search-by-name / deep link still lands on the page,
@@ -197,28 +206,29 @@ export function navItemInOrdinaryNav(item: NavItem, ctx?: NavVisibilityContext):
   return true;
 }
 
+/** Every tenant destination, each mapped to its one sidebar home.
+ *  Order inside a home is the in-home section order. Alerts lives
+ *  under Orders for active-state/search, but its ordinary entry is
+ *  the topbar bell — never a nav row or section chip. */
 export const NAV: NavItem[] = [
-  // Simple task-based IA: Daily work, Menu, Insights, Shop and Business.
-  // Shop is one nav destination; its related configuration remains grouped
-  // inside the existing Shop workspace and available in navigation search.
-  { to: "/app", label: "Today", icon: Home, synonyms: ["home", "dashboard", "overview"] },
+  { to: "/app", label: "Today", icon: Home, home: "today", synonyms: ["home", "dashboard", "overview"] },
 
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list", "print receipt", "receipt", "bill"] },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, home: "orders", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list", "print receipt", "receipt", "bill", "daily work"] },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    group: "Daily work",
+    home: "orders",
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", entitlement: "kitchen.display", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, home: "orders", entitlement: "kitchen.display", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
   {
     to: "/app/delivery",
     entitlement: "ordering.delivery",
     label: "Delivery board",
     icon: Bike,
-    group: "Daily work",
+    home: "orders",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["delivery orders", "riders", "rider", "dispatch"],
   },
@@ -227,7 +237,7 @@ export const NAV: NavItem[] = [
     entitlement: "ordering.dine_in",
     label: "Tables now",
     icon: LayoutGrid,
-    group: "Daily work",
+    home: "orders",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
     synonyms: ["tables", "dine in", "table sessions", "live tables", "open tables"],
   },
@@ -235,7 +245,7 @@ export const NAV: NavItem[] = [
     to: "/app/notifications",
     label: "Alerts",
     icon: Bell,
-    group: "Daily work",
+    home: "orders",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["notifications", "new orders", "bell"],
   },
@@ -245,7 +255,7 @@ export const NAV: NavItem[] = [
     entitlement: "store.digital_menu",
     label: "Menu builder",
     icon: ListTree,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["edit menu", "publish menu", "put live"],
   },
@@ -253,7 +263,7 @@ export const NAV: NavItem[] = [
     to: "/app/menu/products",
     label: "Foods",
     icon: UtensilsCrossed,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] },
     synonyms: ["all foods", "items", "products", "dishes"],
   },
@@ -262,7 +272,7 @@ export const NAV: NavItem[] = [
     entitlement: "store.digital_menu",
     label: "Extra choices",
     icon: Layers,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["extra choices", "add-ons", "add-on groups", "extras", "add ons", "toppings", "options"],
   },
@@ -271,7 +281,7 @@ export const NAV: NavItem[] = [
     entitlement: "catalog.deals", grandfatheredBy: "deals",
     label: "Deals",
     icon: Percent,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["offers", "bundles", "discount deals"],
   },
@@ -280,7 +290,7 @@ export const NAV: NavItem[] = [
     hideWhenSingleBranch: true,
     label: "Branch prices",
     icon: Tags,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["price per branch", "different price"],
   },
@@ -289,7 +299,7 @@ export const NAV: NavItem[] = [
     entitlement: "store.digital_menu",
     label: "Preview menu",
     icon: Eye,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["preview", "see menu", "customer view", "check menu"],
   },
@@ -298,20 +308,20 @@ export const NAV: NavItem[] = [
     entitlement: "store.digital_menu",
     label: "Import & export",
     icon: Upload,
-    group: "Menu",
+    home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["import", "export", "spreadsheet", "excel", "upload menu", "download menu"],
   },
 
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Insights", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
-  { to: "/app/reports?advanced=1", label: "Advanced reports", icon: TrendingUp, searchOnly: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
-  { to: "/app/customers", label: "Customers", icon: Users, group: "Insights", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, home: "reports", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary", "insights", "reports & customers"] },
+  { to: "/app/reports?advanced=1", home: "reports", label: "Advanced reports", icon: TrendingUp, childOnly: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
+  { to: "/app/customers", label: "Customers", icon: Users, home: "reports", requirement: CUSTOMERS, synonyms: ["customer book", "phone book", "insights", "reports & customers"] },
 
   {
     to: "/app/store",
     label: "Shop overview",
     icon: StoreIcon,
-    group: "Shop",
+    home: "shop",
     // Shop overview lights for every Shop-workspace tab reached from
     // the landing hub (Wave 2: those tabs have no sidebar row of their
     // own). Branch detail lights Branches, not Shop overview.
@@ -321,140 +331,112 @@ export const NAV: NavItem[] = [
     },
     synonyms: ["shop overview", "my shop", "shop status", "before you open"],
   },
-  { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
-  { to: "/app/store?tab=online", label: "Shop link & sharing", icon: Globe, searchOnly: true, entitlement: "store.digital_menu", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "link & sharing", "shop link", "share shop", "share", "website address", "address name", "slug", "look", "colours", "theme", "custom domain"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
-  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
-  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket"] },
-  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, entitlement: "ordering.delivery", searchOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
-  { to: "/app/store?tab=tables-qr", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", searchOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=boundary", label: "Building area", icon: SquareDashed, searchOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
-  { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
-  { to: "/app/store?tab=policies", label: "Customer policies", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
+  { to: "/app/store?tab=details", home: "shop", label: "Shop profile", icon: PencilLine, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
+  { to: "/app/store?tab=online", home: "shop", label: "Shop link & sharing", icon: Globe, childOnly: true, entitlement: "store.digital_menu", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "link & sharing", "shop link", "share shop", "share", "website address", "address name", "slug", "look", "colours", "theme", "custom domain"] },
+  { to: "/app/store?tab=look", home: "shop", label: "Look & colours", icon: Palette, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
+  { to: "/app/store?tab=domain", home: "shop", label: "Own web address", icon: Link2, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, home: "shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket"] },
+  { to: "/app/store?tab=delivery", home: "shop", label: "Delivery settings", icon: Truck, entitlement: "ordering.delivery", childOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
+  { to: "/app/store?tab=tables-qr", home: "shop", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", childOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
+  { to: "/app/store?tab=boundary", home: "shop", label: "Building area", icon: SquareDashed, childOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
+  { to: "/app/store?tab=tax", home: "shop", label: "Tax & charges", icon: Receipt, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
+  { to: "/app/store?tab=policies", home: "shop", label: "Customer policies", icon: Receipt, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
 
   {
     to: "/app/team",
     label: "Team",
     icon: UserCog,
-    group: "Business",
+    home: "team",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
     synonyms: ["manage employees", "staff", "employees", "jobs", "roles"],
   },
-  { to: "/app/store?tab=business", label: "Business account", icon: Building2, group: "Business", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
+  { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, home: "plan", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
-  { to: "/app/settings?section=phone-alerts", label: "Phone alerts", icon: Bell, searchOnly: true, entitlement: "notifications.push_alerts", flag: "notifications.push_delivery", synonyms: ["phone alerts", "push alerts", "alerts on this phone", "notifications on phone"] },
-  { to: "/app/settings?section=printing", label: "Printing on this device", icon: Receipt, searchOnly: true, flag: "printing.enabled", requirement: { anyOf: [PERM.ordersView, PERM.kitchenView] }, synonyms: ["printing", "printer", "paper size", "test print", "receipt printer"] },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon, synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
+  { to: "/app/settings?section=phone-alerts", home: "settings", label: "Phone alerts", icon: Bell, childOnly: true, entitlement: "notifications.push_alerts", flag: "notifications.push_delivery", synonyms: ["phone alerts", "push alerts", "alerts on this phone", "notifications on phone"] },
+  { to: "/app/settings?section=printing", home: "settings", label: "Printing on this device", icon: Receipt, childOnly: true, flag: "printing.enabled", requirement: { anyOf: [PERM.ordersView, PERM.kitchenView] }, synonyms: ["printing", "printer", "paper size", "test print", "receipt printer"] },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, home: "settings", synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
 ];
 
-/** One icon per nav group (UX-022/051): the group header button and the
- *  collapsed-rail group button both carry it, so a group is recognisable
- *  by picture as well as words. */
-export const NAV_GROUP_ICONS: Record<string, LucideIcon> = {
-  "Daily work": ClipboardList,
-  Menu: BookOpen,
-  Insights: TrendingUp,
-  Business: Building2,
-  Shop: StoreIcon,
-  // Legacy keys remain readable so old saved preferences fail open.
-  Operations: ClipboardList,
-  "Store setup": StoreIcon,
-  Administration: Building2,
-  // Legacy keys kept only for safe parsing of old localStorage preferences.
-  Today: LayoutDashboard,
-  Orders: ClipboardList,
-  Team: UserCog,
-  Reports: TrendingUp,
-  "Plan & bills": CreditCard,
-  Settings: SettingsIcon,
-};
-
-export interface NavGroupSegment {
-  /** Group heading, or null for ungrouped items (pinned/search rows). */
-  group: string | null;
-  items: NavItem[];
+export interface NavHome {
+  key: NavHomeKey;
+  label: string;
+  icon: LucideIcon;
+  /** Landing destinations in priority order: the first one this
+   *  person may ordinarily open is where the home row goes (Menu
+   *  builder for managers, Foods for view-only staff; Shop overview
+   *  for owners, Branches for branch staff). */
+  landings: string[];
 }
 
-/** Contiguous group segments in nav order — the unit the collapsible
- *  headers and the rail flyout render. Items of one group are adjacent
- *  in NAV by construction; a repeated group later starts a new segment
- *  rather than merging across another group. */
-export function groupNavItems(items: NavItem[]): NavGroupSegment[] {
-  const segments: NavGroupSegment[] = [];
-  for (const item of items) {
-    const group = item.group ?? null;
-    const last = segments[segments.length - 1];
-    if (last && last.group === group) last.items.push(item);
-    else segments.push({ group, items: [item] });
-  }
-  return segments;
+/** Exactly eight homes, in sidebar order (owner P0 2026-12-30). */
+export const NAV_HOMES: NavHome[] = [
+  { key: "today", label: "Today", icon: Home, landings: ["/app"] },
+  { key: "orders", label: "Orders", icon: ClipboardList, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
+  { key: "menu", label: "Menu", icon: BookOpen, landings: ["/app/menu/builder", "/app/menu/products"] },
+  { key: "shop", label: "Shop", icon: StoreIcon, landings: ["/app/store", "/app/store?tab=branches", "/app/store?tab=tables-qr", "/app/store?tab=delivery"] },
+  { key: "reports", label: "Reports & customers", icon: TrendingUp, landings: ["/app/reports", "/app/customers"] },
+  { key: "team", label: "Team", icon: UserCog, landings: ["/app/team"] },
+  { key: "plan", label: "Plan & bills", icon: CreditCard, landings: ["/app/subscription"] },
+  { key: "settings", label: "Settings", icon: SettingsIcon, landings: ["/app/settings"] },
+];
+
+export function navHomeLabel(key: NavHomeKey): string {
+  return NAV_HOMES.find((h) => h.key === key)?.label ?? key;
 }
 
-/** Group containing the currently lit item, or null. Drives the
- *  active-group auto-open (UX-022): navigating into a collapsed group
- *  opens it so the person can see where they are. */
-export function activeNavGroup(
-  items: NavItem[],
-  allItems: NavItem[],
-  pathname: string,
-  search = "",
-): string | null {
-  const active = items.find((item) => isNavItemActive(allItems, item, pathname, search));
-  return active?.group ?? null;
-}
-
-/** First-use default keeps the desktop sidebar focused; the active group
- *  opens automatically after the current route and permissions are known. */
-export const DEFAULT_COLLAPSED_NAV_GROUPS = [
-  "Daily work",
-  "Menu",
-  "Insights",
-  "Shop",
-  "Business",
-] as const;
-
-/** Persisted collapsed groups (UX-022): a JSON list of group names,
- *  stored per user+business by the shell (preference only, no token).
- *  Parsing is forgiving — corrupt or stale values fall back to a
- *  predictable navigation state. */
-export function parseCollapsedNavGroups(
-  raw: string | null,
-  opts?: { shopOpenByDefault?: boolean },
-): string[] {
-  // N-5 (Wave 2): with no saved preference, owners start with the Shop
-  // group open; a saved preference always wins exactly as saved.
-  if (raw === null)
-    return DEFAULT_COLLAPSED_NAV_GROUPS.filter(
-      (g) => !(opts?.shopOpenByDefault && g === "Shop"),
-    );
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return [...new Set(parsed.filter(
-      (g): g is string => typeof g === "string" && g in NAV_GROUP_ICONS,
-    ))];
-  } catch {
-    return [];
-  }
-}
-
-export function serializeCollapsedNavGroups(groups: string[]): string {
-  return JSON.stringify(groups.filter((g) => g in NAV_GROUP_ICONS));
-}
-
-export function visibleNav(
+/** Ordinary child destinations this person may open: permission-true
+ *  and entitlement/flag-true (not included / born-dark = absent).
+ *  These render inside their home, never in the sidebar. */
+export function childNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
   ctx?: NavVisibilityContext,
 ): NavItem[] {
   return NAV.filter(
-    (item) =>
-      !item.searchOnly &&
-      requirementMet(can, canTenant, item.requirement) &&
-      navItemInOrdinaryNav(item, ctx),
+    (item) => requirementMet(can, canTenant, item.requirement) && navItemInOrdinaryNav(item, ctx),
   );
+}
+
+/** Visible children of one home, in section order. Alerts is
+ *  excluded: its entry is the topbar bell, not a section chip. */
+export function homeChildren(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
+  home?: NavHomeKey,
+): NavItem[] {
+  return childNav(can, canTenant, ctx).filter(
+    (item) => item.home === home && item.to !== "/app/notifications",
+  );
+}
+
+/** The flat sidebar / rail / More list: at most the eight homes, a
+ *  home present only when this person may ordinarily open at least
+ *  one destination inside it (no permission = absent; a home whose
+ *  every child is not-in-plan/born-dark is absent too). Today and
+ *  Settings are ungated, so they are always present. */
+export function visibleNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
+): NavItem[] {
+  const children = childNav(can, canTenant, ctx);
+  const homes: NavItem[] = [];
+  for (const home of NAV_HOMES) {
+    const mine = children.filter((i) => i.home === home.key && i.to !== "/app/notifications");
+    if (mine.length === 0) continue;
+    const landing =
+      home.landings.map((to) => mine.find((i) => i.to === to)).find(Boolean) ?? mine[0]!;
+    homes.push({
+      to: landing.to,
+      label: home.label,
+      icon: home.icon,
+      home: home.key,
+      homeKey: home.key,
+    });
+  }
+  return homes;
 }
 
 /** Nav search destinations: visible nav plus search-only tab deep
@@ -505,7 +487,7 @@ export function mobileBarTabs(
   canTenant: (permission: string) => boolean = can,
   ctx?: NavVisibilityContext,
 ): NavItem[] {
-  const visible = new Map(visibleNav(can, canTenant, ctx).map((i) => [i.to, i]));
+  const visible = new Map(childNav(can, canTenant, ctx).map((i) => [i.to, i]));
   const team = visible.get("/app/team");
   const centreCandidates: (NavItem | undefined)[] = [
     visible.get("/app/orders/new"),
@@ -530,38 +512,18 @@ export function mobileBarTabs(
   return tabs;
 }
 
-/** Phone "More" sheet: every destination the person may open that is not in
- *  the bottom bar, in normal navigation order so group headings stay
- *  together. Permission-true like all nav: Plan & bills for the owner is
- *  here, and never appears for staff without subscription.view. */
+/** Phone "More" sheet: the flat homes not already in the bottom
+ *  bar, in sidebar order — no groups, no pinned duplicates. Plan &
+ *  bills is one of at most five short rows, visible without
+ *  scrolling for subscription.view holders, absent for everyone
+ *  else (permission-true like all nav). */
 export function mobileMoreNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
   ctx?: NavVisibilityContext,
 ): NavItem[] {
-  const bar = new Set(mobileBarTabs(can, canTenant, ctx).map((i) => i.to));
-  return visibleNav(can, canTenant, ctx).filter((i) => !bar.has(i.to));
-}
-
-/** Plan & bills is pinned at the top of the phone More sheet for
- *  subscription.view holders (owner acceptance: ≤2 taps from anywhere —
- *  More, then Plan & bills, visible without scrolling/searching).
- *  Permission-true: it is simply absent for everyone else. The rest of
- *  More keeps normal grouped order without duplicating the pinned item. */
-export function mobileMorePinned(
-  can: (permission: string) => boolean,
-  canTenant: (permission: string) => boolean = can,
-  ctx?: NavVisibilityContext,
-): NavItem[] {
-  return mobileMoreNav(can, canTenant, ctx).filter((i) => i.to === "/app/subscription");
-}
-
-export function mobileMoreRest(
-  can: (permission: string) => boolean,
-  canTenant: (permission: string) => boolean = can,
-  ctx?: NavVisibilityContext,
-): NavItem[] {
-  return mobileMoreNav(can, canTenant, ctx).filter((i) => i.to !== "/app/subscription");
+  const barHomes = new Set(mobileBarTabs(can, canTenant, ctx).map((i) => i.home));
+  return visibleNav(can, canTenant, ctx).filter((i) => !barHomes.has(i.home));
 }
 
 /** Searchable navigation over VISIBLE items only (permission-true: a
@@ -573,7 +535,7 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
   if (!q) return items;
   const words = q.split(/\s+/);
   const matches = items.filter((item) => {
-    const hay = [item.label, item.group ?? "", ...(item.synonyms ?? [])]
+    const hay = [item.label, navHomeLabel(item.home), ...(item.synonyms ?? [])]
       .join(" ")
       .toLowerCase();
     return words.every((w) => hay.includes(w));
@@ -588,52 +550,76 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
     .map(({ item }) => item);
 }
 
-/** Which sidebar/More item is lit: longest matching route wins, so
- *  /app/orders/new lights New order only (not Orders too) and a branch
- *  detail lights Branches. Home and Shop overview match exactly. */
+/** Route match strength for one destination: longest matching route
+ *  wins, so /app/orders/new matches New order over Orders and a
+ *  branch detail matches Branches. Today and Shop overview match
+ *  exactly (Shop overview also owns its workspace tabs). */
+function navMatchLength(candidate: NavItem, pathname: string, search: string): number {
+  const [path, query] = candidate.to.split("?");
+  // A tab/section deep link lights only on its own tab/section (or
+  // declared activeTabs), and outranks the plain workspace entry.
+  if (query) {
+    if (query === "tab=branches" && pathname.startsWith("/app/store/branches/"))
+      return candidate.to.length + 10;
+    if (pathname !== path) return -1;
+    const wanted = new URLSearchParams(query);
+    const current = new URLSearchParams(search);
+    if ([...wanted].every(([k, v]) => current.get(k) === v))
+      return candidate.to.length + 10;
+    const currentTab = current.get("tab");
+    if (currentTab && candidate.activeTabs?.includes(currentTab))
+      return candidate.to.length + 9;
+    return -1;
+  }
+  if (path === "/app") return pathname === path ? path.length : -1;
+  if (path === "/app/store") {
+    if (pathname !== path)
+      return candidate.activePrefixes?.some((prefix) => pathname.startsWith(prefix))
+        ? candidate.to.length + 10
+        : -1;
+    const currentTab = new URLSearchParams(search).get("tab");
+    if (!currentTab || currentTab === "overview") return path.length;
+    return candidate.activeTabs?.includes(currentTab) ? candidate.to.length + 9 : -1;
+  }
+  return pathname === path || pathname.startsWith(`${path}/`) ? path!.length : -1;
+}
+
+/** Which sidebar home a route belongs to (active row, section
+ *  strip, breadcrumb): the home of the best-matching destination.
+ *  Unknown tenant paths belong to no home. */
+export function homeForPath(pathname: string, search = ""): NavHomeKey | null {
+  let best: NavItem | null = null;
+  let bestLength = -1;
+  for (const item of NAV) {
+    const length = navMatchLength(item, pathname, search);
+    if (length > bestLength) {
+      bestLength = length;
+      best = item;
+    }
+  }
+  return bestLength >= 0 && best ? best.home : null;
+}
+
+/** Which nav item is lit. A primary home row lights on every route
+ *  inside its home; a child destination lights only on its own
+ *  route (longest match wins among the compared set). */
 export function isNavItemActive(
   items: NavItem[],
   item: NavItem,
   pathname: string,
   search = "",
 ): boolean {
-  const matchLength = (candidate: NavItem): number => {
-    const [path, query] = candidate.to.split("?");
-    // A tab deep link (e.g. Branches, Online storefront, Tables & QR)
-    // lights only on its own tab (or declared activeTabs), and outranks
-    // the plain /app/store workspace entry.
-    if (query) {
-      // Branches canonical tab also lights on branch detail routes.
-      if (query === "tab=branches" && pathname.startsWith("/app/store/branches/"))
-        return candidate.to.length + 10;
-      if (pathname !== path) return -1;
-      const wanted = new URLSearchParams(query).get("tab");
-      const currentTab = new URLSearchParams(search).get("tab");
-      if (currentTab === wanted) return candidate.to.length + 10;
-      if (currentTab && candidate.activeTabs?.includes(currentTab))
-        return candidate.to.length + 9;
-      return -1;
-    }
-    if (path === "/app") return pathname === path ? path.length : -1;
-    if (path === "/app/store") {
-      if (pathname !== path)
-        return candidate.activePrefixes?.some((prefix) => pathname.startsWith(prefix))
-          ? candidate.to.length + 10
-          : -1;
-      const currentTab = new URLSearchParams(search).get("tab");
-      if (!currentTab || currentTab === "overview") return path.length;
-      return candidate.activeTabs?.includes(currentTab) ? candidate.to.length + 9 : -1;
-    }
-    return pathname === path || pathname.startsWith(`${path}/`) ? path!.length : -1;
-  };
-  const mine = matchLength(item);
+  if (item.homeKey) return homeForPath(pathname, search) === item.homeKey;
+  const mine = navMatchLength(item, pathname, search);
   if (mine < 0) return false;
-  return items.every((other) => other === item || matchLength(other) < mine);
+  return items.every(
+    (other) => other === item || other.homeKey || navMatchLength(other, pathname, search) < mine,
+  );
 }
 
 export interface Breadcrumb {
-  /** Nav group; null when it would only repeat the page title or the
-   *  parent label (Customers/Settings — shell review F-6). */
+  /** Sidebar home label; null when it would only repeat the page
+   *  title or the parent label (Orders/Team/Settings). */
   group: string | null;
   /** Ancestor destinations for detail routes (links), outermost first;
    *  empty on top-level screens, where the page H1 already carries the
@@ -654,11 +640,11 @@ const DETAIL_PARENTS: { prefix: string; parentTo: string; current: string }[] = 
   { prefix: "/app/store/branches/", parentTo: "/app/store?tab=branches", current: "Branch" },
 ];
 
-/** Breadcrumb from the nav model (single source): group + ancestors for
- *  detail routes. Receipt nests under its order (Operations › Orders ›
- *  Order › Receipt). A group that merely repeats the screen/parent
- *  label is dropped, and a top-level screen left with nothing but its
- *  own title (Customers, Settings) gets no breadcrumb at all — the H1
+/** Breadcrumb from the nav model (single source): home + ancestors
+ *  for detail routes. Receipt nests under its order (Orders › Order
+ *  › Receipt). A home that merely repeats the screen/parent label
+ *  is dropped, and a top-level screen left with nothing but its own
+ *  title (Orders, Settings) gets no breadcrumb at all — the H1
  *  already says it. Unknown paths → null. */
 export function breadcrumbFor(pathname: string): Breadcrumb | null {
   const detail = DETAIL_PARENTS.find(
@@ -673,7 +659,8 @@ export function breadcrumbFor(pathname: string): Breadcrumb | null {
         (i.to === "/app" && pathname === "/app"),
     ).sort((a, b) => b.to.length - a.to.length)[0] ?? null;
   if (!item) return null;
-  const group = item.group && item.group !== item.label ? item.group : null;
+  const homeLabel = navHomeLabel(item.home);
+  const group = homeLabel !== item.label ? homeLabel : null;
   if (detail && pathname !== item.to) {
     const ancestors = [{ to: item.to, label: item.label }];
     let current = detail.current;

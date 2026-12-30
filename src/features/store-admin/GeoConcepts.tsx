@@ -54,7 +54,7 @@ export function GeoConcepts({
       to: branchTabUrl(branchId, "address"),
       linkLabel: "Open branch pin",
       canOpen: canOpenPin,
-      closedWords: "Set on this branch's Address & map tab.",
+      closedWords: "Set on this branch's Address & map part.",
     },
     {
       key: "boundary",

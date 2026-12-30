@@ -40,7 +40,9 @@ test("Shop branches and add-branch wizard fit all supported viewports", async ({
     } else if (width === 768) {
       await page.getByRole("button", { name: "Open full menu" }).click();
       const drawer = page.getByRole("dialog", { name: "Main menu" });
-      await drawer.getByRole("link", { name: "Branches", exact: true }).click();
+      // Flat homes (P0): Shop home, then Branches on the Shop hub.
+      await drawer.getByRole("link", { name: "Shop", exact: true }).click();
+      await page.getByRole("link", { name: /Branches/ }).first().click();
     }
     await expect(page.getByRole("heading", { name: "Branches", level: 1 })).toBeVisible();
     await noPageOverflow(page);

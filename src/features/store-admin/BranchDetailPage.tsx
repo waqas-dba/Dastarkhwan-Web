@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,10 +12,16 @@ import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { EditedBranchNote } from "@/lib/branch/branchPicker";
 import {
+  BRANCH_SECTIONS,
+  branchSectionUrl,
+  branchTab,
   branchTabUrl,
   isSameBranchWorkspaceUrl,
   resolveBranchSection,
+  sectionOfPart,
+  visibleBranchSections,
   visibleBranchTabs,
+  type BranchSectionKey,
   type BranchTabKey,
 } from "./branchTabs";
 import { GeoConcepts } from "./GeoConcepts";
@@ -83,15 +89,20 @@ export default function BranchDetailPage() {
 }
 
 /**
- * Branch workspace (B3, UX-012/029/031; UX-SM-01): every branch
- * setting is a tab here — Basics, Address & map, Opening hours, Ways
- * to order, Delivery areas, Payment ways, Tables & QR codes, Branch
- * printers, Team at this branch. Delivery/Tables embed their editors
- * branch-fixed. No link-as-tab
- * out to another home. Visited tabs stay mounted (hidden) so unsaved
- * edits survive a tab switch; switching away from a dirty tab warns
- * and keeps the edits, leaving the branch with any dirty tab is
- * blocked — the B2 Shop-workspace pattern. Each tab saves on its own.
+ * Branch workspace (P0b, owner approved 2026-12-30): nine branch
+ * settings in three sections — Details (Basics, Address & map,
+ * Opening hours), Ordering (Ways to order, Delivery areas, Payment
+ * ways, Tables & QR codes, building area), Team & equipment (Team
+ * at this branch, Branch printers). Parts stack inside their
+ * section, each with its own editor, save boundary and permission
+ * gate; Delivery/Tables embed their editors branch-fixed. Visited
+ * sections stay mounted (hidden) so unsaved edits survive a section
+ * switch, and a part the person has visited (including a deep-linked
+ * attempt surface) or edited stays mounted even if a later plan/flag
+ * verdict would drop it from the ordinary section; switching away
+ * from a dirty section warns and keeps the edits, leaving the
+ * branch with any dirty part is blocked. Old tab
+ * URLs redirect to their section anchored to the part.
  */
 function BranchWorkspace({ branchId: id, section }: { branchId: string; section?: string }) {
   const navigate = useNavigate();
@@ -114,12 +125,15 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     // Print-settings write gate: store.manage or branches.manage here.
     canManagePrinters: canManage,
   });
-  // Contextual visibility: Delivery areas / Table setup leave the
-  // ordinary tab strip when the plan is known not to include them, and
-  // Printers leaves it while printing is known off (born-dark flag).
-  // Permission-hidden tabs still redirect to Basics; a deep-linked
-  // plan/flag tab still lands (attempt) and explains. Unknown verdicts
-  // keep every tab.
+  // Contextual visibility: Delivery areas / Tables & QR codes leave
+  // the ordinary section when the plan is known not to include them,
+  // and Branch printers leaves it while printing is known off
+  // (born-dark flag). Permission-hidden parts still redirect to
+  // Details; a deep-linked plan/flag part still lands (attempt) and
+  // explains. Unknown verdicts keep every part — but a part only
+  // transiently shown while its verdict is unknown does not count as
+  // visited (below), so it still leaves once the verdict lands,
+  // unless the person deep-linked to it or edited it.
   const navVisibility = useNavVisibility();
   const printingFlag = usePrintingFlag();
   const knownNotInPlan = (key: string) =>
@@ -149,8 +163,8 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     retry: false,
   });
   const deliveryAccess = { canRead: canReadDelivery, canManage };
-  const ordinarySections = sections.filter((t) => {
-    // Already-on keyed features keep their tab so they can be turned
+  const ordinaryParts = sections.filter((t) => {
+    // Already-on keyed features keep their part so they can be turned
     // off / seen (delivery editor handles turn-off; tables read-only).
     if (t.key === "delivery") return !deliveryNotInPlan || delivery.data?.enabled === true;
     if (t.key === "tables-qr") return !dineInNotInPlan || branch.data?.dineInEnabled === true;
@@ -191,20 +205,110 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       }
     });
 
-  // Old section names land on their tab inside this branch; a tab this
-  // person may not open lands on Basics (role matrix unchanged).
+  // Old tab names land on their section inside this branch, anchored
+  // to the part; a section/part this person may not open lands on
+  // Details (role matrix unchanged).
   const resolved = resolveBranchSection(id, section, sections.map((t) => t.key));
-  const activeSection: BranchTabKey = "tab" in resolved ? resolved.tab : "basics";
+  const activeSection: BranchSectionKey = "section" in resolved ? resolved.section : "details";
+  // Deep-linked part (#part-hours): shown even when plan/flag would
+  // keep it out of the ordinary section (attempt surface explains),
+  // and scrolled to once rendered.
+  const deepLinkPart = (() => {
+    const m = location.hash.match(/^#part-(.+)$/);
+    const part = m ? branchTab(m[1])?.key : undefined;
+    return part && sectionOfPart(part).key === activeSection ? part : undefined;
+  })();
+  const ordinaryKey = ordinaryParts.map((t) => t.key).join(",");
+  const branchLoaded = Boolean(branch.data);
+  // Cold deep link: the anchor part does not exist until the branch
+  // query (and any plan/flag verdict that admits the part) lands —
+  // the page is a skeleton until then, so a one-shot effect on mount
+  // scrolls nowhere and never retries. Retry until the part renders,
+  // re-run when the branch/ordinary set changes, and scroll only
+  // once per navigation (a later refetch must not yank the person
+  // back to the anchor).
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepLinkPart) return;
+    const scrollKey = `${location.key}:${activeSection}:${deepLinkPart}`;
+    if (scrolledFor.current === scrollKey) return;
+    let attempts = 0;
+    let timer: number | undefined;
+    let settleTimer: number | undefined;
+    const tryScroll = () => {
+      const el = document.getElementById(`part-${deepLinkPart}`);
+      if (el && typeof el.scrollIntoView === "function") {
+        scrolledFor.current = scrollKey;
+        el.scrollIntoView({ block: "start" });
+        // Lazy parts above the anchor can still grow and push it
+        // down; one short settle re-check, only if it ended up far
+        // below where the deep link aimed.
+        settleTimer = window.setTimeout(() => {
+          if (el.isConnected && el.getBoundingClientRect().top > 240)
+            el.scrollIntoView({ block: "start" });
+        }, 400);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 100) timer = window.setTimeout(tryScroll, 50);
+    };
+    tryScroll();
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(settleTimer);
+    };
+  }, [deepLinkPart, activeSection, location.key, branchLoaded, ordinaryKey]);
 
-  const [visited, setVisited] = useState<BranchTabKey[]>([activeSection]);
+  const [visited, setVisited] = useState<BranchSectionKey[]>([activeSection]);
   useEffect(() => {
     setVisited((v) => (v.includes(activeSection) ? v : [...v, activeSection]));
   }, [activeSection]);
-  const [dirtyTabs, setDirtyTabs] = useState<Partial<Record<BranchTabKey, boolean>>>({});
-  const reportDirty = useCallback((tab: BranchTabKey, dirty: boolean) => {
-    setDirtyTabs((prev) => (prev[tab] === dirty ? prev : { ...prev, [tab]: dirty }));
+  // Parts the person has actually visited in this branch session.
+  // A visited part stays mounted (and its section stays reachable)
+  // even when it is not an ordinary part and the URL no longer
+  // deep-links to it: returning from another section, or a plan/flag
+  // verdict flipping mid-edit, must never unmount it and lose edits.
+  const [visitedParts, setVisitedParts] = useState<BranchTabKey[]>([]);
+  const markVisitedPart = useCallback((part: BranchTabKey) => {
+    setVisitedParts((v) => (v.includes(part) ? v : [...v, part]));
   }, []);
+  const gateKnown = (part: BranchTabKey) =>
+    part === "delivery" || part === "tables-qr"
+      ? navVisibility.entitlementsKnown
+      : part === "printers"
+        ? printingFlag.state === "on" || printingFlag.state === "off"
+        : true;
+  const markableKey = BRANCH_SECTIONS.find((sec) => sec.key === activeSection)!
+    .parts.filter(
+      (part) =>
+        sections.some((t) => t.key === part) &&
+        (ordinaryParts.some((t) => t.key === part) || part === deepLinkPart) &&
+        (part === deepLinkPart || gateKnown(part)),
+    )
+    .join(",");
+  useEffect(() => {
+    // Only once the branch has loaded are parts really on screen;
+    // before that the skeleton shows and nothing counts as visited.
+    if (!branchLoaded || !markableKey) return;
+    const parts = markableKey.split(",") as BranchTabKey[];
+    setVisitedParts((v) => {
+      const missing = parts.filter((part) => !v.includes(part));
+      return missing.length ? [...v, ...missing] : v;
+    });
+  }, [branchLoaded, markableKey]);
+  const [dirtyTabs, setDirtyTabs] = useState<Partial<Record<BranchTabKey, boolean>>>({});
+  const reportDirty = useCallback(
+    (tab: BranchTabKey, dirty: boolean) => {
+      // An edited part is visited by definition: it must survive any
+      // later ordinary/deep-link change until the person saves.
+      if (dirty) markVisitedPart(tab);
+      setDirtyTabs((prev) => (prev[tab] === dirty ? prev : { ...prev, [tab]: dirty }));
+    },
+    [markVisitedPart],
+  );
   const anyDirty = Object.values(dirtyTabs).some(Boolean);
+  const sectionDirty = (key: BranchSectionKey) =>
+    BRANCH_SECTIONS.find((sec) => sec.key === key)!.parts.some((part) => dirtyTabs[part]);
   useEffect(() => {
     if (!anyDirty) return;
     const handler = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -216,20 +320,20 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     // eslint-disable-next-line react-hooks/rules-of-hooks -- unconditional; throws only outside a data router (tests)
     blocker = useBlocker(
       ({ nextLocation }) =>
-        // Tab URLs change the pathname, but edits stay mounted inside
-        // this branch: exempt same-branch tab moves (the switch-tab
-        // confirm already ran) — never double-prompt with false
-        // "lost" wording. Leaving the branch still blocks.
+        // Section URLs change the pathname, but edits stay mounted
+        // inside this branch: exempt same-branch section moves (the
+        // switch-section confirm already ran) — never double-prompt
+        // with false "lost" wording. Leaving the branch still blocks.
         anyDirty && !isSameBranchWorkspaceUrl(id, nextLocation.pathname),
     );
   } catch {
     blocker = null;
   }
-  const [pendingTab, setPendingTab] = useState<BranchTabKey | null>(null);
-  const requestTab = (key: BranchTabKey) => {
+  const [pendingSection, setPendingSection] = useState<BranchSectionKey | null>(null);
+  const requestSection = (key: BranchSectionKey) => {
     if (key === activeSection) return;
-    if (dirtyTabs[activeSection]) setPendingTab(key);
-    else navigate(branchTabUrl(id, key));
+    if (sectionDirty(activeSection)) setPendingSection(key);
+    else navigate(branchSectionUrl(id, key));
   };
   if ("redirect" in resolved) return <Navigate to={resolved.redirect} replace />;
   // Branch detail read is for authorized branches only: a branch-only person
@@ -269,6 +373,18 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     withinHours: hours.data?.status ? hours.data.status.withinHours : null,
     subject: "branch",
   });
+  // Section strip: ordinary parts, plus any section holding a
+  // visited/dirty/deep-linked part — that section must stay reachable
+  // after leaving it, or the kept-mounted part could never be
+  // returned to (and its edits never saved).
+  const stripSections = visibleBranchSections(
+    [
+      ...ordinaryParts.map((t) => t.key),
+      ...visitedParts,
+      ...(Object.keys(dirtyTabs) as BranchTabKey[]).filter((part) => dirtyTabs[part]),
+      ...(deepLinkPart ? [deepLinkPart] : []),
+    ].filter((part) => sections.some((t) => t.key === part)),
+  );
 
   return (
     <div>
@@ -311,27 +427,21 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         label="Branch settings"
         variant="filled"
         className="mb-4"
-        items={ordinarySections
-          .concat(
-            sections.filter(
-              (t) => t.key === activeSection && !ordinarySections.some((o) => o.key === t.key),
-            ),
-          )
-          .map((t) => ({
-          value: t.key,
-          ariaLabel: dirtyTabs[t.key] ? `${t.label} (unsaved changes)` : t.label,
+        items={stripSections.map((sec) => ({
+          value: sec.key,
+          ariaLabel: sectionDirty(sec.key) ? `${sec.label} (unsaved changes)` : sec.label,
           label: (
             <>
-              {t.label}
-              {dirtyTabs[t.key] ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
+              {sec.label}
+              {sectionDirty(sec.key) ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
             </>
           ),
-          }))}
+        }))}
         value={activeSection}
-        onChange={requestTab}
+        onChange={requestSection}
       />
       <p className="mb-3 text-sm text-muted">
-        Each tab saves separately. You are editing {b.name} only.
+        Each part saves separately. You are editing {b.name} only.
       </p>
       {status === "Active" && !frozen ? (() => {
         const items = branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable);
@@ -366,18 +476,44 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         />
       ) : null}
 
-      {visited
-        .filter((key) => sections.some((t) => t.key === key))
-        .map((key) => (
+      {/* Stacked-mount cost (known, accepted for now): every part of
+          a visited section mounts its editor and queries at once, and
+          visited sections stay mounted hidden. Unvisited sections
+          mount nothing. Lazily mounting parts on scroll/expand would
+          cut that cost but must preserve dirty state and deep-link
+          anchor targets — not done here; dirty/visited preservation
+          wins over mount cost. */}
+      {visited.map((sectionKey) => {
+        const sectionDef = BRANCH_SECTIONS.find((sec) => sec.key === sectionKey)!;
+        const parts = sectionDef.parts.filter(
+          (part) =>
+            sections.some((t) => t.key === part) &&
+            (ordinaryParts.some((t) => t.key === part) ||
+              part === deepLinkPart ||
+              visitedParts.includes(part) ||
+              dirtyTabs[part]),
+        );
+        return (
           <div
-            key={key}
+            key={sectionKey}
             role="tabpanel"
-            id={`branch-panel-${key}`}
-            aria-labelledby={`branch-tab-${key}`}
-            hidden={key !== activeSection}
+            id={`branch-panel-${sectionKey}`}
+            aria-labelledby={`branch-tab-${sectionKey}`}
+            hidden={sectionKey !== activeSection}
+            className="space-y-8"
           >
+            {parts.map((key) => (
+              <div key={key} id={`part-${key}`} className="scroll-mt-24">
+                <h2 className="mb-2 text-section text-ink">
+                  {branchTab(key)?.label}
+                  {dirtyTabs[key] ? (
+                    <span className="ms-2 text-xs font-semibold text-warning">• unsaved</span>
+                  ) : null}
+                </h2>
             {key === "people" ? (
-              <SectionCard title={`Team at ${b.name}`}>
+              // No card/title here: the part heading above and the
+              // Employees card inside already name this — a third
+              // "Team at …" heading only repeats them.
               <Suspense fallback={<SkeletonPage />}>
                 <div className="space-y-3">
                   {currentTenant?.tenantId ? (
@@ -396,7 +532,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   </p>
                 </div>
               </Suspense>
-              </SectionCard>
             ) : key === "basics" ? (
               <BasicsTab
                 b={b}
@@ -427,9 +562,9 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 onDirtyChange={(d) => reportDirty("ways-to-order", d)}
               />
             ) : key === "delivery" ? (
-              <div>
-                <h2 className="mb-2 text-section text-ink">Delivery settings — {b.name}</h2>
-                <Suspense fallback={<SkeletonPage />}>
+              // Part heading above ("Delivery areas") is the one
+              // heading; the editor's intro names this branch.
+              <Suspense fallback={<SkeletonPage />}>
                   <DeliverySettings
                     embedded
                     mode="all"
@@ -437,8 +572,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                     readOnly={frozen}
                     onDirtyChange={(d) => reportDirty("delivery", d)}
                   />
-                </Suspense>
-              </div>
+              </Suspense>
             ) : key === "printers" ? (
               <div>
                 <p className="mb-3 text-sm text-muted">
@@ -482,7 +616,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
               />
             ) : (
               <div>
-                <h2 className="mb-2 text-section text-ink">Tables &amp; QR codes — {b.name}</h2>
                 {dineInNotInPlan ? (
                   <NotInPlanExplain
                     title="Tables & QR codes is not in your plan"
@@ -499,19 +632,39 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 </Suspense>
               </div>
             )}
+              </div>
+            ))}
+            {sectionKey === "ordering" && canManageShop && !dineInNotInPlan ? (
+              <div id="part-building" className="scroll-mt-24">
+                <h2 className="mb-2 text-section text-ink">Building area</h2>
+                <SectionCard ariaLabel="Building area (whole shop)">
+                  <p className="text-sm text-muted">
+                    Whole shop: one area around your shop building on the map — the same
+                    for every branch, not set per branch. Table ordering is allowed inside it.
+                  </p>
+                  <Link
+                    className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-button"
+                    to="/app/store?tab=boundary"
+                  >
+                    Open building area
+                  </Link>
+                </SectionCard>
+              </div>
+            ) : null}
           </div>
-        ))}
+        );
+      })}
 
       <ConfirmDialog
-        open={pendingTab !== null}
+        open={pendingSection !== null}
         title="You have unsaved changes here"
-        body={`Your changes in ${sections.find((t) => t.key === activeSection)?.label ?? "this tab"} are not saved yet. They will stay here while you look at another tab — come back to this tab to save them. Nothing is lost.`}
-        confirmLabel="Switch tab — keep my changes"
-        onClose={() => setPendingTab(null)}
+        body={`Your changes in ${BRANCH_SECTIONS.find((sec) => sec.key === activeSection)?.label ?? "this section"} are not saved yet. They will stay here while you look at another section — come back to this section to save them. Nothing is lost.`}
+        confirmLabel="Switch section — keep my changes"
+        onClose={() => setPendingSection(null)}
         onConfirm={() => {
-          const key = pendingTab;
-          setPendingTab(null);
-          if (key) navigate(branchTabUrl(id, key));
+          const key = pendingSection;
+          setPendingSection(null);
+          if (key) navigate(branchSectionUrl(id, key));
         }}
       />
       {blocker && blocker.state === "blocked" ? (
@@ -531,21 +684,21 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-/** Link into this branch's Delivery areas tab (editor embedded,
- *  branch fixed). Only for people who may open that tab
+/** Link into this branch's Delivery areas part (editor embedded,
+ *  branch fixed). Only for people who may open that part
  *  (store.manage or branches.manage here); others get plain words. */
 function DeliveryAreaLink({ branchId, canManage }: { branchId: string; canManage: boolean }) {
-  if (!canManage) return <>this branch&apos;s Delivery areas tab</>;
+  if (!canManage) return <>this branch&apos;s Delivery areas part</>;
   return (
     <Link className="font-semibold text-brand" to={branchTabUrl(branchId, "delivery")}>
-      this branch&apos;s Delivery areas tab
+      this branch&apos;s Delivery areas part
     </Link>
   );
 }
 
-/** Report a sub-tab's dirty state to the workspace guard (B3): the
- *  workspace owns leaving, so sub-tabs run no router blocker of their
- *  own — that would prompt "leave and lose" on a mere tab switch. */
+/** Report a part's dirty state to the workspace guard (B3): the
+ *  workspace owns leaving, so parts run no router blocker of their
+ *  own — that would prompt "leave and lose" on a mere section switch. */
 function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void) {
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -1656,10 +1809,10 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, run, onDirt
           Dine-in needs tables with QR codes — set them up on this branch&apos;s{" "}
           {canOpenTables ? (
             <Link className="font-semibold text-brand" to={branchTabUrl(b.id, "tables-qr")}>
-              Tables &amp; QR codes tab
+              Tables &amp; QR codes part
             </Link>
           ) : (
-            <>Tables &amp; QR codes tab</>
+            <>Tables &amp; QR codes part</>
           )}
           .
         </p>
@@ -1746,7 +1899,11 @@ export function PaymentTab({
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />
         .
       </p>
-      <h3 className="mb-1 text-base font-semibold">Payment ways — {b.name}</h3>
+      {/* Embedded in the branch Payment ways part, the part heading
+          already names this; standalone it needs its own heading. */}
+      {embedded ? null : (
+        <h3 className="mb-1 text-base font-semibold">Payment ways — {b.name}</h3>
+      )}
       <p className="mb-2 text-sm text-muted">Cash at the counter and cash on delivery, per branch.</p>
       {unsavedPayDialog}
       <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" layout="label-track-word" wordAfter={methods.cashAtCounter ? "On" : "Off"} />

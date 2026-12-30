@@ -3,9 +3,9 @@ import { b11World, mockApi, signIn } from "./mockApi";
 import * as fs from "fs";
 
 /**
- * Complete Management shell smoke (mock API — not live evidence):
- * hierarchy nav, Ctrl+K synonym search, collapsible rail, tablet
- * rail+drawer, phone More with pinned Plan & bills, overflow.
+ * Management shell smoke (mock API — not live evidence): flat
+ * 8-home sidebar (P0), Ctrl+K synonym search, icon rail, tablet
+ * rail+drawer, phone More with flat homes, overflow.
  * Screenshots land in SHOT_DIR when set.
  */
 const OUT = process.env.SHOT_DIR || "";
@@ -29,24 +29,24 @@ async function overflowX(page: Page): Promise<number> {
   );
 }
 
-test("management shell: hierarchy, search, rail, tablet drawer, mobile More", async ({ page }) => {
+test("management shell: flat homes, search, rail, tablet drawer, mobile More", async ({ page }) => {
   test.setTimeout(180_000);
   await mockApi(page, { permissions: PERMS, placedOrders: [], b11: b11World() });
   await page.goto("/login?returnTo=%2Fapp");
   await signIn(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Task groups in sidebar; groups start collapsed on first use, so
-  // expand Menu + Shop to reach Preview menu + Shop overview.
-  for (const group of ["Today", "Daily work", "Menu", "Insights", "Shop", "Business", "Settings"])
-    await expect(page.getByText(group, { exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Menu group" }).click();
-  await expect(page.getByRole("link", { name: "Preview menu" })).toBeVisible();
-  await page.getByRole("button", { name: "Shop group" }).click();
-  await expect(page.getByRole("link", { name: "Shop overview", exact: true })).toBeVisible();
-  // Desktop density (F-5): nav rows compact 36px at lg, not 44px touch.
-  const homeRow = await page.locator("aside nav a").first().boundingBox();
-  expect(homeRow?.height).toBeLessThanOrEqual(38);
+  // Flat sidebar: exactly the 8 homes, direct links, no groups.
+  const asideLinks = page.locator("aside nav a");
+  await expect(asideLinks).toHaveCount(8);
+  for (const home of ["Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings"])
+    await expect(page.locator("aside").getByRole("link", { name: home, exact: true })).toBeVisible();
+  await expect(page.locator("aside nav button")).toHaveCount(0);
+  // Menu children live in-home: Menu home opens builder, section
+  // strip carries Preview menu etc.
+  await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Preview menu", exact: true })).toBeVisible();
+  await page.locator("aside").getByRole("link", { name: "Today", exact: true }).click();
   await shot(page, "dashboard");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
@@ -58,12 +58,12 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/app\/store\?tab=tax/);
 
-  // Orders + menu representative screens (Daily work starts collapsed).
-  await page.getByRole("button", { name: "Daily work group" }).click();
-  await page.getByRole("link", { name: "Orders", exact: true }).first().click();
+  // Orders + menu representative screens; children in the section strip.
+  await page.locator("aside").getByRole("link", { name: "Orders", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Kitchen", exact: true })).toBeVisible();
   await shot(page, "orders");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
-  await page.getByRole("link", { name: "Menu builder", exact: true }).click();
+  await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
   await shot(page, "menu");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
@@ -71,18 +71,12 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await page.getByRole("button", { name: "Collapse menu" }).click();
   await expect(page.getByRole("button", { name: "Expand menu" })).toBeVisible();
   await shot(page, "rail-collapsed");
-  // Rail flyout (UX-022): hovering a group icon opens its labelled
-  // flyout, portal/fixed outside the 72px rail — not clipped by the
-  // nav scroll container.
-  await page.getByRole("button", { name: "Daily work", exact: true }).click();
-  const flyout = page.locator("[data-nav-flyout]");
-  await expect(flyout).toBeVisible();
-  await expect(flyout.getByRole("link", { name: "Kitchen" })).toBeVisible();
-  const flyoutBox = await flyout.boundingBox();
-  expect(flyoutBox?.x).toBeGreaterThan(60);
-  expect((flyoutBox?.x ?? 0) + (flyoutBox?.width ?? 0)).toBeGreaterThan(100);
-  await shot(page, "rail-flyout");
-  await page.keyboard.press("Escape");
+  // Icon rail (P0): every home is a direct link, no flyout.
+  await expect(page.locator("aside nav a")).toHaveCount(8);
+  await expect(page.locator("[data-nav-flyout]")).toHaveCount(0);
+  await page.locator("aside").getByRole("link", { name: "Orders", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/orders/);
+  await shot(page, "rail-flat");
   await page.getByRole("button", { name: "Expand menu" }).click();
 
   // Tablet 768: icon rail + drawer opens with full labels, closes on navigate.
@@ -91,29 +85,28 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Open full menu" }).click();
   const drawer = page.getByRole("dialog", { name: "Main menu" });
-  // Business + Daily work groups may be collapsed in the drawer.
-  const business = drawer.getByRole("button", { name: "Business group" });
-  if ((await business.getAttribute("aria-expanded")) !== "true") await business.click();
+  // Flat homes with full labels in the drawer.
   await expect(drawer.getByRole("link", { name: "Plan & bills" })).toBeVisible();
   await shot(page, "tablet-drawer");
-  const daily = drawer.getByRole("button", { name: "Daily work group" });
-  if ((await daily.getAttribute("aria-expanded")) !== "true") await daily.click();
-  await drawer.getByRole("link", { name: "Kitchen" }).click();
-  await expect(page).toHaveURL(/\/app\/kitchen/);
+  await drawer.getByRole("link", { name: "Orders", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/orders/);
   await expect(page.getByRole("dialog", { name: "Main menu" })).toHaveCount(0);
+  // Kitchen is an Orders-home section, one tap in-page.
+  await page.getByRole("link", { name: "Kitchen", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/kitchen/);
 
-  // Phone 360: bottom bar max 5, More pins Plan & bills at top (2 taps).
+  // Phone 360: bottom bar 4 + More, flat homes incl. Plan & bills (2 taps).
   await page.setViewportSize({ width: 360, height: 740 });
   await shot(page, "orders-mobile");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
   // F-1: opening More focuses the sheet, not search — no phone
-  // keyboard over the pinned Plan & bills. Search focuses on tap.
+  // keyboard over Plan & bills. Search focuses on tap.
   await expect(more).toBeFocused();
   await expect(more.getByRole("searchbox", { name: "Find a screen" })).not.toBeFocused();
-  await expect(more.getByText("Pinned")).toBeVisible();
   await expect(more.getByRole("link", { name: "Plan & bills" })).toBeVisible();
+  await expect(more.getByRole("button", { name: /group/ })).toHaveCount(0);
   await shot(page, "more-mobile");
   // Workflow tap checks: employee + settings reachable from More search.
   await more.getByRole("searchbox", { name: "Find a screen" }).fill("staff");

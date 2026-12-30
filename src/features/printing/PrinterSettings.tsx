@@ -38,7 +38,7 @@ function samePrintSettings(
 }
 
 /**
- * Branch Printers tab (audit §6): the branch policy form — receipt /
+ * Branch printers part (audit §6): the branch policy form — receipt /
  * kitchen printing on-off, logo on receipt, receipt footer — plus
  * test prints using this branch's identity. Mirrors the delivery
  * settings pattern: SectionCard, dirty tracking, explicit save,
@@ -140,14 +140,22 @@ export function PrinterSettings({
       draft.showLogoOnReceipt !== saved.showLogoOnReceipt ||
       (draft.receiptFooterText ?? "") !== (saved.receiptFooterText ?? ""));
 
+  // Report the value only, clear only on unmount: the parent passes
+  // an inline callback, so depending on its identity would re-report
+  // (cleanup false, then dirty) on every parent render and loop.
   useEffect(() => {
     onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
+  useEffect(
+    () => () => onDirtyChange?.(false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    [],
+  );
 
   if (settings.isLoading || (settings.isSuccess && draft === null)) {
     return (
-      <SectionCard title={`Printers at ${branchName}`}>
+      <SectionCard ariaLabel={`Printers at ${branchName}`}>
         <p role="status" className="text-sm text-muted">
           Loading printer settings…
         </p>
@@ -156,7 +164,7 @@ export function PrinterSettings({
   }
   if (settings.isError || !saved || draft === null) {
     return (
-      <SectionCard title={`Printers at ${branchName}`}>
+      <SectionCard ariaLabel={`Printers at ${branchName}`}>
         <ErrorState
           message={`Printer settings for this branch could not be loaded. ${problemMessage(settings.error)}`}
           onRetry={() => void settings.refetch()}
@@ -250,7 +258,7 @@ export function PrinterSettings({
   };
 
   return (
-    <SectionCard title={`Printers at ${branchName}`}>
+    <SectionCard ariaLabel={`Printers at ${branchName}`}>
       <p className="mb-3 text-sm text-muted">
         These choices are for this branch only, on every device. Paper size (58mm or 80mm)
         belongs to the printer plugged into each device, so it is{" "}

@@ -59,15 +59,13 @@ describe("TenantShell mobile More menu (G1)", () => {
     const button = await screen.findByRole("button", { name: "More" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // Bottom bar: Today / Orders / New order (centre) / Menu + More.
-    expect((await screen.findByRole("link", { name: "Menu" })).getAttribute("href")).toBe("/app/menu/builder");
+    expect((await screen.findAllByRole("link", { name: "Menu" })).every((l) => l.getAttribute("href") === "/app/menu/builder")).toBe(true);
     const newOrder = screen.getAllByRole("link", { name: /New order/ });
     expect(newOrder.some((l) => l.getAttribute("href") === "/app/orders/new")).toBe(true);
     fireEvent.click(button);
-    // Groups start collapsed (first-use default); expanding Daily work
-    // in the More sheet reveals its destinations (Alerts included).
-    const dailyHeaders = await screen.findAllByRole("button", { name: "Daily work group" });
-    fireEvent.click(dailyHeaders[dailyHeaders.length - 1]!);
-    expect((await screen.findAllByRole("link", { name: /Alerts/ })).length).toBeGreaterThan(0);
+    // Flat More (P0): homes directly, no group headers to expand;
+    // Alerts stays in the topbar, never a More row.
+    expect(screen.queryByRole("button", { name: /group/ })).toBeNull();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     // Desktop sidebar is also in the DOM; the mobile menu entry is last.
     const links = await screen.findAllByRole("link", { name: /Plan & bills/ });
@@ -95,38 +93,18 @@ describe("TenantShell mobile More menu (G1)", () => {
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("More groups collapse, persist, and never hide pinned Plan & bills (UX-022)", async () => {
-    localStorage.clear();
+  it("More is flat homes only — nothing collapsed, Plan & bills visible (P0)", async () => {
     state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
     renderShell();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    // Sidebar + More share one collapsed-group state, and groups start
-    // collapsed on first use. While the More sheet is open the sidebar
-    // behind it is inert (Q-12h), so work the Menu group in the sheet:
-    // expand it, then collapse it again.
-    const menuHeaders = await screen.findAllByRole("button", { name: "Menu group" });
-    const moreMenu = menuHeaders[menuHeaders.length - 1]!;
-    expect(moreMenu.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(moreMenu);
-    expect(moreMenu.getAttribute("aria-expanded")).toBe("true");
-    expect((await screen.findAllByRole("link", { name: /^Foods$/ })).length).toBe(1);
-    fireEvent.click(moreMenu);
-    expect(moreMenu.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: /^Foods$/ })).toBeNull();
-    // Persisted per user+business (preference only).
-    const stored = Object.entries(localStorage).filter(([k]) => k.startsWith("dk-nav-groups:"));
-    expect(stored.some(([, v]) => v.includes("Menu"))).toBe(true);
-    // Collapsed groups never hide the pinned Plan & bills.
-    expect(screen.getAllByRole("link", { name: /Plan & bills/ }).length).toBeGreaterThan(0);
-    // Close and reopen More: Menu is still collapsed.
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const reopened = screen.getAllByRole("button", { name: "Menu group" });
-    expect(reopened[reopened.length - 1]!.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: /^Foods$/ })).toBeNull();
-    // Expand again from the header (sidebar still inert behind More).
-    fireEvent.click(reopened[reopened.length - 1]!);
-    expect((await screen.findAllByRole("link", { name: /^Foods$/ })).length).toBe(1);
+    const dialog = await screen.findByRole("dialog", { name: "More" });
+    const { within } = await import("@testing-library/react");
+    expect(within(dialog).getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    expect(within(dialog).queryByRole("button", { name: /group/ })).toBeNull();
+    // Child destinations are not duplicated in More; they live in-home.
+    expect(within(dialog).queryByRole("link", { name: /^Foods$/ })).toBeNull();
   });
 
   it("D-02: sign-out shows busy, disables repeat taps, and a failure still lands on login", async () => {

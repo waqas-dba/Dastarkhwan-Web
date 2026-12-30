@@ -918,6 +918,9 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
         totalCount: 1,
       });
+    // Branch summaries: bare array (GET /store/branches/summary).
+    if (path === "/store/branches/summary")
+      return json([{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }]);
     // printing.enabled release flag: on in the general mock world.
     if (path === "/feature-flags/evaluated") {
       return json({
@@ -1251,6 +1254,12 @@ function b11Handle(
     return done({ store: w.store, mainBranch, storeCreated, branchCreated });
   }
   if (path === "/store/branches" && method === "GET") return done(pageOf(w.branches));
+  // Branch summaries: bare array (GET /store/branches/summary) —
+  // must answer before the /store/branches/:id match below.
+  if (path === "/store/branches/summary" && method === "GET")
+    return done(w.branches.map((b) => ({
+      id: b.id, name: b.name, code: b.code, status: b.status, isMain: b.isMain,
+    })));
   if (path === "/store/branches" && method === "POST") {
     record();
     const branch = b11Branch({

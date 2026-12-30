@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { searchNav, type NavItem } from "../nav";
+import { navHomeLabel, searchNav, type NavItem } from "../nav";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { useT } from "@/lib/messages/messages";
 import { commonMessages } from "@/lib/messages/common";
@@ -141,7 +141,7 @@ export function NavSearch({
                 >
                   <item.icon className="h-5 w-5 shrink-0" aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.group ? <span className="shrink-0 text-xs text-muted">{item.group}</span> : null}
+                  {navHomeLabel(item.home) !== item.label ? <span className="shrink-0 text-xs text-muted">{navHomeLabel(item.home)}</span> : null}
                 </button>
               </li>
             ))}

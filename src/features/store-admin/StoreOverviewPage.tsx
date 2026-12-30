@@ -47,7 +47,7 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
   // not-included destinations are absent here too; unknown keeps them.
   const quickVisible = (entitlement?: string, grandfatheredBy?: "domains" | "deals") =>
     navItemInOrdinaryNav(
-      { to: "", label: "", icon: undefined as never, entitlement, grandfatheredBy },
+      { to: "", label: "", icon: undefined as never, home: "shop", entitlement, grandfatheredBy },
       navVisibility,
     );
   const { busy, guard } = useBusyGuard();

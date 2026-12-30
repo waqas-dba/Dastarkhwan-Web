@@ -24,7 +24,7 @@ import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
  * Delivery settings for one branch: on/off, the flat fee, and the
  * branch's delivery areas (zones). One editor, two entry points
  * (UX-SM-01 SM-04): Shop > Delivery settings (synced branch picker)
- * and the branch Delivery areas tab (branch fixed, no picker).
+ * and the branch Delivery areas part (branch fixed, no picker).
  * Write gate (verified SM-01): store.manage OR branches.manage in
  * that branch; the caller passes readOnly for frozen branches. The
  * Shop picker offers only branches this person can manage (a
@@ -196,7 +196,7 @@ function BranchDeliverySettings({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
   }, [dirty]);
   // Standalone (Delivery area) this form guards leaving itself;
-  // embedded, the branch workspace owns the per-tab guard.
+  // embedded, the branch workspace owns the per-part guard.
   const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
   useEffect(
     () => () => onDirtyChange?.(false),
@@ -340,11 +340,11 @@ function BranchDeliverySettings({
           {mode === "all" ? (
             "add an area below"
           ) : branchId ? (
-            <Link to={`/app/store/branches/${branchId}/delivery`} className="font-semibold underline">
+            <Link to={`/app/store/branches/${branchId}/ordering#part-delivery`} className="font-semibold underline">
               add an area in Branch → Delivery areas
             </Link>
           ) : (
-            "add an area on your branch's Delivery areas tab"
+            "add an area in your branch's Delivery areas part"
           )}
           , or the branch cannot open and customers cannot order delivery.
         </p>
@@ -358,7 +358,7 @@ function BranchDeliverySettings({
       {mode === "settings" ? (
         <p className="mt-3 text-sm text-muted">
           Delivery areas for this branch are drawn on its{" "}
-          <Link className="font-semibold text-brand" to={`/app/store/branches/${branchId}/delivery`}>
+          <Link className="font-semibold text-brand" to={`/app/store/branches/${branchId}/ordering#part-delivery`}>
             branch page — Delivery areas
           </Link>
           .

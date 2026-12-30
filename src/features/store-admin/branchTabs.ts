@@ -1,32 +1,31 @@
 /**
- * Branch workspace (B3, UX-012/029/031; UX-SM-01 SM-04/05/06): every
- * branch setting lives as a tab of /app/store/branches/:branchId/:tab
- * — Basics, Address & map, Opening hours, Ways to order, Delivery
- * areas, Payment ways, Tables & QR codes, Branch printers, Team at
- * this branch. Delivery areas and Tables & QR codes embed the same
- * editor components their Shop-workspace homes render, with the
- * branch fixed (no picker inside a branch) — never a link-out tab.
+ * Branch workspace (P0b, owner approved 2026-12-30): the nine branch
+ * settings live in three sections of /app/store/branches/:branchId/
+ * :section — Details (Basics, Address & map, Opening hours),
+ * Ordering (Ways to order, Delivery areas, Payment ways, Tables &
+ * QR codes, building area) and Team & equipment (Team at this
+ * branch, Branch printers). Each part keeps its own editor, save
+ * boundary and permission gate; parts stack inside their section.
+ * Old tab URLs (…/hours, …/people, aliases like …/payment) redirect
+ * to their section with a #part- anchor, so bookmarks keep working.
  *
- * This module is the single source for tab identity, old section-name
- * aliases and tab visibility, so the workspace, deep links and tests
- * cannot drift apart. Visibility mirrors the verified API gates:
+ * This module is the single source for section/part identity, old
+ * aliases and part visibility, so the workspace, deep links and
+ * tests cannot drift apart. Visibility mirrors the verified API
+ * gates:
  * - Basics/Address/Hours/Ways: the branch route's store.view read;
  *   editing is store.manage or branches.manage here (page-enforced).
- * - Delivery areas: store.manage OR branches.manage in this branch
- *   (the delivery settings/zones write gate, verified SM-01).
- * - Payment ways: whole-business store.manage ONLY (PUT
- *   /branches/{id}/payment-methods allows nothing else, verified
- *   SM-01) — a branch-only manager never sees the tab (N-3).
+ * - Delivery areas: store.manage OR branches.manage in this branch.
+ * - Payment ways: whole-business store.manage ONLY — a branch-only
+ *   manager never sees the part.
  * - Tables & QR codes: tables.manage in THIS branch OR whole-business
- *   store.manage — tables.manage held only in another branch does
- *   not open this branch's table setup.
+ *   store.manage.
  * - Branch printers: store.manage OR branches.manage in this branch.
  * - Team at this branch: assignments-read in this branch or whole-business.
- * The Shop-workspace tabs and /app/delivery?tab=settings stay as the
- * whole-shop entry points with a (synced) branch picker; their old
- * standalone routes keep redirecting to the Shop tab (B2), because a
- * tables.manage holder without store.view must not be redirected into
- * the store.view-guarded branch route.
+ * The building area is whole-shop (one boundary for every branch):
+ * Ordering names it and links to its Shop home instead of embedding
+ * a second editor. The Shop-workspace tabs stay as whole-shop entry
+ * points with a (synced) branch picker.
  */
 export type BranchTabKey =
   | "basics"
@@ -60,22 +59,67 @@ export function branchTab(key: string | null | undefined): BranchTab | null {
   return BRANCH_TABS.find((t) => t.key === key) ?? null;
 }
 
-/** True when pathname is this branch's workspace (any tab, or the bare
- *  branch URL): moving between its tabs keeps unsaved edits mounted, so
- *  the leave blocker must exempt it — only the switch-tab confirm
- *  applies there. Another branch, or anywhere else, is leaving. */
+export type BranchSectionKey = "details" | "ordering" | "team-equipment";
+
+export interface BranchSection {
+  key: BranchSectionKey;
+  label: string;
+  parts: BranchTabKey[];
+}
+
+/** Exactly three sections, in workspace order (owner P0b). */
+export const BRANCH_SECTIONS: BranchSection[] = [
+  { key: "details", label: "Details", parts: ["basics", "address", "hours"] },
+  {
+    key: "ordering",
+    label: "Ordering",
+    parts: ["ways-to-order", "delivery", "orders-payments", "tables-qr"],
+  },
+  { key: "team-equipment", label: "Team & equipment", parts: ["people", "printers"] },
+];
+
+export function branchSection(key: string | null | undefined): BranchSection | null {
+  return BRANCH_SECTIONS.find((s) => s.key === key) ?? null;
+}
+
+export function sectionOfPart(part: BranchTabKey): BranchSection {
+  return BRANCH_SECTIONS.find((s) => s.parts.includes(part))!;
+}
+
+/** Sections with at least one part this person may open. Details and
+ *  Ordering always qualify (store.view read parts); Team & equipment
+ *  disappears entirely when neither part is permitted. */
+export function visibleBranchSections(visibleParts: BranchTabKey[]): BranchSection[] {
+  return BRANCH_SECTIONS.filter((s) => s.parts.some((p) => visibleParts.includes(p)));
+}
+
+/** True when pathname is this branch's workspace (any section, or the
+ *  bare branch URL): moving between its sections keeps unsaved edits
+ *  mounted, so the leave blocker must exempt it — only the
+ *  switch-section confirm applies there. Another branch, or anywhere
+ *  else, is leaving. */
 export function isSameBranchWorkspaceUrl(branchId: string, pathname: string): boolean {
   const base = `/app/store/branches/${branchId}`;
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-/** Canonical branch-workspace URL for a tab. */
-export function branchTabUrl(branchId: string, key: BranchTabKey): string {
-  return `/app/store/branches/${branchId}/${key}`;
+/** Canonical branch-workspace URL for a section, optionally anchored
+ *  to one part inside it. */
+export function branchSectionUrl(
+  branchId: string,
+  section: BranchSectionKey,
+  part?: BranchTabKey,
+): string {
+  return `/app/store/branches/${branchId}/${section}${part ? `#part-${part}` : ""}`;
 }
 
-/** Old section names land on their tab inside this branch, never on a
- *  link out to another home (the old link-as-tab deception, UX-012). */
+/** URL for one part: its section, anchored to the part. Every old
+ *  tab link in the app lands in the right section through this. */
+export function branchTabUrl(branchId: string, key: BranchTabKey): string {
+  return branchSectionUrl(branchId, sectionOfPart(key).key, key);
+}
+
+/** Old section names land on their part inside this branch. */
 const SECTION_ALIASES: Record<string, BranchTabKey> = {
   overview: "basics",
   payment: "orders-payments",
@@ -85,28 +129,32 @@ const SECTION_ALIASES: Record<string, BranchTabKey> = {
   employees: "people",
   printer: "printers",
   printing: "printers",
-  delivery: "delivery",
 };
 
 /**
- * Resolve a :section route param to a tab. Returns the tab to show, or
- * a redirect target when the param is an alias / unknown / a tab this
- * person may not open (land on Basics, the first tab everyone with
- * branch read can open — never a dead end, never the hidden tab).
+ * Resolve a :section route param. Returns the section to show, or a
+ * redirect target when the param is an old tab/alias (land on its
+ * section, anchored to the part), unknown, or a section/part this
+ * person may not open (land on Details, the first section everyone
+ * with branch read can open — never a dead end, never the hidden
+ * part).
  */
 export function resolveBranchSection(
   branchId: string,
   section: string | undefined,
   visible: BranchTabKey[],
-): { tab: BranchTabKey } | { redirect: string } {
-  if (section === undefined) return { tab: "basics" };
-  const alias = SECTION_ALIASES[section];
-  if (alias && alias !== section)
-    return { redirect: branchTabUrl(branchId, alias) };
-  const tab = branchTab(section);
-  if (!tab || !visible.includes(tab.key))
-    return { redirect: branchTabUrl(branchId, "basics") };
-  return { tab: tab.key };
+): { section: BranchSectionKey } | { redirect: string } {
+  if (section === undefined) return { section: "details" };
+  const asSection = branchSection(section);
+  if (asSection) {
+    return asSection.parts.some((p) => visible.includes(p))
+      ? { section: asSection.key }
+      : { redirect: branchSectionUrl(branchId, "details") };
+  }
+  const part = SECTION_ALIASES[section] ?? branchTab(section)?.key;
+  if (part && visible.includes(part))
+    return { redirect: branchTabUrl(branchId, part) };
+  return { redirect: branchSectionUrl(branchId, "details") };
 }
 
 export interface BranchTabAccess {
@@ -123,7 +171,7 @@ export interface BranchTabAccess {
   canManagePrinters: boolean;
 }
 
-/** Tabs this person may open, in workspace order. Role matrix unchanged. */
+/** Parts this person may open, in workspace order. Role matrix unchanged. */
 export function visibleBranchTabs(access: BranchTabAccess): BranchTab[] {
   return BRANCH_TABS.filter((t) => {
     switch (t.key) {

@@ -103,7 +103,7 @@ describe("branchChecklist mirrors the backend gate", () => {
   it("unknown delivery settings are never claimed done, and fix links to the Delivery area", () => {
     const item = branchChecklist(store, branch, hours, null).find((i) => i.id === "delivery-area");
     expect(item?.done).toBe(false);
-    expect(item?.fixHref).toBe("/app/store/branches/b1/delivery");
+    expect(item?.fixHref).toBe("/app/store/branches/b1/ordering#part-delivery");
     const off = branchChecklist(store, branch, hours, { ...delivery, enabled: false, deliveryRadiusKm: null });
     expect(off.find((i) => i.id === "delivery-area")?.done).toBe(true);
   });
@@ -191,7 +191,7 @@ describe("storeChecklist", () => {
   it("hours not read yet is unknown, not missing", () => {
     const item = branchChecklist(store, branch, undefined, delivery).find((i) => i.id === "hours");
     expect(item?.unknown).toBe(true);
-    expect(item?.fixHref).toBe("/app/store/branches/b1/hours");
+    expect(item?.fixHref).toBe("/app/store/branches/b1/details#part-hours");
   });
   it("missing business type never blocks completeness (2026-12-13)", () => {
     const items = storeChecklist(store, [{ ...branch, status: 1 } as BranchDto], {

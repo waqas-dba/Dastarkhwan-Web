@@ -122,7 +122,7 @@ describe("dine-in verification config", () => {
     expect(screen.getByText("Delivery areas")).toBeTruthy();
     expect(screen.getByText("Dine-in check (table guests)")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open branch pin" }).getAttribute("href")).toBe(
-      "/app/store/branches/b1/address",
+      "/app/store/branches/b1/details#part-address",
     );
     expect(screen.getByRole("link", { name: "Open building area" }).getAttribute("href")).toBe(
       "/app/store?tab=boundary",

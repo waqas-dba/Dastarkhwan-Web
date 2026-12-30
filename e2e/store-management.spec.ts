@@ -4,11 +4,10 @@ import * as fs from "fs";
 import * as path from "path";
 
 /**
- * UX-SM-01 Wave 1 + Wave 2 store management (MOCK/synthetic API —
- * not live evidence): Shop landing task hub, branch-embedded
- * Delivery/Tables editors, Payment ways, sidebar Shop group shrunk
- * to Shop overview + Branches, owner Shop-open first use with saved
- * preference winning, typed search still finds every destination.
+ * Store management (MOCK/synthetic API — not live evidence): Shop
+ * landing task hub inside the flat Shop home (P0), branch section
+ * embeds (Delivery/Tables/Payment ways in Ordering), typed search
+ * still finds every destination.
  * Screenshots are labelled mock and land in SHOT_DIR or
  * ../screenshots beside the FE tree.
  */
@@ -35,27 +34,19 @@ async function signInOwner(page: Page) {
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
 }
 
-test("desktop: Shop group two rows, landing hub, branch embeds (mock)", async ({ page }) => {
+test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInOwner(page);
 
-  // N-5: owner first use — Shop group open without a tap.
-  const shopGroup = page.getByRole("button", { name: "Shop group" });
-  await expect(shopGroup).toHaveAttribute("aria-expanded", "true");
+  // Flat sidebar (P0): Shop is one home row; shop children are not
+  // sidebar rows — they live on the Shop hub.
   const aside = page.locator("aside");
-  await expect(aside.getByRole("link", { name: "Shop overview", exact: true })).toBeVisible();
-  await expect(aside.getByRole("link", { name: "Branches", exact: true })).toBeVisible();
-  for (const gone of ["Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes", "Tax & charges", "Shop link & sharing"])
+  await expect(aside.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
+  await expect(aside.locator("nav a")).toHaveCount(8);
+  for (const gone of ["Shop overview", "Branches", "Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes", "Tax & charges", "Shop link & sharing"])
     await expect(aside.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
-  await shot(page, "wave2-after-nav-mock-1280");
-
-  // Manual collapse is saved and wins on reload.
-  await shopGroup.click();
-  await expect(shopGroup).toHaveAttribute("aria-expanded", "false");
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Shop group" })).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: "Shop group" }).click();
+  await shot(page, "p0-nav-mock-1280");
 
   // Typed search still finds removed-row destinations by old words.
   await page.keyboard.press("Control+k");
@@ -78,19 +69,22 @@ test("desktop: Shop group two rows, landing hub, branch embeds (mock)", async ({
   await expect(page.getByText(/Main Branch/).first()).toBeVisible();
   await shot(page, "wave1-branches-mock-1280");
 
-  // Branch Delivery areas tab: editor embedded, branch fixed, no picker.
+  // Old branch tab URL lands in Ordering, delivery editor embedded,
+  // branch fixed, no picker.
   await page.goto("/app/store/branches/b1/delivery");
-  await expect(page.getByRole("heading", { name: /Delivery settings — Main Branch/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/ordering/);
+  await expect(page.getByRole("heading", { name: /^Delivery areas/ })).toBeVisible();
   await expect(page.getByLabel(/Delivery fee/i).first()).toBeVisible();
   await expect(page.getByLabel(/Editing branch/i)).toHaveCount(0);
   await shot(page, "wave1-branch-delivery-mock-1280");
 
-  // Branch Tables & QR codes tab: editor embedded, branch fixed.
+  // Branch Tables & QR codes part: editor embedded, branch fixed.
   await page.goto("/app/store/branches/b1/tables-qr");
-  await expect(page.getByRole("heading", { name: /Tables & QR codes — Main Branch/ }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/ordering/);
+  await expect(page.getByRole("heading", { name: /^Tables & QR codes/ }).first()).toBeVisible();
   await shot(page, "wave1-branch-tables-mock-1280");
 
-  // Payment ways tab (store.manage) with On/Off switches.
+  // Payment ways part (store.manage) with On/Off switches.
   await page.goto("/app/store/branches/b1/orders-payments");
   await expect(page.getByText(/Cash at the counter and cash on delivery, per branch/)).toBeVisible();
   await shot(page, "wave1-payment-ways-mock-1280");
@@ -103,27 +97,27 @@ test("desktop: Shop group two rows, landing hub, branch embeds (mock)", async ({
   await shot(page, "wave1-tax-error-mock-1280");
 });
 
-test("mobile: More sheet Shop group two rows, landing, tab cue (mock)", async ({ page }) => {
+test("mobile: flat More homes, landing, branch sections (mock)", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 360, height: 740 });
   await signInOwner(page);
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
-  const shopGroup = more.getByRole("button", { name: "Shop group" });
-  await expect(shopGroup).toHaveAttribute("aria-expanded", "true");
-  await expect(more.getByRole("link", { name: "Shop overview", exact: true })).toBeVisible();
-  await expect(more.getByRole("link", { name: "Branches", exact: true })).toBeVisible();
-  for (const gone of ["Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes"])
+  await expect(more.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
+  await expect(more.getByRole("button", { name: /group/ })).toHaveCount(0);
+  for (const gone of ["Shop overview", "Branches", "Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes"])
     await expect(more.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
-  await shot(page, "wave2-after-nav-mock-360");
+  await shot(page, "p0-nav-mock-360");
 
   await page.goto("/app/store");
   await expect(page.getByRole("heading", { name: "Shop details" })).toBeVisible();
   await shot(page, "wave1-landing-mock-360");
 
-  // 320px branch tab strip shows the More cue instead of hiding tabs.
+  // 320px branch: exactly three section tabs, all reachable.
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/app/store/branches/b1/basics");
-  await expect(page.getByRole("tab", { name: /Basics/ })).toBeVisible();
-  await shot(page, "wave1-branch-tabs-mock-320");
+  await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/details/);
+  await expect(page.getByRole("tab")).toHaveCount(3);
+  await expect(page.getByRole("tab", { name: /Details/ })).toBeVisible();
+  await shot(page, "p0-branch-sections-mock-320");
 });

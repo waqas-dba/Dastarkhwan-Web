@@ -260,8 +260,8 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery on/off, fee and areas for this branch are in{" "}
-            <Link className="font-semibold text-brand" to={`/app/store/branches/${branch.id}/delivery`}>
-              this branch&apos;s Delivery areas tab
+            <Link className="font-semibold text-brand" to={`/app/store/branches/${branch.id}/ordering#part-delivery`}>
+              this branch&apos;s Delivery areas part
             </Link>
             .
           </p>

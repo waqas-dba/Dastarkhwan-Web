@@ -7,6 +7,7 @@ import OrdersPaymentsPage from "./OrdersPaymentsPage";
 import TablesQrPage from "./TablesQrPage";
 import { DeliverySettings } from "@/features/delivery/DeliverySettings";
 import {
+  BRANCH_SECTIONS,
   BRANCH_TABS,
   editedVsWorking,
   isSameBranchWorkspaceUrl,
@@ -161,14 +162,19 @@ beforeEach(() => {
   fx.selectBranch.mockClear();
 });
 
-describe("branch tab map + role matrix (unchanged)", () => {
-  it("owner sees every branch setting as a tab, in workspace order", () => {
+describe("branch section/part map + role matrix (unchanged)", () => {
+  it("owner sees every branch setting as a part, in workspace order", () => {
     const tabs = visibleBranchTabs({ canManageShop: true, canManageBranch: true, canManageTables: true, canSeePeople: true, canManagePrinters: true });
     expect(tabs.map((t) => t.key)).toEqual([
       "basics", "address", "hours", "ways-to-order",
       "delivery", "orders-payments", "tables-qr", "printers", "people",
     ]);
     expect(BRANCH_TABS).toHaveLength(9);
+    expect(BRANCH_SECTIONS.map((sec) => [sec.label, sec.parts])).toEqual([
+      ["Details", ["basics", "address", "hours"]],
+      ["Ordering", ["ways-to-order", "delivery", "orders-payments", "tables-qr"]],
+      ["Team & equipment", ["people", "printers"]],
+    ]);
   });
 
   it("branch manager (branches.manage here, no whole-shop store.manage): delivery+tables tabs, NO payment tab (SM-06/N-3)", () => {
@@ -189,19 +195,25 @@ describe("branch tab map + role matrix (unchanged)", () => {
 
 describe("redirect matrix", () => {
   const all = BRANCH_TABS.map((t) => t.key);
-  it("old section names land on their branch tab", () => {
-    expect(resolveBranchSection("b1", "payment", all)).toEqual({ redirect: "/app/store/branches/b1/orders-payments" });
-    expect(resolveBranchSection("b1", "qr", all)).toEqual({ redirect: "/app/store/branches/b1/tables-qr" });
-    expect(resolveBranchSection("b1", "tables", all)).toEqual({ redirect: "/app/store/branches/b1/tables-qr" });
-    expect(resolveBranchSection("b1", "employees", all)).toEqual({ redirect: "/app/store/branches/b1/people" });
-    expect(resolveBranchSection("b1", "overview", all)).toEqual({ redirect: "/app/store/branches/b1/basics" });
+  it("old tab names land on their section, anchored to the part", () => {
+    expect(resolveBranchSection("b1", "payment", all)).toEqual({ redirect: "/app/store/branches/b1/ordering#part-orders-payments" });
+    expect(resolveBranchSection("b1", "qr", all)).toEqual({ redirect: "/app/store/branches/b1/ordering#part-tables-qr" });
+    expect(resolveBranchSection("b1", "tables", all)).toEqual({ redirect: "/app/store/branches/b1/ordering#part-tables-qr" });
+    expect(resolveBranchSection("b1", "employees", all)).toEqual({ redirect: "/app/store/branches/b1/team-equipment#part-people" });
+    expect(resolveBranchSection("b1", "overview", all)).toEqual({ redirect: "/app/store/branches/b1/details#part-basics" });
+    expect(resolveBranchSection("b1", "hours", all)).toEqual({ redirect: "/app/store/branches/b1/details#part-hours" });
+    expect(resolveBranchSection("b1", "delivery", all)).toEqual({ redirect: "/app/store/branches/b1/ordering#part-delivery" });
   });
 
-  it("known tabs stay; unknown or hidden tabs land on Basics, never a dead end", () => {
-    expect(resolveBranchSection("b1", "delivery", all)).toEqual({ tab: "delivery" });
-    expect(resolveBranchSection("b1", undefined, all)).toEqual({ tab: "basics" });
-    expect(resolveBranchSection("b1", "nope", all)).toEqual({ redirect: "/app/store/branches/b1/basics" });
-    expect(resolveBranchSection("b1", "delivery", ["basics"])).toEqual({ redirect: "/app/store/branches/b1/basics" });
+  it("known sections stay; unknown or hidden parts land on Details, never a dead end", () => {
+    expect(resolveBranchSection("b1", "ordering", all)).toEqual({ section: "ordering" });
+    expect(resolveBranchSection("b1", "details", all)).toEqual({ section: "details" });
+    expect(resolveBranchSection("b1", undefined, all)).toEqual({ section: "details" });
+    expect(resolveBranchSection("b1", "nope", all)).toEqual({ redirect: "/app/store/branches/b1/details" });
+    expect(resolveBranchSection("b1", "delivery", ["basics"])).toEqual({ redirect: "/app/store/branches/b1/details" });
+    // Team & equipment with neither part permitted is hidden entirely.
+    expect(resolveBranchSection("b1", "team-equipment", ["basics", "ways-to-order"]))
+      .toEqual({ redirect: "/app/store/branches/b1/details" });
   });
 
   it("old standalone routes still redirect to the Shop tab, branchId preserved (guard-safe)", () => {
@@ -270,25 +282,27 @@ describe("branch workspace component", () => {
     expect(screen.queryByText(/orders and kitchen still show/)).toBeNull();
   });
 
-  it("dirty guard: switching tab warns, keeps edits, tab shows unsaved marker", async () => {
+  it("dirty guard: switching section warns, keeps edits, section shows unsaved marker", async () => {
     renderBranch("/app/store/branches/b1/basics");
     const name = await screen.findByLabelText(/Branch name/i);
-    fireEvent.change(name, { target: { value: "Main renamed" } });
-    fireEvent.click(screen.getByRole("tab", { name: /Opening hours/i }));
-    expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/i }));
+    // Hours part stacks in the same Details section — no switch needed.
     expect(await screen.findByText(/Hours use .* time/i)).toBeInTheDocument();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/hours");
-    // Back to Basics: the unsaved edit survived, marker was shown.
-    expect(screen.getByRole("tab", { name: /Basics.*unsaved/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Basics/i }));
+    fireEvent.change(name, { target: { value: "Main renamed" } });
+    expect(screen.getByRole("tab", { name: /Details.*unsaved/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
+    expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Switch section — keep my changes/i }));
+    expect(await screen.findByText(/Choose how customers can order/i)).toBeInTheDocument();
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
+    // Back to Details: the unsaved edit survived.
+    fireEvent.click(screen.getByRole("tab", { name: /Details/i }));
     expect((await screen.findByLabelText(/Branch name/i) as HTMLInputElement).value).toBe("Main renamed");
   });
 
-  it("alias deep link /payment lands inside the branch Payment ways tab, branch fixed", async () => {
+  it("alias deep link /payment lands in Ordering Payment ways part, branch fixed", async () => {
     renderBranch("/app/store/branches/b1/payment");
     expect(await screen.findByText(/Cash at the counter and cash on delivery, per branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/orders-payments");
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     // Whole-shop tax is NOT here any more — it lives in Settings.
     expect(screen.queryByText(/This changes your whole shop/i)).toBeNull();
@@ -296,19 +310,22 @@ describe("branch workspace component", () => {
     expect(screen.getByText(/Editing branch: Main only/i)).toBeInTheDocument();
   });
 
-  it("staff direct URL to a hidden tab lands on Basics; hidden tabs are not rendered", async () => {
+  it("staff direct URL to a hidden part lands on Details; hidden parts/sections not rendered", async () => {
     fx.perms = ["store.view", "orders.view"];
     fx.tenantPerms = [];
     renderBranch("/app/store/branches/b1/delivery");
     expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
-    expect(screen.queryByRole("tab", { name: /^Delivery/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Payment ways/i })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Tables & QR codes/i })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Team at this branch/i })).toBeNull();
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/details");
+    // Staff sections: Details + Ordering (Ways to order read) only.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Details", "Ordering"]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
+    expect(screen.queryByRole("heading", { name: /^Delivery areas/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Payment ways/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Tables & QR codes/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Team at this branch/ })).toBeNull();
   });
 
-  it("address tab names all four map places with links to their homes", async () => {
+  it("address part names all four map places with links to their homes", async () => {
     renderBranch("/app/store/branches/b1/address");
     expect(await screen.findByText("Branch pin")).toBeInTheDocument();
     expect(screen.getByText("Building area (whole shop)")).toBeInTheDocument();
@@ -321,7 +338,7 @@ describe("branch workspace component", () => {
 });
 
 describe("fix cycle 1: dirty guard + picker switch protection", () => {
-  it("same-branch tab URLs are exempt from the leave blocker; other URLs are not", () => {
+  it("same-branch section URLs are exempt from the leave blocker; other URLs are not", () => {
     expect(isSameBranchWorkspaceUrl("b1", "/app/store/branches/b1/hours")).toBe(true);
     expect(isSameBranchWorkspaceUrl("b1", "/app/store/branches/b1")).toBe(true);
     expect(isSameBranchWorkspaceUrl("b1", "/app/store/branches/b2/basics")).toBe(false);
@@ -329,7 +346,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     expect(isSameBranchWorkspaceUrl("b1", "/app/orders")).toBe(false);
   });
 
-  it("data router: dirty tab switch shows ONLY the switch-tab confirm, never leave-without-saving", { timeout: 20000 }, async () => {
+  it("data router: dirty section switch shows ONLY the switch-section confirm, never leave-without-saving", { timeout: 20000 }, async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createMemoryRouter(
       [
@@ -345,13 +362,13 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const name = await screen.findByLabelText(/Branch name/i);
     fireEvent.change(name, { target: { value: "Main renamed" } });
-    fireEvent.click(screen.getByRole("tab", { name: /Opening hours/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
     expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/i }));
-    expect(await screen.findByText(/Hours use .* time/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Switch section — keep my changes/i }));
+    expect(await screen.findByText(/Choose how customers can order/i, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/hours");
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     // Leaving the branch while still dirty DOES block.
     fireEvent.click(screen.getByRole("link", { name: /All branches/i }));
     expect(await screen.findByText(/Leave without saving/i)).toBeInTheDocument();
@@ -469,7 +486,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
 });
 
 describe("fix cycle 1 Wave1+2 review: per-branch gates + hours errors", () => {
-  it("tables.manage only in another branch: no Tables tab here, direct URL lands on Basics", async () => {
+  it("tables.manage only in another branch: no Tables part here, direct URL lands on Details", async () => {
     // Working branch is Second, where tables.manage is held, so the
     // effective can() set includes it — Main must still not open.
     fx.working = { branchId: "b2", name: "Second" };
@@ -478,8 +495,8 @@ describe("fix cycle 1 Wave1+2 review: per-branch gates + hours errors", () => {
     fx.branchPerms = { b2: ["tables.manage"] };
     renderBranch("/app/store/branches/b1/tables-qr");
     expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
-    expect(screen.queryByRole("tab", { name: /Tables & QR codes/i })).toBeNull();
+    expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/details");
+    expect(screen.queryByRole("heading", { name: /^Tables & QR codes/ })).toBeNull();
   });
 
   it("Shop Tables & QR: non-managed branch is read-only, managed branch editable", async () => {

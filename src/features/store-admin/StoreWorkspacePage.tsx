@@ -82,7 +82,7 @@ export default function StoreWorkspacePage() {
     boundary: { entitlement: "ordering.dine_in" },
   };
   const ordinaryTabs = visibleTabs.filter((t) =>
-    navItemInOrdinaryNav({ to: "", label: t.label, icon: undefined as never, ...tabEntitlement[t.key] }, navVisibility),
+    navItemInOrdinaryNav({ to: "", label: t.label, icon: undefined as never, home: "shop", ...tabEntitlement[t.key] }, navVisibility),
   );
   const requested = storeTab(params.get("tab"));
   const active: StoreTabKey | null =

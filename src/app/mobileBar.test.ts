@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMobileBarTabActive, mobileBarTabs, mobileMoreNav, visibleNav } from "./nav";
+import { childNav, isMobileBarTabActive, mobileBarTabs, mobileMoreNav, visibleNav } from "./nav";
 
 /**
  * Phone bottom bar: Today / Orders / New order (centre) / Menu, plus a labelled
@@ -84,7 +84,7 @@ describe("mobile bottom bar tabs", () => {
       expect(bar.length).toBeLessThanOrEqual(4);
       expect(new Set(bar.map((i) => i.to)).size).toBe(bar.length);
       // Every tab is a destination the person may actually open.
-      const visible = new Set(visibleNav(canFor(perms)).map((i) => i.to));
+      const visible = new Set(childNav(canFor(perms)).map((i) => i.to));
       for (const tab of bar) expect(visible.has(tab.to)).toBe(true);
     }
     const owner = mobileBarTabs(() => true);
@@ -94,33 +94,25 @@ describe("mobile bottom bar tabs", () => {
 });
 
 describe("mobile More sheet destinations", () => {
-  it("owner: More excludes the bar tabs and carries the rest, incl. Plan & bills", () => {
-    const bar = mobileBarTabs(() => true);
+  it("owner: More is the flat homes not in the bar, incl. Plan & bills", () => {
     const more = mobileMoreNav(() => true);
-    expect(more.filter((i) => bar.some((t) => t.to === i.to))).toEqual([]);
-    expect(more.map((i) => i.label)).toContain("Plan & bills");
-    expect(more.map((i) => i.label)).toContain("Alerts");
-    expect(more.map((i) => i.label)).toContain("Shop overview");
-    expect(more.map((i) => i.label)).toContain("Branches");
-    expect(more.map((i) => i.label)).not.toContain("Look & colours"); // Wave 2: landing/search only
-    expect(more.map((i) => i.label)).not.toContain("Custom domain"); // tab inside Shop
-    expect(more.map((i) => i.label)).toContain("Foods");
-    expect(more.map((i) => i.label)).toContain("Settings");
-    // Bar + More together cover the whole visible nav exactly once.
-    expect([...bar, ...more].map((i) => i.to).sort()).toEqual(
-      visibleNav(() => true).map((i) => i.to).sort(),
-    );
+    expect(more.map((i) => i.label)).toEqual([
+      "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    // Bar homes (Today/Orders/Menu) never repeat in More.
+    expect(more.map((i) => i.home)).not.toContain("orders");
+    expect(more.map((i) => i.home)).not.toContain("menu");
   });
 
   it("More stays permission-true for staff", () => {
     for (const perms of [MANAGER, CASHIER, WAITER, KITCHEN, []]) {
       const more = mobileMoreNav(canFor(perms));
-      const visible = new Set(visibleNav(canFor(perms)).map((i) => i.to));
-      for (const item of more) expect(visible.has(item.to)).toBe(true);
+      const homes = new Set(visibleNav(canFor(perms)).map((i) => i.home));
+      for (const item of more) expect(homes.has(item.home)).toBe(true);
       expect(more.map((i) => i.label)).not.toContain("Plan & bills");
-      const bar = tabs(perms);
-      expect(more.filter((i) => bar.some((t) => t.to === i.to))).toEqual([]);
     }
+    expect(mobileMoreNav(canFor(KITCHEN)).map((i) => i.label)).toEqual(["Shop", "Settings"]);
+    expect(mobileMoreNav(canFor([]))).toEqual([]);
   });
 });
 

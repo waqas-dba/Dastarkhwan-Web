@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, routeRequirement, visibleNav } from "./nav";
+import { childNav, meetsRequirement, mobileBarTabs, mobileMoreNav, routeRequirement, visibleNav } from "./nav";
 import { EDITABLE_PERMISSIONS, PERMISSIONS } from "@/lib/permissions";
 
 /** Role-matrix (owner directive): representative permission sets per
@@ -11,16 +11,22 @@ const STAFF = ["store.view","catalog.view","orders.view","orders.create","tables
 const KITCHEN = ["kitchen.view","kitchen.update","orders.view"];
 
 describe("role matrix", () => {
-  it("owner sees every nav screen", () => {
-    expect(visibleNav(can(OWNER)).length).toBeGreaterThan(15);
+  it("owner sees exactly the 8 homes, every destination mapped inside", () => {
+    expect(visibleNav(can(OWNER)).map((i) => i.label)).toEqual([
+      "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    expect(childNav(can(OWNER)).length).toBe(34);
   });
   it("manager: menu+orders+team, no shop settings, no plan & bills", () => {
     const labels = visibleNav(can(MANAGER)).map((i) => i.label);
-    expect(labels).toContain("Menu builder");
-    expect(labels).toContain("Delivery board");
-    expect(labels).not.toContain("Shop overview");
-    expect(labels).not.toContain("Tables & QR codes"); // Wave 2: search/deep link, route still allowed below
+    expect(labels).toContain("Menu");
+    expect(labels).toContain("Orders");
     expect(labels).not.toContain("Plan & bills");
+    const children = childNav(can(MANAGER)).map((i) => i.label);
+    expect(children).toContain("Menu builder");
+    expect(children).toContain("Delivery board");
+    expect(children).not.toContain("Shop overview"); // whole-business only
+    expect(children).toContain("Tables & QR codes"); // inside Shop home
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=tables-qr") ?? undefined)).toBe(true);
@@ -29,17 +35,20 @@ describe("role matrix", () => {
   });
   it("staff: daily work only, no menu builder/reports/team", () => {
     const labels = visibleNav(can(STAFF)).map((i) => i.label);
-    expect(labels).toContain("Orders");
-    expect(labels).not.toContain("Menu builder");
-    expect(labels).toContain("Foods");
-    expect(labels).toContain("Branches");
-    expect(labels).not.toContain("Reports");
-    expect(labels).not.toContain("Team");
+    expect(labels).toEqual(["Today", "Orders", "Menu", "Shop", "Settings"]);
+    const children = childNav(can(STAFF)).map((i) => i.label);
+    expect(children).not.toContain("Menu builder");
+    expect(children).toContain("Foods");
+    expect(children).toContain("Branches");
+    expect(children).not.toContain("Reports");
+    expect(children).not.toContain("Team");
   });
   it("kitchen: kitchen screen, no new order", () => {
     const labels = visibleNav(can(KITCHEN)).map((i) => i.label);
-    expect(labels).toContain("Kitchen");
-    expect(labels).not.toContain("New order");
+    expect(labels).toContain("Orders");
+    const children = childNav(can(KITCHEN)).map((i) => i.label);
+    expect(children).toContain("Kitchen");
+    expect(children).not.toContain("New order");
   });
   it("legacy permissions are not offered in the role editor", () => {
     expect(EDITABLE_PERMISSIONS.some((p) => p.name.startsWith("sales."))).toBe(false);
@@ -50,30 +59,30 @@ describe("role matrix", () => {
 describe("management shell role matrix", () => {
   const CASHIER = ["orders.create","orders.view","store.view","catalog.view","billing.view","payments.confirm"];
   const WAITER = ["orders.view","orders.create","tables.view","store.view","catalog.view"];
-  it("Plan & bills pinned in mobile More only for subscription.view holders", () => {
-    expect(mobileMorePinned(can(OWNER)).map((i) => i.label)).toEqual(["Plan & bills"]);
+  it("Plan & bills in flat mobile More only for subscription.view holders", () => {
+    expect(mobileMoreNav(can(OWNER)).map((i) => i.label)).toContain("Plan & bills");
     for (const role of [MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
-      expect(mobileMorePinned(can(role))).toEqual([]);
       const mobile = [...mobileBarTabs(can(role)), ...mobileMoreNav(can(role))].map((i) => i.label);
       expect(mobile).not.toContain("Plan & bills");
     }
   });
   it("Preview in Menu nav for catalog managers only; kitchen keeps delivery/alerts", () => {
-    expect(visibleNav(can(OWNER)).map((i) => i.label)).toContain("Preview menu");
-    expect(visibleNav(can(MANAGER)).map((i) => i.label)).toContain("Preview menu");
+    expect(childNav(can(OWNER)).map((i) => i.label)).toContain("Preview menu");
+    expect(childNav(can(MANAGER)).map((i) => i.label)).toContain("Preview menu");
     for (const role of [STAFF, KITCHEN, CASHIER, WAITER])
-      expect(visibleNav(can(role)).map((i) => i.label)).not.toContain("Preview menu");
+      expect(childNav(can(role)).map((i) => i.label)).not.toContain("Preview menu");
     // Preserved visibility (not silently changed by the shell round):
-    const kitchen = visibleNav(can(KITCHEN)).map((i) => i.label);
+    const kitchen = childNav(can(KITCHEN)).map((i) => i.label);
     expect(kitchen).toContain("Delivery board");
     expect(kitchen).toContain("Alerts");
     expect(kitchen).toContain("Kitchen");
   });
-  it("groups are the management hierarchy for every role", () => {
-    const order = [undefined,"Daily work","Menu","Insights","Shop","Business"];
+  it("homes keep sidebar order for every role, at most eight", () => {
+    const order = ["today","orders","menu","shop","reports","team","plan","settings"];
     for (const role of [OWNER, MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
-      const groups = [...new Set(visibleNav(can(role)).map((i) => i.group))];
-      expect(groups).toEqual(order.filter((g) => groups.includes(g)));
+      const homes = visibleNav(can(role)).map((i) => i.home);
+      expect(homes).toEqual(order.filter((h) => homes.includes(h as never)));
+      expect(homes.length).toBeLessThanOrEqual(8);
     }
   });
 });

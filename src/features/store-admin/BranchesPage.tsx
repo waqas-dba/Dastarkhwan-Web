@@ -239,7 +239,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             const words = shopStatusWords({ status: b.status, subject: "branch" });
             return (
               <ListCard key={b.branchId} as="li" divide={false} className="p-3 sm:p-3.5">
-                <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
+                <Link to={`/app/store/branches/${b.branchId}/team-equipment#part-people`} className="block">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
@@ -292,7 +292,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   const closeWizard = () => {
     setOpen(false);
     if (createdBranch) {
-      navigate(`/app/store/branches/${createdBranch.id}/basics`, { state: { branchCreated: true } });
+      navigate(`/app/store/branches/${createdBranch.id}/details`, { state: { branchCreated: true } });
       resetWizard();
     }
     if (!createdBranch && (name.trim() || address.city?.trim())) setRestoredDraft(true);
@@ -375,7 +375,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
       }
       await queryClient.invalidateQueries({ queryKey: qk.branches });
       setOpen(false);
-      navigate(`/app/store/branches/${created.id}/basics`, {
+      navigate(`/app/store/branches/${created.id}/details`, {
         state: {
           branchCreated: true,
           copiedFrom: source?.name ?? null,
@@ -478,7 +478,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             });
             return (
               <ListCard key={b.id} as="li" divide={false} className="p-3 sm:p-3.5">
-                <Link to={`/app/store/branches/${b.id}/basics`} className="block">
+                <Link to={`/app/store/branches/${b.id}/details`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}

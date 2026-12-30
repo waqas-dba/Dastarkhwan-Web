@@ -72,14 +72,14 @@ export function branchChecklist(
       id: "address",
       label: "Branch address (province, district, city, street)",
       done: nonEmpty(a.province) && nonEmpty(a.district) && nonEmpty(a.city) && nonEmpty(a.street),
-      fixHref: `/app/store/branches/${b.id}/address`,
+      fixHref: `/app/store/branches/${b.id}/details#part-address`,
       fixLabel: "Fix address",
     },
     {
       id: "pin",
       label: "Branch place on the map (the pin)",
       done: b.latitude != null && b.longitude != null,
-      fixHref: `/app/store/branches/${b.id}/address`,
+      fixHref: `/app/store/branches/${b.id}/details#part-address`,
       fixLabel: "Fix address",
     },
     {
@@ -89,7 +89,7 @@ export function branchChecklist(
       // branch's own phone or WhatsApp.
       label: "This branch's own phone or WhatsApp number",
       done: nonEmpty(b.phone) || nonEmpty(b.whatsAppNumber),
-      fixHref: `/app/store/branches/${b.id}/basics`,
+      fixHref: `/app/store/branches/${b.id}/details#part-basics`,
       fixLabel: "Add number",
     },
     {
@@ -99,7 +99,7 @@ export function branchChecklist(
       done: !!hours && hours.weekly.some((d) => d.intervals.length > 0),
       // A-03: hours not read yet is unknown, never false-"missing".
       unknown: !hours,
-      fixHref: `/app/store/branches/${b.id}/hours`,
+      fixHref: `/app/store/branches/${b.id}/details#part-hours`,
       fixLabel: "Set hours",
     },
     {
@@ -108,7 +108,7 @@ export function branchChecklist(
       done: otherChannelOn || delivery?.enabled === true,
       // Delivery might be the one channel on — unreadable means unknown.
       unknown: deliveryUnknown && !otherChannelOn,
-      fixHref: `/app/store/branches/${b.id}/ways-to-order`,
+      fixHref: `/app/store/branches/${b.id}/ordering#part-ways-to-order`,
       fixLabel: "Choose ways to order",
     },
     {
@@ -122,7 +122,7 @@ export function branchChecklist(
       // The settings editor is store.manage-only; readers without it
       // get no link into a tab they cannot use.
       ...(deliveryAccess.canManage
-        ? { fixHref: `/app/store/branches/${b.id}/delivery`, fixLabel: "Set up delivery" }
+        ? { fixHref: `/app/store/branches/${b.id}/ordering#part-delivery`, fixLabel: "Set up delivery" }
         : {}),
     },
     {
@@ -139,7 +139,7 @@ export function branchChecklist(
         (!delivery?.enabled || b.cashOnDeliveryEnabled) &&
         (!(b.takeawayEnabled || b.dineInEnabled) || b.cashAtCounterEnabled),
       unknown: deliveryUnknown && !b.cashOnDeliveryEnabled,
-      fixHref: `/app/store/branches/${b.id}/orders-payments`,
+      fixHref: `/app/store/branches/${b.id}/ordering#part-orders-payments`,
       fixLabel: "Set payment ways",
     },
     // OB-07 channel-orderability legs: shown only when that channel
@@ -151,7 +151,7 @@ export function branchChecklist(
             label: "At least one table for dine-in customers",
             done: hasActiveTable === true,
             unknown: hasActiveTable === null,
-            fixHref: `/app/store/branches/${b.id}/tables-qr`,
+            fixHref: `/app/store/branches/${b.id}/ordering#part-tables-qr`,
             fixLabel: "Add a table",
           },
         ]
@@ -162,7 +162,7 @@ export function branchChecklist(
             id: "whatsapp-number",
             label: "This branch's WhatsApp number for WhatsApp orders",
             done: nonEmpty(b.whatsAppNumber),
-            fixHref: `/app/store/branches/${b.id}/basics`,
+            fixHref: `/app/store/branches/${b.id}/details#part-basics`,
             fixLabel: "Add number",
           },
         ]
