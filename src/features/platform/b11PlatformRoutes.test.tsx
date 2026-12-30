@@ -245,7 +245,11 @@ describe("platform payments review (verify / reject money)", () => {
     expect(within(dialog).getByText(/1,500/)).toBeTruthy();
     expect(within(dialog).getByText(/Green Grocers/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/Note/), { target: { value: "  seen in bank  " } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
+    const confirmBtn = within(dialog).getByRole("button", { name: "Confirm payment" });
+    expect((confirmBtn as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText(/I checked our account/));
+    expect((confirmBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(confirmBtn);
     await waitFor(() => expect(api.verifyPayment).toHaveBeenCalledWith("pay1", "seen in bank"));
     expect(await screen.findByText(/Payment verified/)).toBeTruthy();
     expect(api.rejectPayment).not.toHaveBeenCalled();
@@ -274,7 +278,8 @@ describe("platform payments review (verify / reject money)", () => {
     wrap(<PaymentsPage />);
     fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Verify/ }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
+    fireEvent.click(within(dialog).getByLabelText(/I checked our account/));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm payment" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     // Queue row stays behind the dialog (cards + table both render).
     expect(screen.getAllByText("Green Grocers").length).toBe(2); // table+card twin
@@ -283,6 +288,33 @@ describe("platform payments review (verify / reject money)", () => {
   it("empty queue is honest", async () => {
     wrap(<PaymentsPage />);
     expect(await screen.findByText("Nothing waiting")).toBeTruthy();
+  });
+
+  it("deep link jumps once; a poll refresh does not fight the admin's page", async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => ({
+      ...payment, id: `pay${i}`, reference: `REF-${i}`,
+    }));
+    api.listPendingPayments.mockResolvedValue(page(rows));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/platform/money?payment=pay50"]}>
+          <PaymentsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // Jumped to page 2 where pay50 lives.
+    expect((await screen.findAllByText("REF-50")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect((await screen.findAllByText("REF-0")).length).toBeGreaterThan(0);
+    // Poll/refresh: a new submission shifts pay50's index; the page
+    // must stay where the admin put it.
+    api.listPendingPayments.mockResolvedValue(
+      page([{ ...payment, id: "pay-new", reference: "REF-NEW" }, ...rows]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    expect((await screen.findAllByText("REF-NEW")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("REF-50")).toBeNull();
   });
 });
 
@@ -552,5 +584,47 @@ describe("platform erasure (danger zone identity gates)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/identity NOT checked on this screen/)).toBeTruthy();
     expect(api.eraseTenantOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe("payments queue Phase 3 (refresh / deep link / quantified confirm)", () => {
+  const payment = {
+    id: "pay1", invoiceId: "i1", amount: 500, currency: "PKR",
+    method: "BankTransfer", reference: "REF-9", paidAtUtc: "2026-12-16",
+    status: 0, submittedAtUtc: "2026-12-16T10:00:00Z", remarks: null,
+    tenantId: TENANT_ID, tenantName: "Green Grocers",
+    invoiceNumber: "INV-1", planName: "Starter", proofUrl: null,
+    invoiceTotal: 1500, invoiceOutstanding: 1500, purpose: "Renewal",
+  };
+
+  it("refresh button + waiting count, never a false zero on load failure", async () => {
+    api.listPendingPayments.mockRejectedValue(new Error("down"));
+    wrap(<PaymentsPage />);
+    expect(await screen.findByText(/Payment count could not be loaded/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Refresh/ })).toBeTruthy();
+    expect(screen.queryByText(/0 payment\(s\) waiting/)).toBeNull();
+  });
+
+  it("exact deep link highlights the payment; missing link is honest", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/platform/money?payment=pay1"]}>
+          <PaymentsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect((await screen.findAllByText(/Opened from link/)).length).toBeGreaterThan(0);
+  });
+
+  it("confirm dialog quantifies remaining balance for a part payment", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    wrap(<PaymentsPage />);
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Verify/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Still owed on this bill before confirming/)).toBeTruthy();
+    expect(within(dialog).getByText(/will still be owed/)).toBeTruthy();
+    expect(within(dialog).getByText(/does not activate the plan/)).toBeTruthy();
   });
 });

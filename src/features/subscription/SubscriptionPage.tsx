@@ -8,7 +8,6 @@ import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Field, JourneyBar, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -44,6 +43,14 @@ import {
 } from "@/features/onboarding/formDraft";
 import {
   alertBillPaid,
+  autoSelectPayableInvoice,
+  configuredPaymentInstructions,
+  duplicateReferenceState,
+  hasActiveCashInstruction,
+  latestPaymentStatusText,
+  latestPaymentsByPurpose,
+  paymentAmountConsequence,
+  trialCommissionLine,
   anyPlanPurchasable,
   billingCycleIndex,
   latestEpisodeCanRenew,
@@ -163,7 +170,7 @@ function ShowMore({
 type ConfirmState =
   | { kind: "change"; plan: PlanDto }
   | { kind: "withdraw" }
-  | { kind: "withdraw-payment"; paymentId: string; amount: string }
+  | { kind: "withdraw-payment"; paymentId: string; amount: string; purpose?: string | null }
   | { kind: "undo-cancel" }
   | { kind: "cancel" }
   | null;
@@ -183,6 +190,7 @@ export default function SubscriptionPage() {
   const payments = useQuery({
     queryKey: qk.subscriptionPayments,
     queryFn: subscriptionApi.payments,
+    enabled: canView,
     refetchInterval: (query) =>
       query.state.data?.some((pay) => isPendingReview(pay.status))
         ? circuitPollDelay(30_000)
@@ -195,6 +203,7 @@ export default function SubscriptionPage() {
   const current = useQuery({
     queryKey: qk.subscriptionCurrent,
     queryFn: subscriptionApi.current,
+    enabled: canView,
     refetchInterval: pollWhilePending,
   });
   const noSubscription = current.isError && isNoCurrentSubscription(current.error);
@@ -214,25 +223,29 @@ export default function SubscriptionPage() {
     queryFn: subscriptionApi.plans,
     // Only fetched where change cards can actually be offered (G14).
     // Initial selection is retired: no catalogue for a plan-less shop.
-    enabled: !current.isLoading && (!!sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc),
+    enabled: canView && !current.isLoading && (!!sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc),
   });
   const invoices = useQuery({
     queryKey: qk.subscriptionInvoices,
     queryFn: subscriptionApi.invoices,
+    enabled: canView,
     refetchInterval: pollWhilePending,
   });
   const instructions = useQuery({
     queryKey: qk.subscriptionInstructions,
     queryFn: subscriptionApi.instructions,
+    enabled: canView,
   });
   const alerts = useQuery({
     queryKey: qk.subscriptionAlerts,
     queryFn: subscriptionApi.alerts,
+    enabled: canView,
     refetchInterval: pollWhilePending,
   });
   const history = useQuery({
     queryKey: qk.subscriptionHistory,
     queryFn: subscriptionApi.history,
+    enabled: canView,
   });
   // CT-07 (D-176 ruling 4): Commission tab absent while dark —
   // visible only when Live for this shop or issued history/debt
@@ -261,14 +274,63 @@ export default function SubscriptionPage() {
     (commissionSummary.data.consentNeedsReacknowledgement === true ||
       (commissionSummary.data.isTrialing === true &&
         commissionSummary.data.consentRecorded !== true));
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // One tab state, in the URL (deep-linkable, Back works): the five
+  // one-job tabs. "overview" is the old name for the plan tab and is
+  // still accepted so saved links keep working.
+  type SubTab = "home" | "plan" | "pay" | "bills" | "commission" | "payments" | "history";
+  const rawTab = searchParams.get("tab");
+  const tab: SubTab =
+    rawTab === "plan" || rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
+      ? rawTab
+      : rawTab === "commission" && showCommissionTab
+        ? "commission"
+        : "home";
+  // History is a controlled <details>: ?tab=history opens it (not
+  // just the audit fetch), the merchant can close it again, and
+  // tapping History in the nav re-opens + scrolls even when the
+  // URL already says tab=history.
+  const [historyOpen, setHistoryOpen] = useState(rawTab === "history");
+  const sectionIdForTab = (value: SubTab) =>
+    value === "pay" ? "how-to-pay"
+    : value === "plan" ? "your-plan"
+    : value === "bills" ? "bills"
+    : value === "payments" ? "latest-payment"
+    : value === "commission" ? "commission"
+    : "history";
+  const setTab = (next: SubTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "home") params.delete("tab");
+    else params.set("tab", next);
+    setSearchParams(params);
+  };
+  const goToSection = (next: SubTab) => {
+    if (next === "history") setHistoryOpen(true);
+    setTab(next);
+    // Scroll here too, not only in the tab effect: tapping the
+    // section already named in the URL changes nothing there, so
+    // the effect would never run and the tap would look dead.
+    setTimeout(
+      () => document.getElementById(sectionIdForTab(next))?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
+      50,
+    );
+  };
+  // One page: ?tab= values are aliases landing on their section of
+  // the same page; navigation pushes so browser Back returns here.
+  useEffect(() => {
+    if (tab === "home") return;
+    if (tab === "history") setHistoryOpen(true);
+    const id = sectionIdForTab(tab);
+    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
   // P1 real tabs (was anchor chips): status + next action stay above
   // the tabs; each tab is one job. Panel CTAs switch tabs.
   const audit = useQuery({
     queryKey: qk.subscriptionAudit,
     queryFn: subscriptionApi.audit,
     // The activity list loads when History is opened, not on every visit.
-    enabled: historyOpen,
+    enabled: canView && historyOpen,
   });
   /** Client-side "Show more" slice sizes; derivations use the full lists. */
   const [visible, setVisible] = useState({
@@ -341,6 +403,46 @@ export default function SubscriptionPage() {
     if (inv) setPayForm((f) => ({ ...f, amount: String(inv.outstanding) }));
   }, [restoredPayDraft, payForm.invoiceId, payForm.amount, invoices.data]);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
+  /** Facts of the payment just sent, shown as sent-not-confirmed. */
+  const [lastSubmitted, setLastSubmitted] = useState<{
+    billNumber: string; amount: string; method: string; reference: string; paidDate: string;
+  } | null>(null);
+  // Auto-select the bill to pay (plan bill before commission, oldest
+  // due first among those not already waiting for checking), so the
+  // form is ready without hunting. Waits for BOTH bills and
+  // payments: selecting before payments load could pick a bill
+  // already waiting for checking. If the auto-selected bill later
+  // gains a waiting payment (sent from another device, poll), move
+  // to the next payable bill instead of stranding the form on a
+  // bill that cannot be sent. Never overrides a restored draft or
+  // a choice the merchant made themselves.
+  const autoSelectedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (restoredPayDraft) return;
+    if (!invoices.data || !payments.data) return;
+    const pending = pendingReviewInvoiceIds(payments.data);
+    const currentId = payForm.invoiceId;
+    const stranded =
+      !!currentId && autoSelectedRef.current === currentId && pending.has(currentId);
+    if (currentId && !stranded) return;
+    if (!currentId && autoSelectedRef.current) return;
+    const first = autoSelectPayableInvoice(invoices.data, payments.data);
+    if (first) {
+      autoSelectedRef.current = first.id;
+      setPayForm((f) =>
+        f.invoiceId && f.invoiceId !== currentId
+          ? f
+          : { ...f, invoiceId: first.id, amount: String(first.outstanding), reference: "", remarks: "" },
+      );
+      if (stranded) setProofUrl(null);
+    } else if (stranded) {
+      autoSelectedRef.current = null;
+      setPayForm((f) =>
+        f.invoiceId === currentId ? { ...f, invoiceId: "", amount: "", reference: "", remarks: "" } : f,
+      );
+      setProofUrl(null);
+    }
+  }, [invoices.data, payments.data, payForm.invoiceId, restoredPayDraft]);
   const [proofUploading, setProofUploading] = useState(false);
   // The billing cycle is locked to the shop's own cycle: the backend
   // refuses a cycle change with a plan change, so no toggle is offered
@@ -372,7 +474,7 @@ export default function SubscriptionPage() {
 
   // G8: never flash "ask the owner" / a missing pay form at a manager
   // while /access/me is still answering.
-  if (current.isLoading || permissionsLoading) return <SkeletonPage />;
+  if (permissionsLoading || (canView && current.isLoading)) return <SkeletonPage />;
 
   const supportAvailable = Boolean(
     SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp || SUPPORT_CONTACT.email,
@@ -409,14 +511,14 @@ export default function SubscriptionPage() {
   // G3: the pay form exists only when the backend gave real account
   // details for a tenant-submittable method. No hardcoded fallback —
   // nobody is invited to pay blind.
-  const activeInstructions = (instructions.data ?? []).filter((i) => i.active);
-  const offeredMethods = [
-    ...new Set(
-      activeInstructions
-        .filter((i) => ["BankTransfer", "JazzCash", "Easypaisa"].includes(i.method))
-        .map((i) => i.method),
-    ),
-  ];
+  const activeInstructions = configuredPaymentInstructions(instructions.data);
+  // Cash-only setup: no transfer method is configured, but cash in
+  // person is — that is a real way to pay, not "do not pay yet".
+  const cashOnly =
+    instructions.isSuccess &&
+    activeInstructions.length === 0 &&
+    hasActiveCashInstruction(instructions.data);
+  const offeredMethods = [...new Set(activeInstructions.map((i) => i.method))];
   const payMethod = effectivePaymentMethod(payForm.method, offeredMethods);
   const referenceError = payForm.reference ? paymentReferenceError(payForm.reference) : null;
   const dateError = paidDateError(payForm.paidDate);
@@ -443,9 +545,10 @@ export default function SubscriptionPage() {
     loadError: currentLoadError,
     payments: paymentItems,
     hasPayableBill: unpaidInvoices.length > 0,
-    payableAmount: unpaidInvoices[0]
-      ? { amount: Number(unpaidInvoices[0].outstanding), currency: unpaidInvoices[0].currency }
-      : null,
+    payableAmount: (() => {
+      const planBill = unpaidInvoices.find((i) => !isCommissionPurpose(i.purpose));
+      return planBill ? { amount: Number(planBill.outstanding), currency: planBill.currency } : null;
+    })(),
     endedEpisode: noSubscription && historyItems.length > 0,
     noPlansAvailable: null,
     canView,
@@ -461,23 +564,6 @@ export default function SubscriptionPage() {
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
-  // One tab state, in the URL (deep-linkable, Back works): the five
-  // one-job tabs. "overview" is the old name for the plan tab and is
-  // still accepted so saved links keep working.
-  type SubTab = "plan" | "pay" | "bills" | "commission" | "payments" | "history";
-  const rawTab = searchParams.get("tab");
-  const tab: SubTab =
-    rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
-      ? rawTab
-      : rawTab === "commission" && showCommissionTab
-        ? "commission"
-        : "plan";
-  const setTab = (next: SubTab) => {
-    const params = new URLSearchParams(searchParams);
-    if (next === "plan") params.delete("tab");
-    else params.set("tab", next);
-    setSearchParams(params, { replace: true });
-  };
   const retrySetup = () =>
     run("retry-setup", async () => {
       const result = await subscriptionApi.retryDefaultAssignment();
@@ -489,22 +575,31 @@ export default function SubscriptionPage() {
         ? `Your plan is set up: ${result.planName}. ${result.message?.trim() ?? ""}`.trim()
         : "Your plan is set up.";
     });
+  /** Rejected/expired/withdrawn recovery: preselect the same bill
+   *  (when still payable) with amount refilled; reference, remarks
+   *  and proof never carry over. */
+  const onResubmit = (invoiceId: string) => {
+    const inv = unpaidInvoices.find((i) => i.id === invoiceId);
+    if (inv && !pendingInvoices.has(inv.id)) {
+      setPayForm((f) => ({
+        ...f, invoiceId: inv.id, amount: String(inv.outstanding),
+        reference: "", remarks: "", paidDate: todayInputValue(),
+      }));
+      setProofUrl(null);
+    }
+    scrollTo("how-to-pay");
+  };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
     else if (action === "retry-setup") void retrySetup();
-    else if (action === "view-plans") {
-      setTab("plan");
-      setTimeout(() => scrollTo("change-plan"), 0);
-    } else if (action === "how-to-pay" || action === "tell-again") {
-      setTab("pay");
-      setTimeout(() => scrollTo("how-to-pay"), 0);
-    } else if (action === "see-payment") {
-      setTab("payments");
-      setTimeout(() => scrollTo("payments"), 0);
-    } else if (action === "view-plan") {
-      setTab("plan");
-      setTimeout(() => scrollTo("your-plan"), 0);
-    }
+    else if (action === "view-plans") scrollTo("change-plan");
+    else if (action === "how-to-pay") scrollTo("how-to-pay");
+    else if (action === "tell-again") {
+      const rejected = latestPaymentsByPurpose(paymentItems).plan;
+      if (rejected) onResubmit(rejected.invoiceId);
+      else scrollTo("how-to-pay");
+    } else if (action === "see-payment") scrollTo("latest-payment");
+    else if (action === "view-plan") scrollTo("your-plan");
   };
 
   // Commission tab pay buttons reuse this page's Pay-a-bill flow:
@@ -514,10 +609,13 @@ export default function SubscriptionPage() {
   // keeping a stale bill the user did not just choose.
   const onPayBill = (invoiceId: string | null) => {
     const inv = invoiceId ? unpaidInvoices.find((i) => i.id === invoiceId) : null;
-    if (inv) setPayForm((f) => ({ ...f, invoiceId: inv.id, amount: String(inv.outstanding) }));
+    if (inv)
+      setPayForm((f) => ({
+        ...f, invoiceId: inv.id, amount: String(inv.outstanding), reference: "", remarks: "",
+      }));
     else if (invoiceId) setPayForm((f) => ({ ...f, invoiceId: "", amount: "" }));
-    setTab("pay");
-    setTimeout(() => scrollTo("how-to-pay"), 0);
+    setProofUrl(null);
+    scrollTo("how-to-pay");
   };
 
   const cycleLockedNote = (
@@ -686,12 +784,20 @@ export default function SubscriptionPage() {
   const noPlanSection = (
     <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">{t("sub.yourPlan")}</h2>
-      <AssignedPlanNotice
-        facts={{ assignmentState: "setup_pending" }}
-        onRetry={canManage ? () => void retrySetup() : undefined}
-        retryBusy={busy === "retry-setup"}
-        showPayLink={false}
-      />
+      {latestEpisodeCanRenew(historyItems) ? (
+        <p className="text-sm">
+          Your plan has ended, so your shop is paused for new orders. Get a renewal bill below,
+          pay it and send us the transaction details — your shop opens again once we confirm.
+          Orders already placed can still be finished and their cash collected.
+        </p>
+      ) : (
+        <AssignedPlanNotice
+          facts={{ assignmentState: "setup_pending" }}
+          onRetry={canManage ? () => void retrySetup() : undefined}
+          retryBusy={busy === "retry-setup"}
+          showPayLink={false}
+        />
+      )}
       {!canManage ? (
         <p className="mt-3 text-sm text-muted">
           Ask the shop owner to retry setup — your job does not include managing the plan.
@@ -709,7 +815,7 @@ export default function SubscriptionPage() {
             onClick={() =>
               void run("renew", async () => {
                 await subscriptionApi.renew();
-                return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
+                return "Your renewal bill is ready below — pay the exact amount on it and tell us, and we will confirm.";
               })
             }
           >
@@ -734,7 +840,7 @@ export default function SubscriptionPage() {
         </div>
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt>Price</dt>
-          <dd>{money(sub.agreedPrice, sub.currency)} {Number(sub.billingCycle) === 1 ? "per year" : "per month"}</dd>
+          <dd>{sub.agreedPrice === 0 ? "Free — no payment due" : `${money(sub.agreedPrice, sub.currency)} ${Number(sub.billingCycle) === 1 ? "per year" : "per month"}`}</dd>
         </div>
         {/* S-4: period-end means different things per status. Trial: it IS
             the trial end. PastDue: grace (inside the new period) is the real
@@ -766,7 +872,7 @@ export default function SubscriptionPage() {
             ) : null}
             {sub.currentPeriodEndsAtUtc ? (
               <div className="flex flex-wrap justify-between gap-x-3">
-                <dt>{status === "Active" ? "Paid until" : "Current period ends"}</dt>
+                <dt>{status === "Active" && sub.agreedPrice !== 0 ? "Paid until" : status === "Active" ? "Plan runs until" : "Current period ends"}</dt>
                 <dd>{formatDate(sub.currentPeriodEndsAtUtc)}</dd>
               </div>
             ) : null}
@@ -789,6 +895,16 @@ export default function SubscriptionPage() {
           <div className="flex flex-wrap justify-between gap-x-3"><dt>Extra time to pay granted</dt><dd>+{sub.graceExtensionDays} days</dd></div>
         ) : null}
       </dl>
+      {status === "Trialing" ? (
+        <p className="mt-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
+          {trialCommissionLine(commissionSummary.data?.effectiveRatePercent, commissionSummary.data?.effectiveRateSource)}{" "}
+          After the trial, {sub.planName} is {money(sub.agreedPrice, sub.currency)} {cycle === 1 ? "per year" : "per month"}.
+          We never charge you automatically — you pay manually and send us the transaction details.
+        </p>
+      ) : null}
+      {sub.agreedPrice === 0 && status === "Active" ? (
+        <p className="mt-3 text-sm font-medium">Free plan — no payment due. Commission on completed orders may still apply if Dastarkhwan has set a rate for your shop.</p>
+      ) : null}
       <h3 className="mb-1 mt-4 font-semibold">What your plan includes</h3>
       {status === "Pending" ? (
         <p className="mb-2 text-sm text-warning">These start when we confirm your payment — they are not active yet.</p>
@@ -841,11 +957,11 @@ export default function SubscriptionPage() {
                 ? " Your payment is waiting for checking — telling us you paid is not the same as it being confirmed, and the upgrade is not active yet. Normal shop work is restricted until we confirm it; Plan & bills and paying stay open."
                 : " The upgrade bill is waiting to be paid. Normal shop work is restricted until it is paid and we confirm it; Plan & bills and paying stay open."
               : unpaidInvoices.length > 0
-                ? " The bill for the new plan is ready in the “Pay a bill” tab — pay it and tell us, and the change goes ahead at renewal."
+                ? " The bill for the new plan is ready below — pay it and tell us, and the change goes ahead at renewal."
                 : ""}
           </p>
           {unpaidInvoices.length > 0 && canSubmit ? (
-            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => { setTab("pay"); setTimeout(() => scrollTo("how-to-pay"), 0); }}>
+            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => scrollTo("how-to-pay")}>
               See how to pay
             </Button>
           ) : null}
@@ -891,7 +1007,7 @@ export default function SubscriptionPage() {
                 onClick={() =>
                   void run("renew", async () => {
                     await subscriptionApi.renew();
-                    return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
+                    return "Your renewal bill is ready below — pay the exact amount on it and tell us, and we will confirm.";
                   })
                 }
               >
@@ -929,7 +1045,7 @@ export default function SubscriptionPage() {
               : ", with no refund for the difference."
             : ""}{" "}
           {sub.pendingPlanChangeStatus && unpaidInvoices.length > 0
-            ? "The bill for your new plan is ready in the “Pay a bill” tab."
+            ? "The bill for your new plan is ready below."
             : ""}
           {!canManage ? " Ask the shop owner to make a change — your job does not include managing the plan." : ""}
         </p>
@@ -941,12 +1057,146 @@ export default function SubscriptionPage() {
       </SectionCard>
     ) : null;
 
+
+  const planBillDue = unpaidInvoices.find((i) => !isCommissionPurpose(i.purpose)) ?? null;
+  const commissionBillDue = unpaidInvoices.find((i) => isCommissionPurpose(i.purpose)) ?? null;
+  const overpayCredit = commissionSummary.data?.overpaymentCreditBalance ?? 0;
+  const commissionCredit = commissionSummary.data?.commissionCreditBalance ?? 0;
+  const creditCurrency = commissionSummary.data?.currency ?? sub?.currency ?? "PKR";
+  /** One-glance truth under the status panel: plan, price, plain
+   *  status, amount + date, credit — the panel CTA is the one next
+   *  action. Credit shows here, not only in Commission. */
+  const summarySection = sub ? (
+    <SectionCard ariaLabel="Plan and amount summary" className="mb-4">
+      <dl className="space-y-1 text-base">
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-muted">Plan</dt>
+          <dd className="font-semibold">{sub.planName}</dd>
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-muted">Price</dt>
+          <dd>{sub.agreedPrice === 0 ? "Free — no plan price" : `${money(sub.agreedPrice, sub.currency)} ${cycle === 1 ? "per year" : "per month"}`}</dd>
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-muted">Status</dt>
+          <dd>{subscriptionStatusLabel(displaySubscriptionStatus(sub))}</dd>
+        </div>
+        {planBillDue ? (
+          <div className="flex flex-wrap justify-between gap-x-3 font-semibold">
+            <dt>Amount to pay</dt>
+            <dd><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi> by {formatDate(planBillDue.dueAtUtc)}</dd>
+          </div>
+        ) : sub.agreedPrice === 0 && status === "Active" ? (
+          <p className="pt-1 font-medium">Free plan — no payment due.</p>
+        ) : status === "Trialing" ? (
+          <p className="pt-1">Free trial — no plan price to pay now. After the trial: {money(sub.agreedPrice, sub.currency)} {cycle === 1 ? "per year" : "per month"}. We never charge you automatically.</p>
+        ) : unpaidInvoices.length === 0 ? (
+          <p className="pt-1">No bill is waiting to be paid right now.</p>
+        ) : null}
+        {commissionBillDue ? (
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <dt className="text-muted">Commission bill</dt>
+            <dd><bdi>{money(commissionBillDue.outstanding, commissionBillDue.currency)}</bdi> by {formatDate(commissionBillDue.dueAtUtc)}</dd>
+          </div>
+        ) : null}
+        {overpayCredit > 0 ? (
+          <p className="pt-1 text-sm">
+            Credit saved up: <strong>{money(overpayCredit, creditCurrency)}</strong> extra money you paid — it will be taken off your next bill.
+          </p>
+        ) : null}
+        {commissionCredit > 0 ? (
+          <p className="pt-1 text-sm">
+            Commission credit saved up: <strong>{money(commissionCredit, creditCurrency)}</strong> — it will reduce your next commission bill. It cannot pay plan bills.
+          </p>
+        ) : null}
+        {commissionSummary.isError ? (
+          <p className="pt-1 text-sm text-warning">
+            We could not load your credit balance just now, so it is not shown above.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void commissionSummary.refetch()}>Try again</button>
+          </p>
+        ) : null}
+      </dl>
+    </SectionCard>
+  ) : null;
+
+  const latest = latestPaymentsByPurpose(paymentItems);
+  const latestRow = (label: string, pay: (typeof paymentItems)[number] | null) => {
+    if (!pay) return null;
+    const bill = invoiceItems.find((i) => i.id === pay.invoiceId);
+    const billNumber = pay.invoiceNumber ?? bill?.number ?? null;
+    const stillPayable = unpaidInvoices.some((i) => i.id === pay.invoiceId) && !pendingInvoices.has(pay.invoiceId);
+    return (
+      <li key={pay.id} className="py-2 text-sm">
+        <p className="font-semibold">{label}</p>
+        <p className="mt-0.5">
+          {money(pay.amount, pay.currency)} · {paymentMethodLabel(pay.method)}
+          {billNumber ? <> · Bill <bdi>{billNumber}</bdi></> : null}
+          {" · "}paid {formatDate(pay.paidAtUtc)} · sent {formatDate(pay.submittedAtUtc)}
+        </p>
+        <p className="mt-0.5">{latestPaymentStatusText(pay.status)}</p>
+        {isRejected(pay.status) && pay.rejectionReason ? (
+          <p className="mt-0.5 text-danger">Why: {pay.rejectionReason}</p>
+        ) : null}
+        {isPlatformRecorded(pay.source) ? <p className="mt-0.5 text-muted">Recorded by our team.</p> : null}
+        <span className="mt-1 flex flex-wrap gap-2">
+          {canSubmit && stillPayable && (isRejected(pay.status) || paymentStatusLabel(pay.status) !== "Confirmed") && !isPendingReview(pay.status) ? (
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => onResubmit(pay.invoiceId)}>
+              {isRejected(pay.status) ? "Send corrected details" : "Send payment details again"}
+            </Button>
+          ) : null}
+          {canSubmit && isPendingReview(pay.status) && !isPlatformRecorded(pay.source) ? (
+            <Button
+              size="sm" variant="outline" disabled={busy !== null}
+              onClick={() => openConfirm({ kind: "withdraw-payment", paymentId: pay.id, amount: money(pay.amount, pay.currency), purpose: pay.purpose })}
+            >
+              Withdraw this payment
+            </Button>
+          ) : null}
+        </span>
+      </li>
+    );
+  };
+  const latestSection = (
+    <SectionCard ariaLabel="Latest payment" id="latest-payment" className="mb-4 scroll-mt-20">
+      <h2 className="mb-1 text-base font-semibold">Latest payment</h2>
+      {lastSubmitted ? (
+        <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm" role="status">
+          Sent just now: {lastSubmitted.amount} by {lastSubmitted.method} for bill{" "}
+          <bdi>{lastSubmitted.billNumber}</bdi>, reference <bdi className="break-all">{lastSubmitted.reference}</bdi>,
+          paid {lastSubmitted.paidDate}. This is <strong>not confirmed yet</strong> — our team is checking it.
+        </p>
+      ) : null}
+      {payments.isLoading ? (
+        <SectionSkeleton label="latest payment" />
+      ) : payments.isError ? (
+        <ErrorState inCard message={problemMessage(payments.error)} onRetry={() => void payments.refetch()} />
+      ) : !latest.plan && !latest.commission ? (
+        <p className="text-sm text-muted">No payment sent yet.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {latestRow("Plan payment", latest.plan)}
+          {latestRow("Commission payment", latest.commission)}
+        </ul>
+      )}
+    </SectionCard>
+  );
+
+  const duplicateRef = duplicateReferenceState(payForm.reference, paymentItems, payMethod);
+  // Free plan / nothing owed: no pay form and no account details to
+  // pay into — inviting a payment with no bill is how money gets
+  // sent for nothing. Only once bills have actually loaded.
+  const noBillToPay = invoices.isSuccess && unpaidInvoices.length === 0;
+  const amountConsequence = selectedInvoice
+    ? paymentAmountConsequence(Number(payForm.amount), Number(selectedInvoice.outstanding), selectedInvoice.currency, selectedInvoice.purpose)
+    : null;
+  const selectedInstruction =
+    activeInstructions.find((i) => i.method === payMethod) ?? null;
   const howToPaySection = (
     <SectionCard ariaLabel="How to pay" id="how-to-pay" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">{t("sub.howToPay")}</h2>
       <JourneyBar
         label="Paying your bill steps"
-        steps={["Pay the bill", "Tell us you paid", "We check and confirm"]}
+        steps={["Pay the bill", "Send us the details", "We check and confirm"]}
         current={pendingInvoices.size > 0 ? 2 : selectedInvoice ? 1 : 0}
       />
       {/* D2: the bill truth stands on its own — amount and due date
@@ -989,7 +1239,7 @@ export default function SubscriptionPage() {
           </ul>
         </div>
       )}
-      {instructions.isLoading ? (
+      {noBillToPay ? null : instructions.isLoading ? (
         <SectionSkeleton label="payment details" />
       ) : instructions.isError ? (
         <div className="mb-3">
@@ -998,13 +1248,31 @@ export default function SubscriptionPage() {
             onRetry={() => void instructions.refetch()}
           />
         </div>
+      ) : cashOnly ? (
+        <p className="mb-3 text-sm text-muted">
+          Only cash payment is set up right now — paying cash in person? Our team will record
+          it for you, so you don&apos;t need to tell us here.
+          {contactHref ? (
+            <>
+              {" "}
+              <a
+                href={contactHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-control"
+              >
+                Contact Dastarkhwan
+              </a>
+            </>
+          ) : null}
+        </p>
       ) : activeInstructions.length === 0 ? (
         <p className="mb-3 text-sm text-muted">
           Payment details are not available right now, so please do not pay yet.
           {unpaidInvoices.length > 0
             ? " The bill above is still yours to pay once we tell you how — it does not go away."
             : ""}{" "}
-          Please contact Dastarkhwan and we will tell you how to pay.
+          {contactHref ? "Please contact Dastarkhwan and we will tell you how to pay." : "We will add the payment details here — please check again later."}
           {contactHref ? (
             <>
               {" "}
@@ -1020,6 +1288,16 @@ export default function SubscriptionPage() {
           ) : null}
         </p>
       ) : (
+        <>
+        {selectedInvoice ? (
+          <p className="mb-2 text-base">
+            Pay exactly{" "}
+            <strong><bdi>{money(selectedInvoice.outstanding, selectedInvoice.currency)}</bdi></strong>{" "}
+            for bill <bdi className="font-semibold">{selectedInvoice.number}</bdi> to one of these:
+          </p>
+        ) : (
+          <h3 className="mb-2 font-semibold">Pay to</h3>
+        )}
         <ul className="mb-4 space-y-2">
           {activeInstructions.map((i) => (
             <li key={i.id} className="rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
@@ -1032,28 +1310,28 @@ export default function SubscriptionPage() {
                 </span>
               ) : null}
               {i.instructions ? <span className="mt-1 block break-words text-muted">{i.instructions}</span> : null}
+              {selectedInvoice ? (
+                <span className="mt-1 block">
+                  Amount: <strong><bdi>{money(selectedInvoice.outstanding, selectedInvoice.currency)}</bdi></strong>
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
+        </>
       )}
-      {/* S-2: Cash is recorded by our team, never tenant-submitted. */}
-      <p className="mb-4 text-sm text-muted">
-        Paying cash in person? Our team will record it for you — you don&apos;t need to tell us here.
-      </p>
-      {!canSubmit ? (
+      {noBillToPay ? null : !canSubmit ? (
         <p className="text-sm text-muted">Ask the shop owner to pay bills — your job does not include paying.</p>
+      ) : !sub && unpaidInvoices.length === 0 ? (
+        <p className="text-sm text-muted">There is no bill to pay yet — your plan is being set up first.</p>
       ) : instructions.isLoading || instructions.isError || offeredMethods.length === 0 ? (
         /* G3: no account details, no pay form. The honest message above
            (or the error with retry) is the whole story until the backend
            provides real payment details. */
-        instructions.isSuccess && offeredMethods.length === 0 && activeInstructions.length > 0 ? (
-          <p className="text-sm text-muted">
-            Only cash payment is set up right now — our team records cash payments for you in person.
-          </p>
-        ) : null
+        null
       ) : (
         <>
-          <h3 className="mb-2 font-semibold">I have paid — tell us</h3>
+          <h3 className="mb-2 font-semibold">I&apos;ve paid — send for confirmation</h3>
           {restoredPayDraft ? (
             <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
               <p className="font-medium">
@@ -1088,7 +1366,7 @@ export default function SubscriptionPage() {
           </p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
           <Field label="Which bill?" htmlFor="payInvoice" helper="Pick the bill this payment is for.">
-            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "" })); }}>
+            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "", reference: "", remarks: "" })); setProofUrl(null); }}>
               <option value="">Choose a bill…</option>
               {unpaidInvoices.map((i) => {
                 const waiting = pendingInvoices.has(i.id);
@@ -1113,8 +1391,6 @@ export default function SubscriptionPage() {
                 ))}
               </Select>
             </Field>
-            {/* MVP-05: prefilled with the bill total; if you paid part
-                (or extra), write what you really paid. */}
             <Field label="Amount you paid" htmlFor="payAmount" helper={selectedInvoice ? `Bill to pay: ${money(selectedInvoice.outstanding, selectedInvoice.currency)}. Paid part or extra? Write the real amount.` : "Choose a bill first."}>
               <Input
                 id="payAmount"
@@ -1126,8 +1402,18 @@ export default function SubscriptionPage() {
               />
             </Field>
           </div>
+          {selectedInstruction ? (
+            <p className="mb-3 text-sm text-muted">
+              You paid to: <span className="font-medium text-ink">{paymentMethodLabel(selectedInstruction.method)}</span>
+              {selectedInstruction.accountTitle.trim() ? <> — {selectedInstruction.accountTitle}</> : null}{" "}
+              <bdi className="break-all font-medium text-ink">{selectedInstruction.accountNumber}</bdi>
+            </p>
+          ) : null}
+          {amountConsequence ? (
+            <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm" role="note">{amountConsequence}</p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Transaction reference" htmlFor="payRef" helper="The number your bank or app gave you." error={referenceError ?? undefined}>
+            <Field label="Transaction reference" htmlFor="payRef" helper="Copy it exactly from your bank, JazzCash or Easypaisa receipt — we use it to find your payment." error={referenceError ?? undefined}>
               <Input id="payRef" maxLength={120} placeholder="e.g. TID 123456789" disabled={busy !== null} value={payForm.reference} onChange={(e) => setPayForm((f) => ({ ...f, reference: e.target.value }))} />
             </Field>
             <Field label="When did you pay?" htmlFor="payDate" helper="The day you sent the money." error={dateError ?? undefined}>
@@ -1142,6 +1428,11 @@ export default function SubscriptionPage() {
               />
             </Field>
           </div>
+          {duplicateRef ? (
+            <p className={`mb-3 text-sm font-medium ${duplicateRef.kind === "block" ? "text-danger" : "text-warning"}`} role="alert">
+              {duplicateRef.message}
+            </p>
+          ) : null}
           <Field label="Anything else?" htmlFor="payRemarks" optional helper="Anything that helps us find your payment.">
             <Input id="payRemarks" maxLength={1000} placeholder="e.g. Paid from my JazzCash" disabled={busy !== null} value={payForm.remarks} onChange={(e) => setPayForm((f) => ({ ...f, remarks: e.target.value }))} />
           </Field>
@@ -1151,9 +1442,22 @@ export default function SubscriptionPage() {
             </p>
             <ImageUpload id="payProof" purpose="payment-proof" value={proofUrl} onChange={setProofUrl} disabled={busy !== null} onUploadingChange={setProofUploading} />
           </div>
+          {selectedInvoice ? (
+            <div className="mb-4 rounded-control border border-line px-3 py-2 text-sm" aria-label="Check before sending">
+              <h4 className="mb-1 font-semibold">Check before sending</h4>
+              <dl className="space-y-1">
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Bill</dt><dd><bdi>{selectedInvoice.number}</bdi>{invoicePurposeLabel(selectedInvoice.purpose) ? ` (${invoicePurposeLabel(selectedInvoice.purpose)})` : ""}</dd></div>
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Paid by</dt><dd>{paymentMethodLabel(payMethod)}{selectedInstruction ? <> to <bdi className="break-all">{selectedInstruction.accountNumber}</bdi></> : null}</dd></div>
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Amount</dt><dd>{Number(payForm.amount) > 0 ? money(Number(payForm.amount), selectedInvoice.currency) : "—"}</dd></div>
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Reference</dt><dd><bdi className="break-all">{payForm.reference.trim() || "—"}</bdi></dd></div>
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Date paid</dt><dd>{payForm.paidDate || "—"}</dd></div>
+                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Receipt</dt><dd>{proofUrl ? "Attached" : "Not attached (optional)"}</dd></div>
+              </dl>
+            </div>
+          ) : null}
           <Button
             className="w-full"
-            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError || !(Number(payForm.amount) > 0)}
+            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError || !(Number(payForm.amount) > 0) || duplicateRef?.kind === "block"}
             onClick={() => {
               if (!selectedInvoice) return;
               const invoice = selectedInvoice;
@@ -1175,11 +1479,18 @@ export default function SubscriptionPage() {
                 clearFormDraft(payDraftKeyRef.current);
                 setProofUrl(null);
                 payKey.current = newIdempotencyKey();
-                return "Sent for checking. We will confirm your payment soon — it is not confirmed yet.";
+                setLastSubmitted({
+                  billNumber: invoice.number,
+                  amount: money(Number(payForm.amount), invoice.currency),
+                  method: paymentMethodLabel(payMethod),
+                  reference: payForm.reference.trim(),
+                  paidDate: payForm.paidDate,
+                });
+                return "Payment details sent successfully. We have received your payment details and our team is checking them — this is not confirmed yet. You do not need to pay again.";
               });
             }}
           >
-            {busy === "pay" ? "Please wait…" : proofUploading ? "Please wait — receipt uploading…" : "Tell us I paid"}
+            {busy === "pay" ? "Please wait…" : proofUploading ? "Please wait — receipt uploading…" : "I've paid — send for confirmation"}
           </Button>
         </>
       )}
@@ -1221,7 +1532,7 @@ export default function SubscriptionPage() {
           const direction = planChangeDirection(sub?.agreedPrice, price);
           return (
             (direction === "upgrade"
-              ? `Upgrade asked for. Pay the full ${plan.name} bill in the “Pay a bill” tab and tell us — the upgrade is not active until we confirm your payment, and normal shop work is restricted until then. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}.${commissionSuffix}`
+              ? `Upgrade asked for. Pay the full ${plan.name} bill below and send us the details — the upgrade is not active until we confirm your payment, and normal shop work is restricted until then. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}.${commissionSuffix}`
               : `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}`) +
             (warnings.length > 0 ? ` Please note: ${warnings.join(" ")}` : "")
           );
@@ -1244,16 +1555,21 @@ export default function SubscriptionPage() {
     }
     if (confirm.kind === "withdraw-payment") {
       const paymentId = confirm.paymentId;
+      const commission = isCommissionPurpose(confirm.purpose);
       return {
         title: "Withdraw this payment?",
-        body: `The payment of ${confirm.amount} will be withdrawn and not checked. The bill stays unpaid.`,
+        body: commission
+          ? `The payment of ${confirm.amount} will be withdrawn and not checked. The commission bill stays unpaid — this payment will not settle it. If you already sent the money, withdrawing here does not return it — please contact Dastarkhwan.`
+          : `The payment of ${confirm.amount} will be withdrawn and not checked. The bill stays unpaid, and your plan does not start or continue from this payment. If you already sent the money, withdrawing here does not return it — please contact Dastarkhwan.`,
         confirmLabel: "Yes, withdraw it",
         reasonLabel: null as string | null,
         destructive: false,
         action: "withdraw-payment",
         run: async (): Promise<string> => {
           await subscriptionApi.withdrawPayment(paymentId);
-          return "Done — that payment is withdrawn. The bill is still unpaid.";
+          return commission
+            ? "Done — that payment is withdrawn. The commission bill is still unpaid."
+            : "Done — that payment is withdrawn. The bill is still unpaid.";
         },
       };
     }
@@ -1296,8 +1612,6 @@ export default function SubscriptionPage() {
     };
   })();
 
-  const effectiveTab = currentLoadError && tab === "plan" ? "pay" : tab;
-
   return (
     <div>
       <PageHeader title={t("sub.title")} subtitle={t("sub.subtitle")} scope={t("sub.scope")} />
@@ -1311,7 +1625,7 @@ export default function SubscriptionPage() {
       ) : (
         <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
       )}
-      {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+      {canView && (alerts.isError || unreadAlerts.length > 0) ? alertsSection : null}
       {showConsentRecovery ? (
         <div className="mb-4">
           <Suspense fallback={null}>
@@ -1320,51 +1634,47 @@ export default function SubscriptionPage() {
         </div>
       ) : null}
 
-      <Tabs
-        idPrefix="plan-bills"
-        label="Plan and bills sections"
-        variant="filled"
-        className="mb-4"
-        items={[
-          // Tabs match rendered sections only: while the current plan
-          // failed to load, My plan is not shown.
-          ...(currentLoadError ? [] : [{ value: "plan" as const, label: "My plan" }]),
-          {
-            value: "pay" as const,
-            label: (
-              <>
-                Pay a bill
-                {unpaidInvoices.length > 0 ? (
+      {canView ? (
+        <>
+          {summarySection}
+          <div className="mb-4">{howToPaySection}</div>
+          {latestSection}
+          {!currentLoadError ? (
+            sub ? (
+              <div className="mb-4">
+                {planSection}
+                {changePlanSection}
+              </div>
+            ) : (
+              <div className="mb-4">{noPlanSection}</div>
+            )
+          ) : null}
+          <nav aria-label="More plan and billing sections" className="mb-4 flex flex-wrap gap-2">
+            {(
+              [
+                ["bills", "Bills"],
+                ["payments", "Payment history"],
+                ...(showCommissionTab ? [["commission", "Commission"] as const] : []),
+                ["history", "History"],
+              ] as [SubTab, string][]
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                variant="outline"
+                aria-current={tab === value ? "true" : undefined}
+                onClick={() => goToSection(value)}
+              >
+                {label}
+                {value === "bills" && unpaidInvoices.length > 0 ? (
                   <Badge tone="warning" className="ms-1.5">{unpaidInvoices.length}</Badge>
                 ) : null}
-              </>
-            ),
-            ariaLabel: unpaidInvoices.length > 0 ? `Pay a bill (${unpaidInvoices.length} open)` : "Pay a bill",
-          },
-          { value: "bills" as const, label: "Bills" },
-          // Permission-true + contextual (CT-07): no
-          // subscription.view (branch manager) or commission dark
-          // with no history = no Commission tab at all.
-          ...(showCommissionTab ? [{ value: "commission" as const, label: "Commission" }] : []),
-          { value: "payments" as const, label: "Payments" },
-          { value: "history" as const, label: "History" },
-        ]}
-        value={effectiveTab}
-        onChange={setTab}
-      />
-      <TabPanel idPrefix="plan-bills" value={effectiveTab}>
-      {effectiveTab === "plan" ? (
-        sub ? (
-          <>
-            {planSection}
-            {changePlanSection}
-          </>
-        ) : (
-          noPlanSection
-        )
+              </Button>
+            ))}
+          </nav>
+        </>
       ) : null}
-      {effectiveTab === "pay" ? howToPaySection : null}
-      {effectiveTab === "commission" && showCommissionTab ? (
+      {canView && showCommissionTab ? (
+        <div id="commission" className="mb-4 scroll-mt-20">
         <Suspense
           fallback={
             <SectionCard ariaLabel="Commission">
@@ -1392,10 +1702,11 @@ export default function SubscriptionPage() {
             onPayBill={onPayBill}
           />
         </Suspense>
+      </div>
       ) : null}
 
-      {effectiveTab === "bills" ? (
-      <SectionCard ariaLabel="Bills" id="bills">
+      {canView ? (
+      <SectionCard ariaLabel="Bills" id="bills" className="mb-4 scroll-mt-20">
         <h2 className="mb-3 text-base font-semibold">{t("sub.bills")}</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
@@ -1418,7 +1729,15 @@ export default function SubscriptionPage() {
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       <bdi className="font-semibold">{money(i.total, i.currency)}</bdi>
+                      {Number(i.paid) > 0 ? <span className="text-sm text-muted">{money(i.paid, i.currency)} paid</span> : null}
                       {isPayableInvoice(i) ? <span className="text-sm text-warning">{money(i.outstanding, i.currency)} still to pay</span> : null}
+                      {isPayableInvoice(i) && canSubmit && !pendingInvoices.has(i.id) ? (
+                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => onPayBill(i.id)}>
+                          Pay this bill
+                        </Button>
+                      ) : isPayableInvoice(i) && pendingInvoices.has(i.id) ? (
+                        <span className="text-sm text-muted">Payment waiting for confirmation</span>
+                      ) : null}
                       <Badge tone={invoiceStatusLabel(i.status) === "Paid" ? "success" : invoiceStatusLabel(i.status) === "Overdue" ? "danger" : "neutral"}>
                         {invoiceStatusLabel(i.status)}
                       </Badge>
@@ -1448,9 +1767,9 @@ export default function SubscriptionPage() {
       </SectionCard>
 
       ) : null}
-      {effectiveTab === "payments" ? (
-      <SectionCard ariaLabel="Payments you told us about" id="payments">
-        <h2 className="mb-3 text-base font-semibold">Payments</h2>
+      {canView ? (
+      <SectionCard ariaLabel="Payments you told us about" id="payments" className="mb-4 scroll-mt-20">
+        <h2 className="mb-3 text-base font-semibold">Payment history</h2>
         {payments.isLoading ? (
           <SectionSkeleton label="payments" />
         ) : payments.isError ? (
@@ -1464,7 +1783,11 @@ export default function SubscriptionPage() {
                 <li key={p.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
-                      {money(p.amount, p.currency)} · {paymentMethodLabel(p.method)} · {formatDate(p.submittedAtUtc)}
+                      {money(p.amount, p.currency)} · {paymentMethodLabel(p.method)}
+                      {(p.invoiceNumber ?? invoiceItems.find((i) => i.id === p.invoiceId)?.number) ? (
+                        <> · Bill <bdi>{p.invoiceNumber ?? invoiceItems.find((i) => i.id === p.invoiceId)?.number}</bdi></>
+                      ) : null}
+                      {" "}· paid {formatDate(p.paidAtUtc)} · sent {formatDate(p.submittedAtUtc)}
                       <span className="mt-1 flex flex-wrap items-center gap-2">
                         <span>Ref <bdi className="break-all">{p.reference}</bdi></span>
                         <CopyButton value={p.reference} label="payment reference" />
@@ -1483,7 +1806,7 @@ export default function SubscriptionPage() {
                       {paymentStatusLabel(p.status)}
                     </Badge>
                   </div>
-                  {isPendingReview(p.status) && canSubmit ? (
+                  {isPendingReview(p.status) && canSubmit && !isPlatformRecorded(p.source) ? (
                     <span className="mt-1 block">
                       <Button
                         size="sm"
@@ -1494,6 +1817,7 @@ export default function SubscriptionPage() {
                             kind: "withdraw-payment",
                             paymentId: p.id,
                             amount: money(p.amount, p.currency),
+                            purpose: p.purpose,
                           })
                         }
                       >
@@ -1502,7 +1826,14 @@ export default function SubscriptionPage() {
                     </span>
                   ) : null}
                   {isRejected(p.status) && p.rejectionReason ? (
-                    <p className="mt-1 text-danger">Why it was not accepted: {p.rejectionReason}. Please check and tell us again.</p>
+                    <p className="mt-1 text-danger">Why it could not be confirmed: {p.rejectionReason}.</p>
+                  ) : null}
+                  {isRejected(p.status) && canSubmit && unpaidInvoices.some((i) => i.id === p.invoiceId) && !pendingInvoices.has(p.invoiceId) ? (
+                    <span className="mt-1 block">
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => onResubmit(p.invoiceId)}>
+                        Send corrected details
+                      </Button>
+                    </span>
                   ) : null}
                 </li>
               ))}
@@ -1521,12 +1852,19 @@ export default function SubscriptionPage() {
       {/* G11: History tab — past plan episodes and what happened, in
           plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
-      {effectiveTab === "history" ? (
-      <SectionCard ariaLabel="History" id="history">
-        <details
-          onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
-        >
-          <summary className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-base font-semibold">
+      {canView ? (
+      <SectionCard ariaLabel="History" id="history" className="mb-4 scroll-mt-20">
+        <details open={historyOpen}>
+          {/* Controlled toggle: the summary click owns the state.
+              Native toggle + onToggle sync races (the toggle event
+              lands after a nav re-open and closes it again). */}
+          <summary
+            className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-base font-semibold"
+            onClick={(e) => {
+              e.preventDefault();
+              setHistoryOpen((open) => !open);
+            }}
+          >
             History
           </summary>
           <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
@@ -1590,7 +1928,6 @@ export default function SubscriptionPage() {
         </details>
       </SectionCard>
       ) : null}
-      </TabPanel>
 
       {supportAvailable ? (
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">

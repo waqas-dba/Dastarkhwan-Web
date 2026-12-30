@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money } from "@/features/subscription/model";
-import { stuckDomains } from "./attention";
+import { pendingPurposeBreakdown, stuckDomains } from "./attention";
 import { duesTotalsByCurrency } from "./dues";
 import {
   acknowledgePlanPrices, currencyTotalsLine, getCommissionQueueCounts,
@@ -113,11 +113,20 @@ export default function OverviewPage() {
   });
   if (canMoney) {
     if (pending.isError) attention.push(loadFailed("Payments waiting for review", "/platform/money"));
-    else if ((pending.data?.totalCount ?? 0) > 0) attention.push({
-      key: "payments", icon: CreditCard, tone: "danger", to: "/platform/money",
-      title: `${pending.data!.totalCount} payment submission${pending.data!.totalCount === 1 ? "" : "s"} need a decision`,
-      detail: "Review these first — verifying starts the paid period. Check the reference and proof before marking any payment as received.",
-    });
+    else if ((pending.data?.totalCount ?? 0) > 0) {
+      const split = subscriptions.data
+        ? pendingPurposeBreakdown(
+            subscriptions.data.pendingPlanPayments,
+            subscriptions.data.pendingCommissionPayments,
+            pending.data!.totalCount,
+          )
+        : null;
+      attention.push({
+        key: "payments", icon: CreditCard, tone: "danger", to: "/platform/money",
+        title: `${pending.data!.totalCount} payment submission${pending.data!.totalCount === 1 ? "" : "s"} need a decision`,
+        detail: `${split ? `Of these: ${split}. ` : ""}Review these first — verifying a plan payment starts the paid period. Check the reference and proof before marking any payment as received.`,
+      });
+    }
     if (dues.isError) attention.push(loadFailed("Dues", "/platform/money?view=dues"));
     else if (overdueCount > 0) attention.push({
       key: "dues", icon: Wallet, tone: "warning", to: "/platform/money?view=dues",
@@ -135,11 +144,18 @@ export default function OverviewPage() {
       title: `${subscriptions.data!.activeRenewalsDueSoon} active plan(s) renew within 7 days`,
       detail: "Renewal bills will be issued automatically; watch for payment submissions.",
     });
-    if ((subscriptions.data?.ageingPendingPayments ?? 0) > 0) attention.push({
-      key: "ageing-payments", icon: Clock, tone: "danger", to: "/platform/money",
-      title: `${subscriptions.data!.ageingPendingPayments} payment submission(s) waiting over 3 days`,
-      detail: "Ageing review work — decide these before they expire.",
-    });
+    if ((subscriptions.data?.ageingPendingPayments ?? 0) > 0) {
+      const ageingSplit = pendingPurposeBreakdown(
+        subscriptions.data!.ageingPendingPlanPayments,
+        subscriptions.data!.ageingPendingCommissionPayments,
+        subscriptions.data!.ageingPendingPayments,
+      );
+      attention.push({
+        key: "ageing-payments", icon: Clock, tone: "danger", to: "/platform/money",
+        title: `${subscriptions.data!.ageingPendingPayments} payment submission(s) waiting over 3 days`,
+        detail: `${ageingSplit ? `Of these: ${ageingSplit}. ` : ""}Ageing review work — decide these before they expire.`,
+      });
+    }
     if (launch.isError) attention.push(loadFailed("Launch readiness", "/platform/plans"));
     else if (launchMerged && !launchMerged.ready) attention.push({
       key: "launch-readiness", icon: ShieldAlert, tone: "warning", to: "/platform/plans",

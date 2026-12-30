@@ -174,7 +174,7 @@ test("kitchen not in plan: deep link explains, queue never polled", async ({ pag
   expect(callsTo(world, "GET", "/orders/kitchen/queue")).toHaveLength(0);
 });
 
-test("payment submit: unpaid bill, reference, tell us I paid (not confirmed yet)", async ({ page }) => {
+test("payment submit: one page, auto bill, send for confirmation (not confirmed yet)", async ({ page }) => {
   const world = b11World();
   // Pending (chosen, unpaid) plan with the open bill from the world.
   world.subscription = { ...world.subscription!, status: 0 };
@@ -184,18 +184,20 @@ test("payment submit: unpaid bill, reference, tell us I paid (not confirmed yet)
     b11: world,
   });
   await loginTo(page, "/app/subscription");
-  // P1 real tabs: status/next-action first, pay form on its own tab.
-  await page.getByRole("tab", { name: "Pay a bill" }).click();
-  await expect(page.getByText("PK00TEST123")).toBeVisible();
+  // One Plan & billing page: status, amount, instructions, form and
+  // latest payment are stacked; the bill is auto-selected.
+  await expect(page.getByText("PK00TEST123").first()).toBeVisible();
+  await expect(page.getByText(/Pay exactly/)).toBeVisible();
+  await expect(page.getByLabel("Which bill?")).toHaveValue("inv1");
 
-  const submit = page.getByRole("button", { name: "Tell us I paid" });
+  const submit = page.getByRole("button", { name: /send for confirmation/ });
   await expect(submit).toBeDisabled();
-  await page.getByLabel("Which bill?").selectOption("inv1");
   await page.getByLabel("Transaction reference").fill("REF-12345");
+  await expect(page.getByText("Check before sending")).toBeVisible();
   await expect(submit).toBeEnabled();
   await submit.click();
 
-  await expect(page.getByText(/Sent for checking/)).toBeVisible();
+  await expect(page.getByText(/Payment details sent successfully/)).toBeVisible();
   await expect(page.getByText(/not confirmed yet/).first()).toBeVisible();
   const sent = callsTo(world, "POST", "/subscription/payments");
   expect(sent).toHaveLength(1);

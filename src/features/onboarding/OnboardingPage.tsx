@@ -3177,7 +3177,7 @@ function PlanStep({
         </SectionCard>
       ) : pendingPayment && current ? (
         <SectionCard variant="stat" className="mb-4">
-          <p className="font-semibold">Payment waiting for checking</p>
+          <p className="font-semibold">Waiting for confirmation</p>
           <p className="mt-1 text-sm text-muted">
             We received your payment of {money(pendingPayment.amount, pendingPayment.currency)}
             {pendingPayment.reference ? (

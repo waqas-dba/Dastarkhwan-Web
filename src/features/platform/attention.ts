@@ -14,6 +14,20 @@ export const EXPIRING_SOON_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** "2 plan, 1 commission" for a purpose-split pending count, or
+ *  null when the split is absent (older payload) or does not foot
+ *  to the total it claims to split (stale/mismatched reads must
+ *  not invent a breakdown). */
+export function pendingPurposeBreakdown(
+  plan: number | undefined,
+  commission: number | undefined,
+  total: number,
+): string | null {
+  if (plan == null || commission == null) return null;
+  if (plan + commission !== total) return null;
+  return `${plan} plan, ${commission} commission`;
+}
+
 function time(value: string | null | undefined): number | null {
   if (!value) return null;
   const t = new Date(value).getTime();

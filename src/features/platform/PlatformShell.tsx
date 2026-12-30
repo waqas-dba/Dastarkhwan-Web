@@ -29,7 +29,8 @@ import { SessionServerDown } from "@/app/shells";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
-import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
+import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformAttention, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
+import { pendingPurposeBreakdown } from "./attention";
 import {
   P,
   firstAllowedPath,
@@ -43,6 +44,7 @@ import { commonMessages } from "@/lib/messages/common";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { usePushForeground } from "@/lib/push/usePushForeground";
 import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
+import { visibleRefetchInterval } from "@/lib/polling";
 // Lazy for the same bundle reason as Settings: push code stays out of
 // the customer first-load entry chunk.
 const PhoneAlertsSection = lazy(() =>
@@ -131,23 +133,64 @@ export default function PlatformShell() {
     queryFn: countPendingPayments,
     enabled: canMoney,
     staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
   });
   const duesCount = useQuery({
     queryKey: ["platform", "payments", "due-count"],
     queryFn: countDues,
     enabled: canMoney,
     staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
+  });
+  // Purpose split for the pending-payments badge leg (plan vs
+  // commission, ageing included) from the attention read — shared
+  // query key with Overview. Breakdown only: the badge total still
+  // comes from the count legs above, so this leg loading/failing
+  // never qualifies the total, it just omits the breakdown.
+  const attention = useQuery({
+    queryKey: ["platform", "attention"],
+    queryFn: getPlatformAttention,
+    enabled: canMoney,
+    staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
   });
   const commissionQueues = useQuery({
     queryKey: ["platform", "commission", "queue-counts"],
     queryFn: getCommissionQueueCounts,
     enabled: canCommissionQueues,
     staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
   });
   const badgeParts = (): { n: number; title: string }[] => {
     const parts: { n: number; title: string }[] = [];
-    if (canMoney && pendingCount.data != null)
-      parts.push({ n: pendingCount.data, title: `${pendingCount.data} payment(s) to review` });
+    if (canMoney && pendingCount.data != null) {
+      const split = attention.data
+        ? pendingPurposeBreakdown(
+            attention.data.pendingPlanPayments,
+            attention.data.pendingCommissionPayments,
+            pendingCount.data,
+          )
+        : null;
+      const ageingSplit = attention.data
+        ? pendingPurposeBreakdown(
+            attention.data.ageingPendingPlanPayments,
+            attention.data.ageingPendingCommissionPayments,
+            attention.data.ageingPendingPayments,
+          )
+        : null;
+      const ageing =
+        attention.data && attention.data.ageingPendingPayments > 0
+          ? `; ${attention.data.ageingPendingPayments} waiting over 3 days${ageingSplit ? ` (${ageingSplit})` : ""}`
+          : "";
+      parts.push({
+        n: pendingCount.data,
+        title: `${pendingCount.data} payment(s) to review${split ? ` (${split})` : ""}${ageing}`,
+      });
+    }
     if (canMoney && duesCount.data != null)
       parts.push({ n: duesCount.data, title: `${duesCount.data} open due(s)` });
     if (canCommissionQueues && commissionQueues.data) {

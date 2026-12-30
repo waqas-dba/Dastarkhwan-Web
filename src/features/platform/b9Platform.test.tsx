@@ -92,8 +92,10 @@ beforeEach(() => {
   // Overview attention counts come from the attention endpoint now
   // (one trial/grace ending soon; no renewals/ageing rows).
   api.getPlatformAttention.mockResolvedValue({
-    pendingPayments: 2, ageingPendingPayments: 0, overdueDues: 1,
+    pendingPayments: 2, ageingPendingPayments: 1, overdueDues: 1,
     trialOrGraceEndingSoon: 1, activeRenewalsDueSoon: 0, suspended: 3,
+    pendingPlanPayments: 1, pendingCommissionPayments: 1,
+    ageingPendingPlanPayments: 0, ageingPendingCommissionPayments: 1,
   });
   api.listDeletionRequests.mockResolvedValue([{ id: "d1", userId: "u1", status: 0, requestedAtUtc: "2026-12-16" }]);
   api.listAllPlatformDomains.mockResolvedValue(page([
@@ -122,6 +124,10 @@ describe("overview attention (UX-047)", () => {
   it("shows every attention kind once, with freshness", async () => {
     wrap(<OverviewPage />);
     expect(await screen.findByText(/2 payment submissions need a decision/)).toBeTruthy();
+    // Purpose-split pending counts surface in the attention rows.
+    expect(screen.getByText(/Of these: 1 plan, 1 commission/)).toBeTruthy();
+    expect(screen.getByText(/1 payment submission\(s\) waiting over 3 days/)).toBeTruthy();
+    expect(screen.getByText(/Of these: 0 plan, 1 commission/)).toBeTruthy();
     expect(screen.getByText(/1 invoice overdue/)).toBeTruthy();
     expect(screen.getByText(/1 trial\/grace period ending within 7 days/)).toBeTruthy();
     expect(screen.getByText(/1 account deletion request waiting/)).toBeTruthy();

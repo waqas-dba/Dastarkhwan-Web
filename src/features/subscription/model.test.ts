@@ -26,6 +26,12 @@ import {
   planPriceForCycle,
   subscriptionStatusLabel,
   deriveStatusPanel,
+  autoSelectPayableInvoice,
+  configuredPaymentInstructions,
+  duplicateReferenceState,
+  hasActiveCashInstruction,
+  latestPaymentsByPurpose,
+  paymentAmountConsequence,
   wholeDaysUntil,
   type StatusPanelInput,
 } from "./model";
@@ -464,5 +470,94 @@ describe("effectiveStatus is the displayed status (01 §3)", () => {
       canSubmitPayment: true,
     });
     expect(p.kind).not.toBe("active");
+  });
+});
+
+describe("plan & billing one-page helpers (Phases 1-2)", () => {
+  it("configured instructions: tenant methods with title AND number only, no Cash (agrees BE)", () => {
+    const rows = [
+      { method: "BankTransfer", accountTitle: "Dastarkhwan", accountNumber: " PK1 ", active: true },
+      { method: "JazzCash", accountTitle: "Dastarkhwan", accountNumber: "  ", active: true },
+      { method: "Easypaisa", accountTitle: "   ", accountNumber: "0300", active: true },
+      { method: "Cash", accountTitle: "Counter", accountNumber: "counter", active: true },
+      { method: "Easypaisa", accountTitle: "Dastarkhwan", accountNumber: "0300", active: false },
+    ];
+    expect(configuredPaymentInstructions(rows).map((r) => r.method)).toEqual(["BankTransfer"]);
+    expect(hasActiveCashInstruction(rows)).toBe(true);
+    expect(hasActiveCashInstruction([{ method: "Cash", active: false }])).toBe(false);
+  });
+  it("part payment: still owed, no activation; extra: credit next bill", () => {
+    expect(paymentAmountConsequence(500, 1500, "PKR", "Renewal")).toMatch(/still be owed/);
+    expect(paymentAmountConsequence(500, 1500, "PKR", "Renewal")).toMatch(/will not start/);
+    expect(paymentAmountConsequence(2000, 1500, "PKR", "Renewal")).toMatch(/kept as credit/);
+    expect(paymentAmountConsequence(1500, 1500, "PKR", "Commission")).toMatch(/commission bill is settled/);
+    expect(paymentAmountConsequence(0, 1500, "PKR")).toBeNull();
+  });
+  it("latest payments are purpose-separated", () => {
+    const pays = [
+      { submittedAtUtc: "2026-12-20", purpose: "Commission", id: "c" },
+      { submittedAtUtc: "2026-12-19", purpose: "Renewal", id: "p" },
+    ];
+    const latest = latestPaymentsByPurpose(pays);
+    expect(latest.plan?.id).toBe("p");
+    expect(latest.commission?.id).toBe("c");
+  });
+  it("duplicate reference: pending/confirmed block, rejected only warns", () => {
+    expect(duplicateReferenceState(" ref1 ", [{ reference: "REF1", status: "PendingReview" }])?.kind).toBe("block");
+    expect(duplicateReferenceState("REF1", [{ reference: "ref1", status: "Approved" }])?.kind).toBe("block");
+    expect(duplicateReferenceState("REF1", [{ reference: "REF1", status: "Rejected" }])?.kind).toBe("warn");
+    expect(duplicateReferenceState("NEW", [{ reference: "REF1", status: "Approved" }])).toBeNull();
+  });
+  it("duplicate reference is method-aware; strongest state wins over rejected", () => {
+    const rows = [
+      { reference: "REF1", status: "Rejected", method: "BankTransfer" },
+      { reference: "REF1", status: "Approved", method: "BankTransfer" },
+      { reference: "REF1", status: "PendingReview", method: "JazzCash" },
+    ];
+    // Same method: approved beside rejected still blocks.
+    expect(duplicateReferenceState("REF1", rows, "BankTransfer")?.kind).toBe("block");
+    expect(duplicateReferenceState("REF1", rows, "BankTransfer")?.message).toMatch(/already confirmed/);
+    // Waiting on the chosen method blocks as waiting.
+    expect(duplicateReferenceState("REF1", rows, "JazzCash")?.message).toMatch(/waiting for checking/);
+    // Same reference on other methods only: no duplicate (BE rule).
+    expect(duplicateReferenceState("REF1", rows, "Easypaisa")).toBeNull();
+    // Numeric method on the row still matches its name.
+    expect(
+      duplicateReferenceState("REF1", [{ reference: "REF1", status: 0, method: 1 }], "JazzCash")?.kind,
+    ).toBe("block");
+  });
+  it("auto-select waits for payments and skips bills waiting for checking", () => {
+    const bills = [
+      { id: "comm", status: "Issued", outstanding: 100, dueAtUtc: "2026-12-01", purpose: "Commission" },
+      { id: "plan", status: "Issued", outstanding: 1500, dueAtUtc: "2026-12-10", purpose: "Initial" },
+    ];
+    expect(autoSelectPayableInvoice(bills, undefined)).toBeNull();
+    expect(autoSelectPayableInvoice(undefined, [])).toBeNull();
+    expect(autoSelectPayableInvoice(bills, [])?.id).toBe("plan");
+    expect(
+      autoSelectPayableInvoice(bills, [{ invoiceId: "plan", status: "PendingReview" }])?.id,
+    ).toBe("comm");
+    expect(
+      autoSelectPayableInvoice(bills, [
+        { invoiceId: "plan", status: "PendingReview" },
+        { invoiceId: "comm", status: "PendingReview" },
+      ]),
+    ).toBeNull();
+  });
+  it("free active plan panel: no payment due, never Paid until", () => {
+    const p = deriveStatusPanel({
+      sub: { planName: "Basic", status: "Active", agreedPrice: 0, currency: "PKR", currentPeriodEndsAtUtc: "2027-01-01" },
+      canView: true, canManage: true, canSubmitPayment: true,
+    });
+    expect(p.heading).toMatch(/Free plan/);
+    expect(p.body).toMatch(/no payment due/);
+  });
+  it("commission payment never headlines the plan panel", () => {
+    const p = deriveStatusPanel({
+      sub: { planName: "Growth", status: "Active", agreedPrice: 2999, currency: "PKR" },
+      payments: [{ status: "PendingReview", submittedAtUtc: "2026-12-20", purpose: "Commission" }],
+      canView: true, canManage: true, canSubmitPayment: true,
+    });
+    expect(p.kind).toBe("active");
   });
 });

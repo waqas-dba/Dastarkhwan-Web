@@ -342,6 +342,11 @@ export const subscriptionApi = {
       consentRecorded?: boolean;
       consentNeedsReacknowledgement?: boolean;
       isTrialing?: boolean;
+      currency?: string;
+      effectiveRatePercent?: number | null;
+      effectiveRateSource?: string | null;
+      commissionCreditBalance?: number;
+      overpaymentCreditBalance?: number;
     }>(`${base}/commission/summary`),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;

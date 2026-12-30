@@ -156,9 +156,14 @@ function activeSub(over: Record<string, unknown> = {}) {
   };
 }
 
-/** P1 real tabs: status/next-action first, one job per tab. */
+/** One Plan & billing page: sections are stacked; the secondary
+ *  nav buttons jump to Bills / Payment history / Commission /
+ *  History. Pay/plan sections are already on the page. */
 async function openTab(name: string | RegExp) {
-  fireEvent.click(await screen.findByRole("tab", { name }));
+  const label = typeof name === "string" ? name : "Pay a bill";
+  if (label === "Pay a bill" || label === "My plan") return;
+  const target = label === "Payments" ? "Payment history" : label;
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${target}`) }));
 }
 
 function renderPage() {
@@ -173,6 +178,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   setTenantSession({
     accessToken: `x.${btoa(JSON.stringify({ tenant_id: "t1" }))}.y`,
     user: { id: "u1", email: "a@b.c" },
@@ -212,7 +218,7 @@ describe("Plan & bills status panel", () => {
       { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: "PendingReview", submittedAtUtc: iso(0) },
     ]);
     renderPage();
-    expect(await screen.findByText("Payment waiting for checking")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for confirmation")).toBeInTheDocument();
     expect(screen.getByText(/not confirmed yet/i)).toBeInTheDocument();
   });
 
@@ -221,10 +227,10 @@ describe("Plan & bills status panel", () => {
     expect((await screen.findAllByText("Your plan is being set up")).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/being set up/).length).toBeGreaterThan(0);
     expect(screen.getByText(/you do not need to choose one/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Choose / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose (a )?plan/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/free trial/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Choose a plan" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a plan" })).not.toBeInTheDocument();
+    expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
     // No catalogue fetch for a plan-less shop, no self-selection POST.
     expect(state.calls.some((c) => c.path.startsWith("/subscription/plans"))).toBe(false);
     expect(screen.getAllByRole("button", { name: "Retry setup" }).length).toBeGreaterThan(0);
@@ -292,12 +298,18 @@ describe("Plan & bills status panel", () => {
 describe("pay-form guard (G3)", () => {
   it("no account details from the backend = no pay form, honest message", async () => {
     state.current = activeSub({ status: "Pending" });
+    state.invoices = page([{
+      id: "inv1", number: "INV-1", purpose: "Initial",
+      issuedAtUtc: iso(0), dueAtUtc: iso(7),
+      periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+      subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued", lines: [],
+    }]);
     state.instructions = [];
     renderPage();
     await openTab("Pay a bill");
     expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Tell us I paid" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
   });
 
   it("D2: no payment details still shows the bill amount and due date, do-not-pay-yet", async () => {
@@ -325,12 +337,12 @@ describe("pay-form guard (G3)", () => {
     expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
     expect(screen.getByText(/please do not pay yet/)).toBeInTheDocument();
     expect(screen.getByText("Bill to pay")).toBeInTheDocument();
-    expect(screen.getByText("INV-9")).toBeInTheDocument();
+    expect(screen.getAllByText("INV-9").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/2,000/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/bill due/)).toBeInTheDocument();
-    expect(screen.getByText(/contact Dastarkhwan/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/bill due/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/add the payment details here|contact Dastarkhwan/i)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Tell us I paid" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
   });
 
   it("D2: instructions error still shows the bill amount, never hides it", async () => {
@@ -354,6 +366,12 @@ describe("pay-form guard (G3)", () => {
 
   it("instructions error = error with retry, still no pay form", async () => {
     state.current = activeSub({ status: "Pending" });
+    state.invoices = page([{
+      id: "inv1", number: "INV-1", purpose: "Initial",
+      issuedAtUtc: iso(0), dueAtUtc: iso(7),
+      periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+      subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued", lines: [],
+    }]);
     state.instructionsError = new ApiProblem(500, "server.error", "Boom");
     renderPage();
     await openTab("Pay a bill");
@@ -363,10 +381,17 @@ describe("pay-form guard (G3)", () => {
 
   it("with account details the form shows, with a copy button for the number", async () => {
     state.current = activeSub({ status: "Pending" });
+    state.invoices = page([{
+      id: "inv1", number: "INV-1", purpose: "Initial",
+      issuedAtUtc: iso(0), dueAtUtc: iso(7),
+      periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+      subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued", lines: [],
+    }]);
+
     renderPage();
     await openTab("Pay a bill");
     expect(await screen.findByLabelText("How did you pay?")).toBeInTheDocument();
-    expect(screen.getByText("PK00TEST123")).toBeInTheDocument();
+    expect(screen.getAllByText("PK00TEST123").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Copy Bank transfer account number/ })).toBeInTheDocument();
   });
 });
@@ -379,7 +404,7 @@ describe("withdraw a payment waiting for checking", () => {
     ]);
     renderPage();
     await openTab("Payments");
-    fireEvent.click(await screen.findByRole("button", { name: "Withdraw this payment" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Withdraw this payment" }))[0]!);
     expect(await screen.findByText("Withdraw this payment?")).toBeInTheDocument();
     expect(screen.getByText(/bill stays unpaid/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, withdraw it" }));
@@ -430,6 +455,13 @@ describe("withdraw change / undo cancellation", () => {
   it("view-only user sees status but no manage actions", async () => {
     state.permissions = ["subscription.view"];
     state.current = activeSub({ cancelAtUtc: iso(10) });
+    state.invoices = page([{
+      id: "inv1", number: "INV-1", purpose: "Initial",
+      issuedAtUtc: iso(0), dueAtUtc: iso(7),
+      periodStartUtc: iso(0), periodEndUtc: iso(30), currency: "PKR",
+      subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued", lines: [],
+    }]);
+
     renderPage();
     expect(await screen.findByText(/Your plan cancels on/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Keep my plan" })).not.toBeInTheDocument();
@@ -517,7 +549,7 @@ describe("pending change target matched by ID, not name", () => {
     // Starter is the pending target and loses its CTA.
     expect(await screen.findByText("Changing to this plan")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change to Starter" })).not.toBeInTheDocument();
-    const starter = screen.getByLabelText("Starter plan");
+    const starter = await screen.findByLabelText("Starter plan");
     expect(within(starter).getByText("Changing to this plan")).toBeInTheDocument();
   });
 
@@ -555,7 +587,7 @@ describe("pending change target matched by ID, not name", () => {
     expect(screen.queryByText(/never in the middle/)).not.toBeInTheDocument();
     expect(screen.queryByText(/only change monthly\/yearly/)).not.toBeInTheDocument();
     // Starter card prices yearly (15,000), never its monthly 1,500.
-    const starter = screen.getByLabelText("Starter plan");
+    const starter = await screen.findByLabelText("Starter plan");
     expect(within(starter).getByText(/15,000/)).toBeInTheDocument();
     expect(within(starter).queryByText(/1,500(?!0)/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change to Starter" }));
@@ -714,24 +746,24 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     ]);
     renderPage();
     expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
-    // Sections that do not depend on the current plan still render,
-    // one tab at a time; Pay a bill is the landing tab.
+    // Sections that do not depend on the current plan still render
+    // on the one page.
     expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
     await openTab("Bills");
-    expect(await screen.findByText("DK-9")).toBeInTheDocument();
+    expect((await screen.findAllByText("DK-9")).length).toBeGreaterThan(0);
     await openTab("Payments");
-    expect(screen.getByText(/REF9/)).toBeInTheDocument();
+    expect(screen.getAllByText(/REF9/).length).toBeGreaterThan(0);
     // Nothing implies there is no plan.
     expect(screen.queryByText("Your plan is being set up")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Choose / })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Choose a plan" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "My plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose (a )?plan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a plan" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your plan: Growth/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your plan:/)).not.toBeInTheDocument();
     // Retry recovers the full page.
     state.currentError = null;
     state.current = activeSub();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
@@ -739,7 +771,7 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
 });
 
 describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
-  it("subscription.view holder gets a Commission tab when Live", async () => {
+  it("subscription.view holder gets a Commission section when Live", async () => {
     state.current = activeSub();
     state.commissionSummary = {
       currency: "PKR", enablementMode: "Live", effectiveRatePercent: 3,
@@ -749,13 +781,13 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
       paused: false, hasCommissionHistory: true,
     };
     renderPage();
-    expect(await screen.findByRole("tab", { name: "Commission" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Commission" })).toBeInTheDocument();
   });
 
-  it("dark with no history: no Commission tab at all (CT-07 born-dark absent)", async () => {
+  it("dark with no history: no Commission section at all (CT-07 born-dark absent)", async () => {
     state.current = activeSub();
     renderPage();
-    expect(await screen.findByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await vi.waitFor(() =>
       expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument(),
     );
@@ -784,7 +816,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     expect(await screen.findByText("How commission works for your shop")).toBeInTheDocument();
     expect(screen.getByText(/Main branch pays 5%/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "I understand" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Commission" })).not.toBeInTheDocument();
   });
 
   it("branch manager (no subscription.view) gets no commission surface at all", async () => {
@@ -792,8 +824,10 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     state.current = activeSub();
     renderPage();
     expect(await screen.findByText(/Plan & bills is not part of your job/)).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Commission" })).not.toBeInTheDocument();
     expect(state.calls.some((c) => c.path.includes("/commission/"))).toBe(false);
+    // No-view = no billing queries at all.
+    expect(state.calls.some((c) => c.path.startsWith("/subscription/"))).toBe(false);
   });
 });
 
@@ -1056,5 +1090,174 @@ describe("pay tab purpose wording + stale selection (BILL-10 fix, mock API)", ()
     // amount are cleared, not left on the earlier plan bill.
     expect(await screen.findByLabelText("Which bill?")).toHaveValue("");
     expect(screen.getByLabelText(/Amount you paid/)).toHaveValue("");
+  });
+});
+
+describe("plan & billing one page (Phases 1-2)", () => {
+  const bill = (over: Record<string, unknown> = {}) => ({
+    id: "inv1", number: "INV-1", issuedAtUtc: iso(-2), dueAtUtc: iso(12),
+    periodStartUtc: iso(-2), periodEndUtc: iso(28), currency: "PKR",
+    subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued",
+    purpose: "Initial", lines: [], ...over,
+  });
+
+  it("cash-only setup: in-person note, not do-not-pay; Cash never in the pay form", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill()]);
+    state.instructions = [
+      { id: "i1", method: "BankTransfer", accountTitle: "Dastarkhwan", accountNumber: "   ", instructions: null, active: true },
+      { id: "i2", method: "Cash", accountTitle: "Counter", accountNumber: "pay at counter", instructions: null, active: true },
+    ];
+    renderPage();
+    expect(await screen.findByText(/Only cash payment is set up right now/)).toBeInTheDocument();
+    expect(screen.getByText(/paying cash in person\? Our team will record it for you/)).toBeInTheDocument();
+    expect(screen.queryByText(/please do not pay yet/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
+    expect(screen.queryByText(/pay at counter/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/1,500/).length).toBeGreaterThan(0);
+  });
+
+  it("blank account title does not enable the pay form (agrees BE title+number)", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill()]);
+    state.instructions = [
+      { id: "i1", method: "BankTransfer", accountTitle: "   ", accountNumber: "PK00TEST123", instructions: null, active: true },
+    ];
+    renderPage();
+    expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
+    expect(screen.queryByText(/PK00TEST123/)).not.toBeInTheDocument();
+  });
+
+  it("auto-selects the bill, repeats exact amount, part/over truth, check summary, duplicate guard", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill()]);
+    state.payments = page([
+      { id: "p0", invoiceId: "inv-old", amount: 1500, currency: "PKR", method: "BankTransfer", reference: "REF-USED", paidAtUtc: iso(-30), status: "Approved", submittedAtUtc: iso(-30), purpose: "Initial" },
+    ]);
+    renderPage();
+    const billSelect = await screen.findByLabelText("Which bill?");
+    await waitFor(() => expect(billSelect).toHaveValue("inv1"));
+    expect(screen.getByText(/Pay exactly/)).toBeInTheDocument();
+    expect(screen.getByText("Check before sending")).toBeInTheDocument();
+    const amount = screen.getByLabelText(/Amount you paid/);
+    expect(amount).toHaveValue("1500");
+    fireEvent.change(amount, { target: { value: "500" } });
+    expect(await screen.findByText(/still be owed and your plan will not start/)).toBeInTheDocument();
+    fireEvent.change(amount, { target: { value: "2000" } });
+    expect(await screen.findByText(/kept as credit and taken off your next bill/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Transaction reference"), { target: { value: "ref-used" } });
+    expect(await screen.findByText(/already confirmed for an earlier payment/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /send for confirmation/ })).toBeDisabled();
+  });
+
+  it("rejected payment: reason + Send corrected details preselects bill, clears reference", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill()]);
+    state.payments = page([
+      { id: "p1", invoiceId: "inv1", amount: 1500, currency: "PKR", method: "BankTransfer", reference: "REF-BAD", paidAtUtc: iso(-1), status: "Rejected", submittedAtUtc: iso(-1), purpose: "Initial", rejectionReason: "Reference did not match" },
+    ]);
+    renderPage();
+    expect((await screen.findAllByText(/could not be confirmed/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Reference did not match/).length).toBeGreaterThan(0);
+    const buttons = await screen.findAllByRole("button", { name: "Send corrected details" });
+    fireEvent.click(buttons[0]!);
+    await waitFor(() => expect(screen.getByLabelText("Which bill?")).toHaveValue("inv1"));
+    expect(screen.getByLabelText("Transaction reference")).toHaveValue("");
+    expect(screen.getByLabelText(/Amount you paid/)).toHaveValue("1500");
+  });
+
+  it("free plan + credit visible on the main page, not only Commission", async () => {
+    state.current = activeSub({ agreedPrice: 0, planName: "Basic" });
+    state.commissionSummary = {
+      currency: "PKR", enablementMode: "None", effectiveRatePercent: null,
+      effectiveRateSource: "Missing", currentPeriod: null, accruedUnbilled: 0,
+      outstandingCommission: 0, outstandingSubscription: 0, commissionCreditBalance: 0,
+      overpaymentCreditBalance: 700, openExceptionCount: 0, nextStatementAtUtc: null,
+      paused: false, hasCommissionHistory: false,
+    };
+    renderPage();
+    expect((await screen.findAllByText(/Free plan — no payment due/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Credit saved up/)).toBeInTheDocument();
+    expect(screen.getAllByText(/700/).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Paid until")).not.toBeInTheDocument();
+  });
+
+  it("free plan with no bill hides the pay form and account details", async () => {
+    state.current = activeSub({ agreedPrice: 0, planName: "Basic" });
+    renderPage();
+    expect((await screen.findAllByText(/Free plan — no payment due/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/No bill is waiting to be paid right now/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which bill?")).not.toBeInTheDocument();
+    expect(screen.queryByText(/PK00TEST123/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
+  });
+
+  it("?tab=history opens History; nav re-opens it after closing", async () => {
+    state.current = activeSub({});
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/subscription?tab=history"]}>
+          <SubscriptionPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const details = await waitFor(() => {
+      const el = container.querySelector("#history details");
+      expect(el).not.toBeNull();
+      return el as HTMLDetailsElement;
+    });
+    await waitFor(() => expect(details.open).toBe(true));
+    expect(await screen.findByText(/Your past plans/)).toBeInTheDocument();
+    // Close it, then tap History in the nav (URL already tab=history):
+    // it must re-open instead of looking dead.
+    fireEvent.click(screen.getByText("History", { selector: "summary" }));
+    await waitFor(() => expect(details.open).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    await waitFor(() => expect(details.open).toBe(true));
+  });
+
+  it("withdraw copy is purpose-aware for a commission payment", async () => {
+    state.current = activeSub({});
+    state.invoices = page([bill({ id: "inv-comm", number: "C-1", purpose: "Commission", total: 900, outstanding: 900 })]);
+    state.payments = page([
+      { id: "p1", invoiceId: "inv-comm", amount: 900, currency: "PKR", method: "BankTransfer", reference: "REF-C", paidAtUtc: iso(-1), status: "PendingReview", submittedAtUtc: iso(-1), purpose: "Commission" },
+    ]);
+    renderPage();
+    const buttons = await screen.findAllByRole("button", { name: "Withdraw this payment" });
+    fireEvent.click(buttons[0]!);
+    expect(await screen.findByText(/The commission bill stays unpaid/)).toBeInTheDocument();
+    expect(screen.queryByText(/plan does not start or continue/)).not.toBeInTheDocument();
+  });
+
+  it("auto-select skips a bill already waiting for checking", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([
+      bill(),
+      bill({ id: "inv2", number: "INV-2", purpose: "Commission", total: 300, outstanding: 300, dueAtUtc: iso(5) }),
+    ]);
+    state.payments = page([
+      { id: "p1", invoiceId: "inv1", amount: 1500, currency: "PKR", method: "BankTransfer", reference: "REF-P", paidAtUtc: iso(-1), status: "PendingReview", submittedAtUtc: iso(-1), purpose: "Initial" },
+    ]);
+    renderPage();
+    const billSelect = await screen.findByLabelText("Which bill?");
+    await waitFor(() => expect(billSelect).toHaveValue("inv2"));
+  });
+
+  it("?tab=pay alias lands on the one page with the pay section", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill()]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/subscription?tab=pay"]}>
+          <SubscriptionPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("How to pay your bill")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Which bill?")).toBeInTheDocument();
+    expect(screen.getByText("Latest payment")).toBeInTheDocument();
   });
 });

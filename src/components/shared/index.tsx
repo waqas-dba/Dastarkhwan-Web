@@ -837,6 +837,9 @@ export function Pager({
 }) {
   const pages = Math.max(1, Math.ceil(totalCount / pageSize));
   if (totalCount === 0) return null;
+  // Clamp: a page past the end (rows decided/removed) shows the
+  // last real page instead of an empty range.
+  page = Math.min(Math.max(1, page), pages);
   const from = (page - 1) * pageSize + 1;
   const to =
     shownCount != null

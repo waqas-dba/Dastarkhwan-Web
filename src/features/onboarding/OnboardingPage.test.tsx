@@ -741,7 +741,7 @@ describe("onboarding wizard resume", () => {
       },
     ];
     renderWizard();
-    expect(await screen.findByText("Payment waiting for checking")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for confirmation")).toBeInTheDocument();
     expect(screen.getByText(/1,750/)).toBeInTheDocument();
     expect(screen.getByText(/REF-9/)).toBeInTheDocument();
     expect(screen.queryByText(/payment is still needed/)).not.toBeInTheDocument();

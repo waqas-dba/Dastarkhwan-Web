@@ -1480,14 +1480,21 @@ export function getOperationsHealth() {
   return apiRequest<OperationsHealth>("/platform/operations/health", { auth: "platform" });
 }
 
-/** Subscriptions-key-only. Commission count fields the backend may
- *  add here are deliberately NOT declared or read: they read 0 for
- *  subscriptions-only callers, so queue-counts is the only commission
- *  count source (BILL-11 false-zero rule). Overdue counts likewise
- *  come from the dues list already loaded, never from here. */
+/** Subscriptions-key-only. Commission QUEUE count fields the
+ *  backend may add here are deliberately NOT declared or read:
+ *  queue-counts is the only commission queue count source (BILL-11
+ *  false-zero rule). Overdue counts likewise come from the dues
+ *  list already loaded, never from here. The purpose-split pending
+ *  counts below are different: they split THIS endpoint's own
+ *  pending-review total by the paid bill's purpose (plan vs
+ *  commission, ageing leg included; legs sum to the totals), true
+ *  values for every subscriptions-key caller. Optional: older
+ *  payloads omit them and read as unknown, never as zero. */
 export interface PlatformAttention {
   pendingPayments: number; ageingPendingPayments: number; overdueDues: number;
   trialOrGraceEndingSoon: number; activeRenewalsDueSoon: number; suspended: number;
+  pendingPlanPayments?: number; pendingCommissionPayments?: number;
+  ageingPendingPlanPayments?: number; ageingPendingCommissionPayments?: number;
 }
 export function getPlatformAttention() {
   return apiRequest<PlatformAttention>("/platform/subscriptions/attention", { auth: "platform" });

@@ -16,6 +16,7 @@ vi.mock("./api", () => ({
   countDues: vi.fn(),
   countPendingPayments: vi.fn(),
   getCommissionQueueCounts: vi.fn(),
+  getPlatformAttention: vi.fn(async () => ({ pendingPayments: 0, ageingPendingPayments: 0 })),
   getPlatformMe: vi.fn(async () => ({
     id: "me1", email: "a@b.c", displayName: "A", mobile: null,
   })),
@@ -24,6 +25,7 @@ vi.mock("./api", () => ({
 }));
 const api = apiModule as unknown as {
   countDues: Mock; countPendingPayments: Mock; getCommissionQueueCounts: Mock;
+  getPlatformAttention: Mock;
 };
 
 let granted = new Set<string>();
@@ -73,6 +75,9 @@ beforeEach(() => {
   api.getCommissionQueueCounts.mockResolvedValue({
     openExceptions: 3, pendingFinalStatements: 2,
   });
+  api.getPlatformAttention.mockResolvedValue({
+    pendingPayments: 0, ageingPendingPayments: 0,
+  });
 });
 
 describe("Money nav badge (BILL-11, mock API)", () => {
@@ -86,6 +91,7 @@ describe("Money nav badge (BILL-11, mock API)", () => {
     expect(api.getCommissionQueueCounts).toHaveBeenCalledTimes(1);
     expect(api.countPendingPayments).not.toHaveBeenCalled();
     expect(api.countDues).not.toHaveBeenCalled();
+    expect(api.getPlatformAttention).not.toHaveBeenCalled();
   });
 
   it("subscriptions-only: badge adds queue counts to payments/dues", async () => {
@@ -94,6 +100,21 @@ describe("Money nav badge (BILL-11, mock API)", () => {
     const badge = await screen.findByLabelText(/7 waiting on Money/);
     expect(badge.textContent).toBe("7");
     expect(api.getCommissionQueueCounts).toHaveBeenCalledTimes(1);
+  });
+
+  it("badge breakdown splits pending payments by purpose, ageing included", async () => {
+    granted = new Set(["platform.subscriptions.manage"]);
+    api.countPendingPayments.mockResolvedValue(3);
+    api.getPlatformAttention.mockResolvedValue({
+      pendingPayments: 3, ageingPendingPayments: 1,
+      pendingPlanPayments: 2, pendingCommissionPayments: 1,
+      ageingPendingPlanPayments: 1, ageingPendingCommissionPayments: 0,
+    });
+    renderShell();
+    const badge = await screen.findByLabelText(
+      /3 payment\(s\) to review \(2 plan, 1 commission\); 1 waiting over 3 days \(1 plan, 0 commission\)/,
+    );
+    expect(badge.getAttribute("title")).toMatch(/2 plan, 1 commission/);
   });
 
   it("neither key: no count calls, no badge", async () => {

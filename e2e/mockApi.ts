@@ -1380,6 +1380,16 @@ function b11Handle(
     record();
     return done(w.defaultPlan ?? { current: null, eligiblePlans: [], history: [], attention: { assignmentFailures: [], planLessTenantCount: 0 } });
   }
+  if (path === "/subscription/agreement") return done(null);
+  if (path === "/subscription/commission/summary")
+    return done({
+      currency: "PKR", enablementMode: "None", effectiveRatePercent: null,
+      effectiveRateSource: "Missing", currentPeriod: null, accruedUnbilled: 0,
+      outstandingCommission: 0, outstandingSubscription: 0,
+      commissionCreditBalance: 0, overpaymentCreditBalance: 0,
+      openExceptionCount: 0, nextStatementAtUtc: null, paused: false,
+      hasCommissionHistory: false, consentRecorded: true, isTrialing: false,
+    });
   if (path.startsWith("/subscription/invoices")) return done(pageOf(w.invoices));
   if (path.startsWith("/subscription/payments") && method === "GET") return done(pageOf(w.payments));
   if (path === "/subscription/payments" && method === "POST") {

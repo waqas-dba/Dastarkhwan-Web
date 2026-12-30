@@ -4,8 +4,9 @@
  * Backend truth (audit 05 §8): enums serialize numerically in declaration
  * order; GET /subscription/current 404s (subscription.not_found) when there
  * is no Pending/Trialing/Active/PastDue/Suspended subscription; Cash is
- * operator-only; a tenant payment must equal the invoice's exact
- * outstanding with at most one PendingReview payment per invoice.
+ * operator-only; a tenant payment may be part or extra (partial does
+ * not activate, extra becomes credit for the next bill) with at most
+ * one PendingReview payment per invoice.
  */
 import { ApiProblem } from "@/lib/api/problem";
 import { enumName } from "@/lib/utils";
@@ -385,6 +386,7 @@ export interface StatusPanelSubscription {
   effectiveStatus?: string | number | null;
   agreedPrice?: number;
   currency?: string;
+  billingCycle?: string | number;
   currentPeriodEndsAtUtc?: string | null;
   trialEndsAtUtc?: string | null;
   graceEndsAtUtc?: string | null;
@@ -403,6 +405,7 @@ export interface StatusPanelPayment {
   rejectionReason?: string | null;
   amount?: number;
   currency?: string;
+  purpose?: string | null;
 }
 
 export interface StatusPanelInput {
@@ -522,7 +525,11 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
 
   // The newest payment decides the payment states: an older rejection that
   // was already re-told (now waiting) or confirmed must not alarm again.
-  const latestPayment = [...(input.payments ?? [])].sort(
+  // Purpose separation: a commission payment never headlines the plan
+  // status (it cannot start/continue the plan).
+  const latestPayment = [...(input.payments ?? [])]
+    .filter((pay) => !isCommissionPurpose(pay.purpose))
+    .sort(
     (a, b) => new Date(b.submittedAtUtc).getTime() - new Date(a.submittedAtUtc).getTime(),
   )[0];
   const latestName = latestPayment ? enumName(latestPayment.status, PAYMENT_STATUS) : "";
@@ -531,9 +538,9 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       ...base,
       kind: "payment-pending",
       tone: "info",
-      heading: "Payment waiting for checking",
-      body: "We got your payment details and are checking them now. It is not confirmed yet — your plan starts or continues once we confirm.",
-      cta: { label: "See payment", action: "see-payment" },
+      heading: "Waiting for confirmation",
+      body: "We have received your payment details. Our team is checking your payment. You do not need to pay again. It is not confirmed yet — your plan starts or continues once we confirm.",
+      cta: { label: "See latest payment", action: "see-payment" },
     };
   }
   const paymentStillMatters =
@@ -544,9 +551,9 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       ...base,
       kind: "payment-rejected",
       tone: "danger",
-      heading: "Payment not accepted",
-      body: `${reason ? `Why: ${reason}. ` : ""}Please check the details and tell us again.${payNote}`,
-      cta: payCta("Tell us again", "tell-again"),
+      heading: "Your payment could not be confirmed",
+      body: `${reason ? `Why: ${reason}. ` : ""}Please check the details and send corrected details.${payNote}`,
+      cta: payCta("Send corrected details", "tell-again"),
     };
   }
   if (latestName === "Expired" && paymentStillMatters) {
@@ -556,7 +563,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: "warning",
       heading: "That payment submission expired",
       body: `We did not finish checking it in time, so it no longer counts. If you paid, please tell us again.${payNote}`,
-      cta: payCta("Tell us again", "tell-again"),
+      cta: payCta("Send payment details again", "tell-again"),
     };
   }
 
@@ -568,8 +575,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: "warning",
       heading: `Payment due — ${plan}`,
       body: sub.graceEndsAtUtc
-        ? `Pay by ${formatDate(sub.graceEndsAtUtc)}${daysPhrase(days)} to keep your shop open. After that date your shop pauses until payment is confirmed.${payNote}`
-        : `A renewal bill is due. Pay it to keep your shop open.${payNote}`,
+        ? `Your payment is due. Pay by ${formatDate(sub.graceEndsAtUtc)}${daysPhrase(days)} using the details below and send us your transaction details, to keep your shop open. After that date your shop pauses until payment is confirmed.${payNote}`
+        : `Your payment is due. Pay using the details below and send us your transaction details, to keep your shop open.${payNote}`,
       daysLeft: days,
       cta: payCta("See how to pay", "how-to-pay"),
     };
@@ -583,7 +590,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "pending",
       tone: "warning",
       heading: `Your plan: ${plan} — payment pending`,
-      body: `Dastarkhwan set this plan up for your shop; being given it is not the same as paying for it.${due} Pay by bank transfer, JazzCash or Easypaisa and tell us — your plan starts when we confirm your payment. Opening your shop and putting your menu live wait until then.${payNote}`,
+      body: `Your payment is due. Dastarkhwan set this plan up for your shop; being given it is not the same as paying for it.${due} Pay using the details below (bank transfer, JazzCash or Easypaisa) and send us your transaction details — your plan starts when we confirm your payment. Opening your shop and putting your menu live wait until then.${payNote}`,
       cta: payCta("See how to pay", "how-to-pay"),
     };
   }
@@ -660,8 +667,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: expiringSoon ? "warning" : "success",
       heading: `Free trial — ${plan}`,
       body: end
-        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill." : "Your shop is open — enjoy it."}${input.hasPayableBill ? payNote : restrictedNote}`
-        : `Your free trial is running and your shop is open.${restrictedNote}`,
+        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${sub.agreedPrice != null ? `After the trial, ${plan} is ${money(sub.agreedPrice, sub.currency)} ${sub.billingCycle === 1 || sub.billingCycle === "Annual" || sub.billingCycle === "Yearly" ? "per year" : "per month"}. ` : ""}Commission on completed orders may still apply during the trial. We never charge you automatically — payment is manual, and you send us the transaction details after paying. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill." : "Your shop is open — enjoy it."}${input.hasPayableBill ? payNote : restrictedNote}`
+        : `Your free trial is running and your shop is open. Commission on completed orders may still apply during the trial, and we never charge you automatically.${restrictedNote}`,
       daysLeft: days,
       expiringSoon,
       cta: input.hasPayableBill
@@ -671,6 +678,17 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
   }
   if (status === "Active") {
     const days = wholeDaysUntil(sub.currentPeriodEndsAtUtc, now);
+    if (sub.agreedPrice === 0 && !input.hasPayableBill) {
+      return {
+        ...base,
+        kind: "active",
+        tone: "success",
+        heading: `Free plan — ${plan}`,
+        body: `Free plan — no payment due.${sub.currentPeriodEndsAtUtc ? ` Your plan runs until ${formatDate(sub.currentPeriodEndsAtUtc)}${daysPhrase(days)}.` : " Your shop is open."} Commission on completed orders may still apply if Dastarkhwan has set a rate for your shop.${!input.canManage && !input.canSubmitPayment ? restrictedNote : ""}`,
+        daysLeft: days,
+        cta: { label: "See your plan", action: "view-plan" },
+      };
+    }
     const expiringSoon = days != null && days <= 7;
     return {
       ...base,
@@ -827,4 +845,186 @@ export function invoicePurposeLabel(purpose: string | null | undefined): string 
 
 export function isCommissionPurpose(purpose: string | null | undefined): boolean {
   return purpose === "Commission";
+}
+
+/* ------------------------------------------------------------------ */
+/* Plan & billing one-page helpers (Phases 1-2, 2026-12-29).           */
+/* ------------------------------------------------------------------ */
+
+/** Tenant-submittable methods only. Cash is recorded by the platform
+ *  team and is never rendered as a way for the merchant to pay here. */
+export const TENANT_PAYMENT_METHODS = ["BankTransfer", "JazzCash", "Easypaisa"] as const;
+
+/** Instructions the merchant may actually pay to: active, a tenant
+ *  method, and BOTH a non-blank account title and account number —
+ *  the backend refuses a submission for a method whose active
+ *  instruction lacks either (payment_instructions_missing), so a
+ *  row missing one must never enable the pay form here either. */
+export function configuredPaymentInstructions<
+  T extends {
+    method: string;
+    accountTitle?: string | null;
+    accountNumber?: string | null;
+    active: boolean;
+  },
+>(instructions: T[] | null | undefined): T[] {
+  return (instructions ?? []).filter(
+    (i) =>
+      i.active &&
+      (TENANT_PAYMENT_METHODS as readonly string[]).includes(i.method) &&
+      (i.accountTitle ?? "").trim().length > 0 &&
+      (i.accountNumber ?? "").trim().length > 0,
+  );
+}
+
+/** Cash is set up as a way to pay (recorded by our team in person)
+ *  even though it is never a tenant-submittable method: when it is
+ *  the only configured way, the page says so instead of "do not
+ *  pay yet". */
+export function hasActiveCashInstruction(
+  instructions: { method: string; active: boolean }[] | null | undefined,
+): boolean {
+  return (instructions ?? []).some((i) => i.active && i.method === "Cash");
+}
+
+/** Part / exact / extra truth, said before submitting (backend:
+ *  partial is submittable and does not activate; extra is held as
+ *  credit and taken off the next bill). Null when amount is not a
+ *  positive number yet. */
+export function paymentAmountConsequence(
+  amount: number,
+  outstanding: number,
+  currency?: string | null,
+  purpose?: string | null,
+): string | null {
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(outstanding)) return null;
+  const commission = isCommissionPurpose(purpose);
+  if (amount < outstanding - 0.005) {
+    const left = outstanding - amount;
+    return commission
+      ? `This is part of the bill. If we confirm it, ${money(left, currency)} will still be owed on this commission bill.`
+      : `This is part of the bill. If we confirm it, ${money(left, currency)} will still be owed and your plan will not start or continue until the full bill is paid and confirmed.`;
+  }
+  if (amount > outstanding + 0.005) {
+    const extra = amount - outstanding;
+    return `This is ${money(extra, currency)} more than the bill. If we confirm it, the bill is paid in full and the extra ${money(extra, currency)} is kept as credit and taken off your next bill.`;
+  }
+  return `This pays the bill in full. Your ${commission ? "commission bill is settled" : "plan starts or continues"} only after we confirm the payment — sending the details is not confirmation.`;
+}
+
+/** Latest payment per purpose, so a commission payment never reads
+ *  as the plan payment (and the other way round). */
+export function latestPaymentsByPurpose<
+  T extends { submittedAtUtc: string; purpose?: string | null },
+>(payments: T[] | null | undefined): { plan: T | null; commission: T | null } {
+  const sorted = [...(payments ?? [])].sort(
+    (a, b) => new Date(b.submittedAtUtc).getTime() - new Date(a.submittedAtUtc).getTime(),
+  );
+  return {
+    plan: sorted.find((pay) => !isCommissionPurpose(pay.purpose)) ?? null,
+    commission: sorted.find((pay) => isCommissionPurpose(pay.purpose)) ?? null,
+  };
+}
+
+/** Same-reference guard, method-aware like the backend unique rule
+ *  (one method + reference pays once; the same reference on another
+ *  method is a different payment): a reference already waiting for
+ *  checking or confirmed must not be sent again (duplicate); one
+ *  that was not accepted / withdrawn / expired only warns, so
+ *  corrected details can still be sent. When several rows share the
+ *  reference, the strongest state wins — a waiting/confirmed row
+ *  blocks even beside an older rejected one. Comparison ignores
+ *  case and outer spaces; method may arrive as name or number. */
+export function duplicateReferenceState(
+  reference: string,
+  payments:
+    | { reference: string; status: string | number; method?: string | number | null }[]
+    | null
+    | undefined,
+  method?: string | number | null,
+): { kind: "block" | "warn"; message: string } | null {
+  const ref = reference.trim().toLowerCase();
+  if (!ref) return null;
+  const methodName = method == null ? null : enumName(method, PAYMENT_METHODS);
+  const matches = (payments ?? []).filter(
+    (pay) =>
+      pay.reference.trim().toLowerCase() === ref &&
+      (methodName == null ||
+        pay.method == null ||
+        enumName(pay.method, PAYMENT_METHODS) === methodName),
+  );
+  if (matches.length === 0) return null;
+  const names = matches.map((pay) => enumName(pay.status, PAYMENT_STATUS));
+  const name = names.includes("PendingReview")
+    ? "PendingReview"
+    : names.includes("Approved")
+      ? "Approved"
+      : names[0];
+  if (name === "PendingReview")
+    return {
+      kind: "block",
+      message:
+        "You have already sent this transaction reference and it is waiting for checking. You do not need to send it again.",
+    };
+  if (name === "Approved")
+    return {
+      kind: "block",
+      message:
+        "This transaction reference was already confirmed for an earlier payment. Please check the reference on your receipt and write the new one.",
+    };
+  return {
+    kind: "warn",
+    message:
+      "This reference was used on an earlier payment that was not confirmed. Send it again only if it is the reference for this payment.",
+  };
+}
+
+/** The bill the pay form pre-selects: plan bill before commission,
+ *  oldest due first, never one already waiting for checking.
+ *  Null while payments have not loaded (selecting before knowing
+ *  what is waiting could pick a bill that cannot be sent again)
+ *  and when nothing payable is free to send. */
+export function autoSelectPayableInvoice<
+  T extends {
+    id: string;
+    status: string | number;
+    outstanding: number;
+    dueAtUtc: string;
+    purpose?: string | null;
+  },
+>(
+  invoices: T[] | null | undefined,
+  payments: { invoiceId: string; status: string | number }[] | null | undefined,
+): T | null {
+  if (!invoices || !payments) return null;
+  const pending = pendingReviewInvoiceIds(payments);
+  const payable = invoices
+    .filter((i) => isPayableInvoice(i) && !pending.has(i.id))
+    .sort(
+      (a, b) =>
+        Number(isCommissionPurpose(a.purpose)) - Number(isCommissionPurpose(b.purpose)) ||
+        new Date(a.dueAtUtc).getTime() - new Date(b.dueAtUtc).getTime(),
+    );
+  return payable[0] ?? null;
+}
+
+/** Plain status for the latest-payment card. Never "paid" for a
+ *  payment that was only sent. */
+export function latestPaymentStatusText(status: string | number): string {
+  switch (enumName(status, PAYMENT_STATUS)) {
+    case "PendingReview":
+      return "Waiting for confirmation — we have received your payment details and our team is checking them. You do not need to pay again.";
+    case "Approved":
+      return "Confirmed — we received and confirmed this payment.";
+    case "Rejected":
+      return "Your payment could not be confirmed.";
+    case "Expired":
+      return "That payment submission expired before checking finished, so it no longer counts. If the bill is still unpaid, please send the details again.";
+    case "Withdrawn":
+      return "Withdrawn by you — this payment was not checked. If the bill is still unpaid, please send the details again.";
+    case "Voided":
+      return "Cancelled by Dastarkhwan — this payment does not count.";
+    default:
+      return paymentStatusLabel(status);
+  }
 }

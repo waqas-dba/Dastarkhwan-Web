@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformDomainDto, TenantSubscriptionDto } from "./api";
-import { expiringSubscriptions, stuckDomains } from "./attention";
+import { expiringSubscriptions, pendingPurposeBreakdown, stuckDomains } from "./attention";
 import {
   accessActionLabel,
   identityEventLabel,
@@ -78,5 +78,13 @@ describe("audit plain labels", () => {
     expect(identityEventLabel("identity.some_new_event")).toBe("Some new event");
     expect(accessActionLabel("access.future_thing")).toBe("Future thing");
     expect(subscriptionOperationLabel(null)).toBe("—");
+  });
+});
+
+describe("pending purpose breakdown", () => {
+  it("foots to the total or says nothing", () => {
+    expect(pendingPurposeBreakdown(2, 1, 3)).toBe("2 plan, 1 commission");
+    expect(pendingPurposeBreakdown(undefined, 1, 3)).toBeNull();
+    expect(pendingPurposeBreakdown(2, 1, 4)).toBeNull();
   });
 });
