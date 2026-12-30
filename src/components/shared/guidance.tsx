@@ -165,6 +165,7 @@ export function StickyActionBar({
   label,
   status,
   aboveBottomNav = true,
+  sticky = true,
   inset = "page",
   className,
   children,
@@ -176,10 +177,18 @@ export function StickyActionBar({
   /** True (default) when the phone bottom nav is on screen; false
    *  on shells without it (platform, dialogs' own footers). */
   aboveBottomNav?: boolean;
-  /** Which padding the flush surface spans: "page" (default) cancels
+  /** False = static action bar in normal flow at the end of the
+   *  form (owner correction 2026-12-30: food editor — no sticky/
+   *  fixed bar; reachable by scrolling, never overlaps fields).
+   *  Pair with inset="form" for form-container width. */
+  sticky?: boolean;
+  /** Which padding the surface spans: "page" (default) cancels
    *  main's px-3/4/6; "card" cancels a SectionCard's p-card/sm:p-page
-   *  for bars that live inside a card. */
-  inset?: "page" | "card";
+   *  for bars that live inside a card; "form" (owner final action
+   *  bar, 2026-12-30) cancels nothing — the bar is exactly the form
+   *  container's width/alignment, bordered + rounded, never the
+   *  full viewport/main-padding edge. */
+  inset?: "page" | "card" | "form";
   className?: string;
   children: ReactNode;
 }) {
@@ -188,22 +197,36 @@ export function StickyActionBar({
       role="group"
       aria-label={label}
       data-sticky-action-bar
+      data-action-bar={sticky ? "sticky" : "static"}
       className={cn(
-        // Flush full-width surface (owner 2026-12-30: floating card
-        // looked deshaped): spans the page padding edge to edge,
-        // top border + upward shadow only, no rounded card.
-        "sticky z-bar flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-2.5 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.35)]",
+        // Sticky: flush surface, top border + upward shadow.
+        // Static (sticky=false): normal-flow card at the form end.
+        sticky
+          ? "sticky z-bar flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-2.5 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.35)]"
+          : "static mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface py-3 shadow-card",
         inset === "card"
           ? "-mx-[0.875rem] px-[0.875rem] sm:-mx-4 sm:px-4"
-          : "-mx-3 px-3 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6",
-        aboveBottomNav
-          ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:pb-[max(0.625rem,env(safe-area-inset-bottom))]"
-          : "bottom-0 pb-[max(0.625rem,env(safe-area-inset-bottom))]",
+          : inset === "form"
+            ? "rounded-card px-3 sm:px-4"
+            : "-mx-3 px-3 sm:-mx-4 sm:px-4 lg:-mx-6 lg:px-6",
+        sticky
+          ? aboveBottomNav
+            ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+            : "bottom-0 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+          : undefined,
         className,
       )}
     >
       {status}
-      <span className="flex w-full items-stretch gap-2 sm:ms-auto sm:w-auto">{children}</span>
+      <span
+        className={
+          inset === "form"
+            ? "flex w-full items-stretch gap-2"
+            : "flex w-full items-stretch gap-2 sm:ms-auto sm:w-auto"
+        }
+      >
+        {children}
+      </span>
     </div>
   );
 }

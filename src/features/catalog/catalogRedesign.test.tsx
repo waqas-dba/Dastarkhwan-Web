@@ -130,14 +130,14 @@ const detail = (isPublished: boolean, hasUnpublishedChanges = false) => ({
 });
 
 /** Sticky save bar (2026-12-30): choose For later (save only), then
- *  Save and new — blank next food in the same group, success note kept. */
+ *  Save & new — blank next food in the same group, success note kept. */
 function saveLaterAndNew() {
   fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save & new" }));
 }
 function saveLaterAndClose() {
   fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save & close" }));
 }
 
 function renderPage(ui: React.ReactNode) {
@@ -681,7 +681,7 @@ describe("selling toggle partial-save retry (P1 review)", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
     saveLaterAndClose();
     await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p1"));
-    // Save and close returned to the builder with the success note.
+    // Save & close returned to the builder with the success note.
     expect(await screen.findByText(/Food saved/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
     expect(await screen.findByRole("radio", { name: /Not selling/ })).toBeChecked();

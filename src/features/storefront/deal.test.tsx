@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { buildCartLine, cartDisplayTotal, dealComponentsLine, toPublicOrderLines } from "./cart";
-import { CartDrawer, DealInfo, ItemCard, ItemSheet } from "./components";
+import { CartDrawer, CheckoutSteps, DealInfo, ItemCard, ItemSheet } from "./components";
 import type { PublicMenuItem } from "./types";
 
 /** Backend contract: a deal's price/displayPrice IS the deal price
@@ -26,11 +26,24 @@ const deal: PublicMenuItem = {
 };
 
 describe("storefront deal display", () => {
-  it("card shows components line and Save badge from real savings", () => {
-    render(<ItemCard item={deal} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
+  it("card shows DEAL eyebrow, description, components, struck separate total and Save badge", () => {
+    const { container } = render(<ItemCard item={deal} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
+    expect(screen.getByText(/◆ Deal/)).toBeTruthy();
+    expect(screen.getByText("Everything together")).toBeTruthy();
     expect(screen.getByText("Burger ×1 · Chips ×1 · Soda ×1")).toBeTruthy();
     expect(screen.getByText(/Save Rs 101/)).toBeTruthy();
+    // Struck separate total reconciles: 649 deal + 101 saving = 750.
+    expect(screen.getByText(/750/)).toBeTruthy();
     expect(screen.getByText(/649/)).toBeTruthy();
+    // Same card layout as food, distinct deal treatment class.
+    expect(container.querySelector(".sf-item-card.sf-deal-card")).toBeTruthy();
+  });
+
+  it("v6 checkout steps read 1 Check food, 2 Your details, 3 Pay cash", () => {
+    render(<CheckoutSteps current={2} />);
+    expect(screen.getByText(/1 Check food/)).toBeTruthy();
+    expect(screen.getByText(/2 Your details/).getAttribute("aria-current")).toBe("step");
+    expect(screen.getByText(/3 Pay cash/)).toBeTruthy();
   });
 
   it("no Save badge when savings is null, zero or negative; components still show", () => {

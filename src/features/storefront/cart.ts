@@ -927,6 +927,14 @@ export function storedCartCount(slug: string, branchCode?: string | null): numbe
   return loadLines(slug, branchCode).reduce((sum, line) => sum + (line.quantity || 0), 0);
 }
 
+/** Stored cart FOOD total for the header ticket button on pages
+ *  outside the cart provider. Food only — delivery fee/tax/service
+ *  stay in cart/checkout so the button never promises the final
+ *  cash amount. */
+export function storedCartFoodTotal(slug: string, branchCode?: string | null): number {
+  return loadLines(slug, branchCode).reduce((sum, line) => sum + lineDisplayPrice(line), 0);
+}
+
 /** Stored lines for one slug+branch (E-06 branch-switch warning on
  *  pages outside the cart provider). */
 export function storedCartLines(slug: string, branchCode?: string | null): CartLine[] {

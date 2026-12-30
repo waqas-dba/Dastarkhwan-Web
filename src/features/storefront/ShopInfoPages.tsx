@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
@@ -22,6 +22,7 @@ import { getProfile, whatsAppLink, firstPaintRetry } from "./api";
 import { applyShopFavicon } from "@/lib/shareMeta";
 import {
   areaOf,
+  formatIntervalTime,
   branchLabel,
   CallLink,
   channelWords,
@@ -34,12 +35,13 @@ import {
   statusLineOf,
   telHref,
 } from "./shopInfo";
-import { ShopAnnouncement, ShopFooter, shopLookOf, shopLookRootProps, socialLinksOf, ViewHoursButton } from "./shopLook";
+import { AboutSection, aboutConfigured, hoursConfigured, ShopAnnouncement, ShopFooter, shopLookOf, shopLookRootProps, socialLinksOf, WeeklyHours } from "./shopLook";
+import { weeklyHoursOf } from "./orderType";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, saveLocation } from "./location";
-import { clearStoredCart, noteBranchSwitchCart, storedCartCount } from "./cart";
+import { clearStoredCart, noteBranchSwitchCart, storedCartCount, storedCartFoodTotal } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 
@@ -47,11 +49,10 @@ import "./storefront.css";
  * Separate public shop pages: Contact us, Branches search with a
  * map, and the shop's published Privacy Policy / Ordering Terms
  * (checkpoint customer-policies surface, kept end-to-end in the
- * owner hybrid ruling 2026-12-21). Opening hours have NO page
- * (owner 2026-12-17 20:03) — they live in the one Opening Hours
- * popup, triggered from the hero, the footer and each branch row
- * here (all gated by the theme's showHours toggle; the open/closed
- * status line itself is never gated). Contact/Branches facts come
+ * owner hybrid ruling 2026-12-21). v6 owner ruling: Branches and
+ * Hours are SEPARATE pages and About is its own page (never a menu
+ * section); Hours/About links and pages exist only when configured
+ * (theme toggle + real data), otherwise absent / fall back. Contact/Branches facts come
  * from the one public profile payload (GET /s/{slug}, branches
  * embedded); policy text comes from the public policy read and is
  * never invented — unpublished means the plain not-published state.
@@ -124,6 +125,8 @@ function ShopInfoShell({
       profile={profile}
       active={active}
       cartCount={storedCartCount(slug, saved?.branchCode)}
+      cartTotal={storedCartFoodTotal(slug, saved?.branchCode)}
+      statusLabel={savedBranch?.availability ? `${savedBranch.availability.isOpen ? "Open now" : "Closed now"} · ${savedBranch.name}` : null}
       // Q-04 (L2-12): keep the branch segment so the cart that opens
       // is the saved branch's own, not a re-resolved guess.
       onCart={() =>
@@ -377,14 +380,15 @@ function BranchRow({
         </h2>
         <div className="mt-1 flex flex-wrap items-center gap-x-3">
           <StatusLine branch={branch} />
-          {showHours ? (
-            <ViewHoursButton
-              branch={branch}
-              icon
-              label="Opening hours"
-              ariaLabel={`Opening hours: ${branchLabel(branch)}`}
-              className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-2 text-sm font-extrabold text-brand-deep underline-offset-4 hover:underline lg:min-h-10"
-            />
+          {showHours && (branch.weeklyHours?.days?.length ?? 0) > 0 ? (
+            <Link
+              to={`/s/${profile.slug}/hours?branch=${encodeURIComponent(branch.code)}`}
+              aria-label={`Hours: ${branchLabel(branch)}`}
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-2 text-sm font-semibold text-brand-deep underline-offset-4 hover:underline lg:min-h-10"
+            >
+              <Clock className="h-4 w-4 shrink-0" aria-hidden />
+              Hours
+            </Link>
           ) : null}
         </div>
         {address ? <p className="mt-1 text-sm leading-relaxed text-ink">{address}</p> : null}
@@ -392,7 +396,7 @@ function BranchRow({
           <p className="mt-1 text-sm font-semibold text-muted">{channels.join(" · ")}</p>
         ) : null}
         {showNoPinNote && !hasCoords(branch) ? (
-          <p className="mt-1 text-sm font-semibold text-muted">No map pin for this branch yet.</p>
+          <p className="mt-1 text-sm font-semibold text-muted">Map location not set up for this branch yet</p>
         ) : null}
         <div className={ACTIONS_GRID_CLASS}>
           <Link
@@ -862,9 +866,7 @@ function BranchesSearch({
       ? branches.length === 1
         ? "1 branch"
         : `${branches.length} branches`
-      : filtered.length === 1
-        ? "1 branch matches your search"
-        : `${filtered.length} branches match your search`;
+      : `${filtered.length} of ${branches.length} branches`;
 
   return (
     <div className="pb-4">
@@ -872,14 +874,14 @@ function BranchesSearch({
         {countText}
         {savedBranch ? ` · Your branch: ${branchLabel(savedBranch)}` : ""}
       </p>
-      {branches.length > 4 ? (
+      {(
         <div className="relative mt-3">
           <Search
             className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
             aria-hidden
           />
           <label htmlFor="branch-search" className="sr-only">
-            Search branches by name or area
+            Search branches by name, area or city
           </label>
           <input
             id="branch-search"
@@ -888,7 +890,7 @@ function BranchesSearch({
             enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search branch or area…"
+            placeholder="Search branch, area or city…"
             className="min-h-touch w-full rounded-control border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand lg:min-h-10"
           />
           {query ? (
@@ -902,13 +904,17 @@ function BranchesSearch({
             </button>
           ) : null}
         </div>
-      ) : null}
+      )}
 
-      {/* List first: branch facts before the map on phones; the map
-          sits in the right column at lg. No pin anywhere = no map,
-          one muted line instead of a placeholder box. */}
+      {/* Facts first (review P2-2): on phones the branch list comes
+          before the map — search, then branch cards, then the map
+          below them; on desktop the list is the left column and the
+          sticky map the right. DOM order is the visual order at
+          every width (no order-* reshuffle). No pin anywhere = no
+          map, one muted summary line after the list instead of a
+          placeholder box or a repeated note on every card. */}
       <div className="mt-3 flex flex-col gap-4 lg:grid lg:grid-cols-[420px_1fr] lg:items-start">
-        <div className="order-1">
+        <div>
           {filtered.length === 0 ? (
             <div className="rounded-card border border-line bg-surface p-4 text-center">
               <p className="text-sm font-semibold text-ink">No branch matches your search.</p>
@@ -933,6 +939,9 @@ function BranchesSearch({
                   orderLabel="Order from here"
                   shownOnMap={anyCoords && branch.code === selectedCode && hasCoords(branch)}
                   onShowOnMap={anyCoords ? () => setSelectedCode(branch.code) : undefined}
+                  // Per-card no-pin note only when other branches do
+                  // have pins; with no pins anywhere the one summary
+                  // line below says it (never repeated per card).
                   showNoPinNote={anyCoords}
                 />
               ))}
@@ -940,15 +949,149 @@ function BranchesSearch({
           )}
         </div>
         {anyCoords ? (
-          <div className="order-2 lg:sticky lg:top-4">
+          <div className="lg:sticky lg:top-4">
             <BranchMap branches={filtered} selectedCode={selectedCode} onSelect={setSelectedCode} />
           </div>
         ) : (
-          <p className="order-2 text-sm font-semibold text-muted">
-            Map pins are not published for these branches yet.
+          <p className="text-sm font-semibold text-muted">
+            Map location not set up for these branches yet
           </p>
         )}
       </div>
     </div>
+  );
+}
+
+
+/* ── Hours (separate page, v6) ──────────────────────────────────────── */
+
+/**
+ * Opening hours on their own page — separate from Branches (owner
+ * v6 ruling). Branch selector, open/closed in words, a Today line
+ * and the full week with today highlighted. Exists only when hours
+ * are configured (owner toggle + a published weekly timetable);
+ * otherwise the route falls back to Branches and no Hours link is
+ * shown anywhere.
+ */
+export function ShopHoursPage() {
+  return (
+    <ShopInfoShell active="hours" title="Hours">
+      {(profile, branches, savedCode) =>
+        hoursConfigured(profile) ? (
+          <HoursContent profile={profile} branches={branches} savedCode={savedCode} />
+        ) : (
+          <Navigate to={`/s/${profile.slug}/branches`} replace />
+        )
+      }
+    </ShopInfoShell>
+  );
+}
+
+function HoursContent({
+  profile,
+  branches,
+  savedCode,
+}: {
+  profile: StoreProfile;
+  branches: PublicBranch[];
+  savedCode: string | null;
+}) {
+  const withHours = branches.filter((b) => (b.weeklyHours?.days?.length ?? 0) > 0);
+  // Branch context (review P2-1): a branch row's Hours link carries
+  // ?branch=<code>, and that branch — not the saved/first one — is
+  // preselected. An unknown code or a branch without published
+  // hours falls back to the saved branch, then the first with hours.
+  const [searchParams] = useSearchParams();
+  const branchParam = searchParams.get("branch");
+  const paramCode =
+    branchParam && withHours.some((b) => b.code === branchParam) ? branchParam : null;
+  const [selectedCode, setSelectedCode] = useState<string | null>(
+    paramCode ??
+      (savedCode && withHours.some((b) => b.code === savedCode)
+        ? savedCode
+        : (withHours[0]?.code ?? null)),
+  );
+  // Honour a changed ?branch= while the page stays mounted; a manual
+  // selector tap does not change the param, so it is never overridden.
+  useEffect(() => {
+    if (paramCode) setSelectedCode(paramCode);
+  }, [paramCode]);
+  const branch = withHours.find((b) => b.code === selectedCode) ?? withHours[0];
+  if (!branch) return <Navigate to={`/s/${profile.slug}/branches`} replace />;
+  const rows = weeklyHoursOf(branch, formatIntervalTime);
+  const today = rows?.find((row) => row.isToday);
+  const status = statusLineOf(branch);
+  return (
+    <div className="pb-4">
+      {withHours.length > 1 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Choose a branch">
+          {withHours.map((b) => (
+            <button
+              key={b.code}
+              type="button"
+              aria-pressed={b.code === branch.code}
+              onClick={() => setSelectedCode(b.code)}
+              className={cn(
+                "inline-flex min-h-touch items-center rounded-control border px-3 text-sm font-semibold transition active:scale-95 lg:min-h-10",
+                b.code === branch.code
+                  ? "border-brand bg-brand text-on-brand"
+                  : "border-strong bg-surface text-ink hover:bg-brand-soft",
+              )}
+            >
+              {branchLabel(b)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <section
+        aria-label={`Hours for ${branchLabel(branch)}`}
+        className="sf-info-card mt-3 max-w-3xl rounded-card border border-line bg-surface p-4 sm:p-5"
+      >
+        <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+          <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
+          {branchLabel(branch)}
+          {branch.code === savedCode ? (
+            <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-sm font-semibold text-brand-deep">
+              Your branch
+            </span>
+          ) : null}
+        </h2>
+        {branch.availability ? (
+          <p className="mt-2 flex items-center gap-2 text-base font-semibold text-ink">
+            <OpenDot open={branch.availability.isOpen} />
+            {branch.availability.isOpen ? "Open now" : "Closed now"}
+            {status && status !== "Open now" ? (
+              <span className="font-normal text-muted">· {status}</span>
+            ) : null}
+          </p>
+        ) : null}
+        {today ? (
+          <p className="mt-1 text-base text-ink">
+            Today ({today.dayLabel}): {today.hoursLabel}
+          </p>
+        ) : null}
+        <div className="mt-2">
+          <WeeklyHours branch={branch} hideStatus />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ── About (own page, v6 — never a menu section) ────────────────────── */
+
+export function ShopAboutPage() {
+  return (
+    <ShopInfoShell active="about" title="About">
+      {(profile) =>
+        aboutConfigured(profile) ? (
+          <div className="pb-4">
+            <AboutSection profile={profile} />
+          </div>
+        ) : (
+          <Navigate to={`/s/${profile.slug}`} replace />
+        )
+      }
+    </ShopInfoShell>
   );
 }

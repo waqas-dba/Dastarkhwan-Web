@@ -84,6 +84,22 @@ describe("StickyActionBar shell", () => {
     expect(stickyActionBarContentClass).toBe("pb-52 md:pb-36");
   });
 
+  it("form inset + sticky=false is a static form-width bar at the form end (owner final)", () => {
+    render(
+      <StickyActionBar label="Save food" inset="form" sticky={false}>
+        <button>Save</button>
+      </StickyActionBar>,
+    );
+    const bar = screen.getByRole("group", { name: "Save food" });
+    expect(bar.getAttribute("data-action-bar")).toBe("static");
+    expect(bar.className).toContain("static");
+    expect(bar.className).not.toContain("sticky");
+    expect(bar.className).not.toContain("bottom-");
+    expect(bar.className).toContain("rounded-card");
+    expect(bar.className).not.toContain("-mx-3");
+    expect(bar.className).not.toContain("lg:-mx-6");
+  });
+
   it("in-card inset spans card padding, never page padding", () => {
     render(
       <StickyActionBar label="Save branch" inset="card">

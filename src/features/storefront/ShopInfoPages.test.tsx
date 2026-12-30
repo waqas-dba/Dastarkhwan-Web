@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ShopBranchesPage, ShopContactPage, ShopPolicyPage } from "./ShopInfoPages";
+import { ShopAboutPage, ShopBranchesPage, ShopContactPage, ShopHoursPage, ShopPolicyPage } from "./ShopInfoPages";
 import { loadBranchSwitchCartNotice, shopStorageKey } from "./cart";
 import { ShopNavbar } from "./ShopHeader";
 import type { StoreProfile } from "./types";
@@ -14,6 +14,7 @@ const fixture = vi.hoisted(() => ({
   branchPhone: "+923009876543" as string | null,
   branchWhatsApp: "+923009876543" as string | null,
   descriptionShort: null as string | null,
+  descriptionFull: null as string | null,
   websiteUrl: null as string | null,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   theme: null as any,
@@ -71,7 +72,7 @@ vi.mock("@/lib/api/client", () => ({
         slug: "shop",
         name: "Shop",
         descriptionShort: fixture.descriptionShort,
-        descriptionFull: null,
+        descriptionFull: fixture.descriptionFull,
         logoUrl: null,
         coverUrl: null,
         phone: fixture.shopPhone,
@@ -118,6 +119,8 @@ function renderPage(path: string, element: React.ReactNode) {
           <Route path="/s/:slug/branches" element={element} />
           <Route path="/s/:slug/privacy" element={element} />
           <Route path="/s/:slug/ordering-terms" element={element} />
+          <Route path="/s/:slug/hours" element={element} />
+          <Route path="/s/:slug/about" element={element} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -137,6 +140,7 @@ beforeEach(() => {
   fixture.branchPhone = "+923009876543";
   fixture.branchWhatsApp = "+923009876543";
   fixture.descriptionShort = null;
+  fixture.descriptionFull = null;
   fixture.websiteUrl = null;
   fixture.theme = null;
   fixture.branchesOverride = null;
@@ -171,26 +175,41 @@ describe("ShopContactPage", () => {
 });
 
 describe("ShopBranchesPage (search + map)", () => {
-  it("small shop: count + your-branch line, no search box, pin badge says Shown on map", async () => {
+  it("small shop: count + your-branch line, search always, pin badge says Shown on map", async () => {
     renderPage("/s/shop/branches", <ShopBranchesPage />);
     expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
     expect(await screen.findByText(/2 branches · Your branch: Main · Cantt, Mirpur/)).toBeTruthy();
-    // Search earns its place only above 4 branches.
-    expect(screen.queryByLabelText(/Search branches by name or area/)).toBeNull();
+    // v6: branches are searchable at any size (branch/area/city).
+    expect(screen.getByLabelText(/Search branches by name, area or city/)).toBeTruthy();
     // Only the pinned branch offers Show on map; the badge never reads
     // like the ordering branch changed.
     expect(screen.getByRole("button", { name: /show on map: Main/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /show on map: West/i })).toBeNull();
     expect(screen.getByText("Shown on map")).toBeTruthy();
     expect(screen.queryByText(/✓ Selected/)).toBeNull();
-    expect(screen.getByText(/No map pin for this branch yet/)).toBeTruthy();
+    expect(screen.getByText(/Map location not set up for this branch yet/)).toBeTruthy();
     // Channels in the storefront's own words, only the true ones.
     expect(screen.getByText("Delivery · Pickup · Dine-in")).toBeTruthy();
     expect(screen.getByText("Pickup · Dine-in")).toBeTruthy();
     // West has no number of its own: labelled shop fallback (no shop
     // strip on this page to dedupe against).
-    expect(screen.getByRole("link", { name: /Call the shop \+923001234567/ })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Call the shop \+923001234567/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "WhatsApp the shop" })).toBeTruthy();
+  });
+
+  it("mobile facts first: branch list before the map, no order reshuffle (P2-2)", async () => {
+    renderPage("/s/shop/branches", <ShopBranchesPage />);
+    expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Branches" });
+    const map = screen.getByRole("region", { name: "Map of branches" });
+    // DOM order is visual order at every width: list, then map below
+    // it on phones (right column at lg). No order-* classes remain.
+    expect(list.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(map.parentElement?.className ?? "").not.toMatch(/order-/);
+    expect(list.parentElement?.className ?? "").not.toMatch(/order-/);
+    // Search sits above both.
+    const search = screen.getByLabelText(/Search branches by name, area or city/);
+    expect(search.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("many branches: search filters and the no-match message shows", async () => {
@@ -211,9 +230,9 @@ describe("ShopBranchesPage (search + map)", () => {
     expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
     expect(await screen.findByText(/6 branches/)).toBeTruthy();
 
-    const search = screen.getByLabelText(/Search branches by name or area/);
+    const search = screen.getByLabelText(/Search branches by name, area or city/);
     fireEvent.change(search, { target: { value: "dadyal" } });
-    expect(await screen.findByText(/1 branch matches your search/)).toBeTruthy();
+    expect(await screen.findByText(/1 of 6 branches/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /show on map: Main/i })).toBeNull();
 
     fireEvent.change(search, { target: { value: "zzzz" } });
@@ -230,15 +249,25 @@ describe("ShopBranchesPage (search + map)", () => {
     }));
     const { container } = renderPage("/s/shop/branches", <ShopBranchesPage />);
     expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
-    expect(screen.getByText("Map pins are not published for these branches yet.")).toBeTruthy();
+    // One summary line only — never repeated on every card (P2-2).
+    expect(screen.getAllByText("Map location not set up for these branches yet")).toHaveLength(1);
+    expect(screen.queryByText(/Map location not set up for this branch yet/)).toBeNull();
+    // Facts first: the branch list precedes the summary line in DOM
+    // order, and no order-* class reshuffles it on phones.
+    const list = screen.getByRole("list", { name: "Branches" });
+    const summary = screen.getByText("Map location not set up for these branches yet");
+    expect(
+      list.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(summary.className).not.toMatch(/order-/);
     expect(container.querySelector('[role="region"][aria-label="Map of branches"]')).toBeNull();
     expect(screen.queryByRole("button", { name: /on the map/i })).toBeNull();
-    expect(screen.queryByText(/No map pin for this branch yet/)).toBeNull();
+
     // Directions is configured-only: no pin, no button.
     expect(screen.queryByRole("link", { name: /Directions/ })).toBeNull();
   });
 
-  it("no branches: one compact empty card with Contact/Menu links, no search or map", async () => {
+  it("no branches: one compact empty card with Contact/Menu links, no map", async () => {
     fixture.branchesOverride = [];
     renderPage("/s/shop/branches", <ShopBranchesPage />);
     expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
@@ -250,12 +279,11 @@ describe("ShopBranchesPage (search + map)", () => {
     ).toBe(true);
     expect(screen.getByRole("link", { name: /See menu/ }).getAttribute("href")).toBe("/s/shop");
     expect(screen.queryByLabelText(/Search branches/)).toBeNull();
-    expect(screen.queryByText(/Map pins/)).toBeNull();
   });
 });
 
 describe("ShopNavbar info links", () => {
-  it("shows Menu, Contact us and Branches — no Opening hours nav (View Hours popup instead)", () => {
+  it("shows Menu, Contact us and Branches — Hours/About absent when unconfigured", () => {
     const profile = {
       slug: "shop",
       name: "Shop",
@@ -360,8 +388,9 @@ describe("Q-10 info completeness", () => {
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
     // The shop strip carries the shop number exactly once; West (no
     // number of its own) does not repeat it as a fallback button.
-    expect(screen.getAllByRole("link", { name: /Call \+923001234567/ })).toHaveLength(1);
-    expect(screen.queryByRole("link", { name: /Call the shop/ })).toBeNull();
+    // Strip carries it once as "Call +92…"; header/footer Call
+    // buttons are labelled "Call the shop +92…" (top nav B).
+    expect(screen.getAllByRole("link", { name: /^Call \+923001234567$/ })).toHaveLength(1);
     expect(screen.queryByRole("link", { name: "WhatsApp the shop" })).toBeNull();
     // Main's own number is on its row.
     expect(screen.getByRole("link", { name: "Call +923009876543: Main" })).toBeTruthy();
@@ -399,13 +428,13 @@ describe("Q-10 info completeness", () => {
 });
 
 describe("info pages redesign (hours, empty states, branch switch)", () => {
-  it("branch rows carry the Opening hours trigger; showHours off hides it but keeps status", async () => {
+  it("branch rows link to the separate Hours page; showHours off hides it but keeps status", async () => {
     const { unmount } = renderPage("/s/shop/contact", <ShopContactPage />);
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
-    // Main publishes hours; West publishes availability only — both
-    // rows trigger the same popup, branch-scoped for link lists.
-    expect(screen.getByRole("button", { name: /Opening hours: Main/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Opening hours: West/ })).toBeTruthy();
+    // Main publishes a weekly timetable; West does not — only Main's
+    // row links to Hours (configured-only), never a dead trigger.
+    expect(screen.getByRole("link", { name: /Hours: Main/ }).getAttribute("href")).toBe("/s/shop/hours?branch=main");
+    expect(screen.queryByRole("link", { name: /Hours: West/ })).toBeNull();
     expect(screen.getAllByText(/Open now/).length).toBeGreaterThan(0);
     unmount();
 
@@ -419,7 +448,7 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
     };
     renderPage("/s/shop/contact", <ShopContactPage />);
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Opening hours/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Hours/ })).toBeNull();
     // Status line is never gated.
     expect(screen.getAllByText(/Open now/).length).toBeGreaterThan(0);
   });
@@ -492,5 +521,90 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
       toCode: "west",
       sourceCount: 2,
     });
+  });
+});
+
+
+describe("v6 separate Hours and About pages", () => {
+  it("Hours page: branch selector, open words, Today line, full week; no branch list/map", async () => {
+    fixture.branchesOverride = branchesPayload().map((b) => ({ ...b, weeklyHours }));
+    renderPage("/s/shop/hours", <ShopHoursPage />);
+    expect(await screen.findByRole("heading", { name: "Hours" })).toBeTruthy();
+    // Selector chooses between branches with published hours.
+    expect(screen.getByRole("button", { name: /Main · Cantt, Mirpur/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /West · Hall Road, Dadyal/ }));
+    expect(await screen.findByText(/Today \(/)).toBeTruthy();
+    expect(screen.getAllByText(/Closed now/).length).toBeGreaterThan(0);
+    // Full week present, today highlighted with the Today marker.
+    expect(screen.getByText("Monday")).toBeTruthy();
+    expect(screen.getByText("Sunday")).toBeTruthy();
+    // Separate page: no map, no order-from-branch list.
+    expect(screen.queryByRole("region", { name: "Map of branches" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Order from/ })).toBeNull();
+  });
+
+  it("Hours ?branch= preselects that branch over the saved one; bad code falls back (P2-1)", async () => {
+    fixture.branchesOverride = branchesPayload().map((b) => ({ ...b, weeklyHours }));
+    // Saved branch is main (beforeEach); the West row's link must land
+    // on West's hours, not Main's.
+    const { unmount } = renderPage("/s/shop/hours?branch=west", <ShopHoursPage />);
+    expect(await screen.findByRole("heading", { name: "Hours" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /West · Hall Road, Dadyal/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      screen.getByRole("button", { name: /Main · Cantt, Mirpur/ }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByRole("region", { name: /Hours for West/ })).toBeTruthy();
+    // Manual selector tap still works and is not overridden by the param.
+    fireEvent.click(screen.getByRole("button", { name: /Main · Cantt, Mirpur/ }));
+    expect(screen.getByRole("region", { name: /Hours for Main/ })).toBeTruthy();
+    unmount();
+
+    // Unknown branch code: saved branch (main) is preselected.
+    renderPage("/s/shop/hours?branch=gone", <ShopHoursPage />);
+    expect(await screen.findByRole("heading", { name: "Hours" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Main · Cantt, Mirpur/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("hours unconfigured: Hours route falls back to Branches and no Hours link shows", async () => {
+    fixture.branchesOverride = branchesPayload().map((b) => ({ ...b, weeklyHours: null }));
+    renderPage("/s/shop/hours", <ShopBranchesPage />);
+    // The fallback target itself renders; footer/nav carry no Hours.
+    expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Hours" })).toBeNull();
+  });
+
+  it("About is its own page when configured, absent/fallback when not", async () => {
+    fixture.descriptionFull = "Family karahi since 1998.";
+    const { unmount } = renderPage("/s/shop/about", <ShopAboutPage />);
+    expect(await screen.findByRole("heading", { name: "About" })).toBeTruthy();
+    expect(screen.getByText("Family karahi since 1998.")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "About" }).length).toBeGreaterThan(0);
+    unmount();
+    fixture.descriptionFull = null;
+    fixture.descriptionShort = null;
+    renderPage("/s/shop/branches", <ShopBranchesPage />);
+    expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "About" })).toBeNull();
+  });
+
+  it("footer: compact links Hours/Branches/Contact/About + Call/WhatsApp + bottom facts", async () => {
+    fixture.descriptionFull = "About text";
+    fixture.privacyPublished = true;
+    renderPage("/s/shop/branches", <ShopBranchesPage />);
+    expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
+    const footer = document.querySelector("footer")!;
+    expect(footer).toBeTruthy();
+    for (const name of ["Hours", "Branches", "Contact", "About", "Privacy"]) {
+      expect(footer.querySelector(`a[href$="/${name === "Privacy" ? "privacy" : name.toLowerCase()}"]`)).toBeTruthy();
+    }
+    expect(footer.textContent).toContain("Open now");
+    expect(footer.textContent).toContain("Your branch: Main, Cantt, Mirpur");
+    expect(footer.textContent).toContain("Powered by");
+    expect(footer.querySelector('a[href^="tel:"]')).toBeTruthy();
+    expect(footer.querySelector('a[href*="wa.me"]')).toBeTruthy();
   });
 });

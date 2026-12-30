@@ -325,7 +325,7 @@ describe("status journey (design lane)", () => {
     expect(current?.textContent).toContain("Being made");
     expect(screen.getByText(/What happens next/i)).toBeTruthy();
     expect(screen.getByText(/updates by itself/i)).toBeTruthy();
-    const call = screen.getByRole("link", { name: /Call the shop/i });
+    const call = screen.getAllByRole("link", { name: /Call the shop/i })[0]!;
     expect(call.getAttribute("href")).toBe("tel:+923001234567");
     // No invented ETA anywhere on the page.
     expect(document.body.textContent).not.toMatch(/minutes|arriving in/i);
@@ -353,7 +353,7 @@ describe("S-01 order access token", () => {
     expect(screen.getByText(/contact the shop/i)).toBeTruthy();
     expect(screen.queryByLabelText(/Your mobile number/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /Check my order/i })).toBeNull();
-    expect(await screen.findByRole("link", { name: /Call the shop/i })).toBeTruthy();
+    expect((await screen.findAllByRole("link", { name: /Call the shop/i })).length).toBeGreaterThan(0);
     expect(fx.statusCalls).toBe(0);
   });
 

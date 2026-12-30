@@ -477,14 +477,15 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(root.getAttribute("data-template")).toBe("classic");
     expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
     expect(container.querySelector('[data-shop-hero="classic"]')).toBeTruthy();
-    // Cover hidden as published; about before menu as ordered. Hours use the hero popup.
+    // Cover hidden as published. v6: menu page is menu only — About
+    // is its own page (footer/menu link), never a menu section, and
+    // the hero never carries an opening-hours button.
     expect(container.querySelector('img[src="https://example.com/cover.jpg"]')).toBeNull();
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
     );
-    expect(order).toEqual(["about", "menu"]);
-    expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
-    // The saved hours toggle hides the hero action.
+    expect(order).toEqual(["menu"]);
+    expect(screen.queryByText("Family recipes since 1998.")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Opening hours" })).toBeNull();
     // No invented hero copy.
@@ -614,7 +615,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     fireEvent.click(await screen.findByText(/Large/));
     fireEvent.click(screen.getByText(/Garlic sauce/));
     fireEvent.click(screen.getByRole("button", { name: /^Add ·/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Cart 1 item/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^1 Cart Rs/ }));
     expect(await screen.findByText("Pickup · Main")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change Zinger Burger" }));
     // Prefilled: Large + Garlic sauce, button says Update.
@@ -694,7 +695,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
       expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("main"),
     );
     expect(storedCartLines("shop", "main")).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: /Cart 2 items/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^2 Cart Rs/ })).toBeNull();
   });
 
   it("E-17: card has single-interactive semantics — name button opens popup, Add is separate", async () => {

@@ -51,6 +51,8 @@ const TablePage = lazy(() => import("@/features/storefront/TablePage"));
 const ShopContactPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopContactPage");
 const ShopBranchesPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopBranchesPage");
 const ShopPolicyPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopPolicyPage");
+const ShopHoursPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopHoursPage");
+const ShopAboutPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopAboutPage");
 
 // Tenant workspace (E-15: shell lazy too — customers never download it)
 const TenantShell = lazyDefault(() => import("./shell/TenantShell"), "TenantShell");
@@ -169,12 +171,15 @@ export const router = createBrowserRouter([
       // (backend D-146B); keep the old API-shaped path landing on the
       // shop too, for any already-printed material.
       { path: "/s/:slug/branches/:branchCode", element: wrap(<StorefrontPage />) },
-      // Separate shop info pages (Contact/Branches). No hours page:
-      // opening hours live in the View Hours popup (owner 2026-12-17).
+      // Separate shop info pages (Contact/Branches/Hours/About).
+      // v6 owner ruling: Branches and Hours are separate pages;
+      // About is its own page, never a menu section.
       // The legacy /s/:slug/branches/:branchCode alias above keeps
       // working: it has one more segment than /s/:slug/branches.
       { path: "/s/:slug/contact", element: wrap(<ShopContactPage />) },
       { path: "/s/:slug/branches", element: wrap(<ShopBranchesPage />) },
+      { path: "/s/:slug/hours", element: wrap(<ShopHoursPage />) },
+      { path: "/s/:slug/about", element: wrap(<ShopAboutPage />) },
       { path: "/s/:slug/privacy", element: wrap(<ShopPolicyPage kind="PrivacyPolicy" />) },
       { path: "/s/:slug/ordering-terms", element: wrap(<ShopPolicyPage kind="OrderingTerms" />) },
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },

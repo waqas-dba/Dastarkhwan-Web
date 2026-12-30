@@ -40,7 +40,7 @@ function QtyStepper({
   return (
     <div
       role="group"
-      className="inline-flex items-stretch overflow-hidden rounded-none border border-brand bg-brand text-on-brand"
+      className="inline-flex items-stretch overflow-hidden rounded-control border border-brand bg-brand text-on-brand"
       aria-label={label}
     >
       <button
@@ -130,21 +130,37 @@ export const DealInfo = memo(function DealInfo({
   item,
   clampClass = "line-clamp-2",
 }: {
-  item: Pick<PublicMenuItem, "isDeal" | "components" | "savingsAmount" | "currency">;
+  item: Pick<PublicMenuItem, "isDeal" | "components" | "savingsAmount" | "currency" | "price" | "displayPrice">;
   clampClass?: string;
 }) {
   if (!item.isDeal) return null;
   const line = dealComponentsLine(item.components);
   const savings = item.savingsAmount != null && item.savingsAmount > 0 ? item.savingsAmount : null;
   if (!line && savings == null) return null;
+  // Genuine separate total: deal price + the backend's real saving.
+  // Shown struck only when that saving is really positive — the two
+  // numbers always reconcile, nothing is computed from components.
+  const separateTotal =
+    savings != null ? publicItemDisplayPrice(item as PublicMenuItem) + savings : null;
   return (
     <span className="mt-1 block">
+      <span className="block text-xs font-semibold uppercase tracking-[0.14em] text-brand-deep">
+        ◆ Deal
+      </span>
       {line ? (
-        <span className={cn("block break-words text-xs font-semibold text-brand-deep", clampClass)}>{line}</span>
+        <span className={cn("mt-0.5 block break-words text-xs font-semibold text-brand-deep", clampClass)}>{line}</span>
       ) : null}
       {savings != null ? (
-        <span className="mt-1 inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
-          Save {money(savings, item.currency)}
+        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+          {separateTotal != null ? (
+            <span className="text-sm font-semibold text-muted line-through">
+              <span className="sr-only">If bought separately </span>
+              {money(separateTotal, item.currency)}
+            </span>
+          ) : null}
+          <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-semibold text-on-brand">
+            Save {money(savings, item.currency)}
+          </span>
         </span>
       ) : null}
     </span>
@@ -174,7 +190,8 @@ export const ItemCard = memo(function ItemCard({
   const addDisabled = soldOut || !!disabledReason;
   return (
     <article className={cn(
-      "flex items-center justify-between gap-2 rounded-card bg-surface p-2 shadow-sm ring-1 ring-line transition hover:shadow-card",
+      "sf-item-card flex items-center justify-between gap-2 rounded-card border border-line bg-surface p-2 shadow-sm transition hover:shadow-card",
+      item.isDeal && "sf-deal-card",
       // Q-12c (L9-04): no whole-card opacity — name/Finished/reason stay AA; only the photo greys.
     )}>
       <div className="min-w-0 flex-1">
@@ -439,7 +456,7 @@ export function ItemSheet({
             loading="lazy"
             decoding="async"
             onError={(e) => { e.currentTarget.style.display = "none"; }}
-            className="aspect-[21/9] w-full rounded-none object-cover"
+            className="aspect-[21/9] w-full rounded-control object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="whitespace-pre-line break-words text-sm text-muted">{item.description}</p> : null}
@@ -483,7 +500,7 @@ export function ItemSheet({
                 <label
                   key={v.orderCode}
                   className={cn(
-                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-none border px-2.5 py-1",
+                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-control border px-2.5 py-1",
                     sel.variantOrderCode === v.orderCode
                       ? "border-brand bg-brand-soft"
                       : "border-strong bg-surface",
@@ -551,7 +568,7 @@ export function ItemSheet({
                     <label
                       key={m.orderCode}
                       className={cn(
-                        "flex min-h-touch items-center justify-between gap-3 rounded-none border px-2.5 py-1",
+                        "flex min-h-touch items-center justify-between gap-3 rounded-control border px-2.5 py-1",
                         checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
                         atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
@@ -624,7 +641,7 @@ export function ItemSheet({
               {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
+          <Button size="lg" className="min-h-touch w-full rounded-control text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
@@ -755,6 +772,36 @@ function CartLinesList({
   );
 }
 
+/** v6 plain checkout steps, shared by the cart drawer and checkout:
+ *  1 Check food → 2 Your details → 3 Pay cash. Words only — the
+ *  sections and flow underneath are unchanged. */
+export function CheckoutSteps({ current = 1 }: { current?: 1 | 2 | 3 }) {
+  const steps = ["Check food", "Your details", "Pay cash"] as const;
+  return (
+    <ol aria-label="Order steps" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] sm:text-sm">
+      {steps.map((label, i) => {
+        const n = (i + 1) as 1 | 2 | 3;
+        return (
+          <li key={label} className="flex items-center gap-2">
+            {i > 0 ? <span aria-hidden className="text-muted">→</span> : null}
+            <span
+              aria-current={n === current ? "step" : undefined}
+              className={cn(
+                "inline-flex min-h-6 items-center gap-1.5 rounded-badge px-2 py-0.5",
+                n === current
+                  ? "bg-brand font-semibold text-on-brand"
+                  : "bg-brand-soft font-semibold text-brand-deep",
+              )}
+            >
+              {n} {label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function CartDrawer({
   open,
   onClose,
@@ -772,6 +819,7 @@ export function CartDrawer({
   identityDetail,
   note,
   footer,
+  showSteps = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -796,11 +844,18 @@ export function CartDrawer({
   /** Extra block directly above the send action (table flow:
    *  Ordering Terms consent). Absent = drawer unchanged. */
   footer?: ReactNode;
+  /** v6 steps line (shop cart only; the table cart pays the waiter). */
+  showSteps?: boolean;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
     <Dialog open={open} onClose={onClose} title="Your order" wide compact initialFocusContainer>
+      {showSteps ? (
+        <div className="mb-3">
+          <CheckoutSteps current={1} />
+        </div>
+      ) : null}
       {identityLabel ? (
         <p className="mb-3 rounded-control bg-brand-soft px-3 py-2.5 text-base font-extrabold text-brand-deep">
           {identityLabel}
@@ -817,7 +872,7 @@ export function CartDrawer({
       {lines.length === 0 ? (
         <div className="py-4">
           <p className="mb-3 text-base text-muted">Your order is empty. Tap Add on any food you like.</p>
-          <Button size="lg" className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={onClose}>
+          <Button size="lg" className="min-h-touch w-full rounded-control text-base font-extrabold" onClick={onClose}>
             See the menu
           </Button>
         </div>
@@ -851,7 +906,7 @@ export function CartDrawer({
           ) : null}
           <Button
             size="lg"
-            className="min-h-touch w-full rounded-none text-base font-extrabold"
+            className="min-h-touch w-full rounded-control text-base font-extrabold"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
           >

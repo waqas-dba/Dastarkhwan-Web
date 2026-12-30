@@ -124,10 +124,10 @@ beforeEach(() => {
 });
 
 /** Sticky save bar (2026-12-30): choose For later (save only), then
- *  Save and new — blank next food in the same group, success note kept. */
+ *  Save & new — blank next food in the same group, success note kept. */
 function saveLaterAndNew() {
   fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save & new" }));
 }
 
 describe("must-pick / may-pick presets", () => {
@@ -654,7 +654,7 @@ describe("new food → extra choices chain (product editor page)", () => {
     saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save and new" })).not.toBeDisabled(),
+      expect(screen.getByRole("button", { name: "Save & new" })).not.toBeDisabled(),
     );
     expect(state.createSection).toHaveBeenCalledTimes(1);
     // Rename after the partial failure: retry must not ignore it.

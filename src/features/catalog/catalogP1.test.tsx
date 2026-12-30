@@ -159,10 +159,10 @@ const detail = (isPublished: boolean) => ({
 });
 
 /** Sticky save bar (2026-12-30): choose For later (save only), then
- *  Save and new — blank next food in the same group, success note kept. */
+ *  Save & new — blank next food in the same group, success note kept. */
 function saveLaterAndNew() {
   fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save & new" }));
 }
 function SavedNoteProbe() {
   const loc = useLocation();
@@ -723,7 +723,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     );
   });
 
-  it("Save and new blanks in the same group; a genuinely new group is not the saved food's group", async () => {
+  it("Save & new blanks in the same group; a genuinely new group is not the saved food's group", async () => {
     state.getDefaultMenu.mockResolvedValue(menu(false));
     state.getMenu.mockResolvedValue(detailFor(menu(false)));
     state.createSection
@@ -766,7 +766,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save live and new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live & new" }));
     expect(await screen.findByText(/puts the whole of Menu live/)).toBeInTheDocument();
     expect(state.createProduct).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, put live now" }));
@@ -785,7 +785,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     // Live now is the default choice; the publish fails, so Save and
     // new must NOT blank away — the saved panel stays with its retry.
-    fireEvent.click(screen.getByRole("button", { name: "Save live and new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live & new" }));
     const putLive = await screen.findByRole("button", { name: "Try putting live again" });
     expect(document.getElementById("pname")).toHaveValue("Fries");
     // Edit after saving: panel warns and Add another is guarded.
@@ -815,7 +815,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     });
     renderEditor("/app/menu/products/p1");
     await screen.findByRole("heading", { name: "Edit food" });
-    fireEvent.click(screen.getByRole("button", { name: "Save live and close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live & close" }));
     expect(await screen.findByText(/could not check which menus/)).toBeInTheDocument();
     expect(state.publishMenu).not.toHaveBeenCalled();
   });
@@ -828,12 +828,12 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     await screen.findByRole("heading", { name: "Add food" });
     // Default Live now: wording follows the choice.
     expect(screen.getByRole("radio", { name: /Live now/ })).toBeChecked();
-    expect(screen.getByRole("button", { name: "Save live and new" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save live and close" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save live & new" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save live & close" })).toBeInTheDocument();
     expect(screen.getByText("Customers will see it in its group.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-    expect(screen.getByRole("button", { name: "Save and new" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save and close" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save & new" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save & close" })).toBeInTheDocument();
     expect(screen.getByText("Saved in its group, not live yet.")).toBeInTheDocument();
     // Unsaved typing: Cancel asks before leaving.
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
@@ -843,7 +843,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     expect(document.getElementById("pname")).toHaveValue("Fries");
   });
 
-  it("Save and close (For later) closes to All foods with the success note; double-tap creates once", async () => {
+  it("Save & close (For later) closes to All foods with the success note; double-tap creates once", async () => {
     state.getDefaultMenu.mockResolvedValue(menu(false));
     state.getMenu.mockResolvedValue(detailFor(menu(false), [section("s1", "m1", "Burgers")]));
     let release!: (v: unknown) => void;
@@ -853,7 +853,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
-    const close = screen.getByRole("button", { name: "Save and close" });
+    const close = screen.getByRole("button", { name: "Save & close" });
     fireEvent.click(close);
     fireEvent.click(close);
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
@@ -864,7 +864,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     expect(state.publishMenu).not.toHaveBeenCalled();
   });
 
-  it("existing food Save and new (For later) blanks with its group retained and note kept", async () => {
+  it("existing food Save & new (For later) blanks with its group retained and note kept", async () => {
     const item = {
       id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
       productIsActive: true, displayOrder: 0, price: null, description: null,
@@ -888,7 +888,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
     expect(screen.getByText(/Already-live menus still update/)).toBeInTheDocument();
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save & new" }));
     expect(await screen.findByRole("heading", { name: "Add food" })).toBeInTheDocument();
     expect(await screen.findByText(/Food saved\. Customers see it now\./)).toBeInTheDocument();
     expect(document.getElementById("pname")).toHaveValue("");
@@ -908,7 +908,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     state.updateProduct.mockResolvedValue({ id: "p1", name: "Burger", isActive: true });
     renderEditor("/app/menu/products/p1");
     await screen.findByRole("heading", { name: "Edit food" });
-    fireEvent.click(screen.getByRole("button", { name: "Save live and close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live & close" }));
     await waitFor(() => expect(state.updateProduct).toHaveBeenCalled());
     expect(await screen.findByText(/not on a live menu yet, so customers do not see it/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Edit food" })).toBeInTheDocument();

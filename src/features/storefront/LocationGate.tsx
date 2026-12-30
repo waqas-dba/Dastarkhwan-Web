@@ -169,7 +169,7 @@ export function LocationGate({
     <main id="main-content" tabIndex={-1} className="sf-root min-h-screen w-full outline-none" {...shopLookRootProps(profile)}>
       {/* Decorative backdrop only: shop identity, no menu content in
           the DOM for keyboard/screen-reader to reach. */}
-      <div aria-hidden className="pointer-events-none select-none px-4 pt-10 text-center blur-[2px]">
+      <div aria-hidden className="pointer-events-none select-none px-4 pt-4 text-center blur-[2px]">
         <p className="truncate text-2xl font-extrabold tracking-tight text-ink">{profile.name}</p>
         {profile.descriptionShort ? (
           <p className="mx-auto mt-1 max-w-md truncate text-sm text-muted">

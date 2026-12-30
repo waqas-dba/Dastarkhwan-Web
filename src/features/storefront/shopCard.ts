@@ -9,4 +9,4 @@
  * semantics (legend, aria-labelledby) that stay visible in place.
  */
 export const SHOP_CARD_CLASS =
-  "rounded-card border border-line bg-surface p-5 shadow-card";
+  "sf-shop-card min-w-0 rounded-card border border-line bg-surface p-5 shadow-card";

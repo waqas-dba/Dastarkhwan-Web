@@ -18,7 +18,8 @@ import { useServerDown } from "@/lib/api/useServerDown";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { firstPaintRetry, getMenu, getProfile } from "./api";
-import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
+import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, lineDisplayPrice, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
+import { money } from "@/lib/format";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
@@ -185,11 +186,21 @@ function StorefrontInner({
   const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
   // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
   const [addedCode, setAddedCode] = useState<string | null>(null);
+  // v6: after-add "View cart" toast (transient — never a sticky cart
+  // bar). Header count stays the always-visible cart entry.
+  const [viewCartToast, setViewCartToast] = useState(false);
+  const toastTimer = useRef<number | null>(null);
+  const showViewCartToast = () => {
+    setViewCartToast(true);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setViewCartToast(false), 5000);
+  };
   // Q-13c (L9-14): quick-add + sheet-add announced politely.
   const [cartAnnouncement, setCartAnnouncement] = useState("");
   const markAdded = (code: string, name?: string) => {
     setAddedCode(code);
     if (name) setCartAnnouncement(`${name} added to your order.`);
+    showViewCartToast();
     window.setTimeout(() => setAddedCode((c) => (c === code ? null : c)), 1600);
   };
   const [activeSection, setActiveSection] = useState(0);
@@ -543,6 +554,8 @@ function StorefrontInner({
       <ShopNavbar
         profile={profile}
         cartCount={cart.count}
+        cartTotal={cart.lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0)}
+        statusLabel={branch?.availability ? `${branch.availability.isOpen ? "Open now" : "Closed now"} · ${branch.name}` : null}
         onCart={() => setDrawerOpen(true)}
         homeHref={branch ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
         locationLabel={
@@ -802,7 +815,7 @@ function StorefrontInner({
                         <span aria-hidden className="h-px flex-1 bg-line" />
                       </div>
                       {viewMode === "compact" ? (
-                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
                           {section.items.map((item) => (
                             // E-17: the card is NOT one big button wrapping
                             // the Add button (nested interactives break
@@ -813,12 +826,13 @@ function StorefrontInner({
                             <div
                               key={item.orderCode}
                               className={cn(
-                                "cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_180px]",
+                                "sf-item-card cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_180px]",
+                                item.isDeal && "sf-deal-card p-2 sm:p-3",
                               )}
                               onClick={() => setSelectedItem(item)}
                             >
                               <div className="flex flex-col items-start sm:flex-row sm:items-center">
-                                <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:me-3 sm:h-24 sm:w-24">
+                                <div className={cn("relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:me-3 sm:h-24 sm:w-24", item.isDeal && "mb-2 h-[60px] sm:h-28 sm:w-28")}>
                                   {item.imageUrl ? (
                                     <img src={resolveMediaUrl(item.imageUrl) ?? undefined} srcSet={mediaSrcSet(item.imageUrl)} sizes="(min-width: 640px) 96px, 100vw" width={640} height={360} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />
                                   ) : (
@@ -831,8 +845,8 @@ function StorefrontInner({
                                   ) : null}
                                 </div>
                                 <div className="flex min-w-0 flex-1 flex-col self-stretch">
-                                  <div className="flex w-full items-start justify-between gap-2">
-                                    <h4 className="min-w-0 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+                                  <div className="flex w-full flex-wrap items-start justify-between gap-x-2 gap-y-0.5">
+                                    <h4 className={cn("min-w-0 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg", item.isDeal && "text-[18px] sm:text-[18px]")}>
                                       <button
                                         type="button"
                                         aria-label={`See ${item.name}`}
@@ -842,7 +856,7 @@ function StorefrontInner({
                                         {item.name}
                                       </button>
                                     </h4>
-                                    <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-brand-deep">
+                                    <span className={cn("shrink-0 whitespace-nowrap font-semibold tabular-nums text-brand-deep", item.isDeal && "text-[18px]")}>
                                       {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                       <ItemPriceLabel item={item} />
                                     </span>
@@ -861,7 +875,7 @@ function StorefrontInner({
                                         handleCardAdd(item);
                                       }}
                                       aria-label={cardAddLabel(item)}
-                                      className="mt-auto min-h-touch self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                                      className={cn("mt-auto min-h-touch self-end rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50", item.isDeal && "w-full self-stretch sm:w-auto sm:self-end")}
                                     >
                                       {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add to Cart")}
                                     </button>
@@ -872,7 +886,7 @@ function StorefrontInner({
                           ))}
                         </div>
                       ) : viewMode === "list" ? (
-                        <div className="sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3" : "sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"}>
                           {section.items.map((item) => (
                             // E-17: same single-interactive rule as compact.
                             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- tap-anywhere convenience; keyboard/SR use the food-name button inside
@@ -881,10 +895,12 @@ function StorefrontInner({
                               onClick={() => setSelectedItem(item)}
                               className={cn(
                                 "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-start last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand [content-visibility:auto] [contain-intrinsic-size:auto_170px]",
+                                item.isDeal && "sf-deal-card",
+                                (section.items.length > 0 && section.items.every((i) => i.isDeal)) && "flex-col-reverse gap-2 rounded-card border border-line p-2 shadow-card sm:flex-row sm:gap-4 sm:p-4",
                               )}
                             >
                               <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
-                                <h4 className="mb-1 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+                                <h4 className={cn("mb-1 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg", item.isDeal && "text-[18px] sm:text-[18px]")}>
                                   <button
                                     type="button"
                                     aria-label={`See ${item.name}`}
@@ -901,13 +917,13 @@ function StorefrontInner({
                                   </p>
                                 ) : null}
                                 <DealInfo item={item} />
-                                <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
+                                <p className={cn("mt-auto whitespace-nowrap pt-3 text-[18px] font-semibold tabular-nums leading-none text-brand-deep sm:text-[20px]", item.isDeal && "text-[18px] sm:text-[20px]")}>
                                   {item.variants.length > 0 ? <span className="mb-1 block text-caption font-bold uppercase tracking-wide text-muted">Starting</span> : null}
                                   <ItemPriceLabel item={item} />
                                 </p>
                               </div>
-                              <div className="relative shrink-0">
-                                <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-card bg-warm sm:h-40 sm:w-40">
+                              <div className={cn("relative shrink-0", (section.items.length > 0 && section.items.every((i) => i.isDeal)) && "w-full sm:w-auto")}>
+                                <div className={cn("relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-card bg-warm sm:h-40 sm:w-40", item.isDeal && "sm:h-[156px] sm:w-[156px]", (section.items.length > 0 && section.items.every((i) => i.isDeal)) && "h-24 w-full sm:h-[156px] sm:w-[156px]")}>
                                   {item.imageUrl ? (
                                     <img
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -955,13 +971,13 @@ function StorefrontInner({
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
                                 report 2026-12-15). */}
-                            <div className="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 min-[600px]:gap-3 md:grid-cols-3 xl:grid-cols-4">
+                            <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 min-[600px]:gap-3 md:grid-cols-3 lg:grid-cols-3" : "grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 min-[600px]:gap-3 md:grid-cols-3 xl:grid-cols-4"}>
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
                                   className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
                                 >
-                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-card bg-surface text-start ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
+                                  <div className={cn("sf-item-card relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition duration-200 hover:-translate-y-0.5 hover:shadow-card", item.isDeal && "sf-deal-card")}>
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
                                       <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-card bg-warm">
                                         {item.imageUrl ? (
@@ -984,7 +1000,7 @@ function StorefrontInner({
                                         )}
                                       </div>
                                       <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-start">
-                                        <h4 className="break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg" title={item.name}>
+                                        <h4 className={cn("break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg", item.isDeal && "text-[18px] sm:text-[18px]")} title={item.name}>
                                           {item.name}
                                         </h4>
                                         {item.description ? (
@@ -994,7 +1010,7 @@ function StorefrontInner({
                                         ) : null}
                                         <DealInfo item={item} />
                                         <ChoiceChips item={item} />
-                                        <p className="mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-end text-[19px] font-bold tabular-nums text-brand-deep">
+                                        <p className={cn("mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-end text-[19px] font-semibold tabular-nums text-brand-deep", item.isDeal && "text-[18px]")}>
                                           {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>
@@ -1062,6 +1078,29 @@ function StorefrontInner({
         branchLabelKind="your"
       />
 
+      {viewCartToast && cart.count > 0 && !drawerOpen ? (
+        <div className="sf-added-toast fixed inset-x-4 bottom-4 z-50 flex items-center gap-2 bg-brand-deep px-3 py-2 text-white sm:inset-x-auto sm:end-6">
+          <span className="text-sm font-semibold">Added ✓</span>
+          <button
+            type="button"
+            onClick={() => {
+              setViewCartToast(false);
+              setDrawerOpen(true);
+            }}
+            className="min-h-touch rounded-control bg-white/15 px-3 text-sm font-semibold underline-offset-4 hover:underline"
+          >
+            View cart · Food {money(cart.lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0), cart.lines.find((l) => l.currency)?.currency)}
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setViewCartToast(false)}
+            className="flex min-h-touch min-w-touch items-center justify-center rounded-control hover:bg-white/15"
+          >
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+      ) : null}
       <LocationSheet
         open={showSheet}
         shopName={profile.name}
@@ -1106,6 +1145,7 @@ function StorefrontInner({
           } else {
             cart.add(line);
             setCartAnnouncement(`${line.name} added to your order.`);
+            showViewCartToast();
           }
         }}
       />
@@ -1126,6 +1166,7 @@ function StorefrontInner({
         checkoutBlockedReason={checkoutBlockedReason}
         onCheckout={goCheckout}
         checkoutLabel="Continue"
+        showSteps
       />
     </main>
   );

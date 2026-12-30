@@ -15,15 +15,12 @@
 /* Journey header (checkout / status / table): Modern is a rounded,
    patterned banner; Classic is a squared, centred masthead band. */
 .sf-root .sf-journey-header {
-  background-image:
-    radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px),
-    linear-gradient(130deg, var(--sf-deep), var(--sf-primary));
-  background-size: 18px 18px, auto;
-  background-position: center;
-  border-radius: 0 0 2rem 2rem;
+  /* v6: solid colour only in the storefront. */
+  background: var(--sf-deep);
+  border-radius: 0 0 6px 6px;
 }
 .sf-root[data-template="classic"] .sf-journey-header {
-  background-image: linear-gradient(180deg, var(--sf-deep), var(--sf-deep));
+  background: var(--sf-deep);
   border-radius: 0;
   text-align: center;
 }
@@ -102,7 +99,7 @@
   background: #145a46;
   color: #fff;
   padding: 0.75rem 1rem;
-  font-weight: 800;
+  font-weight: 600;
   transition: top 0.15s ease;
 }
 .sf-skip-link:focus-visible {
@@ -110,4 +107,74 @@
   outline: 3px solid #fff;
   outline-offset: 2px;
   box-shadow: 0 0 0 5px rgb(0 0 0 / 0.55);
+}
+
+/* ── v6 premium polish (owner-approved prototype, 2026-12-30) ──────────
+   Storefront-scoped only: every rule hangs off .sf-root, so tenant and
+   platform management keep their own tokens/weights/radii untouched. */
+
+/* Lighter fonts: nothing in the storefront renders above 600.
+   Headings/titles 550, buttons/prices/badges/labels 600, body 400.
+   Tailwind weight utilities are remapped here instead of editing
+   hundreds of class strings across the journey pages. */
+.sf-root .font-extrabold,
+.sf-root .font-bold,
+.sf-root strong,
+.sf-root b {
+  font-weight: 600;
+}
+.sf-root :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 550;
+}
+.sf-root .text-title,
+.sf-root .text-display,
+.sf-root .text-section,
+.sf-root .text-price {
+  font-weight: 600;
+}
+
+/* Light roundness: 6px cards/controls, 8px dialogs, no pills except
+   the cart count badge (a true count). Icon circles / radio dots /
+   the open-status dot stay round — they are dots, not pill controls. */
+.sf-root .rounded-card {
+  border-radius: 6px;
+}
+.sf-root [role="dialog"] {
+  border-radius: 8px;
+}
+.sf-root .sf-hero {
+  border-radius: 6px;
+}
+
+/* Subtle saffron top border on food / info / checkout cards (2px pale,
+   deepening on hover); deal cards keep the stronger 3px saffron rule
+   on a pale shop-soft body so they stay distinct but same-layout. */
+.sf-root .sf-item-card,
+.sf-root .sf-info-card,
+.sf-root .sf-shop-card {
+  border-top: 2px solid #e3c98f;
+  transition: border-top-color 0.15s ease;
+}
+.sf-root .sf-item-card:hover,
+.sf-root .sf-info-card:hover,
+.sf-root .sf-shop-card:hover {
+  border-top-color: var(--sf-accent);
+}
+.sf-root .sf-deal-card {
+  border-top: 3px solid var(--sf-accent);
+  background: color-mix(in srgb, var(--sf-soft) 55%, #fff);
+}
+.sf-root .sf-deal-card:hover {
+  border-top-color: var(--sf-accent);
+}
+
+/* Compact footer saffron top border (same accent as the deal card). */
+.sf-root .sf-shop-footer {
+  border-top: 3px solid var(--sf-accent);
+}
+
+/* After-add View cart toast: transient, never a sticky cart bar. */
+.sf-root .sf-added-toast {
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }

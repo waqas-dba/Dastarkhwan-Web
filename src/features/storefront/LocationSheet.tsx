@@ -403,9 +403,9 @@ export function LocationSheet({
         </div>
       }
     >
-      {/* WS-11 CLS: reserve the loaded gate height so branches
-          arriving does not resize/recentre the dialog. */}
-      <div className="min-h-[min(27rem,62dvh)] space-y-3">
+      {/* v6 compact gate: same flow/words/search, tighter spacing so
+          it fits 320x700 and 390x667 first screens (44px targets kept). */}
+      <div className="sf-location-sheet space-y-2">
         <p className="-mt-1 truncate text-sm font-semibold text-muted">{shopName}</p>
         {notice ? (
           <p role="alert" className="rounded-card bg-warm px-3 py-2 text-sm font-semibold text-ink">

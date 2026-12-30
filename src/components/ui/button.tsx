@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
  *  Saffron variant uses DARK text on saffron (6.05:1) — never white on saffron.
  *  Brand/danger variants use the on-* tokens (auto black/white by contrast)
  *  so they stay readable in dark mode and with a light custom app colour. */
-type Variant = "primary" | "deep" | "accent" | "outline" | "ghost" | "destructive" | "outlineDanger";
+type Variant = "primary" | "deep" | "accent" | "outline" | "ghost" | "destructive" | "outlineDanger" | "softDanger";
 type Size = "default" | "lg" | "sm" | "icon" | "compact";
 
 const variants: Record<Variant, string> = {
@@ -17,6 +17,11 @@ const variants: Record<Variant, string> = {
   destructive: "bg-danger text-on-danger hover:brightness-110",
   // DS-12d: refuse/cancel beside a primary — outline, never a second filled block.
   outlineDanger: "border border-danger bg-surface text-danger hover:bg-danger/10",
+  // Owner final flush bar Cancel (2026-12-30): soft-red tint so it
+  // can never be mistaken for a green Save. #8f1d15 on #fdf0ee =
+  // 8.0:1, border #b85c52 on white = 4.5:1 (AA, prototype-checked).
+  softDanger:
+    "border border-[#b85c52] bg-[#fdf0ee] text-[#8f1d15] hover:border-[#a94438] hover:bg-[#f9ded9] hover:text-[#7c1710] focus-visible:ring-[#b3261e]",
 };
 const sizes: Record<Size, string> = {
   // Density standard (owner 2026-12-16, breakpoint unified at lg

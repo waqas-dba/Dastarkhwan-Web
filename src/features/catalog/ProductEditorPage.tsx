@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard, Alert, ErrorSummary, HelpPopover } from "@/components/shared";
-import { Checklist, StickyActionBar, stickyActionBarContentClass, type ChecklistItem } from "@/components/shared/guidance";
+import { Checklist, StickyActionBar, type ChecklistItem } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -447,7 +447,7 @@ function ProductEditorInner() {
       !pendingRestoreFailed &&
       typedExtras === null &&
       pendingSizes.length === 0;
-    // A retained group alone (Save and new blanks the form in the same
+    // A retained group alone (Save & new blanks the form in the same
     // group) is not kept typing — no draft, no welcome-back banner.
     if (matchesSaved || sanitizeProductEditorDraft(draft) === null)
       clearFormDraft(draftKeyRef.current);
@@ -1453,7 +1453,7 @@ function ProductEditorInner() {
   if (!isNew && detail.isError) return <ErrorState message={problemMessage(detail.error)} onRetry={() => void detail.refetch()} />;
 
   return (
-    <div className={canManage ? stickyActionBarContentClass : undefined}>
+    <div>
       <button
         type="button"
         className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
@@ -1665,7 +1665,7 @@ function ProductEditorInner() {
           Back to editing
         </Button>
       </Dialog>
-      <div className="lg:grid lg:grid-cols-[minmax(0,760px)_360px] lg:items-start lg:gap-5">
+      <div data-food-editor-grid className="lg:grid lg:grid-cols-[minmax(0,760px)_360px] lg:items-start lg:gap-5">
       <div className="min-w-0">
       <SectionCard ariaLabel="Food details" variant="stat" className="mb-3">
         <h2 className="mb-1 flex items-center gap-1.5 text-base font-bold">
@@ -2089,94 +2089,135 @@ function ProductEditorInner() {
       </aside>
       </div>
       {canManage && !savedNew ? (
+        // Owner FINAL action bar (2026-12-30 correction: STATIC
+        // at the end of the form, normal flow — no sticky/fixed
+        // flush bar; layout from prototype sticky-b-vstack):
+        // bar = form container width/alignment
+        // (inset="form", not full viewport); Live now / For later
+        // inside the bar at the form's left part only (same grid
+        // template as the form, so it tracks the left column at
+        // lg and is full width on phones); Cancel soft-red at the
+        // left edge (word on large screens, ✕ on small); Save
+        // buttons compact at the right edge of that left part.
         <StickyActionBar
           label={isDeal ? "Save this deal" : "Save this food"}
-          status={<span className="min-w-0 flex-1 basis-full sm:basis-72">
-            {photoUploading && !busy ? (
-              <span className="font-semibold">Photo sending…</span>
-            ) : busy || dirty || !isNew ? (
-              <SaveStatus
-                state={busy ? "saving" : dirty ? "unsaved" : "saved"}
-                what={isDeal ? "Deal" : "Food"}
-              />
-            ) : (
-              <span className="text-sm text-muted">{statusWords}</span>
-            )}
-            <fieldset className="mt-1.5 max-w-md">
-              <legend className="sr-only">When you save</legend>
-              <span className="flex gap-1.5" role="radiogroup" aria-label="When you save">
-                {([
-                  { value: "live", title: "Live now", sub: "Customers see it" },
-                  { value: "later", title: "For later", sub: "Save only" },
-                ] as const).map((opt) => (
-                  <label
-                    key={opt.value}
-                    className={`relative flex min-h-touch flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 text-center transition ${
-                      publishChoice === opt.value ? "border-brand bg-brand-soft text-brand-deep" : "border-line bg-surface text-ink"
-                    } ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+          inset="form"
+          sticky={false}
+          status={
+            <div className="w-full lg:grid lg:grid-cols-[minmax(0,760px)_360px] lg:gap-5">
+              <fieldset className="min-w-0">
+                <legend className="sr-only">When you save</legend>
+                <div className="mb-1.5 flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                  <span
+                    id="when-you-save-label"
+                    data-when-you-save-label
+                    className="text-[15px] font-bold leading-tight text-ink"
                   >
-                    <input
-                      type="radio"
-                      name="food-publish-choice"
-                      checked={publishChoice === opt.value}
-                      disabled={busy}
-                      onChange={() => setPublishChoice(opt.value)}
-                      className="peer sr-only"
-                    />
-                    <span className="text-sm font-bold leading-tight">{opt.title}</span>
-                    <span className="text-xs leading-tight text-muted">{opt.sub}</span>
-                    {publishChoice === opt.value ? (
-                      <span aria-hidden className="absolute end-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">✓</span>
-                    ) : null}
-                    <span aria-hidden className="pointer-events-none absolute inset-0 rounded-control peer-focus-visible:ring-2 peer-focus-visible:ring-brand" />
-                  </label>
-                ))}
-              </span>
-            </fieldset>
-            <span className="mt-1 block text-xs text-muted sm:text-sm">
-              {publishChoice === "live"
-                ? isNew
-                  ? "Customers will see it in its group."
-                  : isLive
-                    ? "Customers see the change. Menus not live yet go live too."
-                    : "Its menus go live, so customers will see it."
-                : isNew
-                  ? "Saved in its group, not live yet."
-                  : isLive
-                    ? "Already-live menus still update — there is no private draft. Menus not live yet stay not live."
-                    : "Saved only — customers do not see it yet."}
-            </span>
-          </span>}
+                    When you save
+                  </span>
+                  <span className="text-[13px] leading-tight text-muted sm:text-end">
+                    {photoUploading && !busy ? (
+                      <span className="font-semibold">Photo sending…</span>
+                    ) : busy || dirty || !isNew ? (
+                      <SaveStatus
+                        state={busy ? "saving" : dirty ? "unsaved" : "saved"}
+                        what={isDeal ? "Deal" : "Food"}
+                      />
+                    ) : (
+                      statusWords
+                    )}
+                  </span>
+                </div>
+                <span
+                  className="grid grid-cols-2 items-stretch gap-2"
+                  role="radiogroup"
+                  aria-labelledby="when-you-save-label"
+                >
+                  {([
+                    { value: "live", title: "Live now", sub: "Customers see it" },
+                    { value: "later", title: "For later", sub: "Save only" },
+                  ] as const).map((opt) => (
+                    <label
+                      key={opt.value}
+                      className={`relative flex min-h-[54px] min-w-0 cursor-pointer flex-col items-start justify-center gap-px rounded-control border-2 px-2.5 py-1.5 text-start transition sm:min-h-touch sm:flex-row sm:items-baseline sm:gap-2 sm:px-3 ${
+                        publishChoice === opt.value ? "border-brand bg-brand-soft" : "border-line bg-surface"
+                      } ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name="food-publish-choice"
+                        checked={publishChoice === opt.value}
+                        disabled={busy}
+                        onChange={() => setPublishChoice(opt.value)}
+                        className="peer sr-only"
+                      />
+                      <span className="block w-full truncate whitespace-nowrap text-[15px] font-bold leading-tight text-ink sm:w-auto">
+                        {opt.title}
+                      </span>
+                      <span className="block w-full truncate whitespace-nowrap text-xs leading-tight text-muted sm:w-auto">
+                        {opt.sub}
+                      </span>
+                      {publishChoice === opt.value ? (
+                        <span aria-hidden className="absolute end-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">✓</span>
+                      ) : null}
+                      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-control peer-focus-visible:ring-2 peer-focus-visible:ring-brand" />
+                    </label>
+                  ))}
+                </span>
+                <span className="mt-1 block text-xs text-muted">
+                  {publishChoice === "live"
+                    ? isNew
+                      ? "Customers will see it in its group."
+                      : isLive
+                        ? "Customers see the change. Menus not live yet go live too."
+                        : "Its menus go live, so customers will see it."
+                    : isNew
+                      ? "Saved in its group, not live yet."
+                      : isLive
+                        ? "Already-live menus still update — there is no private draft. Menus not live yet stay not live."
+                        : "Saved only — customers do not see it yet."}
+                </span>
+              </fieldset>
+            </div>
+          }
         >
-          <Button
-            variant="ghost"
-            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
-            disabled={busy}
-            onClick={() => (dirty ? setLeaveConfirm(true) : navigate(backTo))}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="outline"
-            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
-            onClick={() => void save(publishChoice, "new")}
-            disabled={busy || photoUploading}
-          >
-            {busy && busyAction === "new"
-              ? publishChoice === "live" ? "Putting live…" : "Saving…"
-              : photoUploading ? "Photo sending…"
-              : publishChoice === "live" ? "Save live and new" : "Save and new"}
-          </Button>
-          <Button
-            className="h-auto min-w-0 flex-1 px-1.5 py-2 leading-tight sm:flex-none sm:px-4"
-            onClick={() => void save(publishChoice, "close")}
-            disabled={busy || photoUploading}
-          >
-            {busy && busyAction === "close"
-              ? publishChoice === "live" ? "Putting live…" : "Saving…"
-              : photoUploading ? "Photo sending…"
-              : publishChoice === "live" ? "Save live and close" : "Save and close"}
-          </Button>
+          <div className="grid w-full lg:grid-cols-[minmax(0,760px)_360px] lg:gap-5">
+            <div data-food-save-actions className="flex min-w-0 items-stretch gap-1.5 sm:gap-2">
+              <Button
+                variant="softDanger"
+                aria-label="Cancel"
+                title="Cancel"
+                className="h-auto min-h-[48px] w-11 shrink-0 px-0 text-[15px] font-semibold leading-tight sm:w-auto sm:px-3.5"
+                disabled={busy}
+                onClick={() => (dirty ? setLeaveConfirm(true) : navigate(backTo))}
+              >
+                <span className="hidden sm:inline">Cancel</span>
+                <span aria-hidden className="text-xl leading-none sm:hidden">✕</span>
+              </Button>
+              <span aria-hidden className="min-w-0 flex-1" />
+              <Button
+                variant="outline"
+                className="h-auto min-h-[48px] min-w-0 px-2 py-2 text-[13px] font-semibold leading-tight sm:px-3.5 sm:text-sm"
+                onClick={() => void save(publishChoice, "new")}
+                disabled={busy || photoUploading}
+              >
+                {busy && busyAction === "new"
+                  ? publishChoice === "live" ? "Putting live…" : "Saving…"
+                  : photoUploading ? "Photo sending…"
+                  : publishChoice === "live" ? "Save live & new" : "Save & new"}
+              </Button>
+              <Button
+                className="h-auto min-h-[48px] min-w-0 px-2 py-2 text-[13px] font-semibold leading-tight sm:px-3.5 sm:text-sm"
+                onClick={() => void save(publishChoice, "close")}
+                disabled={busy || photoUploading}
+              >
+                {busy && busyAction === "close"
+                  ? publishChoice === "live" ? "Putting live…" : "Saving…"
+                  : photoUploading ? "Photo sending…"
+                  : publishChoice === "live" ? "Save live & close" : "Save & close"}
+              </Button>
+            </div>
+          </div>
         </StickyActionBar>
       ) : null}
     </div>

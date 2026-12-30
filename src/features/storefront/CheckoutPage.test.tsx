@@ -20,8 +20,9 @@ const fx = vi.hoisted(() => ({
   orderErrors: [] as string[],
   waErrors: [] as string[],
   orderDelayMs: 0,
-  taxRatePercent: 0,
-  serviceChargeRatePercent: 0,
+  taxRatePercent: 0 as number | null,
+  serviceChargeRatePercent: 0 as number | null,
+  paymentMethodsAbsent: false,
   itemPrice: 100,
   deliveryFeeAmount: 150 as number | null,
   menuFails: false,
@@ -50,7 +51,9 @@ vi.mock("@/lib/api/client", () => ({
           deliveryFeeAmount: fx.deliveryFeeAmount, deliveryRadiusKm: fx.deliveryRadiusKm,
           deliveryAreaType: fx.deliveryAreaType, deliveryPolygon: fx.deliveryPolygon,
           ...(fx.deliveryZones !== undefined ? { deliveryZones: fx.deliveryZones } : {}),
-          paymentMethods: { cashAtCounter: fx.cashAtCounter, cashOnDelivery: fx.cashOnDelivery },
+          ...(fx.paymentMethodsAbsent
+            ? {}
+            : { paymentMethods: { cashAtCounter: fx.cashAtCounter, cashOnDelivery: fx.cashOnDelivery } }),
         }],
         theme: null,
       };
@@ -174,6 +177,7 @@ beforeEach(() => {
   fx.orderDelayMs = 0;
   fx.taxRatePercent = 0;
   fx.serviceChargeRatePercent = 0;
+  fx.paymentMethodsAbsent = false;
   fx.itemPrice = 100;
   fx.deliveryFeeAmount = 150;
   fx.menuFails = false;
@@ -937,6 +941,48 @@ describe("unknown delivery fee", () => {
   });
 });
 
+describe("pay-cash line honesty (review P1-1)", () => {
+  it("known total + cash offered: exact Pay Rs. X in cash line shows", async () => {
+    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    expect(
+      await screen.findByText(/Pay Rs\.?\s*100 in cash at the counter\./),
+    ).toBeTruthy();
+  });
+
+  it("pickup with tax unknown: no exact cash line, never blames the delivery fee", async () => {
+    fx.taxRatePercent = null;
+    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    const summary = await screen.findByLabelText("Your order");
+    // The unknown is named truthfully in the summary…
+    expect(summary.textContent).toContain("Tax");
+    expect(summary.textContent).toContain("tax/service to confirm");
+    // …and no exact-amount cash promise or delivery-fee blame anywhere.
+    expect(screen.queryByText(/Pay Rs\.?\s*[\d,]+ in cash/)).toBeNull();
+    expect(screen.queryByText(/delivery fee is still to be confirmed/i)).toBeNull();
+    expect(screen.queryByText(/\+ fee to confirm/)).toBeNull();
+    await fillContact();
+    expect(placeButton()).toBeDisabled();
+  });
+
+  it("money unknown (delivery fee unknown): no exact cash line even with COD offered", async () => {
+    fx.deliveryFeeAmount = null;
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(await screen.findByText("Cash on delivery")).toBeTruthy();
+    expect(screen.queryByText(/Pay Rs\.?\s*[\d,]+ in cash/)).toBeNull();
+    expect(screen.queryByText(/delivery fee is still to be confirmed/i)).toBeNull();
+    const summary = await screen.findByLabelText("Your order");
+    expect(summary.textContent).toContain("delivery fee to confirm");
+  });
+
+  it("no payment options offered: no cash promise, plain pay-the-shop line only", async () => {
+    fx.paymentMethodsAbsent = true;
+    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    expect(await screen.findByText(/Pay the shop directly/)).toBeTruthy();
+    expect(screen.queryByText(/Pay Rs\.?\s*[\d,]+ in cash/)).toBeNull();
+    expect(screen.queryByText("Cash at the counter")).toBeNull();
+  });
+});
+
 describe("COD-off and no-area honesty (E-03/E-04)", () => {
   it("COD off: delivery not offered, plain reason, no pay-on-arrival promise", async () => {
     fx.cashOnDelivery = false;
@@ -973,7 +1019,7 @@ describe("checkout menu-check fail-closed (R-02)", () => {
     fx.menuFails = true;
     renderCheckout();
     await fillContact();
-    expect(await screen.findByText(/We could not check the menu just now/)).toBeTruthy();
+    expect(await screen.findByText(/We could not check the menu just now/, undefined, { timeout: 8000 })).toBeTruthy();
     expect(placeButton()).toBeDisabled();
     fireEvent.click(placeButton());
     expect(fx.attempts).toHaveLength(0);

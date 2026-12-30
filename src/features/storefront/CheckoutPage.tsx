@@ -46,7 +46,7 @@ import {
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { ShopLogo, statusLineOf, telHref } from "./shopInfo";
 import { BranchSwitchCartBanner, CartProvider, useCart, coveringBranch, dealComponentsLine, distanceKm, estimateTotals, insideAnyDeliveryZone, lineDisplayPrice, lineUnitDisplayPrice, menuItemForCartLine, moveCartToBranch, noteBranchSwitchCart, pointInPolygon, replaceCartLine, repriceLines, toPublicOrderLines, type CartLine } from "./cart";
-import { ItemSheet } from "./components";
+import { ItemSheet, CheckoutSteps } from "./components";
 import { ORDER_STATUS } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { requestCurrentPosition } from "@/lib/geolocation";
@@ -1158,11 +1158,7 @@ function CheckoutForm({
       <div className="mx-auto max-w-2xl overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <div
           className="px-6 py-8 text-center text-white"
-          style={{
-            backgroundImage:
-              "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
-            backgroundSize: "18px 18px, auto",
-          }}
+          style={{ background: "var(--sf-deep)" }}
         >
           <span className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-white/15">
             <CheckCircle2 className="h-9 w-9" aria-hidden />
@@ -1423,8 +1419,9 @@ function CheckoutForm({
       // plus one alert line) so no form content hides underneath it.
       className="pb-[calc(17rem+env(safe-area-inset-bottom))] lg:pb-[calc(13rem+env(safe-area-inset-bottom))]"
     >
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(20rem,0.88fr)]">
-      <div className="space-y-4 lg:col-start-1">
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(20rem,0.88fr)]">
+        <div className="lg:col-span-2"><CheckoutSteps current={2} /></div>
+      <div className="min-w-0 space-y-4 lg:col-start-1">
         {/* Compact order strip (mobile): the full summary sits below the
             details, so the total and a way to it stay in reach up top. The
             sticky place-order bar carries the total the whole way down. */}
@@ -1438,7 +1435,7 @@ function CheckoutForm({
           </span>
           <span className="text-base font-extrabold text-brand-deep">
             {money(estimatedTotal, shopCurrency)}
-            {moneyUnknown ? " + fee to confirm" : ""}
+            {moneyUnknown ? " + amount to confirm" : ""}
           </span>
         </a>
 
@@ -1922,6 +1919,20 @@ function CheckoutForm({
               })}
             </div>
           )}
+          {/* Exact cash amount only when it is actually exact and a
+              cash option is actually offered (review P1-1): with an
+              unknown fee/tax/service charge the total above is a
+              partial estimate the summary labels as such — never
+              "Pay Rs. X" beside it, and never blame the delivery
+              fee on pickup or for a tax/service unknown. With no
+              cash option offered, the plain line above already says
+              how payment works; do not promise cash anyway. */}
+          {!moneyUnknown && paymentOptions.length > 0 ? (
+            <p className="clear-both mt-3 rounded-card bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep">
+              Pay {money(estimatedTotal, shopCurrency)} in cash{" "}
+              {isDelivery ? "when your food arrives" : "at the counter"}.
+            </p>
+          ) : null}
         </fieldset>
 
         <section className={SHOP_CARD_CLASS}>
@@ -2199,10 +2210,7 @@ function CheckoutForm({
       <div
         data-testid="place-order-bar"
         className="fixed inset-x-0 bottom-0 z-40 max-h-[50dvh] overflow-y-auto px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:px-7"
-        style={{
-          backgroundImage:
-            "linear-gradient(to top, var(--sf-paper-2) 80%, transparent)",
-        }}
+        style={{ background: "var(--sf-paper-2, #f6f1e7)" }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
           {termsQuery.isLoading || termsCheckFailed || termsRequired || privacyPublished ? (
@@ -2301,7 +2309,7 @@ function CheckoutForm({
             </span>
             <span className="shrink-0 rounded-control bg-white/15 px-4 py-2 text-base font-extrabold">
               {money(estimatedTotal, shopCurrency)}
-              {moneyUnknown ? " + fee to confirm" : ""}
+              {moneyUnknown ? " + amount to confirm" : ""}
             </span>
           </Button>
           {!disabledReason ? (
@@ -2436,7 +2444,7 @@ function CheckoutInner({
               Your connection may have dropped, or the link may be old.
             </p>
             {!serverDown ? (
-              <Button size="lg" className="mt-5 min-h-touch rounded-none px-6 text-base font-extrabold" onClick={() => void profileQuery.refetch()}>
+              <Button size="lg" className="mt-5 min-h-touch rounded-control px-6 text-base font-extrabold" onClick={() => void profileQuery.refetch()}>
                 Try again
               </Button>
             ) : null}

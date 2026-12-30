@@ -5,7 +5,7 @@ import { mockApi, signIn, type MockState } from "./mockApi";
  *  editor — name/group/price, discount radio cards with genuine-saving
  *  equation, photo by image link (server copies it; mock returns the
  *  own-copy URL), sizes typed during Add, summary rows, sticky
- *  preview/checklist, sticky Cancel / Save and new / Save and close
+ *  preview/checklist, sticky Cancel / Save & new / Save & close
  *  with the Live now vs For later choice. Screenshots are mock/
  *  synthetic evidence, labelled in
  *  their filenames; they prove browser wiring only. */
@@ -123,46 +123,102 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
   await expect(page.getByText(/550/).first()).toBeVisible(); // 650 - 100 discount
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-sizes-photo-${label}.png`, fullPage: true });
 
-  // No horizontal overflow; sticky actions reachable.
+  // No horizontal overflow; static action bar reachable by scroll.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  // Sticky actions: Cancel + Save and new / Save and close, wording
+  // Sticky actions: Cancel + Save & new / Save & close, wording
   // following the Live now (default) vs For later choice.
   await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
   await expect(page.getByRole("radio", { name: /Live now/ })).toBeChecked();
-  await expect(page.getByRole("button", { name: "Save live and new" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
-  // Bar shape (owner 2026-12-30): flush full-width surface, not a
-  // floating card; three action buttons one equal height.
-  const barGeometry = await page.evaluate(() => {
+  await expect(page.getByRole("button", { name: "Save live & new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live & close" })).toBeVisible();
+  // Owner FINAL static action bar geometry (2026-12-30 correction:
+  // NO sticky/fixed bar — normal flow at the form end; layout from
+  // prototype sticky-b-vstack): bar = form container width (not
+  // full viewport); Live/For later + action row = form left part
+  // only; label own row above equal cards; Cancel soft-red at the
+  // left edge (word large, ✕ small); saves at the right edge of
+  // the left part; all buttons one equal height.
+  const g = await page.evaluate(() => {
     const bar = document.querySelector("[data-sticky-action-bar]") as HTMLElement;
-    const main = document.querySelector("main") as HTMLElement;
-    const heights = ["Cancel", "Save live and new", "Save live and close"].map((name) => {
-      const el = [...bar.querySelectorAll("button")].find((b) => b.textContent?.trim() === name) as HTMLElement;
-      return Math.round(el.getBoundingClientRect().height);
-    });
+    const grid = document.querySelector("[data-food-editor-grid]") as HTMLElement;
+    const labelEl = bar.querySelector("[data-when-you-save-label]") as HTMLElement;
+    const actions = bar.querySelector("[data-food-save-actions]") as HTMLElement;
+    const cards = [...bar.querySelectorAll('input[name="food-publish-choice"]')].map(
+      (i) => (i.closest("label") as HTMLElement).getBoundingClientRect(),
+    );
+    const btn = (name: string) =>
+      [...bar.querySelectorAll("button")].find(
+        (b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name,
+      ) as HTMLElement;
+    const cancel = btn("Cancel");
+    const saveNew = btn("Save live & new");
+    const saveClose = btn("Save live & close");
+    const r = (el: HTMLElement) => el.getBoundingClientRect();
+    const word = [...cancel.querySelectorAll("span")].find((x) => x.textContent === "Cancel") as HTMLElement;
+    const icon = [...cancel.querySelectorAll("span")].find((x) => x.textContent === "✕") as HTMLElement;
     return {
-      barWidth: Math.round(bar.getBoundingClientRect().width),
-      mainWidth: Math.round(main.getBoundingClientRect().width),
+      bar: { left: Math.round(r(bar).left), width: Math.round(r(bar).width), top: Math.round(r(bar).top + window.scrollY) },
+      grid: { left: Math.round(r(grid).left), width: Math.round(r(grid).width), bottom: Math.round(r(grid).bottom + window.scrollY) },
+      position: getComputedStyle(bar).position,
+      actionBarKind: bar.getAttribute("data-action-bar"),
       radius: getComputedStyle(bar).borderTopLeftRadius,
-      heights,
+      labelBottom: Math.round(r(labelEl).bottom),
+      labelLeft: Math.round(r(labelEl).left),
+      cardsTop: Math.round(Math.min(...cards.map((c) => c.top))),
+      cardsLeft: Math.round(Math.min(...cards.map((c) => c.left))),
+      cardsRight: Math.round(Math.max(...cards.map((c) => c.right))),
+      cardWidths: cards.map((c) => Math.round(c.width)),
+      cardHeights: cards.map((c) => Math.round(c.height)),
+      actionsLeft: Math.round(r(actions).left),
+      actionsRight: Math.round(r(actions).right),
+      cancelLeft: Math.round(r(cancel).left),
+      cancelBg: getComputedStyle(cancel).backgroundColor,
+      cancelWordDisplay: getComputedStyle(word).display,
+      cancelIconDisplay: getComputedStyle(icon).display,
+      saveCloseRight: Math.round(r(saveClose).right),
+      heights: [cancel, saveNew, saveClose].map((b) => Math.round(r(b).height)),
+      viewport: window.innerWidth,
     };
   });
-  expect(barGeometry.barWidth).toBeGreaterThanOrEqual(barGeometry.mainWidth - 1);
-  expect(barGeometry.radius).toBe("0px");
-  expect(new Set(barGeometry.heights).size).toBe(1);
+  expect(g.position).toBe("static");
+  expect(g.actionBarKind).toBe("static");
+  // At the form end, after the last field: no overlap with the form.
+  expect(g.bar.top).toBeGreaterThanOrEqual(g.grid.bottom);
+  expect(Math.abs(g.bar.left - g.grid.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(g.bar.width - g.grid.width)).toBeLessThanOrEqual(1);
+  expect(g.radius).not.toBe("0px");
+  expect(g.labelBottom).toBeLessThanOrEqual(g.cardsTop + 1);
+  expect(Math.abs(g.labelLeft - g.cardsLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(g.cardWidths[0] - g.cardWidths[1])).toBeLessThanOrEqual(1);
+  expect(new Set(g.cardHeights).size).toBe(1);
+  // Action row spans exactly the Live/For later width (left part).
+  expect(Math.abs(g.actionsLeft - g.cardsLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(g.actionsRight - g.cardsRight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(g.cancelLeft - g.actionsLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(g.saveCloseRight - g.actionsRight)).toBeLessThanOrEqual(1);
+  expect(g.cancelBg).toBe("rgb(253, 240, 238)"); // soft-red #fdf0ee
+  expect(new Set(g.heights).size).toBe(1);
+  if (g.viewport < 640) {
+    expect(g.cancelWordDisplay).toBe("none");
+    expect(g.cancelIconDisplay).not.toBe("none");
+  } else {
+    expect(g.cancelWordDisplay).not.toBe("none");
+    expect(g.cancelIconDisplay).toBe("none");
+  }
+  await page.locator("[data-sticky-action-bar]").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-sticky-actions-${label}.png` });
   await page.locator("label", { hasText: "For later" }).click();
-  await expect(page.getByRole("button", { name: "Save and new" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save and close" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save & new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save & close" })).toBeVisible();
   await expect(page.getByText("Saved in its group, not live yet.")).toBeVisible();
   await page.locator("label", { hasText: "Live now" }).click();
 
-  // Save live and new: create -> size -> publish, success note kept
+  // Save live & new: create -> size -> publish, success note kept
   // above a blank next food in the same group.
-  await page.getByRole("button", { name: "Save live and new" }).click();
+  await page.getByRole("button", { name: "Save live & new" }).click();
   await expect(page.getByText(/Food saved and put on your menu in its group.*Customers see it now/)).toBeVisible();
   expect(calls).toContain("POST /catalog/products");
   expect(calls).toContain("POST /catalog/products/p9/variants");
@@ -231,8 +287,8 @@ test("food editor at 320px: discount cards equal, no overflow (mock)", async ({ 
   );
   expect(overflow).toBeLessThanOrEqual(0);
   await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save live and new" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live & new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live & close" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-320.png`, fullPage: true });
 });
 
@@ -420,7 +476,7 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   // Paste a link but save without using it: blocked, nothing saved.
   await page.locator("label", { hasText: "Image link" }).click();
   await page.getByLabel(/Paste image link/).fill("https://example.com/new-burger.png");
-  await page.getByRole("button", { name: "Save live and close" }).click();
+  await page.getByRole("button", { name: "Save live & close" }).click();
   await expect(page.getByText(/have not used it yet/)).toBeVisible();
   expect(calls).not.toContain("PUT /catalog/products/p1");
 
@@ -428,10 +484,94 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   // clean live menu is republished, preview shows the new photo.
   await page.getByRole("button", { name: "Use this image" }).click();
   await expect(page.getByText(/Photo ready/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Save live and close" }).click();
-  // Save live and close lands on All foods with the success note.
+  await page.getByRole("button", { name: "Save live & close" }).click();
+  // Save live & close lands on All foods with the success note.
   await expect(page).toHaveURL(/\/app\/menu\/products$/);
   await expect(page.getByText(/Food saved\. Customers see it now\./)).toBeVisible();
   expect(calls).toContain("PUT /catalog/products/p1");
   expect(calls).toContain("POST /catalog/menus/m1/publish");
+});
+
+test("final static action bar geometry + screenshots at 320/390/1280 (mock)", async ({ page }) => {
+  const state: MockState = { permissions: OWNER, placedOrders: [] };
+  await mockApi(page, state);
+  const menuDto = {
+    id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
+    isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
+    concurrencyStamp: "stamp",
+  };
+  await page.route("**/subscription/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/subscription/current")
+      return json({
+        status: "Active", startsAtUtc: "2026-01-01T00:00:00Z",
+        entitlements: [{ featureKey: "store.digital_menu", booleanValue: true }],
+      });
+    return json({ items: [], totalCount: 0 });
+  });
+  await page.route("**/catalog/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/catalog/menus/default") return json(menuDto);
+    if (path === "/catalog/menus/m1")
+      return json({
+        menu: menuDto,
+        sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+        items: [], branchIds: [],
+      });
+    if (path === "/catalog/modifier-groups") return json([]);
+    return json({});
+  });
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/app/menu/products/new?group=s1");
+  await expect(page.getByRole("heading", { name: "Add food" })).toBeVisible();
+  await page.getByLabel(/Food name/).fill("Zinger Burger");
+  await page.locator("#pprice").fill("450");
+
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: width < 640 ? 740 : 900 });
+    // Static at the form end: scroll to it like a person would.
+    await page.locator("[data-sticky-action-bar]").scrollIntoViewIfNeeded();
+    await expect(page.getByRole("button", { name: "Save live & close" })).toBeVisible();
+    const g = await page.evaluate(() => {
+      const bar = document.querySelector("[data-sticky-action-bar]") as HTMLElement;
+      const grid = document.querySelector("[data-food-editor-grid]") as HTMLElement;
+      const actions = bar.querySelector("[data-food-save-actions]") as HTMLElement;
+      const cards = [...bar.querySelectorAll('input[name="food-publish-choice"]')].map(
+        (i) => (i.closest("label") as HTMLElement).getBoundingClientRect(),
+      );
+      const overflow =
+        document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      return {
+        position: getComputedStyle(bar).position,
+        barTop: Math.round(bar.getBoundingClientRect().top + window.scrollY),
+        gridBottom: Math.round(grid.getBoundingClientRect().bottom + window.scrollY),
+        barLeft: Math.round(bar.getBoundingClientRect().left),
+        barWidth: Math.round(bar.getBoundingClientRect().width),
+        gridLeft: Math.round(grid.getBoundingClientRect().left),
+        gridWidth: Math.round(grid.getBoundingClientRect().width),
+        actionsWidth: Math.round(actions.getBoundingClientRect().width),
+        cardsWidth: Math.round(Math.max(...cards.map((c) => c.right)) - Math.min(...cards.map((c) => c.left))),
+        cardWidths: cards.map((c) => Math.round(c.width)),
+        cardHeights: cards.map((c) => Math.round(c.height)),
+        overflow,
+      };
+    });
+    expect(g.position, `static at ${width}`).toBe("static");
+    expect(g.barTop, `form end, no overlap at ${width}`).toBeGreaterThanOrEqual(g.gridBottom);
+    // Bar = form width/alignment; inner rows = left part only
+    // (full width on phones, narrower than the bar at 1280).
+    expect(Math.abs(g.barLeft - g.gridLeft), `bar left at ${width}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(g.barWidth - g.gridWidth), `bar width at ${width}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(g.actionsWidth - g.cardsWidth), `left-part width at ${width}`).toBeLessThanOrEqual(1);
+    if (width >= 1024) expect(g.actionsWidth).toBeLessThan(g.barWidth - 100);
+    expect(Math.abs(g.cardWidths[0] - g.cardWidths[1])).toBeLessThanOrEqual(1);
+    expect(new Set(g.cardHeights).size).toBe(1);
+    expect(g.overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${SHOTS}/mock-food-editor-static-action-bar-${width}.png` });
+  }
 });

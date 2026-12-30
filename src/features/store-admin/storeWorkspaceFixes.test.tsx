@@ -136,7 +136,9 @@ describe("MF1 Delivery dirty reaches the workspace", () => {
       </QueryClientProvider>,
     );
     const fee = await screen.findByLabelText(/Delivery fee/, undefined, { timeout: 8000 });
-    expect((fee as HTMLInputElement).value).toBe("150");
+    // Fee populates async after the field mounts; wait for the value
+    // instead of asserting immediately (load flake, CI 2026-12-30).
+    await waitFor(() => expect((fee as HTMLInputElement).value).toBe("150"), { timeout: 8000 });
     fireEvent.change(fee, { target: { value: "200" } });
 
     // Delivery settings is a focused page. Navigating away invokes the

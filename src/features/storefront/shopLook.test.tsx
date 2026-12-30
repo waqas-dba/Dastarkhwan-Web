@@ -62,21 +62,21 @@ function renderSections(config: StorefrontConfig) {
 }
 
 describe("published shop-look on the public shop", () => {
-  it("only renders the menu and optional About section in the saved order", () => {
+  it("v6: menu page is menu only — About is its own page, never a menu section", () => {
     const { container } = renderSections(
       cfg({ sectionOrder: ["about", "menu"] }),
     );
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
     );
-    expect(order).toEqual(["about", "menu"]);
-    expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
+    expect(order).toEqual(["menu"]);
+    expect(screen.queryByText("Family recipes since 1998.")).toBeNull();
     expect(screen.getByText("THE MENU")).toBeTruthy();
     expect(screen.queryByText(/9:00 am – 11:00 pm/)).toBeNull();
     expect(screen.queryByText("You are looking at this branch")).toBeNull();
   });
 
-  it("toggles About while keeping the menu", () => {
+  it("menu only regardless of About toggle", () => {
     const { container } = renderSections(
       cfg({ showAbout: false, showHours: false }),
     );
@@ -135,7 +135,7 @@ describe("published shop-look on the public shop", () => {
     expect(screen.getByText("Karahi and naan")).toBeTruthy();
   });
 
-  it("bright (pure-white) cover: hero scrim >=70% black at every stop, journey overlay AA for small text (Q-12 review)", () => {
+  it("bright (pure-white) cover: solid hero scrim 70% black, journey solid blend AA for small text", () => {
     // Fixture: the brightest cover an owner can upload — pure white
     // behind the whole hero text block and the journey header.
     const bright: StoreProfile = {
@@ -148,13 +148,11 @@ describe("published shop-look on the public shop", () => {
     expect(screen.getByText("Karahi and naan")).toBeTruthy();
     const scrim = container.querySelector("[data-hero-scrim]");
     expect(scrim).toBeTruthy();
-    // Parse the rendered gradient stops (from/via/to) — the lightest
-    // stop is what the top of the h1 can sit on.
+    // v6 solid scrim: one flat black/70 layer, no gradient stops.
     const stops = [...(scrim?.className.matchAll(/black\/(\d+)/g) ?? [])].map((m) =>
       Number(m[1]),
     );
-    expect(stops.length).toBeGreaterThanOrEqual(2);
-    expect(Math.min(...stops)).toBeGreaterThanOrEqual(70);
+    expect(stops).toEqual([70]);
 
     // WCAG contrast helpers; composite = fg at alpha over bg.
     type Rgb = [number, number, number];
@@ -184,55 +182,50 @@ describe("published shop-look on the public shop", () => {
     const heroBg = over(BLACK, Math.min(...stops) / 100, WHITE);
     expect(contrast(WHITE, heroBg)).toBeGreaterThanOrEqual(4.5);
 
-    // Journey header (checkout/status/table): parse the actual
-    // overlay layers journeyHeaderStyle emits and composite them
-    // over the pure-white cover, for every allowlist colour and
-    // both gradient ends. Small-text variants used in the header:
-    // white, white/85, white/75, white on bg-white/15 badge,
-    // white on hover:bg-white/10.
+    // Journey header (checkout/status/table): v6 solid multiply
+    // blend of the shop deep colour over the cover. Over a pure-white
+    // cover the result is exactly the blend colour (deep 88% + black
+    // 12%); small-text variants must stay AA for every allowlist colour.
     for (const primaryColor of THEME_COLOR_NAMES) {
       const config = cfg({ primaryColor });
       const style = journeyHeaderStyle(bright, config);
-      const image = String(style?.backgroundImage ?? "");
-      const scrimAlpha = Number(image.match(/rgb\(0 0 0 \/ ([\d.]+)\)/)?.[1] ?? 0);
-      const colourStops = [
-        ...image.matchAll(/color-mix\(in srgb, var\(--sf-(deep|primary)\) (\d+)%/g),
+      expect(String(style?.backgroundImage ?? ""), primaryColor).not.toContain("gradient");
+      expect(style?.backgroundBlendMode, primaryColor).toBe("multiply");
+      const pct = Number(
+        String(style?.backgroundColor ?? "").match(/var\(--sf-deep\) (\d+)%/)?.[1] ?? 0,
+      );
+      expect(pct, primaryColor).toBeGreaterThanOrEqual(85);
+      const deep = hex(themeTokens(config).deep);
+      const bg = over(deep, pct / 100, BLACK);
+      const variants: [string, number][] = [
+        ["white", contrast(WHITE, bg)],
+        ["white/85", contrast(over(WHITE, 0.85, bg), bg)],
+        ["white/75", contrast(over(WHITE, 0.75, bg), bg)],
+        ["badge bg-white/15", contrast(WHITE, over(WHITE, 0.15, bg))],
+        ["hover bg-white/10", contrast(WHITE, over(WHITE, 0.1, bg))],
       ];
-      expect(colourStops.length, primaryColor).toBe(2);
-      const tokens = themeTokens(config);
-      for (const [, which, pct] of colourStops) {
-        const colour = hex(which === "deep" ? tokens.deep : tokens.primary);
-        const bg = over(BLACK, scrimAlpha, over(colour, Number(pct) / 100, WHITE));
-        const variants: [string, number][] = [
-          ["white", contrast(WHITE, bg)],
-          ["white/85", contrast(over(WHITE, 0.85, bg), bg)],
-          ["white/75", contrast(over(WHITE, 0.75, bg), bg)],
-          ["badge bg-white/15", contrast(WHITE, over(WHITE, 0.15, bg))],
-          ["hover bg-white/10", contrast(WHITE, over(WHITE, 0.1, bg))],
-        ];
-        for (const [label, ratio] of variants) {
-          expect(ratio, `${primaryColor} ${which} ${label}`).toBeGreaterThanOrEqual(4.5);
-        }
+      for (const [label, ratio] of variants) {
+        expect(ratio, `${primaryColor} ${label}`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
 
-  it("showHours off hides the hero action but keeps the open status", () => {
-    render(<ShopHero profile={profile} branch={branch} config={cfg({ showHours: false })} />);
-    expect(screen.getByText(/Open now/)).toBeTruthy();
+  it("v6 hero: only Open now status — no opening-hours button or time, even when hours are shown", () => {
+    render(<ShopHero profile={profile} branch={branch} config={cfg({ showHours: true })} />);
+    expect(screen.getByText("Open now")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /opening hours/i })).toBeNull();
+    expect(screen.queryByText(/till|closes|opens/i)).toBeNull();
   });
-  it("opens the responsive Opening Hours dialog from the hero", () => {
-    const { container } = render(
-      <main className="sf-root" {...shopLookRootProps(profile)}>
-        <ShopHero profile={profile} branch={branch} config={cfg({ showHours: true })} />
-      </main>,
+  it("v6 hero closed: only Closed now", () => {
+    render(
+      <ShopHero
+        profile={profile}
+        branch={{ ...branch, availability: { isOpen: false, nextOpeningUtc: "2026-12-31T07:00:00Z" } }}
+        config={cfg({ showHours: true })}
+      />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Opening hours" }));
-    expect(screen.getByRole("dialog", { name: "Opening Hours" })).toBeTruthy();
-    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /close/i })).toBeTruthy();
-    expect(screen.getByRole("dialog").parentElement?.parentElement).toBe(container.querySelector(".sf-root"));
+    expect(screen.getByText("Closed now")).toBeTruthy();
+    expect(screen.queryByText(/opens/i)).toBeNull();
   });
   it("classic hero with showCover but no cover renders no empty strip (L7)", () => {
     const { container } = render(
@@ -285,7 +278,7 @@ describe("published shop-look on the public shop", () => {
         </main>
       </MemoryRouter>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open shop pages menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "More — Open shop pages menu" }));
     const dialog = screen.getByRole("dialog", { name: "Shop pages" });
     // Portal root is outside the page .sf-root: vars must be on it directly.
     expect(dialog.parentElement).toBe(document.body);
@@ -351,9 +344,9 @@ describe("one shop footer (identity, links, branch facts)", () => {
         <ShopFooter profile={profile} branch={branch} branchLabelKind="your" />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/Your branch: Main · Cantt, Mirpur/)).toBeTruthy();
+    expect(screen.getByText(/Your branch: Main, Cantt, Mirpur/)).toBeTruthy();
     expect(screen.getByText(/Open now/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hours" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Hours" }).getAttribute("href")).toBe("/s/shop/hours");
     expect(
       screen.getByRole("link", { name: "Call +923001234567" }).getAttribute("href"),
     ).toBe("tel:+923001234567");
@@ -372,13 +365,13 @@ describe("one shop footer (identity, links, branch facts)", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/Main · Cantt, Mirpur/)).toBeTruthy();
+    expect(screen.getByText(/Main, Cantt, Mirpur/)).toBeTruthy();
     expect(screen.queryByText(/Your branch/)).toBeNull();
     expect(screen.getByRole("link", { name: "Call the shop +923219876543" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "WhatsApp the shop +923219876543" })).toBeTruthy();
   });
 
-  it("unconfigured facts hide; showHours off hides the footer hours trigger but keeps status", () => {
+  it("unconfigured facts hide; showHours off hides the footer Hours link but keeps status", () => {
     render(
       <MemoryRouter>
         <ShopFooter
@@ -397,7 +390,7 @@ describe("one shop footer (identity, links, branch facts)", () => {
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Hours" })).toBeNull();
     expect(screen.getByText(/Open now/)).toBeTruthy();
     // No published policies on this profile: no legal links at all.
     expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
@@ -455,5 +448,66 @@ describe("announcementOf expiry boundary", () => {
     const text = `${"x".repeat(79)}\u{1F600}tail`;
     const out = announcementOf({ ...withAnnouncement, announcementText: text, announcementEndsAtUtc: null });
     expect(out).toBe("x".repeat(79));
+  });
+});
+
+
+describe("top nav Option B refined + Cart 4 saffron ticket", () => {
+  it("filled ticket: Cart word, count badge, food total, aria count+total; Call + Change words", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ShopNavbar
+          profile={profile}
+          cartCount={2}
+          cartTotal={2899}
+          statusLabel="Open now · Main"
+          onCart={() => {}}
+          homeHref="/s/shop"
+          locationLabel="Delivery · Main, Cantt"
+          method="delivery"
+          onChangeLocation={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const cart = screen.getByRole("button", { name: /^2 Cart Rs/ });
+    expect(cart.getAttribute("data-cart-ticket")).not.toBeNull();
+    expect(cart.textContent).toContain("Cart");
+    expect(cart.textContent).toContain("2,899");
+    expect(cart.textContent).toContain("2");
+    // Filled saffron ticket (owner Cart 4), not outline variant 5.
+    expect(cart.className).toContain("bg-[#fbf0d7]");
+    expect(screen.getAllByRole("link", { name: /Call the shop \+923001234567/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Change").length).toBeGreaterThan(0);
+    expect(screen.getByText("Open now")).toBeTruthy();
+    expect(container.querySelector("header")?.className).toContain("bg-[#fffdf8]");
+  });
+
+  it("empty cart: quiet Empty, no badge, no fake total; large cart keeps count+total", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <ShopNavbar profile={profile} cartCount={0} cartTotal={0} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
+      </MemoryRouter>,
+    );
+    const empty = screen.getByRole("button", { name: "Cart Empty" });
+    expect(empty.textContent).toContain("Empty");
+    expect(empty.textContent).not.toContain("Rs");
+    expect(empty.className).toContain("bg-[#f6f1e7]");
+    rerender(
+      <MemoryRouter>
+        <ShopNavbar profile={profile} cartCount={12} cartTotal={12450} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
+      </MemoryRouter>,
+    );
+    const large = screen.getByRole("button", { name: /^12 Cart Rs/ });
+    expect(large.textContent).toContain("12");
+    expect(large.textContent).toContain("12,450");
+  });
+
+  it("no phone configured: no Call anywhere in nav", () => {
+    render(
+      <MemoryRouter>
+        <ShopNavbar profile={{ ...profile, phone: null }} cartCount={0} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
   });
 });

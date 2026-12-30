@@ -103,7 +103,7 @@ export default function MenuBuilderPage() {
     queryFn: () => catalogApi.getMenu(menuId as string),
     enabled: !!menuId,
   });
-  // Success note carried from Save and close in the food editor.
+  // Success note carried from Save & close in the food editor.
   const location = useLocation();
   const [msg, setMsg] = useState<string | null>(
     (location.state as { savedNote?: string } | null)?.savedNote ?? null,
