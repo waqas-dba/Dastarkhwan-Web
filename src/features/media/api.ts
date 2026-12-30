@@ -79,3 +79,23 @@ export function uploadMedia(file: File, purpose: UploadPurpose): Promise<UploadR
       return result;
     });
 }
+
+/** POST /media/import-url — the server copies a pasted https picture
+ *  link into this shop's own media storage (SSRF-checked fetch:
+ *  public addresses only, pinned connection, redirects re-checked,
+ *  JPG/PNG/WebP + size cap), so the saved value is our own
+ *  /media/files/… URL, never a hotlink. Public purposes only. */
+export function importMediaFromUrl(url: string, purpose: UploadPurpose): Promise<UploadResult> {
+  const identity = usageIdentity();
+  return apiRequest<UploadResult>("/media/import-url", {
+    method: "POST",
+    body: { url, purpose },
+  }).then((result) => {
+    if (result.usageBytes != null && result.quotaBytes != null && usageIdentity() === identity)
+      usageCache = {
+        identity,
+        promise: Promise.resolve({ usageBytes: result.usageBytes, quotaBytes: result.quotaBytes }),
+      };
+    return result;
+  });
+}

@@ -36,6 +36,8 @@ export interface ProductEditorDraft {
    *  exists on revisit can be named in plain words (D3). */
   pendingGroupNames: string[];
   typedExtraChoices: TypedExtraChoicesDraft | null;
+  /** Sizes typed during Add (Concept A): created after the food. */
+  pendingSizes: { name: string; price: string }[];
 }
 
 const str = (value: unknown, max = 2000): string =>
@@ -134,6 +136,13 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
     )
       typedExtraChoices = typed;
   }
+  const pendingSizes = Array.isArray(source.pendingSizes)
+    ? source.pendingSizes
+        .slice(0, 50)
+        .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+        .map((x) => ({ name: str(x.name, 300), price: str(x.price, 40) }))
+        .filter((x) => x.name.trim() !== "" || x.price.trim() !== "")
+    : [];
   const draft: ProductEditorDraft = {
     form,
     discount,
@@ -145,6 +154,7 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
     pendingGroupIds,
     pendingGroupNames,
     typedExtraChoices,
+    pendingSizes,
   };
   const hasContent =
     Object.values(form).some((v) => v.trim() !== "") ||
@@ -154,6 +164,7 @@ export function sanitizeProductEditorDraft(raw: unknown): ProductEditorDraft | n
     draft.newGroupId !== "" ||
     (draft.newGroupName ?? "").trim() !== "" ||
     pendingGroupIds.length > 0 ||
-    typedExtraChoices !== null;
+    typedExtraChoices !== null ||
+    pendingSizes.length > 0;
   return hasContent ? draft : null;
 }

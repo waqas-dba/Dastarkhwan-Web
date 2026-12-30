@@ -41,6 +41,7 @@ describe("product editor device draft sanitizer (D4g)", () => {
       pendingGroupIds: ["g1"],
       pendingGroupNames: [],
       typedExtraChoices: null,
+      pendingSizes: [],
     });
     expect(JSON.stringify(draft)).not.toContain("0300");
     expect(JSON.stringify(draft)).not.toContain("TID-123");

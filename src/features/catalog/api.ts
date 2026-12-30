@@ -955,3 +955,36 @@ export async function publishAffectedMenusForProducts(
   return publishAffectedMenus({ onlyMenuIds: [...menuIds] });
 }
 
+/** Concept A "Put live now" for one food: publish EVERY menu placing
+ *  it, including menus never put live before. The caller must have
+ *  disclosed that scope first (publishing a menu puts its other
+ *  waiting changes live too) — this is never a silent side effect of
+ *  an ordinary save. A menu already live with nothing waiting counts
+ *  as live without a redundant publish. */
+export async function publishAllMenusForProduct(productId: string): Promise<PublishOutcome> {
+  let menus: MenuDto[];
+  try {
+    menus = await catalogApi.listMenusContainingProduct(productId);
+  } catch (error) {
+    return { published: [], failed: [{ name: "your menus", error, wasPublished: false }], notLive: [], warnings: [] };
+  }
+  const outcome: PublishOutcome = { published: [], failed: [], notLive: [], warnings: [] };
+  for (const menu of menus.filter((m) => !isArchivedMenu(m.status))) {
+    if (menu.isPublished && !menu.hasUnpublishedChanges) {
+      outcome.published.push(menu.name);
+      continue;
+    }
+    try {
+      const publishedMenu = await catalogApi.publishMenu(menu.id);
+      outcome.published.push(menu.name);
+      for (const warning of publishedMenu.warnings ?? [])
+        if (!outcome.warnings.includes(warning)) outcome.warnings.push(warning);
+      if (publishedMenu.servingWarning && !outcome.warnings.includes(publishedMenu.servingWarning))
+        outcome.warnings.push(publishedMenu.servingWarning);
+    } catch (error) {
+      outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
+      if (!menu.isPublished) outcome.notLive.push(menu.name);
+    }
+  }
+  return outcome;
+}

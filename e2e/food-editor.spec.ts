@@ -1,0 +1,291 @@
+import { expect, test } from "@playwright/test";
+import { mockApi, signIn, type MockState } from "./mockApi";
+
+/** Food editor Concept A (mock API, real Chromium): one progressive
+ *  editor — name/group/price, discount radio cards with genuine-saving
+ *  equation, photo by image link (server copies it; mock returns the
+ *  own-copy URL), sizes typed during Add, summary rows, sticky
+ *  preview/checklist, Save for later vs Put live now truth, and
+ *  Add another. Screenshots are mock/synthetic evidence, labelled in
+ *  their filenames; they prove browser wiring only. */
+
+const SHOTS =
+  "../../goals/dastarkhwan-master-ui-ux-redesign/files/food-editor-ux-review-2026-12-30/implementation-screenshots";
+const OWNER = [
+  "orders.view", "orders.update", "payments.confirm", "store.manage",
+  "store.view", "catalog.manage", "catalog.view", "subscription.view",
+];
+// 1x1 transparent PNG for the copied photo preview.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
+
+test("food editor Concept A: add, discount, photo link, sizes, put live, add another (mock)", async ({ page }, testInfo) => {
+  const label = testInfo.project.name.includes("mobile") ? "mobile-360" : "desktop-1280";
+  const state: MockState = { permissions: OWNER, placedOrders: [] };
+  await mockApi(page, state);
+  const calls: string[] = [];
+  let created = false;
+  const menuDto = {
+    id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
+    isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
+    concurrencyStamp: "stamp",
+  };
+  await page.route("**/subscription/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/subscription/current")
+      return json({
+        status: "Active", startsAtUtc: "2026-01-01T00:00:00Z",
+        entitlements: [{ featureKey: "store.digital_menu", booleanValue: true }],
+      });
+    return json({ items: [], totalCount: 0 });
+  });
+  await page.route("**/media/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/media/import-url")
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ url: "/media/files/t1/copied-1.png", fileName: "copied-1.png" }),
+      });
+    if (path.startsWith("/media/files/"))
+      return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ usedBytes: 0, quotaBytes: 524288000 }),
+    });
+  });
+  await page.route("**/catalog/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/catalog/menus/default") return json(menuDto);
+    if (path === "/catalog/menus/m1")
+      return json({
+        menu: menuDto,
+        sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+        items: [], branchIds: [],
+      });
+    if (path === "/catalog/modifier-groups" && req.method() === "GET") return json([]);
+    if (path === "/catalog/products" && req.method() === "POST") {
+      const body = req.postDataJSON() as { imageUrl?: string };
+      // The saved photo is the shop's own copy, never the pasted hotlink.
+      expect(body.imageUrl).toBe("/media/files/t1/copied-1.png");
+      created = true;
+      return json({ id: "p9", name: "Zinger Burger", basePrice: 450, currency: "PKR", isActive: true, concurrencyStamp: "x" });
+    }
+    if (path === "/catalog/products/p9/variants" && req.method() === "POST")
+      return json({ id: "v1", productId: "p9", name: "Large", price: 650, displayOrder: 0, isActive: true });
+    if (path === "/catalog/products/p9/menus")
+      return json([{ ...menuDto, hasUnpublishedChanges: created }]);
+    if (path === "/catalog/menus/m1/publish") return json({ ...menuDto, warnings: [] });
+    if (path === "/catalog/products/p9/detail")
+      return json({
+        product: { id: "p9", name: "Zinger Burger", description: null, imageUrl: "/media/files/t1/copied-1.png", basePrice: 450, currency: "PKR", isActive: true, prepNotes: null, concurrencyStamp: "x" },
+        variants: [], modifierGroups: [],
+      });
+    return json({});
+  });
+
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/app/menu/products/new?return=builder&group=s1");
+  await expect(page.getByRole("heading", { name: "Add food" })).toBeVisible();
+  await page.getByLabel(/Food name/).fill("Zinger Burger");
+  await page.locator("#pprice").fill("450");
+  await expect(page.locator("#pgroup")).toHaveValue("s1");
+
+  // Discount: equal semantic radio cards + genuine-saving equation.
+  await page.locator("label", { hasText: "Fixed amount" }).click();
+  await page.locator("#p-discount-value").fill("100");
+  await expect(page.getByText(/Save Rs\.?\s*100/).first()).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-discount-${label}.png`, fullPage: true });
+
+  // Photo by image link: server copies it into the shop.
+  await page.locator("label", { hasText: "Image link" }).click();
+  await page.getByLabel(/Paste image link/).fill("https://example.com/burger.png");
+  await page.getByRole("button", { name: "Use this image" }).click();
+  await expect(page.getByText(/Photo ready/).first()).toBeVisible();
+  expect(calls).toContain("POST /media/import-url");
+
+  // Sizes typed during Add, behind their summary row.
+  await page.locator("summary", { hasText: "Sizes" }).click();
+  await page.getByRole("button", { name: "Add a size" }).click();
+  await page.locator("#pending-size-name-0").fill("Large");
+  await page.locator("#pending-size-price-0").fill("650");
+  await expect(page.getByText(/550/).first()).toBeVisible(); // 650 - 100 discount
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-sizes-photo-${label}.png`, fullPage: true });
+
+  // No horizontal overflow; sticky actions reachable.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await expect(page.getByRole("button", { name: "Save for later" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
+
+  // Put live now: create -> size -> publish, then success panel.
+  await page.getByRole("button", { name: "Put live now" }).click();
+  await expect(page.getByText(/Zinger Burger is live/)).toBeVisible();
+  expect(calls).toContain("POST /catalog/products");
+  expect(calls).toContain("POST /catalog/products/p9/variants");
+  expect(calls).toContain("POST /catalog/menus/m1/publish");
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-live-success-${label}.png`, fullPage: true });
+
+  // Add another keeps the group and resets the food.
+  await page.getByRole("button", { name: /Add another food in Burgers/ }).click();
+  await expect(page.getByLabel(/Food name/)).toHaveValue("");
+  await expect(page.locator("#pgroup")).toHaveValue("s1");
+});
+
+test("food editor at 320px: discount cards equal, no overflow (mock)", async ({ page }) => {
+  const state: MockState = { permissions: OWNER, placedOrders: [] };
+  await mockApi(page, state);
+  const menuDto = {
+    id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
+    isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
+    concurrencyStamp: "stamp",
+  };
+  await page.route("**/subscription/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/subscription/current")
+      return json({
+        status: "Active", startsAtUtc: "2026-01-01T00:00:00Z",
+        entitlements: [{ featureKey: "store.digital_menu", booleanValue: true }],
+      });
+    return json({ items: [], totalCount: 0 });
+  });
+  await page.route("**/catalog/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/catalog/menus/default") return json(menuDto);
+    if (path === "/catalog/menus/m1")
+      return json({
+        menu: menuDto,
+        sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+        items: [], branchIds: [],
+      });
+    if (path === "/catalog/modifier-groups") return json([]);
+    return json({});
+  });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/app/menu/products/new?group=s1");
+  await expect(page.getByRole("heading", { name: "Add food" })).toBeVisible();
+  await page.getByLabel(/Food name/).fill("Zinger Burger");
+  await page.locator("#pprice").fill("450");
+  const widths = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('input[name="p-discount-kind"]')]
+      .map((el) => el.closest("label")?.getBoundingClientRect().width ?? 0);
+    return cards;
+  });
+  expect(widths).toHaveLength(3);
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-320.png`, fullPage: true });
+});
+
+test("already-added food put on this menu + per-menu wording (mock)", async ({ page }, testInfo) => {
+  const label = testInfo.project.name.includes("mobile") ? "mobile-360" : "desktop-1280";
+  const state: MockState = { permissions: OWNER, placedOrders: [] };
+  await mockApi(page, state);
+  const calls: string[] = [];
+  const menuDto = {
+    id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
+    isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
+    concurrencyStamp: "stamp",
+  };
+  const item = {
+    id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
+    productIsActive: true, displayOrder: 0, price: null, description: "Old wording",
+    currency: "PKR", isAvailable: true, dineIn: true, takeaway: true,
+    whatsAppOrdering: true, delivery: true, concurrencyStamp: "x",
+  };
+  await page.route("**/subscription/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/subscription/current")
+      return json({
+        status: "Active", startsAtUtc: "2026-01-01T00:00:00Z",
+        entitlements: [{ featureKey: "store.digital_menu", booleanValue: true }],
+      });
+    return json({ items: [], totalCount: 0 });
+  });
+  await page.route("**/catalog/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/catalog/menus/default") return json(menuDto);
+    if (path === "/catalog/menus") return json({ items: [menuDto], totalCount: 1 });
+    if (path === "/catalog/menus/m1")
+      return json({
+        menu: menuDto,
+        sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+        items: [item], branchIds: [],
+      });
+    if (path === "/catalog/products")
+      return json({
+        items: [
+          { id: "p1", name: "Burger", basePrice: 450, currency: "PKR", isActive: true, isDeal: false },
+          { id: "p7", name: "Fries", basePrice: 200, currency: "PKR", isActive: true, isDeal: false },
+        ],
+        totalCount: 2,
+      });
+    if (path === "/catalog/menus/m1/items" && req.method() === "POST") {
+      const body = req.postDataJSON() as { productId?: string; sectionId?: string };
+      expect(body.productId).toBe("p7");
+      expect(body.sectionId).toBe("s1");
+      return json({ ...item, id: "i7", productId: "p7", productName: "Fries" });
+    }
+    if (path === "/catalog/menus/m1/publish") return json({ ...menuDto, warnings: [] });
+    if (path === "/catalog/products/p1/detail")
+      return json({
+        product: { id: "p1", name: "Burger", description: "Usual", imageUrl: null, basePrice: 450, currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null, concurrencyStamp: "x" },
+        variants: [], modifierGroups: [],
+      });
+    if (path === "/catalog/products/p1/menus") return json([menuDto]);
+    if (path === "/catalog/menus/m1/items/i1" && req.method() === "PUT") {
+      const body = req.postDataJSON() as { description?: string };
+      expect(body.description).toBe("Breakfast wording");
+      return json({ ...item, description: body.description });
+    }
+    if (path.includes("branch-overrides")) return json([]);
+    if (path === "/catalog/modifier-groups") return json([]);
+    return json({});
+  });
+
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/app/menu/builder");
+  await page.getByText("Already added a food? Put it on this menu").click();
+  await page.getByRole("button", { name: "Add Fries to Burgers" }).click();
+  await expect.poll(() => calls).toContain("POST /catalog/menus/m1/items");
+  await page.screenshot({ path: `${SHOTS}/mock-already-added-${label}.png`, fullPage: true });
+
+  await page.goto("/app/menu/products/p1");
+  await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();
+  await page.locator("summary", { hasText: "Where sold" }).click();
+  const wording = page.getByLabel(/Wording on Menu only/);
+  await expect(wording).toHaveValue("Old wording");
+  await wording.fill("Breakfast wording");
+  await page.getByRole("button", { name: "Save wording for Menu" }).click();
+  await expect.poll(() => calls).toContain("PUT /catalog/menus/m1/items/i1");
+  await page.screenshot({ path: `${SHOTS}/mock-per-menu-wording-${label}.png`, fullPage: true });
+});

@@ -72,7 +72,7 @@ const productDetail = {
     modifiers: [{ id: "mod1", groupId: "g1", name: "Extra cheese", priceDelta: 50, displayOrder: 0, isActive: true, concurrencyStamp: "d" }] }],
 };
 
-test("menu builder Edit: Sizes and Add-ons editors with prices", async ({ page }) => {
+test("menu builder Edit opens the one editor: Sizes and Extra choices with prices", async ({ page }) => {
   const state: MockState = { permissions: OWNER, placedOrders: [] };
   await mockApi(page, state);
   await page.route("**/subscription/**", async (route) => {
@@ -90,6 +90,7 @@ test("menu builder Edit: Sizes and Add-ons editors with prices", async ({ page }
     if (path === "/catalog/products") return json({ items: [productDetail.product], totalCount: 1, page: 1, pageSize: 50 });
     if (path === "/catalog/products/p1/detail") return json(productDetail);
     if (path === "/catalog/products/p1/menus") return json([menuDto]);
+    if (path.endsWith("/branch-overrides")) return json([]);
     // Phase 2: builder reads the store-level extra-choices list (array
     // contract) to name each food's choices; {} here crashed the page.
     if (path === "/catalog/modifier-groups")
@@ -101,13 +102,14 @@ test("menu builder Edit: Sizes and Add-ons editors with prices", async ({ page }
   await signIn(page);
   await page.goto("/app/menu/builder");
   await page.getByRole("button", { name: /Edit/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Sizes", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Extra choices", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();
+  await page.locator("summary", { hasText: "Sizes" }).click();
+  await page.locator("summary", { hasText: "Extra choices" }).click();
   // Both size rows with their own prices, and the add-on choice.
   await expect(page.getByText(/Small — .*350/).first()).toBeVisible();
   await expect(page.getByText(/Large — .*550/).first()).toBeVisible();
   await expect(page.getByText(/Extra cheese/).first()).toBeVisible();
-  await page.getByRole("heading", { name: "Sizes", exact: true }).scrollIntoViewIfNeeded();
+  await page.locator("summary", { hasText: "Sizes" }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/builder-variants-addons-360.png` });
 });
 
@@ -153,22 +155,23 @@ test("new food: extra choices built before first save attach after create", asyn
   await page.goto("/login");
   await signIn(page);
   await page.goto("/app/menu/products/new");
-  await page.getByLabel("Food name").fill("Chicken Karahi");
+  await page.getByLabel(/Food name/).fill("Chicken Karahi");
   await page.locator("#pprice").fill("1650");
   await page.locator("#pgroup").selectOption("s1");
-  // Extra choices are buildable before the food's first save.
-  await expect(page.getByRole("heading", { name: "Extra choices", exact: true })).toBeVisible();
+  // Extra choices are buildable before the food's first save, behind
+  // their summary row.
+  await page.locator("summary", { hasText: "Extra choices" }).click();
   await page.getByLabel(/Extra choices name/).fill("Drink choice");
   await page.getByLabel(/Must pick one/).click();
   await page.getByLabel("Choice 1 name").fill("Coke");
   await page.getByLabel(/Extra price for choice 1/).fill("100");
   await page.getByRole("button", { name: "Save these extra choices" }).click();
-  await expect(page.getByText(/will go on this food when you tap Save food/)).toBeVisible();
+  await expect(page.getByText(/will go on this food when you save/)).toBeVisible();
   // Parent values survived the inline expansion; food not created yet.
-  await expect(page.getByLabel("Food name")).toHaveValue("Chicken Karahi");
+  await expect(page.getByLabel(/Food name/)).toHaveValue("Chicken Karahi");
   expect(calls).not.toContain("POST /catalog/products");
-  await page.getByRole("button", { name: "Save food" }).click();
-  await expect(page.getByText(/with extra choices “Drink choice” on it below/)).toBeVisible();
+  await page.getByRole("button", { name: "Save for later" }).click();
+  await expect(page.getByText(/with extra choices “Drink choice” on it/)).toBeVisible();
   await expect(page.getByText(/Drink choice/).first()).toBeVisible();
   // Order: group+choices one call, then food create, then attach.
   expect(calls.indexOf("POST /catalog/modifier-groups")).toBeLessThan(calls.indexOf("POST /catalog/products"));

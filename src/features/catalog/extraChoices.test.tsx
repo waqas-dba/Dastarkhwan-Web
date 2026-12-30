@@ -385,8 +385,8 @@ describe("new food → extra choices chain (product editor page)", () => {
   });
 
   async function fillFoodAndExtras() {
-    await screen.findByRole("heading", { name: "Add your food item" });
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Karahi" } });
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
@@ -396,23 +396,23 @@ describe("new food → extra choices chain (product editor page)", () => {
     fireEvent.change(screen.getByLabelText("Choice 1 name"), { target: { value: "Coke" } });
     fireEvent.change(screen.getByLabelText(/Extra price for choice 1/), { target: { value: "100" } });
     fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
-    expect(await screen.findByText(/will go on this food when you tap Save food/)).toBeInTheDocument();
+    expect(await screen.findByText(/will go on this food when you save/)).toBeInTheDocument();
     // Parent form values are preserved across the inline expansion.
-    expect(screen.getByLabelText("Food name")).toHaveValue("Karahi");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("Karahi");
     expect(state.createProduct).not.toHaveBeenCalled();
   }
 
   it("extra choices made before first save attach right after food create and show on return", async () => {
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
     );
     // Landed on the saved food with the choices visible and named.
-    expect(await screen.findByText(/with extra choices “Drink choice” on it below/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Extra choices" })).toBeInTheDocument();
+    expect(await screen.findByText(/with extra choices “Drink choice” on it/)).toBeInTheDocument();
+    expect(screen.getAllByText("Extra choices").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Drink choice/).length).toBeGreaterThan(0);
   });
 
@@ -422,13 +422,13 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockResolvedValue({});
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();
     // Edit after the failure: the retry must save these first,
     // never snapshot them as if already saved.
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Chicken Karahi" } });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Chicken Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1750" } });
     fireEvent.click(screen.getByRole("button", { name: "Try adding the extra choices again" }));
     await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
@@ -440,25 +440,25 @@ describe("new food → extra choices chain (product editor page)", () => {
     expect(state.updateProduct.mock.invocationCallOrder[0]).toBeLessThan(
       state.setProductModifierGroups.mock.invocationCallOrder[1]!,
     );
-    expect(await screen.findByText(/with extra choices “Drink choice” on it below/)).toBeInTheDocument();
+    expect(await screen.findByText(/with extra choices “Drink choice” on it/)).toBeInTheDocument();
   });
 
-  it("typed-but-unsaved extra choices block Save food with a plain message", async () => {
+  it("typed-but-unsaved extra choices block saving with a plain message", async () => {
     renderEditor();
-    await screen.findByRole("heading", { name: "Add your food item" });
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Karahi" } });
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Sauce" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     expect(
       (await screen.findAllByText(/typed extra choices below that are not saved yet/)).length,
     ).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
     // Clearing the typed extras unblocks the same save.
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
   });
 
@@ -483,11 +483,11 @@ describe("new food → extra choices chain (product editor page)", () => {
     });
     state.listModifierGroups.mockResolvedValue([group({})]);
     renderEditor();
-    expect(await screen.findByLabelText("Food name")).toHaveValue("Kept Karahi");
+    expect(await screen.findByLabelText(/Food name/)).toHaveValue("Kept Karahi");
     expect(screen.getByText(/kept what you typed on this device/)).toBeInTheDocument();
     expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Discard kept typing" }));
-    expect(screen.getByLabelText("Food name")).toHaveValue("");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("");
     expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
     expect(localStorage.getItem(formDraftKey("product-editor:new")!)).toBeNull();
   });
@@ -508,8 +508,8 @@ describe("new food → extra choices chain (product editor page)", () => {
     });
     localStorage.removeItem(formDraftKey("product-editor:new")!);
     const first = renderEditor();
-    await screen.findByRole("heading", { name: "Add your food item" });
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Chicken Burger Test" } });
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Chicken Burger Test" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "450" } });
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
@@ -525,7 +525,7 @@ describe("new food → extra choices chain (product editor page)", () => {
     first.unmount();
 
     renderEditor();
-    expect(await screen.findByLabelText("Food name")).toHaveValue("Chicken Burger Test");
+    expect(await screen.findByLabelText(/Food name/)).toHaveValue("Chicken Burger Test");
     expect(screen.getByText(/kept what you typed on this device/)).toBeInTheDocument();
     expect(screen.getByText(/Extra choices you had only typed are kept below too/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Extra choices name/)).toHaveValue("Drink choice");
@@ -536,12 +536,12 @@ describe("new food → extra choices chain (product editor page)", () => {
     // then Save food attaches them.
     fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, make it free" }));
-    expect(await screen.findByText(/will go on this food when you tap Save food/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(await screen.findByText(/will go on this food when you save/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
     );
-    expect(await screen.findByText(/with extra choices “Drink choice” on it below/)).toBeInTheDocument();
+    expect(await screen.findByText(/with extra choices “Drink choice” on it/)).toBeInTheDocument();
     // Banner and kept draft do not follow onto the saved food.
     expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
     expect(localStorage.getItem(formDraftKey("product-editor:new")!)).toBeNull();
@@ -584,17 +584,17 @@ describe("new food → extra choices chain (product editor page)", () => {
       new Promise<ModifierGroupDto[]>((resolve) => { resolveGroups = resolve; }),
     );
     renderEditor();
-    expect(await screen.findByLabelText("Food name")).toHaveValue("Kept Burger");
+    expect(await screen.findByLabelText(/Food name/)).toHaveValue("Kept Burger");
     // No typed extras in this draft: banner must not claim they are kept.
     expect(screen.queryByText(/Extra choices you had only typed are kept/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     expect(
       await screen.findByText(/still putting back the extra choices you picked before/),
     ).toBeInTheDocument();
     expect(state.createProduct).not.toHaveBeenCalled();
     resolveGroups([group({})]);
     expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
     );
@@ -617,19 +617,19 @@ describe("new food → extra choices chain (product editor page)", () => {
       new Promise<ModifierGroupDto[]>((resolve) => { resolveGroups = resolve; }),
     );
     renderEditor();
-    expect(await screen.findByLabelText("Food name")).toHaveValue("Kept Burger");
+    expect(await screen.findByLabelText(/Food name/)).toHaveValue("Kept Burger");
     fireEvent.click(screen.getByRole("button", { name: "Discard kept typing" }));
-    expect(screen.getByLabelText("Food name")).toHaveValue("");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("");
     resolveGroups([group({})]);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText("Will go on this food")).not.toBeInTheDocument();
     expect(screen.queryByText(/kept what you typed/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Food name")).toHaveValue("");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("");
   });
 
   it("renaming a new group after a partial save failure renames the made group on retry", async () => {
     state.createSection.mockResolvedValue({
-      id: "s-new", menuId: "m1", name: "Burgers", displayOrder: 1, isActive: true, concurrencyStamp: "st1",
+      id: "s-new", menuId: "m1", name: "Wraps", displayOrder: 1, isActive: true, concurrencyStamp: "st1",
     });
     state.updateSection.mockResolvedValue({
       id: "s-new", menuId: "m1", name: "Smash Burgers", displayOrder: 1, isActive: true, concurrencyStamp: "st2",
@@ -638,21 +638,21 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValue({ id: "p9", name: "Karahi" });
     renderEditor();
-    await screen.findByRole("heading", { name: "Add your food item" });
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Karahi" } });
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
-    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Burgers" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Wraps" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save food" })).not.toBeDisabled(),
+      expect(screen.getByRole("button", { name: "Save for later" })).not.toBeDisabled(),
     );
     expect(state.createSection).toHaveBeenCalledTimes(1);
     // Rename after the partial failure: retry must not ignore it.
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Smash Burgers" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() =>
       expect(state.updateSection).toHaveBeenCalledWith(
         "m1",
@@ -684,10 +684,10 @@ describe("new food → extra choices chain (product editor page)", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByLabelText("Food name")).toHaveValue("Edited Karahi");
+    expect(await screen.findByLabelText(/Food name/)).toHaveValue("Edited Karahi");
     expect(screen.getByText(/shop may have changed since/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Discard kept typing" }));
-    expect(screen.getByLabelText("Food name")).toHaveValue("Karahi");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("Karahi");
     expect(localStorage.getItem(formDraftKey("product-editor:p9")!)).toBeNull();
   });
 
@@ -697,13 +697,13 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockResolvedValue({});
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();
     expect(state.deactivateProduct).toHaveBeenCalledWith("p9");
-    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Available/ }));
     fireEvent.click(screen.getByRole("button", { name: "Try adding the extra choices again" }));
     await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p9"));
     await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
@@ -715,12 +715,12 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockResolvedValue({});
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();
     expect(state.deactivateProduct).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
     fireEvent.click(screen.getByRole("button", { name: "Try adding the extra choices again" }));
     await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p9"));
     expect(state.activateProduct).not.toHaveBeenCalled();

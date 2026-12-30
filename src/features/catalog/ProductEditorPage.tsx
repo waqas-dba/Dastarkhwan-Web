@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
-import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard, Alert } from "@/components/shared";
-import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard, Alert, ErrorSummary, HelpPopover } from "@/components/shared";
+import { Checklist, StickyActionBar, stickyActionBarContentClass, type ChecklistItem } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "@/features/store-admin/api";
@@ -17,13 +19,16 @@ import {
   catalogApi,
   productWriteBody,
   publishAffectedMenusForProduct,
+  publishAllMenusForProduct,
   publishOutcomeNote,
   type MenuItemDto,
   type ModifierGroupDto,
   type VariantDto,
+  type PublishOutcome,
 } from "./api";
 import {
   CATALOG_LIMITS,
+  discountedPreview,
   discountDraftOf,
   discountWriteFields,
   NO_DISCOUNT,
@@ -35,7 +40,7 @@ import {
   type DiscountDraft,
 } from "./menuLogic";
 import { DealBadge, DealComponentsEditor, DeleteProductDialog, DescriptionField, DiscountFields } from "./productForm";
-import { AvailabilitySwitch, invalidateCatalogAndStorefront, OptionalDisclosure, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
 import { ModifierGroupsEditor, VariantsEditor, type OnChanged } from "./VariantsExtrasEditor";
@@ -73,7 +78,7 @@ export default function ProductEditorPage() {
   // otherwise carry the new-food draft/banner onto the saved food.
   return (
     <ProductEditorInner
-      key={`${id ?? "new"}:${searchParams.get("deal") === "1" ? "deal" : "food"}`}
+      key={`${id ?? "new"}:${searchParams.get("deal") === "1" ? "deal" : "food"}:${searchParams.get("menuId") ?? ""}`}
     />
   );
 }
@@ -86,6 +91,10 @@ function ProductEditorInner() {
   // whatever the backend says. Same editor either way — no second flow.
   const newIsDeal = isNew && searchParams.get("deal") === "1";
   const navigate = useNavigate();
+  // Builder Add context (multi-menu): the menu the owner was looking at.
+  // Groups, placement and publish scope all belong to THIS menu, never
+  // silently to the default menu. Absent = main/default menu (All foods).
+  const targetMenuId = isNew ? searchParams.get("menuId") : null;
   const location = useLocation();
   const savedNote = (location.state as { savedNote?: string } | null)?.savedNote ?? null;
   const queryClient = useQueryClient();
@@ -108,7 +117,7 @@ function ProductEditorInner() {
   // productDraft.ts). A new food and each existing food have their
   // own draft; no signed-in account means no draft at all.
   const draftKeyRef = useRef(
-    formDraftKey(`product-editor:${isNew ? (newIsDeal ? "new-deal" : "new") : id}`),
+    formDraftKey(`product-editor:${isNew ? `${newIsDeal ? "new-deal" : "new"}${targetMenuId ? `:${targetMenuId}` : ""}` : id}`),
   );
   const restoredRef = useRef<ProductEditorDraft | null | undefined>(undefined);
   if (restoredRef.current === undefined) {
@@ -149,27 +158,55 @@ function ProductEditorInner() {
   const allProducts = useQuery({
     queryKey: ["catalog", "products", "all"],
     queryFn: () => catalogApi.listAllProducts(),
-    enabled: isDeal,
+    enabled: isDeal || !isNew,
   });
+  const usedInDeals = !isNew && !isDeal
+    ? (Array.isArray(allProducts.data) ? allProducts.data : []).filter(
+        (prod) => prod.isDeal && (prod.dealComponents ?? []).some((c) => c.componentProductId === id),
+      )
+    : [];
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const containingMenus = useQuery({
+    queryKey: ["catalog", "product-menus", id],
+    queryFn: () => catalogApi.listMenusContainingProduct(id as string),
+    enabled: !isNew,
+  });
+  const branchSummaries = useQuery({
+    queryKey: ["store", "branches", "summary"],
+    queryFn: storeApi.listBranchSummaries,
+  });
+  const [liveConfirm, setLiveConfirm] = useState<{ menus: string[]; action: "save" | "retry" } | null>(null);
+  const liveConfirmedRef = useRef(false);
   // Owner rule 2026-12-16: without a group, do not create/add a food.
   // A new food here picks (or makes) its group on the main menu first.
   const [newGroupId, setNewGroupId] = useState(
-    isNew && restoredDraftData ? restoredDraftData.newGroupId : "",
+    isNew && restoredDraftData
+      ? restoredDraftData.newGroupId
+      : isNew
+        ? (searchParams.get("group") ?? "")
+        : "",
   );
+  // Builder Add/Edit converge here (Concept A): the group/menu context
+  // rides the link and Back returns to the builder, not a second editor.
+  const backTo = searchParams.get("return") === "builder"
+    ? `/app/menu/builder${targetMenuId ? `?menuId=${encodeURIComponent(targetMenuId)}` : ""}`
+    : "/app/menu/products";
+  const backLabel = backTo === "/app/menu/builder" ? "Menu" : "All foods";
   const [newGroupName, setNewGroupName] = useState<string | null>(
     isNew && restoredDraftData ? restoredDraftData.newGroupName : null,
   );
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menu", "default"],
     queryFn: () => catalogApi.getDefaultMenu(),
-    enabled: isNew,
+    enabled: isNew && !targetMenuId,
   });
   const defaultMenuDetail = useQuery({
-    queryKey: ["catalog", "menu", defaultMenu.data?.id],
-    queryFn: () => catalogApi.getMenu(defaultMenu.data?.id as string),
-    enabled: isNew && !!defaultMenu.data,
+    queryKey: ["catalog", "menu", targetMenuId ?? defaultMenu.data?.id],
+    queryFn: () => catalogApi.getMenu((targetMenuId ?? defaultMenu.data?.id) as string),
+    enabled: isNew && !!(targetMenuId ?? defaultMenu.data),
   });
+  const targetMenu = targetMenuId ? defaultMenuDetail.data?.menu : defaultMenu.data;
+  const targetMenuName = targetMenu?.name ?? (targetMenuId ? "this menu" : "your main menu");
   const newFoodGroups = (defaultMenuDetail.data?.sections ?? []).filter((sec) => sec.isActive);
   const [msg, setMsg] = useState<string | null>(savedNote);
   // Arriving here from the new-food save (same component, new route):
@@ -187,13 +224,14 @@ function ProductEditorInner() {
   const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; appliedSelling: boolean } | null>(null);
   // A new group made for this food, remembered even if the food
   // create then fails, so a retry reuses it instead of remaking it.
-  const createdSectionRef = useRef<{ id: string; name: string; displayOrder: number; concurrencyStamp?: string } | null>(null);
+  const createdSectionRef = useRef<{ id: string; menuId: string; name: string; displayOrder: number; concurrencyStamp?: string } | null>(null);
   // Resolve the new menu group, reusing one an earlier attempt made.
   // If the owner renamed it after that partial failure, rename the
   // made group too — never silently keep the old name.
   const resolveNewSectionId = async (menuId: string): Promise<string> => {
     const wanted = (newGroupName ?? "").trim();
-    const made = createdSectionRef.current;
+    let made = createdSectionRef.current;
+    if (made && made.menuId !== menuId) { createdSectionRef.current = null; made = null; }
     if (!made) {
       const section = await catalogApi.createSection(menuId, {
         name: wanted,
@@ -201,6 +239,7 @@ function ProductEditorInner() {
       });
       createdSectionRef.current = {
         id: section.id,
+        menuId,
         name: section.name,
         displayOrder: section.displayOrder,
         concurrencyStamp: section.concurrencyStamp,
@@ -215,6 +254,7 @@ function ProductEditorInner() {
       });
       createdSectionRef.current = {
         id: renamed.id,
+        menuId,
         name: renamed.name,
         displayOrder: renamed.displayOrder,
         concurrencyStamp: renamed.concurrencyStamp,
@@ -233,6 +273,27 @@ function ProductEditorInner() {
     isNew && restoredDraftData ? restoredDraftData.typedExtraChoices : null,
   );
   const [extrasFormRound, setExtrasFormRound] = useState(0);
+  // Concept A: sizes can be typed during Add; they are created right
+  // after the food (retry-safe: created names are remembered).
+  const [pendingSizes, setPendingSizes] = useState<{ name: string; price: string }[]>(
+    isNew && restoredDraftData ? restoredDraftData.pendingSizes : [],
+  );
+  const createdSizeNames = useRef<Set<string>>(new Set());
+  // After a new food saves: success panel (Add another / Open / Done)
+  // instead of silently navigating away; publish failure keeps a
+  // retry that only republishes.
+  const [savedNew, setSavedNew] = useState<{
+    productId: string;
+    name: string;
+    isDeal: boolean;
+    groupName: string;
+    live: boolean;
+    publishFailed: boolean;
+  } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<"back" | "add" | "open" | "done" | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewBranchId, setPreviewBranchId] = useState<string>("");
+  const [previewSizeLabel, setPreviewSizeLabel] = useState<string>("");
   // Until the pending-group restore settles, the draft must keep the
   // restored ids — the save effect below would otherwise overwrite
   // them with [] and a browser close in that window loses them (D3).
@@ -253,6 +314,7 @@ function ProductEditorInner() {
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const loadedForm = useRef<string | null>(null);
   const dirty =
+    pendingSizes.some((x) => x.name.trim() !== "" || x.price.trim() !== "") ||
     pendingGroups.length > 0 ||
     extrasFormDirty ||
     (loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current) ||
@@ -363,6 +425,7 @@ function ProductEditorInner() {
             ? (restoredRef.current?.pendingGroupNames ?? [])
             : [],
       typedExtraChoices: isNew ? typedExtras : null,
+      pendingSizes: isNew ? pendingSizes : [],
     };
     const matchesSaved =
       loadedForm.current !== null &&
@@ -374,11 +437,12 @@ function ProductEditorInner() {
       pendingRestoreSettled &&
       !pendingRestoreFailed &&
       typedExtras === null &&
+      pendingSizes.length === 0 &&
       (!isNew || (newGroupId === "" && !(newGroupName ?? "").trim()));
     if (matchesSaved || sanitizeProductEditorDraft(draft) === null)
       clearFormDraft(draftKeyRef.current);
     else saveFormDraft(draftKeyRef.current, draft);
-  }, [form, discount, dealComponents, selling, newGroupId, newGroupName, pendingGroups, pendingRestoreSettled, pendingRestoreFailed, typedExtras, isNew]);
+  }, [form, discount, dealComponents, selling, newGroupId, newGroupName, pendingGroups, pendingRestoreSettled, pendingRestoreFailed, typedExtras, pendingSizes, isNew]);
 
   // D4g: rehydrate picked extra choices from the shop's current
   // groups — a group deleted since is named, never silently kept.
@@ -444,6 +508,7 @@ function ProductEditorInner() {
     setRestoredDraft(false);
     setDraftNote(null);
     setPendingGroups([]);
+    setPendingSizes([]);
     setTypedExtras(null);
     setExtrasFormRound((r) => r + 1);
     setPendingRestoreFailed(false);
@@ -466,11 +531,90 @@ function ProductEditorInner() {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  // ---- Concept A derived state: status, preview, checklist ----
+  const containingList = Array.isArray(containingMenus.data) ? containingMenus.data : [];
+  const menuDetailQueries = useQueries({
+    queries: containingList.map((m) => ({
+      queryKey: ["catalog", "menu", m.id],
+      queryFn: () => catalogApi.getMenu(m.id),
+    })),
+  });
+  const placements = menuDetailQueries.flatMap((q, idx) => {
+    const menu = containingList[idx];
+    if (!q.data || !menu) return [];
+    return q.data.items
+      .filter((i) => i.productId === id)
+      .map((item) => ({
+        menu,
+        item,
+        groupName: q.data.sections.find((sec) => sec.id === item.sectionId)?.name ?? null,
+        branchIds: q.data.branchIds ?? [],
+      }));
+  });
+  const overrideQueries = useQueries({
+    queries: placements.map(({ item }) => ({
+      queryKey: ["catalog", "branch-overrides", item.menuId, item.id],
+      queryFn: () => catalogApi.listBranchOverrides(item.menuId, item.id),
+    })),
+  });
+  const branches = Array.isArray(branchSummaries.data) ? branchSummaries.data : [];
+  const previewBranch =
+    branches.find((b) => b.id === previewBranchId) ?? branches[0] ?? null;
+  const parsedBasePrice = (() => {
+    const v = parseMoney(form.basePrice, { allowEmpty: true });
+    return "error" in v ? null : v.value;
+  })();
+  const rawSizeLegs = isDeal
+    ? []
+    : !isNew && detail.data
+      ? detail.data.variants.filter((v) => v.isActive).map((v) => ({ label: `Size ${v.name}`, price: v.price }))
+      : pendingSizes
+          .filter((x) => x.name.trim() !== "")
+          .flatMap((x) => {
+            const v = parseMoney(x.price, { allowEmpty: true });
+            return "error" in v || v.value == null ? [] : [{ label: `Size ${x.name.trim()}`, price: v.value }];
+          });
+  const sizeLegs = rawSizeLegs.filter(
+    (leg, i, all) => all.findIndex((x) => x.label.toLowerCase() === leg.label.toLowerCase()) === i,
+  );
+  // Discount legs must be genuine customer price legs: branch prices
+  // only where the food is actually sold at that branch (sold-here,
+  // menu serves the branch, placement available) and only when sizes
+  // do not price the food (a branch food price never changes size
+  // prices); menu-only prices likewise; duplicates across menus
+  // collapse to one leg.
+  const branchLegs = sizeLegs.length > 0 ? [] : placements.flatMap((pl, idx) => {
+    if (!pl.item.isAvailable) return [];
+    const served = pl.branchIds.length === 0 ? branches : branches.filter((b) => pl.branchIds.includes(b.id));
+    return (Array.isArray(overrideQueries[idx]?.data) ? overrideQueries[idx].data : [])
+      .filter((o) => o.price != null && o.isAvailable && served.some((b) => b.id === o.branchId))
+      .map((o) => ({
+        label: `${served.find((b) => b.id === o.branchId)?.name ?? "Branch"} price`,
+        price: o.price as number,
+        key: `branch:${o.branchId}:${o.price}`,
+      }));
+  });
+  const menuItemLegs = sizeLegs.length > 0 ? [] : placements
+    .filter((pl) => pl.item.price != null && pl.item.isAvailable)
+    .map((pl) => ({
+      label: `${pl.menu.name} price`,
+      price: pl.item.price as number,
+      key: `menu:${pl.menu.id}:${pl.item.price}`,
+    }));
+  const discountLegs = [...sizeLegs.map((l) => ({ ...l, key: `size:${l.label.toLowerCase()}:${l.price}` })), ...branchLegs, ...menuItemLegs]
+    .filter((leg, i, all) => all.findIndex((x) => x.key === leg.key) === i);
+
   /** After any food-level change: refresh, republish live menus, report. */
-  const afterChange = async (okText: string, basicsSaved = false) => {
-    // FE-06: publish first, invalidate after — invalidating before the
-    // publish left a stale "Changes not live yet" on screen.
-    const outcome = id && !isNew ? await publishAffectedMenusForProduct(id) : { published: [], failed: [], notLive: [], warnings: [] };
+  const afterChange = async (okText: string, basicsSaved = false, mode: "later" | "live" = "later") => {
+    // FE-06: publish first, invalidate after. "later" republishes only
+    // already-live menus (truth: a live menu cannot hold a private
+    // draft of this food — there is no backend draft layer); "live"
+    // also publishes menus never put live, after scope disclosure.
+    const outcome = id && !isNew
+      ? mode === "live"
+        ? await publishAllMenusForProduct(id)
+        : await publishAffectedMenusForProduct(id)
+      : { published: [], failed: [], notLive: [], warnings: [] };
     const note = `${okText} ${publishOutcomeNote(outcome)}`;
     if (outcome.failed.length > 0) {
       setErr(note);
@@ -492,19 +636,19 @@ function ProductEditorInner() {
     await detail.refetch();
   };
 
-  const save = async () => {
+  const save = async (mode: "later" | "live" = "later") => {
     if (busyRef.current) return;
     setErr(null);
     setMsg(null);
     if (photoUploading) {
-      setErr("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
+      setErr("Your photo is still sending. Wait a moment, then save — saving now would save without the photo.");
       return;
     }
     if (isNew && !pendingRestoreSettled) {
       // Restored pending extra choices are still being checked;
       // saving now would silently drop them from this food.
       setErr(
-        "One moment — we are still putting back the extra choices you picked before. Wait a few seconds, then tap Save food again. Nothing was saved yet, and your picks are not lost.",
+        "One moment — we are still putting back the extra choices you picked before. Wait a few seconds, then save again. Nothing was saved yet, and your picks are not lost.",
       );
       document.getElementById("add-ons")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
       return;
@@ -513,7 +657,7 @@ function ProductEditorInner() {
       // Typed-but-unsaved extra choices would be lost when Save food
       // navigates away — block plainly instead of discarding them.
       const message =
-        "You have typed extra choices below that are not saved yet. Tap “Save these extra choices” to keep them, or clear what you typed there — then tap Save food. Nothing was saved yet.";
+        "You have typed extra choices below that are not saved yet. Tap “Save these extra choices” to keep them, or clear what you typed there — then save. Nothing was saved yet.";
       setFieldErrors((prev) => ({ ...prev, extras: message }));
       setErr(message);
       document.getElementById("add-ons")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -529,22 +673,51 @@ function ProductEditorInner() {
       isDeal,
       dealComponents,
       dealSelfProductId: isNew ? null : id,
+      discountLegPrices: discountLegs.map((l) => l.price),
     });
     const prepProblem =
       form.prepNotes.trim().length > CATALOG_LIMITS.prepNotes
         ? `The kitchen note is too long — please keep it under ${CATALOG_LIMITS.prepNotes} characters.`
         : null;
     const groupProblem = isNew
-      ? newGroupName !== null
-        ? newGroupName.trim()
-          ? null
-          : "Write the new group's name, or pick a group above."
-        : newGroupId
-          ? null
-          : "Pick a group for this food, or make a new group."
+      ? defaultMenuDetail.isError
+        ? `The groups on ${targetMenuName} could not be checked just now. Tap Try again above, then save — nothing was saved yet.`
+        : newGroupName !== null
+          ? newGroupName.trim()
+            ? null
+            : "Write the new group's name, or pick a group above."
+          : newGroupId
+            ? defaultMenuDetail.isLoading || newFoodGroups.some((g) => g.id === newGroupId)
+              ? null
+              : `That group is not on ${targetMenuName}. Pick a group on this menu, or make a new group.`
+            : "Pick a group for this food, or make a new group."
       : null;
+    const duplicateGroup =
+      isNew && newGroupName !== null && newGroupName.trim()
+        ? newFoodGroups.some(
+            (g) => g.name.trim().toLowerCase() === newGroupName.trim().toLowerCase(),
+          )
+          ? `You already have a group called “${newGroupName.trim()}”. Pick it above instead of making it again.`
+          : null
+        : null;
+    const sizeProblem = (() => {
+      if (!isNew || isDeal) return null;
+      const rows = pendingSizes.filter((x) => x.name.trim() !== "" || x.price.trim() !== "");
+      const seen = new Set<string>();
+      for (const row of rows) {
+        if (!row.name.trim()) return "Write a name for each size, or remove the empty size row.";
+        const key = row.name.trim().toLowerCase();
+        if (seen.has(key)) return `Two sizes are called “${row.name.trim()}”. Use different names.`;
+        seen.add(key);
+        const parsed = parseMoney(row.price, { label: "size price" });
+        if ("error" in parsed || parsed.value == null)
+          return `Write the price for size “${row.name.trim()}”, like 450.`;
+      }
+      return null;
+    })();
     const nextFieldErrors: Record<string, string> = {
-      ...(groupProblem ? { group: groupProblem } : {}),
+      ...((groupProblem ?? duplicateGroup) ? { group: (groupProblem ?? duplicateGroup) as string } : {}),
+      ...(sizeProblem ? { sizes: sizeProblem } : {}),
       ...(validated.errors.name ? { name: validated.errors.name } : {}),
       ...(validated.errors.description ? { description: validated.errors.description } : {}),
       ...(validated.errors.price ? { basePrice: validated.errors.price } : {}),
@@ -557,32 +730,213 @@ function ProductEditorInner() {
     if (Object.keys(nextFieldErrors).length > 0) {
       continueWithoutRef.current = false;
       setErr("Please fix the marked fields below, then save again.");
-      const firstId = ["pname", "pdesc", "pprice", "pgroup", "p-deal-search", "p-discount-value", "pprep"].find((fid) =>
+      const firstId = ["pname", "pdesc", "pprice", "pgroup", "p-deal-search", "p-discount-value", "pprep", "pending-size-name-0"].find((fid) =>
         fid === "pname" ? nextFieldErrors.name
         : fid === "pdesc" ? nextFieldErrors.description
         : fid === "pprice" ? nextFieldErrors.basePrice
         : fid === "pgroup" ? nextFieldErrors.group
         : fid === "p-deal-search" ? nextFieldErrors.dealComponents
         : fid === "p-discount-value" ? nextFieldErrors.discount
+        : fid === "pending-size-name-0" ? nextFieldErrors.sizes
         : nextFieldErrors.prepNotes,
       );
       if (firstId) document.getElementById(firstId)?.focus();
       return;
     }
     const parsedPrice = { value: validated.priceValue };
-    if (parsedPrice.value === 0) {
+    const zeroSize = isNew && !isDeal
+      ? pendingSizes.find((x) => {
+          const parsed = parseMoney(x.price, { allowEmpty: true });
+          return !("error" in parsed) && parsed.value === 0 && x.name.trim() !== "";
+        })
+      : undefined;
+    const proceed = async () => {
+      // Publish-scope disclosure: putting live a menu that has never
+      // been live (or has other waiting changes) puts those changes
+      // live too. Ask once, plainly, before it happens.
+      if (mode === "live" && !liveConfirmedRef.current) {
+        // Scope must be known before anything goes live: an unread
+        // menu list is never treated as "nothing else waiting".
+        let scopeMenus: { name: string; isPublished: boolean; hasUnpublishedChanges: boolean }[] = [];
+        if (isNew) {
+          const fresh = defaultMenuDetail.data ?? (await defaultMenuDetail.refetch()).data;
+          const freshMenu = targetMenuId ? fresh?.menu : (defaultMenu.data ?? (await defaultMenu.refetch()).data);
+          if (!freshMenu) {
+            setErr(`We could not check ${targetMenuName} just now, so nothing was put live. Tap Try again above, then Put live now again.`);
+            return;
+          }
+          if (!freshMenu.isPublished || freshMenu.hasUnpublishedChanges) scopeMenus = [freshMenu];
+        } else {
+          const menus = containingMenus.data ?? (await containingMenus.refetch()).data;
+          if (!menus) {
+            setErr("We could not check which menus this is on just now, so nothing was put live. Wait a moment, then tap Put live now again.");
+            return;
+          }
+          scopeMenus = menus.filter((m) => !m.isPublished || m.hasUnpublishedChanges);
+        }
+        if (scopeMenus.length > 0) {
+          setLiveConfirm({ menus: scopeMenus.map((m) => m.name), action: "save" });
+          return;
+        }
+      }
+      liveConfirmedRef.current = false;
+      void doSave(parsedPrice.value, validated.discountValue, mode);
+    };
+    if (parsedPrice.value === 0 || zeroSize) {
       confirmZero(
-        isDeal
-          ? `${form.name.trim() || "This deal"} will be free for customers. Is that right?`
-          : `${form.name.trim() || "This food"} will be free for customers wherever it has no sizes. Is that right?`,
-        () => void doSave(parsedPrice.value, validated.discountValue),
+        parsedPrice.value === 0
+          ? isDeal
+            ? `${form.name.trim() || "This deal"} will be free for customers. Is that right?`
+            : `${form.name.trim() || "This food"} will be free for customers wherever it has no sizes. Is that right?`
+          : `Size “${zeroSize?.name.trim()}” will be free for customers. Is that right?`,
+        () => void proceed(),
       );
       return;
     }
-    await doSave(parsedPrice.value, validated.discountValue);
+    void proceed();
   };
 
-  const doSave = async (priceValue: number | null, discountValue: number | null) => {
+
+  const createPendingSizes = async (productId: string) => {
+    const rows = pendingSizes.filter((x) => x.name.trim() !== "");
+    for (const [index, row] of rows.entries()) {
+      const key = row.name.trim().toLowerCase();
+      if (createdSizeNames.current.has(key)) continue;
+      const parsed = parseMoney(row.price, { label: "size price" });
+      if ("error" in parsed || parsed.value == null) throw new Error(`Write the price for size “${row.name.trim()}”.`);
+      await catalogApi.createVariant(productId, {
+        name: row.name.trim(),
+        price: parsed.value,
+        displayOrder: index,
+      });
+      createdSizeNames.current.add(key);
+    }
+  };
+
+  const finishNewFood = async (
+    productId: string,
+    sectionId: string,
+    mode: "later" | "live",
+    note: string,
+  ) => {
+    loadedForm.current = JSON.stringify(form);
+    loadedDiscount.current = JSON.stringify(discount);
+    loadedComponents.current = JSON.stringify(dealComponents);
+    loadedSelling.current = selling;
+    setPendingGroups([]);
+    setPendingSizes([]);
+    draftDoneRef.current = true;
+    clearFormDraft(draftKeyRef.current);
+    let groupName =
+      (newGroupName ?? "").trim() ||
+      newFoodGroups.find((g) => g.id === sectionId)?.name ||
+      createdSectionRef.current?.name ||
+      "";
+    if (!groupName) {
+      try {
+        const fresh = await catalogApi.getMenu(
+          targetMenuId ?? defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id,
+        );
+        groupName = fresh.sections.find((sec) => sec.id === sectionId)?.name ?? "its group";
+      } catch {
+        groupName = "its group";
+      }
+    }
+    let outcome: PublishOutcome | null = null;
+    // Save for later never republishes: the new food stays out of the
+    // live snapshot until Put live now (or another menu publish).
+    if (mode === "live") outcome = await publishAllMenusForProduct(productId);
+    const live = !!outcome && outcome.published.length > 0 && outcome.failed.length === 0;
+    const publishFailed = !!outcome && outcome.failed.length > 0;
+    setSavedNew({ productId, name: form.name.trim() || (isDeal ? "Deal" : "Food"), isDeal, groupName, live, publishFailed });
+    const fullNote = outcome
+      ? `${note} ${publishOutcomeNote(outcome)}`
+      : `${note} It is not live for customers yet — tap “Put live now” when you are ready.`;
+    if (publishFailed) {
+      setErr(fullNote);
+      setMsg(null);
+    } else {
+      setMsg(fullNote);
+      setErr(null);
+    }
+    await invalidateCatalogAndStorefront(queryClient);
+    try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
+  };
+
+  const retryPublish = async (confirmed = false) => {
+    if (!savedNew || busyRef.current) return;
+    if (!confirmed) {
+      // Same scope disclosure as the first Put live: this path also
+      // publishes whole menus, including any other waiting changes.
+      let menus;
+      try {
+        menus = await catalogApi.listMenusContainingProduct(savedNew.productId);
+      } catch {
+        setErr("We could not check which menus this is on just now, so nothing was put live. Try again in a moment.");
+        return;
+      }
+      const scope = menus.filter((m) => !m.isPublished || m.hasUnpublishedChanges);
+      if (scope.length > 0) {
+        setLiveConfirm({ menus: scope.map((m) => m.name), action: "retry" });
+        return;
+      }
+    }
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const outcome = await publishAllMenusForProduct(savedNew.productId);
+      const live = outcome.published.length > 0 && outcome.failed.length === 0;
+      setSavedNew({ ...savedNew, live, publishFailed: outcome.failed.length > 0 });
+      const note = publishOutcomeNote(outcome);
+      if (outcome.failed.length > 0) setErr(note);
+      else {
+        setMsg(note);
+        setErr(null);
+      }
+      await invalidateCatalogAndStorefront(queryClient);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const addAnother = () => {
+    const sectionId = createdRef.current?.sectionId ?? newGroupId;
+    createdRef.current = null;
+    // The next food's new group is a NEW group — never reuse or rename
+    // the group made for the food just saved.
+    createdSectionRef.current = null;
+    createdSizeNames.current = new Set();
+    attachPendingRef.current = false;
+    setAttachFailed(false);
+    setSavedNew(null);
+    setMsg(null);
+    setErr(null);
+    setFieldErrors({});
+    setForm({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
+    setDiscount({ ...NO_DISCOUNT });
+    setDealComponents([]);
+    setSelling(true);
+    setPendingGroups([]);
+    setPendingSizes([]);
+    setTypedExtras(null);
+    setExtrasFormRound((r) => r + 1);
+    if (sectionId) {
+      setNewGroupId(sectionId);
+      setNewGroupName(null);
+    }
+    loadedForm.current = JSON.stringify({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
+    loadedDiscount.current = JSON.stringify(NO_DISCOUNT);
+    loadedComponents.current = "[]";
+    loadedSelling.current = true;
+    draftDoneRef.current = false;
+    restoredRef.current = null;
+    setRestoredDraft(false);
+    try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
+    window.setTimeout(() => document.getElementById("pname")?.focus(), 50);
+  };
+
+  const doSave = async (priceValue: number | null, discountValue: number | null, mode: "later" | "live" = "later") => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -602,14 +956,14 @@ function ProductEditorInner() {
     const skipAttach = continueWithoutRef.current;
     continueWithoutRef.current = false;
     try {
-      if (isNew && attachPendingRef.current && createdRef.current) {
+      if (isNew && createdRef.current && attachPendingRef.current) {
         // The food is already saved and only the extra-choices
         // attach is outstanding — but edits typed since the failure
         // must land first, never be snapshot as if saved. Push the
         // current form (and any group move), then retry the attach.
         const createdId = createdRef.current.productId;
         await catalogApi.updateProduct(createdId, body);
-        const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
+        const menuId = targetMenuId ?? defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
         const sectionId =
           newGroupName !== null ? await resolveNewSectionId(menuId) : newGroupId;
         const progress = createdRef.current;
@@ -661,32 +1015,28 @@ function ProductEditorInner() {
           );
         attachPendingRef.current = false;
         setAttachFailed(false);
-        loadedForm.current = JSON.stringify(form);
-        loadedDiscount.current = JSON.stringify(discount);
-        loadedComponents.current = JSON.stringify(dealComponents);
-        loadedSelling.current = selling;
+        if (!isDeal) await createPendingSizes(createdId);
         const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
-        setPendingGroups([]);
-        // The kept new-food draft is done; clear it now, before the
-        // route change remounts the editor, or the next Add food
-        // would resurrect this saved food's typing.
-        draftDoneRef.current = true;
-        clearFormDraft(draftKeyRef.current);
-        navigate(`/app/menu/products/${createdId}#add-ons`, {
-          replace: true,
-          state: {
-            savedNote: skipAttach
-              ? "Food saved and put on your menu in its group. Its extra choices are saved in your shop but not on this food yet — add them below when you are ready."
-              : `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below.`,
-          },
-        });
+        await finishNewFood(
+          createdId,
+          sectionId,
+          mode,
+          skipAttach
+            ? "Food saved and put on your menu in its group. Its extra choices are saved in your shop but not on this food yet."
+            : `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it.`,
+        );
       } else if (isNew) {
         // F-01: resolve the main menu and the group first — the
         // group rides the create and placement is atomic, so there
         // is no addItem after (re-adding the same group 409s).
-        const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
+        const menuId = targetMenuId ?? defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
         const sectionId =
           newGroupName !== null ? await resolveNewSectionId(menuId) : newGroupId;
+        if (newGroupName === null) {
+          const freshMenu = await catalogApi.getMenu(menuId);
+          if (!freshMenu.sections.some((sec) => sec.id === sectionId))
+            throw new Error(`That group is not on ${freshMenu.menu.name}. Pick a group on this menu, or make a new group.`);
+        }
         // Retry-safe: reuse the food a previous attempt already made
         // (updating it with the current form), never create a duplicate.
         let createdId = createdRef.current?.productId;
@@ -750,27 +1100,20 @@ function ProductEditorInner() {
           attachPendingRef.current = false;
           setAttachFailed(false);
         }
-        const created = { id: createdId };
-        loadedForm.current = JSON.stringify(form);
-        loadedDiscount.current = JSON.stringify(discount);
-        loadedComponents.current = JSON.stringify(dealComponents);
-        loadedSelling.current = selling;
+        if (!isDeal) await createPendingSizes(createdId);
         const attachedNames = pendingGroups.map((g) => `“${g.name}”`).join(", ");
-        setPendingGroups([]);
-        draftDoneRef.current = true;
-        clearFormDraft(draftKeyRef.current);
-        navigate(`/app/menu/products/${created.id}${pendingGroups.length > 0 ? "#add-ons" : ""}`, {
-          replace: true,
-          state: {
-            savedNote: isDeal
-              ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
-              : !selling
-                ? "Food saved and put on your menu in its group, turned off. Turn Selling on when you are ready."
-                : pendingGroups.length > 0
-                  ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below. Add sizes below if you need them.`
-                  : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
-          },
-        });
+        await finishNewFood(
+          createdId,
+          sectionId,
+          mode,
+          isDeal
+            ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
+            : !selling
+              ? "Food saved and put on your menu in its group, turned off. Turn Available on when you are ready."
+              : pendingGroups.length > 0
+                ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it.`
+                : "Food saved and put on your menu in its group.",
+        );
       } else {
         await catalogApi.updateProduct(id as string, body);
         if (selling !== appliedSelling.current) {
@@ -778,7 +1121,7 @@ function ProductEditorInner() {
           else await catalogApi.deactivateProduct(id as string);
           appliedSelling.current = selling;
         }
-        await afterChange(isDeal ? "Deal saved." : "Food saved.", true);
+        await afterChange(isDeal ? "Deal saved." : "Food saved.", true, mode);
       }
     } catch (e) {
       if (attachPendingRef.current && createdRef.current) {
@@ -789,7 +1132,7 @@ function ProductEditorInner() {
       } else {
         setErr(
           createdRef.current && isNew
-            ? `${problemMessage(e)} Your ${isDeal ? "deal" : "food"} was already made — tap Save again to finish putting it on the menu. It will not be made twice.`
+            ? `${problemMessage(e)} Your ${isDeal ? "deal" : "food"} was already made — save again to finish putting it on the menu. It will not be made twice.`
             : isConcurrencyConflict(e)
               ? CONFLICT_MESSAGE
               : problemMessage(e),
@@ -801,6 +1144,255 @@ function ProductEditorInner() {
     }
   };
 
+
+  const containingUnknown = !isNew && (containingMenus.isLoading || containingMenus.isError);
+  const isLive = savedNew?.live || containingList.some((m) => m.isPublished);
+  const hasWaiting = dirty || containingList.some((m) => m.hasUnpublishedChanges);
+  const statusWords = savedNew
+    ? savedNew.live
+      ? "Live"
+      : savedNew.publishFailed
+        ? "Could not put live"
+        : "Saved for later — not live yet"
+    : isNew
+      ? "Not live yet"
+      : containingUnknown
+        ? "Checking live status…"
+        : !selling
+          ? "Not selling"
+          : placements.length === 0
+            ? "Not on any menu yet"
+            : isLive && hasWaiting
+              ? "Live · Changes waiting"
+              : isLive
+                ? "Live"
+                : "Not live yet";
+  const groupSummary = isNew
+    ? (newGroupName ?? "").trim() ||
+      newFoodGroups.find((g) => g.id === newGroupId)?.name ||
+      null
+    : placements[0]?.groupName ?? null;
+  const extrasCount = isNew
+    ? pendingGroups.length
+    : (detail.data?.modifierGroups.length ?? 0);
+  const cheapestSize = sizeLegs.length
+    ? sizeLegs.reduce((a, b) => (b.price < a.price ? b : a))
+    : null;
+  const checklist: ChecklistItem[] = [
+    {
+      id: "name",
+      label: isDeal ? "Deal name" : "Food name",
+      state: form.name.trim() ? "done" : "blocked",
+      consequence: form.name.trim() ? undefined : "Customers need a name to order.",
+    },
+    {
+      id: "group",
+      label: "Group",
+      state: isNew
+        ? groupSummary ? "done" : "blocked"
+        : containingUnknown
+          ? "unknown"
+          : placements.length > 0 && groupSummary ? "done" : "blocked",
+      consequence: isNew
+        ? groupSummary ?? "Every food needs a group."
+        : containingUnknown
+          ? "Could not check which menus this is on."
+          : placements.length === 0
+            ? "Not on any menu yet — put it on a menu in Where sold."
+            : groupSummary ?? "On a menu with no group — pick a group in Where sold.",
+    },
+    {
+      id: "price",
+      label: "Price",
+      state: sizeLegs.length > 0 || parsedBasePrice != null ? "done" : "blocked",
+      consequence:
+        sizeLegs.length > 0
+          ? `Priced by sizes, from ${money(cheapestSize?.price ?? 0, detail.data?.product.currency)}`
+          : parsedBasePrice != null
+            ? parsedBasePrice === 0 ? "Free" : money(parsedBasePrice, detail.data?.product.currency)
+            : "Write a price, or add sizes with prices.",
+    },
+    {
+      id: "selling",
+      label: "Selling",
+      state: selling ? "done" : "blocked",
+      consequence: selling ? undefined : "Not selling — customers cannot order it.",
+    },
+    {
+      id: "photo",
+      label: "Photo",
+      state: form.imageUrl ? "done" : "optional",
+      consequence: form.imageUrl ? undefined : "Optional — foods with photos sell better.",
+    },
+    ...(isDeal
+      ? [{
+          id: "deal-foods",
+          label: "Foods in the deal",
+          state: dealComponents.reduce((n, c) => n + c.quantity, 0) >= 2 ? "done" as const : "blocked" as const,
+          consequence: dealComponents.reduce((n, c) => n + c.quantity, 0) >= 2
+            ? `${dealComponents.reduce((n, c) => n + c.quantity, 0)} items`
+            : "A deal needs at least 2 items.",
+        }]
+      : []),
+    {
+      id: "live",
+      label: "Put live",
+      state: containingUnknown && !savedNew
+        ? "unknown"
+        : isLive && !hasWaiting && selling && (isNew ? !!savedNew : placements.length > 0)
+          ? "done"
+          : "blocked",
+      consequence: statusWords,
+    },
+  ];
+  // Preview truth: the placement serving the preview branch, its
+  // per-menu wording, sold-out/not-sold-here state, and the price leg
+  // customers there pay — size price wins over branch/menu food price.
+  const previewPlacementIdx = placements.findIndex(
+    (pl) => !previewBranch || pl.branchIds.length === 0 || pl.branchIds.includes(previewBranch.id),
+  );
+  const previewPlacement = previewPlacementIdx >= 0 ? placements[previewPlacementIdx] : placements[0];
+  const previewOverrides = overrideQueries[previewPlacementIdx >= 0 ? previewPlacementIdx : 0]?.data;
+  const previewOverride = previewBranch && previewPlacement
+    ? (Array.isArray(previewOverrides) ? previewOverrides : []).find((o) => o.branchId === previewBranch.id)
+    : undefined;
+  const previewSize =
+    sizeLegs.find((l) => l.label === previewSizeLabel) ?? cheapestSize;
+  const previewPrice =
+    previewSize?.price ??
+    (previewOverride?.isAvailable ? previewOverride.price : null) ??
+    previewPlacement?.item.price ??
+    parsedBasePrice;
+  const previewPay =
+    previewPrice != null ? (discountedPreview(previewPrice, discount) ?? previewPrice) : null;
+  const previewDescription =
+    (!isNew ? previewPlacement?.item.description : null) || form.description.trim();
+
+  const availabilityCards = (
+    <fieldset>
+      <legend className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+        Available to order?
+        <HelpPopover label="Available to order" text="Available means customers can order it when the menu is live. Not selling hides it everywhere. Sold out now is per menu, in Where sold below — customers see it on that menu but cannot order it. Not sold here is per branch and hides it at that branch only." />
+      </legend>
+      <div className="grid grid-cols-2 gap-2">
+        {([
+          { value: true, title: "Available", sub: "Customers can order it" },
+          { value: false, title: "Not selling", sub: "Customers will not see it" },
+        ] as const).map((opt) => (
+          <label
+            key={String(opt.value)}
+            className={`relative flex min-h-touch cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-2 text-center transition ${
+              selling === opt.value ? "border-brand bg-brand-soft text-brand-deep" : "border-line bg-surface text-ink"
+            } ${!canManage ? "cursor-not-allowed opacity-50" : ""}`}
+          >
+            <input
+              type="radio"
+              name="food-availability"
+              checked={selling === opt.value}
+              disabled={!canManage}
+              onChange={() => setSelling(opt.value)}
+              className="peer sr-only"
+            />
+            <span className="text-sm font-bold leading-tight">{opt.title}</span>
+            <span className="text-xs leading-tight text-muted">{opt.sub}</span>
+            {selling === opt.value ? (
+              <span aria-hidden className="absolute end-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">✓</span>
+            ) : null}
+            <span aria-hidden className="pointer-events-none absolute inset-0 rounded-control peer-focus-visible:ring-2 peer-focus-visible:ring-brand" />
+          </label>
+        ))}
+      </div>
+      <p className="mt-1 text-sm text-muted">
+        This choice applies when you save{isLive ? " — saving a live food puts the change live" : ""}.
+        {!isNew && !isDeal ? " “Sold out now” on a menu and “Not sold here” at a branch are in Where sold below; on a live menu they go live straight away, on a menu that is not live yet they wait for Put live now." : ""}
+      </p>
+    </fieldset>
+  );
+
+  const previewCard = (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-bold">Customer preview</h2>
+        <Badge tone={isLive && !hasWaiting ? "success" : "warning"}>{statusWords}</Badge>
+      </div>
+      {branches.length > 1 ? (
+        <Field label="Preview branch" htmlFor="preview-branch">
+          <Select
+            id="preview-branch"
+            value={previewBranch?.id ?? ""}
+            onChange={(e) => setPreviewBranchId(e.target.value)}
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        {form.imageUrl ? (
+          <img src={resolveMediaUrl(form.imageUrl) ?? undefined} alt="" className="h-36 w-full object-cover" />
+        ) : (
+          <p className="flex h-28 items-center justify-center bg-brand-soft/50 text-sm text-muted">No photo yet</p>
+        )}
+        <div className="p-3">
+          <p className="flex flex-wrap items-start justify-between gap-2">
+            <span className="min-w-0 break-words font-bold">{form.name.trim() || (isDeal ? "Deal name" : "Food name")}</span>
+            {previewPay != null ? (
+              <span className="shrink-0 text-end">
+                {discount.enabled && previewPrice != null && previewPay < previewPrice ? (
+                  <span className="block text-sm text-muted line-through">{money(previewPrice, detail.data?.product.currency)}</span>
+                ) : null}
+                <span className="font-extrabold text-brand-deep">{money(previewPay, detail.data?.product.currency)}</span>
+              </span>
+            ) : (
+              <span className="text-sm text-muted">No price yet</span>
+            )}
+          </p>
+          {previewDescription ? (
+            <p className="mt-1 line-clamp-2 break-words text-sm text-muted">{previewDescription}</p>
+          ) : null}
+          {sizeLegs.length > 0 ? (
+            <fieldset className="mt-2">
+              <legend className="text-sm font-semibold">Size</legend>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {sizeLegs.map((leg) => (
+                  <label key={`${leg.label}:${leg.price}`} className="flex min-h-touch cursor-pointer items-center gap-1.5 rounded-control border border-line px-2.5 text-sm lg:min-h-control">
+                    <input type="radio" name="preview-size" checked={previewSize?.label === leg.label} onChange={() => setPreviewSizeLabel(leg.label)} />
+                    {leg.label.replace(/^Size /, "")} · {money(discountedPreview(leg.price, discount) ?? leg.price, detail.data?.product.currency)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          {extrasCount > 0 ? (
+            <p className="mt-2 text-sm text-muted">
+              Extra choices: {isNew
+                ? pendingGroups.map((g) => g.name).join(", ")
+                : detail.data?.modifierGroups.map((g) => g.name).join(", ")}
+            </p>
+          ) : null}
+          {!selling ? <Badge tone="warning">Not selling — customers cannot order this</Badge> : null}
+          {previewPlacement && !previewPlacement.item.isAvailable ? (
+            <Badge tone="warning">Sold out on {previewPlacement.menu.name} — customers see it but cannot order it</Badge>
+          ) : null}
+          {previewOverride && !previewOverride.isAvailable ? (
+            <Badge tone="warning">Not sold here at {previewBranch?.name}</Badge>
+          ) : null}
+          <p className="mt-2 text-sm text-muted">
+            {containingUnknown && !savedNew
+              ? "Preview only — live status could not be checked just now."
+              : isLive && !hasWaiting && selling
+                ? "This is what customers see now."
+                : "Preview only — this is not live yet."}
+            {previewBranch && branches.length > 1 ? ` Showing ${previewBranch.name} prices.` : ""}
+          </p>
+        </div>
+      </div>
+      <h3 className="mb-1 mt-3 text-sm font-bold">Ready to put live?</h3>
+      <Checklist label="Ready to put live" items={checklist} />
+    </div>
+  );
+
   if (!isNew && detail.isLoading) return <SkeletonPage />;
   if (!isNew && detail.isError) return <ErrorState message={problemMessage(detail.error)} onRetry={() => void detail.refetch()} />;
 
@@ -809,38 +1401,145 @@ function ProductEditorInner() {
       <button
         type="button"
         className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
-        onClick={() => (dirty ? setLeaveConfirm(true) : navigate("/app/menu/products"))}
+        onClick={() => (dirty ? setPendingLeave("back") : navigate(backTo))}
       >
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
+        <ArrowLeft className="h-5 w-5" aria-hidden /> {backLabel}
       </button>
       {unsavedDialog}
       {zeroDialog}
       <ConfirmDialog
-        open={leaveConfirm}
+        open={leaveConfirm || pendingLeave !== null}
         title="Leave without saving?"
-        body={leaveBody}
+        body={savedNew && dirty
+          ? `You changed this ${savedNew.isDeal ? "deal" : "food"} after it was saved. Those changes are not saved yet and will be lost if you leave. Open this ${savedNew.isDeal ? "deal" : "food"} to save them there.`
+          : leaveBody}
         confirmLabel="Yes, leave"
         destructive
-        onClose={() => setLeaveConfirm(false)}
-        onConfirm={() => navigate("/app/menu/products")}
+        onClose={() => { setLeaveConfirm(false); setPendingLeave(null); }}
+        onConfirm={() => {
+          const action = pendingLeave;
+          setLeaveConfirm(false);
+          setPendingLeave(null);
+          if (action === "add") addAnother();
+          else if (action === "open" && savedNew) navigate(`/app/menu/products/${savedNew.productId}`);
+          else navigate(backTo);
+        }}
       />
       <PageHeader
-        title={isNew ? (isDeal ? "Add a deal" : "Add your food item") : isDeal ? "Change deal" : "Change food"}
-        scope="Whole shop — one menu, branch prices can differ"
+        title={isNew ? (isDeal ? "Add a deal" : "Add food") : isDeal ? "Edit deal" : "Edit food"}
+        scope={isNew && targetMenuId ? `On ${targetMenuName} — branch prices can differ` : "Whole shop — one menu, branch prices can differ"}
         subtitle={
           isDeal
             ? "Foods sold together for one price."
-            : isNew
-              ? "Add a food item so customers can see it in your menu. Name, group and price are enough to start."
-              : undefined
+            : "Name, group and price are enough to start. Everything else can be added later."
         }
+      />
+      <p className="mb-3 flex flex-wrap items-center gap-2" role="status">
+        <Badge tone={isLive && !hasWaiting ? "success" : "warning"}>{statusWords}</Badge>
+        <span className="text-sm text-muted">
+          {isNew && !savedNew
+            ? "Not live yet — fill name, group and price, then Put live now."
+            : dirty
+              ? "You have unsaved changes."
+              : isLive
+                ? "Customers can see this on your live menu."
+                : "Saved, but customers do not see it until you Put live now."}
+        </span>
+      </p>
+      {!canManage ? (
+        <Alert tone="info" className="mb-3">
+          You can view this {isDeal ? "deal" : "food"}, but not change it. Ask the owner or a
+          manager if something must change.
+          {planBlocked ? " Your current plan does not include changing the menu." : ""}
+          {newIsDeal && dealsNotEntitled ? " Deals are not in your current plan." : ""}
+        </Alert>
+      ) : null}
+      {usedInDeals.length > 0 ? (
+        <Alert tone="info" className="mb-3">
+          Used in a deal: {usedInDeals.map((d) => `“${d.name}”`).join(", ")} includes this food.
+          Changing its name or price also changes what customers see in that deal. Deleting it
+          will warn you first.
+        </Alert>
+      ) : null}
+      <ErrorSummary
+        errors={Object.entries(fieldErrors).map(([key, message]) => ({
+          fieldId:
+            key === "name" ? "pname"
+            : key === "description" ? "pdesc"
+            : key === "basePrice" ? "pprice"
+            : key === "group" ? "pgroup"
+            : key === "discount" ? "p-discount-value"
+            : key === "dealComponents" ? "p-deal-search"
+            : key === "prepNotes" ? "pprep"
+            : key === "sizes" ? "pending-size-name-0"
+            : key === "imageUrl" ? "pimage"
+            : "add-ons",
+          message,
+        }))}
+      />
+      {savedNew ? (
+        <section aria-label="Saved" className="mb-4 rounded-card border border-brand/40 bg-brand-soft/50 p-3.5">
+          <h2 className="flex items-center gap-1.5 text-base font-bold">
+            <Check className="h-5 w-5 text-brand" aria-hidden />
+            {savedNew.name} {savedNew.live ? "is live" : "is saved"}
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            {savedNew.live
+              ? `Customers can now see it in ${savedNew.groupName}.`
+              : savedNew.publishFailed
+                ? "It is saved in its group, but putting it live did not finish. Your saved food is safe — try putting it live again."
+                : `It is saved in ${savedNew.groupName}, but not live yet. Customers do not see it until you Put live now.`}
+          </p>
+          {dirty ? (
+            <p className="mt-2 text-sm font-medium text-warning" role="alert">
+              You have changed things below after saving. Those changes are not saved yet —
+              open this {savedNew.isDeal ? "deal" : "food"} to save them there, or leave and lose them.
+            </p>
+          ) : null}
+          <span className="mt-2.5 flex flex-wrap gap-2">
+            {savedNew.publishFailed || !savedNew.live ? (
+              <Button disabled={busy} onClick={() => void retryPublish()}>
+                {busy ? "Putting live…" : savedNew.publishFailed ? "Try putting live again" : "Put live now"}
+              </Button>
+            ) : null}
+            <Button variant="outline" disabled={busy} onClick={() => (dirty ? setPendingLeave("add") : addAnother())}>
+              <Plus className="h-4 w-4" aria-hidden /> Add another {savedNew.isDeal ? "deal" : "food"} in {savedNew.groupName}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => (dirty ? setPendingLeave("open") : navigate(`/app/menu/products/${savedNew.productId}`))}
+            >
+              Open this {savedNew.isDeal ? "deal" : "food"}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => (dirty ? setPendingLeave("done") : navigate(backTo))}>
+              Done — back to {backLabel}
+            </Button>
+          </span>
+        </section>
+      ) : null}
+      <ConfirmDialog
+        open={liveConfirm !== null}
+        title="Put the whole menu live?"
+        body={`Putting this ${isDeal ? "deal" : "food"} live puts the whole of ${(liveConfirm?.menus ?? []).join(", ")} live — any other waiting changes on ${(liveConfirm?.menus.length ?? 0) === 1 ? "that menu" : "those menus"} go live too, and customers will see them. Nothing else is changed.`}
+        confirmLabel="Yes, put live now"
+        onClose={() => setLiveConfirm(null)}
+        onConfirm={() => {
+          const action = liveConfirm?.action;
+          setLiveConfirm(null);
+          if (action === "retry") void retryPublish(true);
+          else {
+            liveConfirmedRef.current = true;
+            void save("live");
+          }
+        }}
       />
       {isDeal && detail.data ? (
         <p className="mb-2"><DealBadge product={detail.data.product} /></p>
       ) : null}
       <PlanMenuNote />
       {newIsDeal ? <DealsPlanNote /> : null}
-      {restoredDraft ? (
+      {restoredDraft && !savedNew ? (
         <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
           <p className="font-medium">
             Welcome back — we kept what you typed on this device for this account. It is not
@@ -899,23 +1598,32 @@ function ProductEditorInner() {
           ) : null}
         </div>
       ) : null}
-      <SectionCard ariaLabel="Basics" variant="stat" className="mb-4">
-        <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
-        <p className="mb-3 text-sm text-muted">
-          {isNew
-            ? "One journey: 1. Name → 2. Price → 3. Group → 4. Photo if you like → 5. Extra choices → 6. Selling."
-            : "One journey: name, price, photo, sizes and extra choices, where it is sold, then selling."}
-        </p>
-        <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname" example={isDeal ? "Burger Deal" : "Chicken Burger"}>
-          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
+      <p className="mb-3 lg:hidden">
+        <Button variant="outline" onClick={() => setPreviewOpen(true)}>
+          <Eye className="h-4 w-4" aria-hidden /> Preview
+        </Button>
+      </p>
+      <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} title="Customer preview">
+        {previewCard}
+        <Button className="mt-3 w-full" onClick={() => setPreviewOpen(false)}>
+          Back to editing
+        </Button>
+      </Dialog>
+      <div className="lg:grid lg:grid-cols-[minmax(0,760px)_360px] lg:items-start lg:gap-5">
+      <div className="min-w-0">
+      <SectionCard ariaLabel="Food details" variant="stat" className="mb-3">
+        <h2 className="mb-1 flex items-center gap-1.5 text-base font-bold">
+          <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">1</span>
+          {isDeal ? "Deal details" : "Food details"}
+          <HelpPopover label="Food details" text="Name and group are required. Description and photo are optional and can be added later." />
+        </h2>
+        <p className="mb-3 text-sm text-muted">* Required. Everything else can be added later.</p>
+        <Field label={`${isDeal ? "Deal name" : "Food name"} *`} htmlFor="pname" example={isDeal ? "Burger Deal" : "Chicken Burger"} helper={`${form.name.length} / ${CATALOG_LIMITS.productName}`}>
+          <Input id="pname" className="w-full" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
-        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
-          <Input id="pprice" type="text" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
-          {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
-        </Field>
         {isNew ? (
-          <Field label="Group" htmlFor="pgroup" helper="Every food needs a group." error={fieldErrors.group}>
+          <Field label="Group *" htmlFor="pgroup" helper={`Every food needs a group on ${targetMenuName}. Customers find foods by group.`} error={fieldErrors.group}>
             <Select
               id="pgroup"
               value={newGroupName !== null ? "__new" : newGroupId}
@@ -923,7 +1631,7 @@ function ProductEditorInner() {
                 if (e.target.value === "__new") { setNewGroupName(""); }
                 else { setNewGroupName(null); setNewGroupId(e.target.value); }
               }}
-              className="max-w-72"
+              className="w-full"
               disabled={!canManage || defaultMenuDetail.isLoading}
             >
               <option value="">Pick a group</option>
@@ -938,11 +1646,19 @@ function ProductEditorInner() {
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="New group name, e.g. Burgers"
-                className="mt-2 max-w-72"
+                className="mt-2 w-full"
                 disabled={!canManage}
               />
             ) : null}
-            {newFoodGroups.length === 0 && !defaultMenuDetail.isLoading && newGroupName === null ? (
+            {defaultMenuDetail.isLoading ? (
+              <p className="mt-1 text-sm text-muted" role="status">Loading groups on {targetMenuName}…</p>
+            ) : defaultMenuDetail.isError ? (
+              <span className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-warning" role="alert">
+                Groups on {targetMenuName} could not be loaded.
+                <Button size="sm" variant="outline" onClick={() => void defaultMenuDetail.refetch()}>Try again</Button>
+              </span>
+            ) : null}
+            {newFoodGroups.length === 0 && !defaultMenuDetail.isLoading && !defaultMenuDetail.isError && newGroupName === null ? (
               <p className="mt-1 text-sm text-muted">No groups yet — choose “+ New group” and write a group name.</p>
             ) : null}
           </Field>
@@ -963,12 +1679,6 @@ function ProductEditorInner() {
             />
           </>
         ) : null}
-        <OptionalDisclosure
-          summary="Description & photo"
-          hint="(optional)"
-          defaultOpen={Boolean(form.description || form.imageUrl || fieldErrors.description || fieldErrors.imageUrl)}
-          className="mb-2.5"
-        >
           <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
           <div className="mb-1">
             <p className="mb-1 text-sm font-semibold text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
@@ -979,69 +1689,135 @@ function ProductEditorInner() {
               onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
               onUploadingChange={setPhotoUploading}
               disabled={!canManage}
-              collapsible
             />
             {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
           </div>
-        </OptionalDisclosure>
-        <OptionalDisclosure
-          summary="More options"
-          hint="(discount, kitchen note)"
-          defaultOpen={Boolean(discount.enabled || form.prepNotes || fieldErrors.discount || fieldErrors.prepNotes)}
-          className="mb-2"
-        >
-          <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Staff only.">
-            <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
-            {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
-          </Field>
+      </SectionCard>
+
+      <SectionCard ariaLabel="Price" variant="stat" className="mb-3">
+        <h2 className="mb-2 flex items-center gap-1.5 text-base font-bold">
+          <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-bold text-white">2</span>
+          Price
+          <HelpPopover label="Price" text="This is the price customers pay. Leave it empty only when sizes carry the prices. A discount comes off this price and size prices." />
+        </h2>
+        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
+          <Input id="pprice" className="w-full" type="text" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
+          {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
+        </Field>
           <DiscountFields
             idPrefix="p"
             draft={discount}
             onChange={setDiscount}
             error={fieldErrors.discount}
-            usualPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+            usualPrice={sizeLegs.length > 0 ? null : (() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
             currency={detail.data?.product.currency}
             disabled={!canManage}
+            legs={discountLegs}
           />
-        </OptionalDisclosure>
-        {!canManage && !(newIsDeal && dealsNotEntitled) ? (
-          <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
-        ) : null}
       </SectionCard>
 
-      {!isNew && detail.data ? (
-        <>
-          {isDeal ? null : (
+
+      {!isDeal ? (
+        <SummaryRow
+          id="sizes"
+          step={3}
+          title="Sizes"
+          value={sizeLegs.length ? sizeLegs.map((l) => l.label.replace(/^Size /, "")).join(", ") : "No sizes"}
+          hint="Optional"
+          defaultOpen={typeof window !== "undefined" && window.location.hash === "#sizes"}
+        >
+          {!isNew && detail.data ? (
+            <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+          ) : null}
+
+        {isNew && !isDeal ? (
+          <div>
+            <p className="mb-2 text-sm text-muted">
+              Add sizes now, like Half and Full — they are created when you save this food.
+              Customer pays the size price.
+            </p>
+            {fieldErrors.sizes ? (
+              <p role="alert" className="mb-2 text-sm font-medium text-danger">{fieldErrors.sizes}</p>
+            ) : null}
+            <ul className="space-y-2">
+              {pendingSizes.map((row, i) => (
+                <li key={i} className="flex flex-wrap items-end gap-2">
+                  <span className="min-w-0 flex-1 basis-32">
+                    <label htmlFor={`pending-size-name-${i}`} className="mb-1 block text-sm font-semibold">Size name</label>
+                    <Input
+                      id={`pending-size-name-${i}`}
+                      className="w-full"
+                      maxLength={CATALOG_LIMITS.variantName}
+                      value={row.name}
+                      disabled={!canManage}
+                      placeholder="e.g. Large"
+                      onChange={(e) => setPendingSizes((rows) => rows.map((r, j) => j === i ? { ...r, name: e.target.value } : r))}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 basis-28">
+                    <label htmlFor={`pending-size-price-${i}`} className="mb-1 block text-sm font-semibold">{plainPriceLabel(detail.data?.product.currency)}</label>
+                    <Input
+                      id={`pending-size-price-${i}`}
+                      className="w-full"
+                      type="text"
+                      inputMode="decimal"
+                      value={row.price}
+                      disabled={!canManage}
+                      placeholder="450"
+                      onChange={(e) => setPendingSizes((rows) => rows.map((r, j) => j === i ? { ...r, price: e.target.value } : r))}
+                    />
+                  </span>
+                  <span className="flex gap-1">
+                    <Button type="button" size="compact" variant="ghost" disabled={!canManage || i === 0} aria-label={`Move size ${row.name || i + 1} up`}
+                      onClick={() => setPendingSizes((rows) => { const next=[...rows]; [next[i-1],next[i]]=[next[i] as never,next[i-1] as never]; return next; })}>
+                      <ArrowUp className="h-4 w-4" aria-hidden />
+                    </Button>
+                    <Button type="button" size="compact" variant="ghost" disabled={!canManage || i === pendingSizes.length - 1} aria-label={`Move size ${row.name || i + 1} down`}
+                      onClick={() => setPendingSizes((rows) => { const next=[...rows]; [next[i+1],next[i]]=[next[i] as never,next[i+1] as never]; return next; })}>
+                      <ArrowDown className="h-4 w-4" aria-hidden />
+                    </Button>
+                    <Button type="button" size="compact" variant="ghost" disabled={!canManage} aria-label={`Remove size ${row.name || i + 1}`}
+                      onClick={() => setPendingSizes((rows) => rows.filter((_, j) => j !== i))}>
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </span>
+                  {row.name.trim() && row.price.trim() ? (
+                    <span className="w-full text-sm text-muted">
+                      Customer pays {(() => { const v=parseMoney(row.price,{allowEmpty:true}); return "error" in v || v.value==null ? "—" : money(discountedPreview(v.value, discount) ?? v.value, detail.data?.product.currency); })()} for {row.name.trim()}.
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {canManage ? (
+              <Button type="button" variant="outline" className="mt-2.5" onClick={() => setPendingSizes((rows) => [...rows, { name: "", price: "" }])}>
+                <Plus className="h-4 w-4" aria-hidden /> {pendingSizes.length ? "Add another size" : "Add a size"}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        </SummaryRow>
+      ) : null}
+
+      {!isDeal ? (
+        <SummaryRow
+          id="add-ons"
+          step={4}
+          title="Extra choices"
+          value={extrasCount ? `${extrasCount} set${extrasCount === 1 ? "" : "s"} of choices` : "None"}
+          hint="Optional"
+          defaultOpen={typeof window !== "undefined" && window.location.hash === "#add-ons"}
+        >
+          {!isNew && detail.data ? (
+            <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+          ) : null}
+          {isNew ? (
             <>
-              <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
-              <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
-            </>
-          )}
-          <section aria-label="Where it's sold">
-            <h2 className="mb-2 text-base font-bold sm:text-base">Where it&apos;s sold</h2>
-            <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
-            <WhereSold
-              productId={id as string}
-              productName={detail.data.product.name}
-              currency={detail.data.product.currency}
-              foodPrice={detail.data.product.basePrice ?? null}
-              saveFirst={dirty}
-              hasSizes={detail.data.variants.some((v) => v.isActive)}
-              sizes={detail.data.variants}
-              canManage={canManage}
-              onChanged={afterChange}
-            />
-          </section>
-        </>
-      ) : isNew && isDeal ? (
-        <p className="mb-4 text-sm text-muted">Save the deal, then put it on your menu below.</p>
-      ) : isNew ? (
-        <SectionCard id="add-ons" ariaLabel="Extra choices" variant="stat" className="mb-4 scroll-mt-24">
           <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
           <p className="mb-2.5 text-sm text-muted">
             You can make extra choices now, before saving this food — like “Drink choice” with Coke and
-            Sprite. They save straight away with their own button and go on this food when you tap Save
-            food. Sizes are added after the food is saved. If you leave without saving this food, extra
+            Sprite. They save straight away with their own button and go on this food when you save this food. Sizes above are added when you save too. If you leave without saving this food, extra
             choices you made stay saved in your shop, ready to reuse on another food — they are not used
             by any food yet, and on their own they do not stop your menu going live.
           </p>
@@ -1101,8 +1877,8 @@ function ProductEditorInner() {
                   setPendingGroups((gs) => [...gs, ...picked.filter((g) => !gs.some((x) => x.id === g.id))]);
                   setMsg(
                     picked.length === 1
-                      ? `“${picked[0]?.name}” will go on this food when you tap Save food.`
-                      : `${picked.length} sets of extra choices will go on this food when you tap Save food.`,
+                      ? `“${picked[0]?.name}” will go on this food when you save.`
+                      : `${picked.length} sets of extra choices will go on this food when you save.`,
                   );
                   return true;
                 }}
@@ -1127,13 +1903,13 @@ function ProductEditorInner() {
                   onDone={(group) => {
                     setPendingGroups((gs) => (gs.some((x) => x.id === group.id) ? gs : [...gs, group]));
                     setMsg(
-                      `“${group.name}” is saved and will go on this food when you tap Save food. Your food details above are untouched.`,
+                      `“${group.name}” is saved and will go on this food when you save. Your food details above are untouched.`,
                     );
                     setErr(null);
                   }}
                   onUseExisting={(existing) => {
                     setPendingGroups((gs) => (gs.some((x) => x.id === existing.id) ? gs : [...gs, existing]));
-                    setMsg(`“${existing.name}” will go on this food when you tap Save food.`);
+                    setMsg(`“${existing.name}” will go on this food when you save.`);
                     setErr(null);
                   }}
                 />
@@ -1142,27 +1918,102 @@ function ProductEditorInner() {
           ) : (
             <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
           )}
-        </SectionCard>
+
+            </>
+          ) : null}
+        </SummaryRow>
       ) : null}
 
-      <SectionCard ariaLabel="Selling" variant="stat" className="mb-4">
-        <h2 className="mb-2 text-base font-bold sm:text-base">Selling</h2>
-        <Switch label={isDeal ? "Selling this deal" : "Selling this food"} checked={selling} disabled={!canManage} onChange={setSelling} />
-        <p className="text-sm text-muted">
-          {selling
-            ? `Customers can order this ${isDeal ? "deal" : "food"} when the menu is live.`
-            : `Turned off: customers will not see this ${isDeal ? "deal" : "food"} anywhere until you turn it on.`}
-          {!isNew && !isDeal ? " Sold out at one branch only is set in “Where it's sold” above." : ""}
-        </p>
-      </SectionCard>
+      <SummaryRow
+        step={5}
+        title="Where sold"
+        value={
+          isNew
+            ? `${branches.length > 1 ? "All branches" : branches[0]?.name ?? "Main branch"}${groupSummary ? ` · ${groupSummary}` : ""}`
+            : placements.length
+              ? placements.map((pl) => `${pl.menu.name}${pl.groupName ? ` · ${pl.groupName}` : ""}`).join(", ")
+              : "Not on any menu yet"
+        }
+        hint={selling ? "Available" : "Not selling"}
+      >
+        {availabilityCards}
+        {!isNew && detail.data ? (
+          <div className="mt-3">
+            <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
+            <WhereSold
+              productId={id as string}
+              productName={detail.data.product.name}
+              currency={detail.data.product.currency}
+              foodPrice={detail.data.product.basePrice ?? null}
+              saveFirst={dirty}
+              hasSizes={detail.data.variants.some((v) => v.isActive)}
+              sizes={detail.data.variants}
+              canManage={canManage}
+              onChanged={afterChange}
+            />
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-muted">
+            This {isDeal ? "deal" : "food"} goes on {targetMenuName} in its group, sold at{" "}
+            {branches.length > 1 ? "every branch at the same price" : "your branch"}. After saving,
+            open Where sold here to change branches, branch prices or order ways.
+          </p>
+        )}
+      </SummaryRow>
 
-      {!isNew && canManage && detail.data ? (
-        <section className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/40 bg-surface px-3.5 py-2.5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
-          <h2 className="text-sm font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
-          <Button variant="destructive" size="compact" disabled={busy} onClick={() => setDeleteOpen(true)}>
-            Delete {detail.data.product.name}
-          </Button>
-        </section>
+      <SummaryRow
+        step={6}
+        title="Kitchen note"
+        value={form.prepNotes.trim() ? form.prepNotes.trim() : "None"}
+        hint="Optional"
+      >
+          <Field label="Note for the kitchen" htmlFor="pprep" optional helper={`Staff only. ${form.prepNotes.length} / ${CATALOG_LIMITS.prepNotes}`}>
+            <Input id="pprep" className="w-full" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
+            {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
+          </Field>
+
+        <p className="text-sm text-muted">Staff only — customers never see this note.</p>
+      </SummaryRow>
+
+
+      {!isNew && detail.data ? (
+        <SummaryRow step={7} title={`Copy or delete this ${isDeal ? "deal" : "food"}`} value={detail.data.product.name}>
+          <p className="mb-2.5 text-sm text-muted">
+            To stop selling for a while, use “Not selling” or take it off the menu in Where sold —
+            do not delete. Deleting removes it for good; past orders keep their record.
+            {usedInDeals.length > 0
+              ? ` ${usedInDeals.map((d) => `“${d.name}”`).join(", ")} includes this food — the deal must be fixed or taken off before deleting can finish.`
+              : ""}
+          </p>
+          {canManage ? (
+            <span className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const copy = await catalogApi.copyProduct(id as string);
+                      await invalidateCatalogAndStorefront(queryClient);
+                      navigate(`/app/menu/products/${copy.product.id}`, {
+                        state: { savedNote: `Copy made — this is the new copy of “${detail.data?.product.name}”. The original is unchanged. Check its name, price and group, then Put live now.` },
+                      });
+                    } catch (e) {
+                      setErr(problemMessage(e));
+                    }
+                  })();
+                }}
+              >
+                <Copy className="h-4 w-4" aria-hidden /> Copy this {isDeal ? "deal" : "food"}
+              </Button>
+              <Button variant="destructive" disabled={busy} onClick={() => setDeleteOpen(true)}>
+                Delete {detail.data.product.name}
+              </Button>
+            </span>
+          ) : (
+            <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
+          )}
+        </SummaryRow>
       ) : null}
       <DeleteProductDialog
         product={deleteOpen && detail.data ? detail.data.product : null}
@@ -1172,50 +2023,113 @@ function ProductEditorInner() {
           loadedForm.current = JSON.stringify(form);
           loadedDiscount.current = JSON.stringify(discount);
           void invalidateCatalogAndStorefront(queryClient);
-          navigate("/app/menu/products");
+          navigate(backTo);
         }}
       />
-      {canManage ? (
+      {canManage && !savedNew ? (
         <StickyActionBar
           label={isDeal ? "Save this deal" : "Save this food"}
           status={<span className="min-w-0 flex-1 basis-40">
             {photoUploading && !busy ? (
               <span className="font-semibold">Photo sending…</span>
+            ) : busy || dirty || !isNew ? (
+              <SaveStatus
+                state={busy ? "saving" : dirty ? "unsaved" : "saved"}
+                what={isDeal ? "Deal" : "Food"}
+              />
             ) : (
-              <>
-                {/* A new food/deal is not persisted until save succeeds
-                    (then this page navigates to the saved food), so it
-                    must never read "saved" here: pristine shows no
-                    status, typed work shows unsaved, saving shows saving.
-                    A persisted food with no edits truthfully reads saved. */}
-                {busy || dirty || !isNew ? (
-                  <SaveStatus
-                    state={busy ? "saving" : dirty ? "unsaved" : "saved"}
-                    what={isDeal ? "Deal" : "Food details"}
-                  />
-                ) : null}
-                {!isDeal ? (
-                  <span className="block text-sm text-muted">
-                    {isNew
-                      ? "Extra choices below save with their own button; Save food puts them on this food. Sizes come after the food is saved."
-                      : "Sizes and extras save with their own buttons."}
-                  </span>
-                ) : null}
-              </>
+              <span className="text-sm text-muted">{statusWords}</span>
             )}
+            <span className="block text-sm text-muted">
+              {isNew
+                ? "Save for later keeps it off the live menu. Put live now shows it to customers."
+                : isLive
+                  ? "This menu is live, so saving puts changes live too — there is no private draft."
+                  : "Save for later keeps it not live. Put live now shows it to customers."}
+            </span>
           </span>}
         >
           <Button
             size="lg"
-            className="flex-1 sm:flex-none"
-            onClick={() => void save()}
+            variant="ghost"
+            className="min-w-0 flex-1 px-2 sm:flex-none"
+            disabled={busy}
+            onClick={() => (dirty ? setLeaveConfirm(true) : navigate(backTo))}
+          >
+            Cancel
+          </Button>
+          <Button
+            size="lg"
+            variant="outline"
+            className="min-w-0 flex-1 px-2 sm:flex-none"
+            onClick={() => void save("later")}
             disabled={busy || photoUploading}
           >
-            {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDeal ? "Save deal" : "Save food"}
+            {busy ? "Saving…" : photoUploading ? "Photo sending…" : !isNew && isLive ? "Save and put live" : "Save for later"}
           </Button>
+          {!(!isNew && isLive && !dirty && !hasWaiting) ? (
+            <Button
+              size="lg"
+              className="min-w-0 flex-1 px-2 sm:flex-none"
+              onClick={() => void save("live")}
+              disabled={busy || photoUploading}
+            >
+              {busy ? "Putting live…" : "Put live now"}
+            </Button>
+          ) : null}
         </StickyActionBar>
       ) : null}
+      </div>
+      <aside className="sticky top-4 hidden lg:block" aria-label="Customer preview and checklist">
+        <div className="rounded-card border border-line bg-surface p-3.5">{previewCard}</div>
+      </aside>
+      </div>
     </div>
+  );
+}
+
+
+/** Concept A summary row: one compact line (title + current value)
+ *  that opens the full editor for that part. Optional parts stay
+ *  visible as rows — never hidden, never expanded by default. */
+export function SummaryRow({
+  id,
+  step,
+  title,
+  value,
+  hint,
+  defaultOpen = false,
+  children,
+}: {
+  id?: string;
+  step: number;
+  title: string;
+  value: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      id={id}
+      open={defaultOpen}
+      className="group mb-3 scroll-mt-24 rounded-card border border-line bg-surface"
+    >
+      <summary className="flex min-h-touch cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 lg:min-h-11">
+        <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-deep">
+          {step}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-bold leading-tight">{title}</span>
+          <span className="block truncate text-sm text-muted">
+            {value}
+            {hint ? <span> · {hint}</span> : null}
+          </span>
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
+      </summary>
+      <div className="border-t border-line px-3.5 py-3">{children}</div>
+    </details>
   );
 }
 
@@ -1259,7 +2173,7 @@ export function WhereSold({
     queryKey: ["store", "branches", "summary"],
     queryFn: storeApi.listBranchSummaries,
   });
-  const menus = containing.data ?? [];
+  const menus = Array.isArray(containing.data) ? containing.data : [];
   const details = useQueries({
     queries: menus.map((m) => ({
       queryKey: ["catalog", "menu", m.id],
@@ -1271,6 +2185,7 @@ export function WhereSold({
     isPublished: boolean;
     groupName: string | null;
     branchIds: string[];
+    sections: { id: string; name: string; isActive: boolean }[];
     item: MenuItemDto;
   }[] = [];
   details.forEach((q, idx) => {
@@ -1282,6 +2197,7 @@ export function WhereSold({
         isPublished: menu.isPublished,
         groupName: q.data.sections.find((sec) => sec.id === item.sectionId)?.name ?? null,
         branchIds: q.data.branchIds ?? [],
+        sections: q.data.sections,
         item,
       });
     }
@@ -1293,9 +2209,13 @@ export function WhereSold({
     })),
   });
   const [err, setErr] = useState<string | null>(null);
+  const [branchPriceDraft, setBranchPriceDraft] = useState<Record<string, string>>({});
+  const [wordingDraft, setWordingDraft] = useState<Record<string, string>>({});
+  const [wordingError, setWordingError] = useState<Record<string, string>>({});
+  const [takeOffId, setTakeOffId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const branchList = branches.data ?? [];
+  const branchList = Array.isArray(branches.data) ? branches.data : [];
 
   const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
     if (busyRef.current) return false;
@@ -1380,8 +2300,8 @@ export function WhereSold({
           Prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
         </p>
       ) : null}
-      {placements.map(({ menuName, isPublished, groupName, branchIds, item }, placementIdx) => {
-        const overrides = overrideQueries[placementIdx]?.data ?? [];
+      {placements.map(({ menuName, isPublished, groupName, branchIds, sections, item }, placementIdx) => {
+        const overrides = Array.isArray(overrideQueries[placementIdx]?.data) ? overrideQueries[placementIdx].data : [];
         // Only branches this menu serves (empty branchIds = every branch,
         // as in the Menu builder) — a branch price/sold-here row for a
         // branch the menu never shows at would change nothing.
@@ -1438,6 +2358,74 @@ export function WhereSold({
             ) : (
               <p className="mb-3 text-sm text-muted">Same one price here as everywhere.</p>
             )}
+            <div className="mb-3">
+              <label htmlFor={`placement-desc-${item.id}`} className="mb-1 block text-sm font-semibold">
+                Wording on {menuName} only <span className="font-normal text-muted">(optional)</span>
+              </label>
+              <Input
+                id={`placement-desc-${item.id}`}
+                className="w-full"
+                maxLength={CATALOG_LIMITS.placementDescription}
+                value={wordingDraft[item.id] ?? item.description ?? ""}
+                disabled={!canManage || busy}
+                placeholder="Shown on this menu instead of the description"
+                aria-invalid={!!wordingError[item.id] || undefined}
+                onChange={(e) => setWordingDraft((d) => ({ ...d, [item.id]: e.target.value }))}
+              />
+              <p className="mt-1 text-sm text-muted">
+                Shown on {menuName} instead of the food description. Leave empty to use the description everywhere.
+              </p>
+              {wordingError[item.id] ? (
+                <p role="alert" className="mt-1 text-sm font-medium text-danger">{wordingError[item.id]}</p>
+              ) : null}
+              {canManage && (wordingDraft[item.id] ?? item.description ?? "") !== (item.description ?? "") ? (
+                <span className="mt-1.5 flex flex-wrap gap-2">
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      const value = (wordingDraft[item.id] ?? "").trim();
+                      if (value.length > CATALOG_LIMITS.placementDescription) {
+                        setWordingError((e) => ({ ...e, [item.id]: `The wording on this menu is too long — please keep it under ${CATALOG_LIMITS.placementDescription} characters.` }));
+                        return;
+                      }
+                      setWordingError((e) => ({ ...e, [item.id]: "" }));
+                      void act(
+                        () =>
+                          catalogApi.updateItem(item.menuId, item.id, {
+                            sectionId: item.sectionId ?? null,
+                            price: item.price ?? null,
+                            description: value || null,
+                            displayOrder: item.displayOrder,
+                            isAvailable: item.isAvailable,
+                            dineIn: item.dineIn,
+                            takeaway: item.takeaway,
+                            whatsAppOrdering: item.whatsAppOrdering,
+                            delivery: item.delivery,
+                            concurrencyStamp: item.concurrencyStamp ?? null,
+                          }),
+                        value
+                          ? `${productName} wording saved for ${menuName} only.`
+                          : `${productName} now uses its description on ${menuName} too.`,
+                      ).then((ok) => {
+                        if (ok) setWordingDraft((d) => { const next = { ...d }; delete next[item.id]; return next; });
+                      });
+                    }}
+                  >
+                    Save wording for {menuName}
+                  </Button>
+                  <Button
+                    size="compact"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setWordingDraft((d) => { const next = { ...d }; delete next[item.id]; return next; })}
+                  >
+                    Undo typing
+                  </Button>
+                </span>
+              ) : null}
+            </div>
             <p className="mb-1 text-base font-semibold">Customers can order this food:</p>
             <div className="grid sm:grid-cols-2">
               {channels.map(({ key, label }) => (
@@ -1450,7 +2438,12 @@ export function WhereSold({
                       onLabel="On"
                       offLabel="Off"
                       busy={busy}
-                      onToggle={() =>
+                      onToggle={() => {
+                        const onCount = channels.filter((c) => item[c.key]).length;
+                        if (item[key] && onCount <= 1) {
+                          setErr("Pick at least one order way, or take the food off the menu below.");
+                          return;
+                        }
                         void act(
                           () =>
                             catalogApi.updateItem(item.menuId, item.id, {
@@ -1467,8 +2460,8 @@ export function WhereSold({
                               concurrencyStamp: item.concurrencyStamp ?? null,
                             }),
                           `${label} turned ${item[key] ? "off" : "on"} for ${productName} on ${menuName}.`,
-                        )
-                      }
+                        );
+                      }}
                     />
                   ) : (
                     <Badge tone={item[key] ? "success" : "neutral"}>{item[key] ? "On" : "Off"}</Badge>
@@ -1476,6 +2469,89 @@ export function WhereSold({
                 </span>
               ))}
             </div>
+            {canManage ? (
+              <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3">
+                <Button
+                  variant={item.isAvailable ? "outline" : "primary"}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () =>
+                        catalogApi.updateItem(item.menuId, item.id, {
+                          sectionId: item.sectionId ?? null,
+                          price: item.price ?? null,
+                          description: item.description ?? null,
+                          displayOrder: item.displayOrder,
+                          isAvailable: !item.isAvailable,
+                          dineIn: item.dineIn,
+                          takeaway: item.takeaway,
+                          whatsAppOrdering: item.whatsAppOrdering,
+                          delivery: item.delivery,
+                          concurrencyStamp: item.concurrencyStamp ?? null,
+                        }),
+                      item.isAvailable
+                        ? `${productName} is sold out now on ${menuName} — on a live menu customers see it but cannot order it; a menu that is not live yet stays not live.`
+                        : `${productName} is available again on ${menuName}.`,
+                    )
+                  }
+                >
+                  {item.isAvailable ? `Sold out now on ${menuName}` : `Available again on ${menuName}`}
+                </Button>
+                <span className="min-w-0">
+                  <label htmlFor={`group-move-${item.id}`} className="mb-1 block text-sm font-semibold">
+                    Group on {menuName}
+                  </label>
+                  <Select
+                    id={`group-move-${item.id}`}
+                    value={item.sectionId ?? ""}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const sectionId = e.target.value || null;
+                      if (sectionId === (item.sectionId ?? null)) return;
+                      void act(
+                        () =>
+                          catalogApi.updateItem(item.menuId, item.id, {
+                            sectionId,
+                            price: item.price ?? null,
+                            description: item.description ?? null,
+                            displayOrder: item.displayOrder,
+                            isAvailable: item.isAvailable,
+                            dineIn: item.dineIn,
+                            takeaway: item.takeaway,
+                            whatsAppOrdering: item.whatsAppOrdering,
+                            delivery: item.delivery,
+                            concurrencyStamp: item.concurrencyStamp ?? null,
+                          }),
+                        `${productName} moved to ${sections.find((sec) => sec.id === sectionId)?.name ?? "no group"} on ${menuName}.`,
+                      );
+                    }}
+                  >
+                    <option value="">No group</option>
+                    {sections.filter((sec) => sec.isActive).map((sec) => (
+                      <option key={sec.id} value={sec.id}>{sec.name}</option>
+                    ))}
+                  </Select>
+                </span>
+                <Button variant="ghost" className="text-danger" disabled={busy} onClick={() => setTakeOffId(item.id)}>
+                  Take off this menu
+                </Button>
+                <ConfirmDialog
+                  open={takeOffId === item.id}
+                  title={`Take ${productName} off ${menuName}?`}
+                  body="Customers will no longer see it on this menu. The food itself is not deleted — you can put it back on a menu later."
+                  confirmLabel="Yes, take it off"
+                  destructive
+                  onClose={() => setTakeOffId(null)}
+                  onConfirm={() => {
+                    setTakeOffId(null);
+                    void act(
+                      () => catalogApi.removeItem(item.menuId, item.id),
+                      `${productName} taken off ${menuName}.`,
+                    );
+                  }}
+                />
+              </div>
+            ) : null}
             {servedBranches.length > 1 || servedOverrides.length > 0 ? (
               <div className="mt-4 border-t border-line pt-3">
                 <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
@@ -1487,17 +2563,111 @@ export function WhereSold({
                     </Badge>
                   ) : null}
                 </p>
-                <p className="mb-2 mt-1 text-sm text-muted">
-                  Sold-here and different branch prices{hasSizes ? " (including each size's price)" : ""} are
-                  changed in Prices — one row per food at each branch, so price and
-                  sold-here are changed together.
+                <ul className="mt-2 space-y-2">
+                  {servedBranches.map((branch) => {
+                    const override = overrides.find((o) => o.branchId === branch.id);
+                    const soldHere = override?.isAvailable ?? true;
+                    const draftKey = `${item.id}:${branch.id}`;
+                    const draft = branchPriceDraft[draftKey] ?? (override?.price != null ? String(override.price) : "");
+                    const saveBranch = (price: number | null, isAvailable: boolean, ok: string) =>
+                      void act(async () => {
+                        if (price == null && isAvailable) {
+                          if (override) await catalogApi.clearBranchOverride(item.menuId, item.id, branch.id, override.concurrencyStamp);
+                        } else {
+                          await catalogApi.setBranchOverride(item.menuId, item.id, branch.id, {
+                            price,
+                            isAvailable,
+                            concurrencyStamp: override?.concurrencyStamp ?? null,
+                          });
+                        }
+                      }, ok);
+                    return (
+                      <li key={branch.id} className="rounded-control border border-line p-2.5">
+                        <p className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">{branch.name}</span>
+                          {canManage ? (
+                            <AvailabilitySwitch
+                              checked={soldHere}
+                              subject={`Sold here at ${branch.name} for ${productName}`}
+                              onLabel="Sold here"
+                              offLabel="Not sold here"
+                              busy={busy}
+                              onToggle={() =>
+                                saveBranch(
+                                  override?.price ?? null,
+                                  !soldHere,
+                                  soldHere
+                                    ? `${productName} is not sold at ${branch.name} now.`
+                                    : `${productName} is sold at ${branch.name} again.`,
+                                )
+                              }
+                            />
+                          ) : (
+                            <Badge tone={soldHere ? "success" : "neutral"}>{soldHere ? "Sold here" : "Not sold here"}</Badge>
+                          )}
+                        </p>
+                        {hasSizes ? (
+                          <p className="mt-1 text-sm text-muted">
+                            This food is priced by sizes, so each size has its own branch price in{" "}
+                            <Link to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`} className="font-semibold text-brand underline">
+                              Prices
+                            </Link>
+                            .
+                          </p>
+                        ) : canManage ? (
+                          <span className="mt-1.5 flex flex-wrap items-end gap-2">
+                            <span className="min-w-0 flex-1 basis-40">
+                              <label htmlFor={`branch-price-${draftKey}`} className="mb-1 block text-sm font-semibold">
+                                Different price at {branch.name} (optional)
+                              </label>
+                              <Input
+                                id={`branch-price-${draftKey}`}
+                                className="w-full"
+                                type="text"
+                                inputMode="decimal"
+                                value={draft}
+                                placeholder={foodPrice != null ? `Same price: ${money(foodPrice, currency)}` : "Same as main price"}
+                                onChange={(e) => setBranchPriceDraft((d) => ({ ...d, [draftKey]: e.target.value }))}
+                              />
+                            </span>
+                            <Button
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => {
+                                const parsed = parseMoney(draft, { allowEmpty: true, label: "branch price" });
+                                if ("error" in parsed) {
+                                  setErr(parsed.error);
+                                  return;
+                                }
+                                saveBranch(
+                                  parsed.value,
+                                  soldHere,
+                                  parsed.value == null
+                                    ? `${productName} uses the main price at ${branch.name}.`
+                                    : `${productName} costs ${money(parsed.value, currency)} at ${branch.name}.`,
+                                );
+                              }}
+                            >
+                              Save branch price
+                            </Button>
+                          </span>
+                        ) : override?.price != null ? (
+                          <p className="mt-1 text-sm text-muted">Different price here: {money(override.price, currency)}</p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mb-1 mt-2 text-sm text-muted">
+                  Different branch prices for sizes and extra choices are set in{" "}
+                  <Link
+                    to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`}
+                    className="font-semibold text-brand underline"
+                  >
+                    Prices
+                  </Link>{" "}
+                  — this page sets the main prices.
                 </p>
-                <Link
-                  to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`}
-                  className="font-semibold text-brand underline"
-                >
-                  Change in Prices
-                </Link>
               </div>
             ) : null}
           </SectionCard>

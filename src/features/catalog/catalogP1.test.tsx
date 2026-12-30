@@ -60,6 +60,37 @@ vi.mock("./api", async (importOriginal) => {
       listModifierGroups: state.listModifierGroups,
     },
     publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
+    // The real helpers close over the module-local catalogApi, so the
+    // mocked catalogApi above cannot drive them; mirror their scoped
+    // behaviour here against the same state mocks.
+    publishAffectedMenusForProduct: vi.fn(async (productId: string) => {
+      const menus = await state.listMenusContainingProduct(productId);
+      const published: string[] = [];
+      for (const m of menus) {
+        if (m.isPublished && m.hasUnpublishedChanges) {
+          await state.publishMenu(m.id);
+          published.push(m.name);
+        }
+      }
+      if (published.length === 0) {
+        for (const m of menus) if (m.isPublished) published.push(m.name);
+      }
+      return {
+        published,
+        failed: [],
+        notLive: menus.filter((m: { isPublished: boolean }) => !m.isPublished).map((m: { name: string }) => m.name),
+        warnings: [],
+      };
+    }),
+    publishAllMenusForProduct: vi.fn(async (productId: string) => {
+      const menus = await state.listMenusContainingProduct(productId);
+      const published: string[] = [];
+      for (const m of menus) {
+        if (!(m.isPublished && !m.hasUnpublishedChanges)) await state.publishMenu(m.id);
+        published.push(m.name);
+      }
+      return { published, failed: [], notLive: [], warnings: [] };
+    }),
   };
 });
 vi.mock("./PlanMenuNote", () => ({
@@ -81,7 +112,7 @@ vi.mock("@/features/media/ImageUpload", () => ({
   ImageUpload: () => null,
 }));
 
-const menu = (isPublished: boolean) => ({
+const menu = (isPublished: boolean, hasUnpublishedChanges = false) => ({
   id: "m1",
   name: "Menu",
   displayOrder: 0,
@@ -89,7 +120,7 @@ const menu = (isPublished: boolean) => ({
   status: 0,
   isPublished,
   publishedVersion: isPublished ? 1 : 0,
-  hasUnpublishedChanges: false,
+  hasUnpublishedChanges,
   concurrencyStamp: "stamp",
 });
 const detail = (isPublished: boolean) => ({
@@ -122,7 +153,14 @@ function renderPage(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={["/app/menu/builder"]}>
+        <Routes>
+          <Route path="/app/menu/builder" element={ui} />
+          <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
+          <Route path="/app/menu/products/:id" element={<ProductEditorPage />} />
+          <Route path="*" element={ui} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -386,14 +424,14 @@ describe("import bulk-apply busy state (no lost edits / half-applied confirm)", 
   });
 });
 
-describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => {
+describe("sizes/add-ons via builder Edit into the one editor (Concept A)", () => {
   // Heavy full-page journey (builder + editors + two publish cycles):
   // explicit timeout like the other workspace journeys, assertions unchanged.
   it("Edit shows Sizes/variants and Add-ons with prices; add and delete size work", { timeout: 20000 }, async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
-    state.listMenusContainingProduct.mockResolvedValue([]);
+    state.listMenusContainingProduct.mockResolvedValue([menu(true, true)]);
     const productDetail = {
       product: { id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: null, currency: "PKR", isActive: true, prepNotes: null, concurrencyStamp: "x" },
       variants: [{ id: "v1", productId: "p1", name: "Large", price: 550, displayOrder: 0, isActive: true, concurrencyStamp: "y" }],
@@ -409,8 +447,8 @@ describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => 
     state.deleteVariant.mockResolvedValue({});
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
-    expect(await screen.findByText("Sizes")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Extra choices" })).toBeInTheDocument();
+    expect((await screen.findAllByText("Sizes")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Extra choices").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Large/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Extra cheese/).length).toBeGreaterThan(0);
     // Add a size with its price.
@@ -448,18 +486,19 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     state.addItem.mockResolvedValue({ id: "i9" });
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
-    await screen.findByRole("heading", { name: "Add a food" });
-    fireEvent.change(document.getElementById("addFoodName")!, { target: { value: "Fries" } });
-    fireEvent.change(document.getElementById("addFoodPrice")!, { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
-    expect((await screen.findAllByText("Write the new group's name, or pick a group above.")).length).toBeGreaterThan(0);
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    expect((await screen.findAllByText("Pick a group for this food, or make a new group.")).length).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
     expect(state.addItem).not.toHaveBeenCalled();
-    // No groups yet: the new-group name box is already open. Name it,
-    // then save works: F-01 — the group rides the create (atomic
-    // placement), and no addItem follows it.
-    fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    // Make a new group instead: F-01 — the group rides the create
+    // (atomic placement), and no addItem follows it.
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() =>
       expect(state.createProduct).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Fries", sectionId: "s9" }),
@@ -480,17 +519,18 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
       .mockResolvedValue({ id: "p9", name: "Fries" });
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
-    await screen.findByRole("heading", { name: "Add a food" });
-    fireEvent.change(document.getElementById("addFoodName")!, { target: { value: "Fries" } });
-    fireEvent.change(document.getElementById("addFoodPrice")!, { target: { value: "200" } });
-    fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     // The plain backend refusal, verbatim — not a generic failure.
     expect(
       await screen.findByText("Pick a group for this food, or make a new group."),
     ).toBeInTheDocument();
     // Panel and typed words stay; saving again reuses the made group.
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(2));
     expect(state.createSection).toHaveBeenCalledTimes(1);
     expect(state.createProduct).toHaveBeenLastCalledWith(
@@ -522,17 +562,17 @@ describe("new food/deal never reads saved before save", () => {
 
   it("new food: pristine shows no saved claim, typed work shows unsaved", async () => {
     renderEditor("/app/menu/products/new");
-    await screen.findByRole("heading", { name: "Add your food item" });
-    // Pristine, not yet persisted: no false "Food details saved." claim.
-    expect(screen.queryByText("Food details saved.")).toBeNull();
-    expect(screen.queryByText(/Unsaved Food details changes/)).toBeNull();
+    await screen.findByRole("heading", { name: "Add food" });
+    // Pristine, not yet persisted: no false "Food saved." claim.
+    expect(screen.queryByText("Food saved.")).toBeNull();
+    expect(screen.queryByText(/Unsaved Food changes/)).toBeNull();
     // Array children ([input, error]) still get example/helper wiring.
     expect(document.getElementById("pname")!.getAttribute("aria-describedby")).toContain("pname-example");
     expect(document.getElementById("pprice")!.getAttribute("aria-describedby")).toContain("pprice-example");
     expect(document.getElementById("pprice")!.getAttribute("aria-describedby")).toContain("pprice-help");
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Fries" } });
-    expect(screen.getByText(/Unsaved Food details changes/)).toBeInTheDocument();
-    expect(screen.queryByText("Food details saved.")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Fries" } });
+    expect(screen.getByText(/Unsaved Food changes/)).toBeInTheDocument();
+    expect(screen.queryByText("Food saved.")).toBeNull();
   });
 
   it("new deal: pristine shows no saved claim, typed work shows unsaved", async () => {
@@ -540,7 +580,7 @@ describe("new food/deal never reads saved before save", () => {
     await screen.findByRole("heading", { name: "Add a deal" });
     expect(screen.queryByText("Deal saved.")).toBeNull();
     expect(screen.queryByText(/Unsaved Deal changes/)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Deal name"), { target: { value: "Burger Deal" } });
+    fireEvent.change(screen.getByLabelText(/Deal name/), { target: { value: "Burger Deal" } });
     expect(screen.getByText(/Unsaved Deal changes/)).toBeInTheDocument();
     expect(screen.queryByText("Deal saved.")).toBeNull();
   });
@@ -549,12 +589,12 @@ describe("new food/deal never reads saved before save", () => {
     state.createSection.mockResolvedValue({ id: "s9", name: "Sides" });
     state.createProduct.mockResolvedValue({ id: "p9", name: "Fries" });
     renderEditor("/app/menu/products/new");
-    await screen.findByRole("heading", { name: "Add your food item" });
-    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Fries" } });
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await waitFor(() =>
       expect(state.createProduct).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Fries", sectionId: "s9" }),
@@ -580,8 +620,8 @@ describe("new food/deal never reads saved before save", () => {
       modifierGroups: [],
     });
     renderEditor("/app/menu/products/p1");
-    await screen.findByRole("heading", { name: "Change food" });
-    expect(await screen.findByText("Food details saved.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Edit food" });
+    expect(await screen.findByText("Food saved.")).toBeInTheDocument();
   });
 });
 
@@ -607,11 +647,259 @@ describe("import device draft (D4g)", () => {
     });
     renderPage(<ImportPage />);
     expect(await screen.findByText(/kept your import list on this device/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Food name")).toHaveValue("Kept Burger");
+    expect(screen.getByLabelText(/Food name/)).toHaveValue("Kept Burger");
     expect(state.getImportSession).toHaveBeenCalledWith("sess1");
     expect(sessionStorage.getItem("catalog-import-session")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Discard kept list" }));
     expect(screen.queryByText(/kept your import list/)).not.toBeInTheDocument();
     expect(localStorage.getItem(formDraftKey("catalog-import")!)).toBeNull();
+  });
+});
+
+describe("food editor review fixes (multi-menu, publish scope, wording, already-added)", () => {
+  function renderEditor(path: string) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/app/menu/builder" element={<MenuBuilderPage />} />
+            <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
+            <Route path="/app/menu/products/:id" element={<ProductEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const menu2 = { ...menu(true), id: "m2", name: "Breakfast", isDefault: false };
+  const detailFor = (m: ReturnType<typeof menu>, sections: unknown[] = [], items: unknown[] = []) => ({
+    menu: m, sections, items, branchIds: [],
+  });
+  const section = (id: string, menuId: string, name: string) => ({
+    id, menuId, name, displayOrder: 0, isActive: true, concurrencyStamp: "ss",
+  });
+
+  it("builder Add on a non-default menu creates the food in that menu's group", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true), menu2]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockImplementation(async (id: string) =>
+      id === "m2"
+        ? detailFor(menu2, [section("s2", "m2", "Eggs")])
+        : detailFor(menu(true), [section("s1", "m1", "Burgers")]));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Omelette", isActive: true });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.change(await screen.findByLabelText(/Which menu/), { target: { value: "m2" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    await screen.findByRole("heading", { name: "Add food" });
+    expect(document.getElementById("pgroup")).toHaveValue("s2");
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Omelette" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    await waitFor(() =>
+      expect(state.createProduct).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Omelette", sectionId: "s2" }),
+      ),
+    );
+  });
+
+  it("Add another makes a genuinely new group instead of reusing the saved food's group", async () => {
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detailFor(menu(false)));
+    state.createSection
+      .mockResolvedValueOnce({ id: "s9", name: "Sides", displayOrder: 0 })
+      .mockResolvedValueOnce({ id: "s10", name: "Drinks", displayOrder: 1 });
+    state.createProduct
+      .mockResolvedValueOnce({ id: "p9", name: "Fries", isActive: true })
+      .mockResolvedValueOnce({ id: "p10", name: "Cola", isActive: true });
+    renderEditor("/app/menu/products/new");
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add another food in Sides/ }));
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Cola" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "100" } });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Drinks" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    await waitFor(() => expect(state.createSection).toHaveBeenCalledTimes(2));
+    expect(state.createSection).toHaveBeenLastCalledWith(
+      "m1", expect.objectContaining({ name: "Drinks" }),
+    );
+    expect(state.createProduct).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Cola", sectionId: "s10" }),
+    );
+  });
+
+  it("Put live on a menu with other waiting changes asks scope first (new food)", async () => {
+    const waiting = { ...menu(true), hasUnpublishedChanges: true };
+    state.getDefaultMenu.mockResolvedValue(waiting);
+    state.getMenu.mockResolvedValue(detailFor(waiting, [section("s1", "m1", "Burgers")]));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Fries", isActive: true });
+    state.listMenusContainingProduct.mockResolvedValue([waiting]);
+    renderEditor("/app/menu/products/new?group=s1");
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
+    expect(await screen.findByText(/puts the whole of Menu live/)).toBeInTheDocument();
+    expect(state.createProduct).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, put live now" }));
+    await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
+  });
+
+  it("saved panel Put live asks scope, and edits after saving are guarded", async () => {
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")]));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Fries", isActive: true });
+    state.listMenusContainingProduct.mockResolvedValue([{ ...menu(true), hasUnpublishedChanges: true }]);
+    renderEditor("/app/menu/products/new?group=s1");
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    const putLive = await screen.findByRole("button", { name: "Put live now" });
+    // Edit after saving: panel warns and Add another is guarded.
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Changed Fries" } });
+    expect(await screen.findByText(/changed things below after saving/)).toBeInTheDocument();
+    expect(screen.getByText(/Fries is saved/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Add another food in Burgers/ }));
+    expect((await screen.findAllByText(/Those changes are not saved yet/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Go back" }).at(-1)!);
+    fireEvent.click(putLive);
+    expect(await screen.findByText(/puts the whole of Menu live/)).toBeInTheDocument();
+    expect(state.publishMenu).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, put live now" }));
+    await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
+  });
+
+  it("existing food Put live is blocked when containing menus cannot be checked", async () => {
+    state.listMenusContainingProduct.mockRejectedValue(new Error("down"));
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [],
+        prepNotes: null, concurrencyStamp: "x",
+      },
+      variants: [], modifierGroups: [],
+    });
+    renderEditor("/app/menu/products/p1");
+    await screen.findByRole("heading", { name: "Edit food" });
+    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
+    expect(await screen.findByText(/could not check which menus/)).toBeInTheDocument();
+    expect(state.publishMenu).not.toHaveBeenCalled();
+  });
+
+  it("per-menu wording can be edited in Where sold", async () => {
+    const item = {
+      id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
+      productIsActive: true, displayOrder: 0, price: null, description: "Old wording",
+      currency: "PKR", isAvailable: true, dineIn: true, takeaway: true,
+      whatsAppOrdering: true, delivery: true, concurrencyStamp: "s1",
+    };
+    state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
+    state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")], [item]));
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: "Usual", imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [],
+        prepNotes: null, concurrencyStamp: "x",
+      },
+      variants: [], modifierGroups: [],
+    });
+    renderEditor("/app/menu/products/p1");
+    await screen.findByRole("heading", { name: "Edit food" });
+    fireEvent.click(screen.getByText("Where sold"));
+    const input = await screen.findByLabelText(/Wording on Menu only/);
+    expect(input).toHaveValue("Old wording");
+    fireEvent.change(input, { target: { value: "Breakfast wording" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save wording for Menu" }));
+    await waitFor(() =>
+      expect(state.updateItem).toHaveBeenCalledWith(
+        "m1", "i1", expect.objectContaining({ description: "Breakfast wording", sectionId: "s1" }),
+      ),
+    );
+  });
+
+  it("already-added food can be put on this menu from the builder", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")]));
+    state.listAllProducts.mockResolvedValue([
+      { id: "p7", name: "Fries", basePrice: 200, currency: "PKR", isActive: true, isDeal: false },
+    ]);
+    state.addItem.mockResolvedValue({ id: "i7" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByText("Already added a food? Put it on this menu"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Fries to Burgers" }));
+    await waitFor(() =>
+      expect(state.addItem).toHaveBeenCalledWith(
+        "m1", expect.objectContaining({ productId: "p7", sectionId: "s1" }),
+      ),
+    );
+  });
+
+  it("builder bulk ticks are unsaved work: switching menus warns", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true), menu2]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockImplementation(async (id: string) =>
+      id === "m2" ? detailFor(menu2) : detail(true));
+    state.listAllProducts.mockResolvedValue([
+      { id: "p1", name: "Burger", basePrice: 450, currency: "PKR", isActive: true, isDeal: false },
+    ]);
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByText("Change many foods at once"));
+    fireEvent.click(await screen.findByLabelText(/Tick Burger/));
+    fireEvent.change(screen.getByLabelText(/Which menu/), { target: { value: "m2" } });
+    expect(await screen.findByText("Leave this menu without saving?")).toBeInTheDocument();
+  });
+});
+
+describe("preview size price truth", () => {
+  it("headline follows the picked size, cheapest first", async () => {
+    state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
+    state.getMenu.mockResolvedValue({
+      menu: menu(true),
+      sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+      items: [{
+        id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
+        productIsActive: true, displayOrder: 0, price: null, description: null,
+        currency: "PKR", isAvailable: true, dineIn: true, takeaway: true,
+        whatsAppOrdering: true, delivery: true, concurrencyStamp: "s1",
+      }],
+      branchIds: [],
+    });
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [],
+        prepNotes: null, concurrencyStamp: "x",
+      },
+      variants: [
+        { id: "v1", productId: "p1", name: "Full", price: 500, displayOrder: 0, isActive: true },
+        { id: "v2", productId: "p1", name: "Half", price: 300, displayOrder: 1, isActive: true },
+      ],
+      modifierGroups: [],
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/menu/products/p1"]}>
+          <Routes>
+            <Route path="/app/menu/products/:id" element={<ProductEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "Edit food" });
+    const fullRadios = await screen.findAllByRole("radio", { name: /Full/ });
+    // Cheapest size prices the preview headline first.
+    expect(screen.getAllByText(/Rs\.?\s*300/).length).toBeGreaterThan(0);
+    fireEvent.click(fullRadios[0]!);
+    await waitFor(() =>
+      expect(screen.getAllByText(/Rs\.?\s*500/).length).toBeGreaterThan(1),
+    );
   });
 });

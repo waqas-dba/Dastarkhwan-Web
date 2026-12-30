@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
-import { Badge, Chip, Switch } from "@/components/ui/misc";
+import { Badge } from "@/components/ui/misc";
 import { problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { catalogApi, type ProductDto, type PublishOutcome } from "./api";
@@ -316,58 +316,96 @@ export function DiscountFields({
   usualPrice,
   currency,
   disabled = false,
+  legs = [],
 }: {
   idPrefix: string;
   draft: DiscountDraft;
   onChange: (next: DiscountDraft) => void;
   error?: string;
-  /** Known usual price for the live preview; null when priced by sizes. */
+  /** Known usual price for the live equation; null when priced by sizes. */
   usualPrice: number | null;
   currency?: string | null;
   disabled?: boolean;
+  /** Size / branch price legs the same discount also comes off, so
+   *  the saving shown is genuine on every leg, never overstated. */
+  legs?: { label: string; price: number }[];
 }) {
-  const preview = discountedPreview(usualPrice, draft);
   const valueId = `${idPrefix}-discount-value`;
+  const equationId = `${idPrefix}-discount-equation`;
+  const unit = currencyLabel(currency);
+  const choice = draft.enabled ? draft.type : null;
+  const pick = (next: "none" | "FixedAmount" | "Percentage") =>
+    onChange(
+      next === "none"
+        ? { ...draft, enabled: false }
+        : { ...draft, enabled: true, type: next },
+    );
+  const equation = (price: number): string | null => {
+    if (price === 0) return "already free — a discount saves nothing here";
+    const pay = discountedPreview(price, draft);
+    if (pay == null) return null;
+    const saving = Math.round((price - pay) * 100) / 100;
+    const offText =
+      draft.type === "Percentage"
+        ? `${draft.valueText.trim()}% (${money(saving, currency)})`
+        : money(saving, currency);
+    return `${money(price, currency)} − ${offText} = ${money(pay, currency)} · Save ${money(saving, currency)}`;
+  };
+  const mainEquation = usualPrice != null ? equation(usualPrice) : null;
+  const fixedOverPrice =
+    draft.enabled &&
+    draft.type === "FixedAmount" &&
+    usualPrice != null &&
+    discountedPreview(usualPrice, draft) === 0 &&
+    usualPrice > 0;
+  const card = (
+    value: "none" | "FixedAmount" | "Percentage",
+    title: string,
+    sub: string,
+  ) => {
+    const selected = value === "none" ? !draft.enabled : choice === value;
+    return (
+      <label
+        key={value}
+        className={`relative flex min-h-touch cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-1.5 py-2 text-center transition ${
+          selected ? "border-brand bg-brand-soft text-brand-deep" : "border-line bg-surface text-ink"
+        } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+      >
+        <input
+          type="radio"
+          name={`${idPrefix}-discount-kind`}
+          value={value}
+          checked={selected}
+          disabled={disabled}
+          onChange={() => pick(value)}
+          aria-describedby={mainEquation ? equationId : undefined}
+          className="peer sr-only"
+        />
+        <span className="text-sm font-bold leading-tight">{title}</span>
+        <span className="text-xs leading-tight text-muted">{sub}</span>
+        {selected ? (
+          <span aria-hidden className="absolute end-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">
+            ✓
+          </span>
+        ) : null}
+        <span aria-hidden className="pointer-events-none absolute inset-0 rounded-control peer-focus-visible:ring-2 peer-focus-visible:ring-brand" />
+      </label>
+    );
+  };
   return (
-    <div className={draft.enabled ? "mb-3 rounded-card border border-line p-3" : "mb-1"}>
-      <Switch
-        label="Discount"
-        checked={draft.enabled}
-        disabled={disabled}
-        onChange={(enabled) =>
-          onChange({
-            ...draft,
-            enabled,
-            // Picking a type is required; % off is the usual choice, so
-            // turning Discount on preselects it instead of dead-ending.
-            type: enabled ? (draft.type ?? "Percentage") : draft.type,
-          })
-        }
-      />
+    <fieldset className="mb-1">
+      <legend className="mb-1 flex items-center gap-1 text-sm font-semibold text-ink">
+        Discount <span className="font-normal text-muted">(optional)</span>
+      </legend>
+      <div className="grid grid-cols-3 gap-2">
+        {card("none", "No discount", "Full price")}
+        {card("FixedAmount", `${unit} off`, "Fixed amount")}
+        {card("Percentage", "% off", "Percent")}
+      </div>
       {draft.enabled ? (
         <div className="mt-2">
-          <div className="flex gap-2" role="group" aria-label="Discount kind">
-            <Chip
-              selected={draft.type === "Percentage"}
-              disabled={disabled}
-              className="flex-1"
-              onClick={() => onChange({ ...draft, type: "Percentage" })}
-            >
-              % off
-            </Chip>
-            <Chip
-              selected={draft.type === "FixedAmount"}
-              disabled={disabled}
-              className="flex-1"
-              onClick={() => onChange({ ...draft, type: "FixedAmount" })}
-            >
-              {currencyLabel(currency)} off
-            </Chip>
-          </div>
-          <label htmlFor={valueId} className="mb-1 mt-3 block text-sm font-semibold text-ink">
-            {draft.type === "FixedAmount"
-              ? `How many ${currencyLabel(currency)} off?`
-              : "How much % off?"}
+          <label htmlFor={valueId} className="mb-1 block text-sm font-semibold text-ink">
+            {draft.type === "FixedAmount" ? `Discount amount (${unit})` : "Discount percent (%)"}
           </label>
           <Input
             id={valueId}
@@ -379,9 +417,9 @@ export function DiscountFields({
             value={draft.valueText}
             disabled={disabled}
             placeholder={draft.type === "FixedAmount" ? "e.g. 100" : "e.g. 20"}
-            className="max-w-52"
+            className="w-full"
             aria-invalid={!!error || undefined}
-            aria-describedby={error ? `${valueId}-error` : undefined}
+            aria-describedby={error ? `${valueId}-error` : mainEquation ? equationId : undefined}
             onChange={(e) => onChange({ ...draft, valueText: e.target.value })}
           />
           {error ? (
@@ -389,21 +427,44 @@ export function DiscountFields({
               {error}
             </p>
           ) : null}
-          {preview != null && usualPrice != null ? (
-            <p className="mt-2 text-sm" role="status">
-              Price {money(usualPrice, currency)} → customers pay{" "}
-              <span className="font-extrabold text-brand-deep">{money(preview, currency)}</span>
+          {usualPrice === 0 && !legs.some((leg) => leg.price > 0) ? (
+            <p className="mt-2 text-sm font-medium text-warning" role="status">
+              This food is already free, so a discount saves customers nothing. Pick “No discount”.
+            </p>
+          ) : mainEquation ? (
+            <p id={equationId} className="mt-2 text-sm" role="status">
+              <span className="font-semibold">{mainEquation}</span>
+              <span className="block text-muted">
+                Customers pay {money(discountedPreview(usualPrice as number, draft) as number, currency)}.
+                {fixedOverPrice
+                  ? " The discount is more than the price, so the real saving is the price itself — customers pay nothing."
+                  : ""}
+              </span>
             </p>
           ) : usualPrice == null ? (
             <p className="mt-2 text-sm text-muted">
-              The discount comes off the price customers pay, including size prices. Prices for extra choices stay
-              the same.
+              The discount comes off the price customers pay, including size prices. Prices for extra
+              choices stay the same.
             </p>
+          ) : null}
+          {legs.length > 0 && draft.enabled ? (
+            <ul className="mt-1.5 space-y-0.5 text-sm text-muted" aria-label="Discount on each size and branch price">
+              {legs
+                .filter((leg, i, all) => all.findIndex((x) => x.label === leg.label && x.price === leg.price) === i)
+                .map((leg) => {
+                const eq = equation(leg.price);
+                return eq ? (
+                  <li key={`${leg.label}:${leg.price}`}>
+                    {leg.label}: <span className="font-medium text-ink">{eq}</span>
+                  </li>
+                ) : null;
+              })}
+            </ul>
           ) : null}
           <p className="mt-1 text-sm text-muted">Customers see discount after you Put live.</p>
         </div>
       ) : null}
-    </div>
+    </fieldset>
   );
 }
 

@@ -68,20 +68,20 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       const section = page.getByLabel("Orders section", { exact: true });
       await expect(section).toBeVisible();
       await expect(section.locator("option")).toHaveText(["Orders", "Kitchen", "Delivery", "Tables"]);
-      const status = page.getByRole("combobox", { name: "Order status" });
+      const status = page.getByRole("combobox", { name: "Work queue" });
       await expect(status).toBeVisible();
       await expect(status.locator("option")).toHaveText([
-        "All (2)", "New (0)", "Accepted (1)", "Preparing (1)",
-        "Ready (0)", "Completed (0)", "Refused (0)", "Cancelled (0)",
+        "New (0)", "Preparing (2)", "Ready (0)", "History (0)",
       ]);
+      await status.selectOption({ label: "Preparing (2)" });
       await expect(page.getByRole("button", { name: "Needs check (0)" })).toBeVisible();
       await expect(page.getByRole("button", { name: /Filters/ })).toBeVisible();
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();
     } else {
       const ordersNav = page.getByLabel("Orders sections");
       await expect(ordersNav.getByRole("link")).toHaveText(["Orders", "Kitchen", "Delivery", "Tables"]);
-      await expect(page.getByRole("tab", { name: "Accepted (1)" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Order status" })).toBeHidden();
+      await page.getByRole("tab", { name: "Preparing (2)" }).click();
+      await expect(page.getByRole("combobox", { name: "Work queue" })).toBeHidden();
     }
     await expect(page.locator('a[href="/app/orders/new"]:visible')).toHaveCount(1);
     // Counts scope is named, and the list shows the counted orders.
@@ -149,11 +149,13 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
 
   // Food entry one journey: name/price/group/extras/selling.
   await page.goto("/app/menu/products/new");
-  await expect(page.getByText(/One journey: 1\. Name/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add food" })).toBeVisible();
   await expect(page.getByLabel(/Food name/)).toBeVisible();
-  await expect(page.getByLabel(/Price/)).toBeVisible();
-  await expect(page.getByLabel("Group")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Selling this food" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /Price \(Rs\.\)/ })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /Group/ })).toBeVisible();
+  await page.locator("summary", { hasText: "Where sold" }).click();
+  await expect(page.getByRole("radio", { name: /Available/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
   await shot(page, "food-entry");
 
   // Legacy deep links preserved; attempt explains.

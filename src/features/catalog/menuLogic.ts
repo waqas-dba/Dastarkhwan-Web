@@ -650,6 +650,11 @@ export function validateProductFields(fields: {
   isDeal?: boolean;
   dealComponents?: readonly DealComponentDraft[];
   dealSelfProductId?: string | null;
+  /** Genuine customer price legs (sizes / sold-here branch / menu
+   *  prices) the discount also comes off. A free base price with
+   *  priced sizes still saves customers money; all-free legs save
+   *  nothing and the discount is refused. */
+  discountLegPrices?: readonly number[];
 }): ValidatedProductFields {
   const errors: ProductFieldErrors = {};
   if (!fields.name.trim())
@@ -698,6 +703,13 @@ export function validateProductFields(fields: {
         errors.discount = "The discount must be more than zero. Turn Discount off if there is no discount.";
       else if (fields.discount.type === "Percentage" && parsed.value > 100)
         errors.discount = "A % discount cannot be more than 100%.";
+      else if (
+        !(fields.discountLegPrices ?? []).some((leg) => leg > 0) &&
+        (priceValue === 0 ||
+          (priceValue === null && (fields.discountLegPrices?.length ?? 0) > 0))
+      )
+        errors.discount =
+          "This food is already free, so a discount saves customers nothing. Pick \u201cNo discount\u201d.";
       else discountValue = parsed.value;
     }
   }

@@ -139,10 +139,101 @@ describe("discount preview + badge", () => {
         currency="PKR"
       />,
     );
-    expect(screen.getByText(/customers pay/)).toHaveTextContent(/360/);
+    expect(screen.getByText(/Customers pay/)).toHaveTextContent(/360/);
+    expect(screen.getByText(/Save .*90/)).toBeTruthy();
     expect(screen.getByText(/Customers see discount after you Put live/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "% off" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Rs off" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /% off/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Rs\.? off/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /No discount/ })).toBeTruthy();
+  });
+
+  it("fixed discount over the price caps the saving at the price itself", () => {
+    render(
+      <DiscountFields
+        idPrefix="t2"
+        draft={{ enabled: true, type: "FixedAmount", valueText: "500" }}
+        onChange={vi.fn()}
+        usualPrice={450}
+        currency="PKR"
+      />,
+    );
+    expect(screen.getByText(/real saving is the price itself/)).toBeTruthy();
+    expect(screen.getByText(/Save .*450/)).toBeTruthy();
+    expect(screen.queryByText(/Save .*500/)).toBeNull();
+  });
+
+  it("equation is shown per size/branch leg with genuine saving", () => {
+    render(
+      <DiscountFields
+        idPrefix="t3"
+        draft={{ enabled: true, type: "FixedAmount", valueText: "100" }}
+        onChange={vi.fn()}
+        usualPrice={450}
+        currency="PKR"
+        legs={[
+          { label: "Size Large", price: 650 },
+          { label: "Second branch", price: 500 },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/Size Large:/)).toHaveTextContent(/550/);
+    expect(screen.getByText(/Second branch:/)).toHaveTextContent(/400/);
+  });
+
+  it("discount on a free food is refused in validation and explained", () => {
+    const result = validateProductFields({
+      ...base,
+      priceText: "0",
+      discount: { enabled: true, type: "Percentage", valueText: "20" },
+    });
+    expect(result.errors.discount).toMatch(/already free/);
+    render(
+      <DiscountFields
+        idPrefix="t4"
+        draft={{ enabled: true, type: "Percentage", valueText: "20" }}
+        onChange={vi.fn()}
+        usualPrice={0}
+        currency="PKR"
+      />,
+    );
+    expect(screen.getByText(/already free, so a discount saves customers nothing/)).toBeTruthy();
+  });
+
+  it("free base with priced sizes: discount is genuine; all-free legs refuse", () => {
+    const sized = validateProductFields({
+      ...base,
+      priceText: "0",
+      discount: { enabled: true, type: "FixedAmount", valueText: "100" },
+      discountLegPrices: [0, 650],
+    });
+    expect(sized.errors.discount).toBeUndefined();
+    const allFree = validateProductFields({
+      ...base,
+      priceText: "",
+      discount: { enabled: true, type: "FixedAmount", valueText: "100" },
+      discountLegPrices: [0, 0],
+    });
+    expect(allFree.errors.discount).toMatch(/already free/);
+  });
+
+  it("duplicate legs collapse and a free leg never claims a saving", () => {
+    render(
+      <DiscountFields
+        idPrefix="t5"
+        draft={{ enabled: true, type: "FixedAmount", valueText: "100" }}
+        onChange={vi.fn()}
+        usualPrice={null}
+        currency="PKR"
+        legs={[
+          { label: "Size Small", price: 0 },
+          { label: "Main price", price: 500 },
+          { label: "Main price", price: 500 },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText(/Main price:/)).toHaveLength(1);
+    expect(screen.getByText(/Size Small:/)).toHaveTextContent(/already free/);
+    expect(screen.queryByText(/Save Rs\.?\s*0/)).toBeNull();
   });
 });
 
