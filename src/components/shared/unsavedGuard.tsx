@@ -15,6 +15,10 @@ export function useUnsavedGuard(
    *  device draft keeps it) — the default lost-copy would be a lie
    *  on those surfaces. */
   body = "You have changes that are not saved yet. If you leave now, they will be lost.",
+  /** Same-path section/tab switches keep this page (and its typed
+   *  state) mounted, so they are not leaving and must not prompt —
+   *  Back within the page likewise; Back OFF the page still prompts. */
+  allowSamePath = false,
 ) {
   useEffect(() => {
     if (!enabled || !dirty) return;
@@ -41,7 +45,10 @@ export function useUnsavedGuard(
         // prompt for it, or a dirty page behind a dialog would ask
         // "Leave without saving?" when the dialog merely closed.
         // Every other navigation blocks exactly as before.
-        ({ historyAction }) => dirty && !(historyAction === "POP" && isModalBackPop()),
+        ({ historyAction, currentLocation, nextLocation }) =>
+          dirty &&
+          !(allowSamePath && currentLocation.pathname === nextLocation.pathname) &&
+          !(historyAction === "POP" && isModalBackPop()),
       );
     } catch {
       blocker = null;

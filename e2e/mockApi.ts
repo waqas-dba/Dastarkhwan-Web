@@ -1603,6 +1603,19 @@ function b11Handle(
   if (path.startsWith("/orders/summary")) {
     return done({ salesTotal: 8200, totalOrders: 9, collectedAmount: 7000, outstandingAmount: 1200 });
   }
+  // P2 Reports & customers: detailed reports answer empty (honest
+  // empty states); customer book has one long-name customer.
+  if (path.startsWith("/orders/reports/")) return done([]);
+  if (path.startsWith("/orders/customers")) {
+    return done(pageOf([{
+      id: "c1",
+      displayName: "Muhammad Abdullah Khan Family Restaurant Regular Customer",
+      normalizedPhone: "+923001234567",
+      orderCount: 4,
+      lastOrderAtUtc: new Date().toISOString(),
+      hasNotes: false,
+    }]));
+  }
   if (path.startsWith("/orders/counts")) {
     // Truthful counts from the same order world the list below
     // serves (kitchen queue orders, branch b1): a branch filter for

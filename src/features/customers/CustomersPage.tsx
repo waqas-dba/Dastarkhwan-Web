@@ -178,7 +178,7 @@ export function CustomersPage() {
                 c.id === selectedCustomerId && "border-brand ring-1 ring-brand",
               )}
             >
-              <span>
+              <span className="min-w-0 break-words">
                 <span className="font-semibold">{c.displayName}</span>{" "}
                 <bdi className="text-sm text-muted">{c.normalizedPhone}</bdi>
                 {c.hasNotes ? <span className="ms-2 text-sm text-warning">Has notes</span> : null}

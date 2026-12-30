@@ -582,7 +582,18 @@ export default function PlatformShell() {
                 alerts have no plan entitlement; the flag/config gates
                 are stated by the card itself. */}
             <div className="mt-4">
-              <Suspense fallback={null}><PhoneAlertsSection plane="platform" userId={me.data.id} /></Suspense>
+              <Suspense
+                fallback={
+                  <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
+                    <h2 className="mb-1 text-base font-semibold">Alerts on this phone</h2>
+                    <p className="text-sm text-muted" role="status">
+                      Checking phone alerts…
+                    </p>
+                  </SectionCard>
+                }
+              >
+                <PhoneAlertsSection plane="platform" userId={me.data.id} />
+              </Suspense>
             </div>
             </>
           )}

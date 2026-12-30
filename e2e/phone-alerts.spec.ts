@@ -34,6 +34,16 @@ function pushStatus(over: Record<string, unknown> = {}) {
 async function openSettings(page: Page) {
   await page.goto(`/login?returnTo=${encodeURIComponent("/app/settings")}`);
   await signIn(page);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  // P2: Phone alerts is a Settings tab (selector on phone widths).
+  // Decide by width, not by an isVisible race before Settings renders.
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page
+      .getByRole("combobox", { name: "Settings sections" })
+      .selectOption("phone-alerts");
+  } else {
+    await page.getByRole("tab", { name: "Phone alerts" }).click();
+  }
   await expect(page.getByRole("heading", { name: /Alerts on this phone/ })).toBeVisible();
 }
 

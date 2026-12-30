@@ -156,6 +156,10 @@ export interface NavItem {
    *  Import & export beside the Menu tabs). The route, search-by-name
    *  attempt surface and deep links stay; ordinary tab strips skip it. */
   actionOnly?: boolean;
+  /** P2: secondary inside its home page (Advanced reports below the
+   *  basic summary), never a primary home tab. Search/deep link still
+   *  land on it; ordinary tabs are Reports / Customers only. */
+  secondary?: boolean;
   /** J-06 five-state visibility: plan entitlement that must be included
    *  for this item to sit in ordinary nav. Known not-included = absent
    *  from nav; search-by-name / deep link still lands on the page,
@@ -325,7 +329,7 @@ export const NAV: NavItem[] = [
   },
 
   { to: "/app/reports", label: "Reports", icon: TrendingUp, home: "reports", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary", "insights", "reports & customers"] },
-  { to: "/app/reports?advanced=1", home: "reports", label: "Advanced reports", icon: TrendingUp, childOnly: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
+  { to: "/app/reports?advanced=1", home: "reports", label: "Advanced reports", icon: TrendingUp, childOnly: true, secondary: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
   { to: "/app/customers", label: "Customers", icon: Users, home: "reports", requirement: CUSTOMERS, synonyms: ["customer book", "phone book", "insights", "reports & customers"] },
 
   {
@@ -364,9 +368,15 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, home: "plan", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
-  { to: "/app/settings?section=phone-alerts", home: "settings", label: "Phone alerts", icon: Bell, childOnly: true, entitlement: "notifications.push_alerts", flag: "notifications.push_delivery", synonyms: ["phone alerts", "push alerts", "alerts on this phone", "notifications on phone"] },
+  // P2 Settings sections: every essential section is a visible tab
+  // inside Settings (My account / Preferences always; Printing /
+  // Phone alerts contextual) — search shortcuts land on the same
+  // tabs, nothing essential is search-only.
+  { to: "/app/settings?section=account", home: "settings", label: "My account", icon: UserCog, childOnly: true, synonyms: ["my account", "account", "password", "change password", "switch business", "sign out", "delete account", "google sign in"] },
+  { to: "/app/settings?section=preferences", home: "settings", label: "Preferences", icon: Palette, childOnly: true, synonyms: ["preferences", "appearance", "dark mode", "light mode", "app colour", "sound", "new order sound"] },
   { to: "/app/settings?section=printing", home: "settings", label: "Printing on this device", icon: Receipt, childOnly: true, flag: "printing.enabled", requirement: { anyOf: [PERM.ordersView, PERM.kitchenView] }, synonyms: ["printing", "printer", "paper size", "test print", "receipt printer"] },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon, home: "settings", synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
+  { to: "/app/settings?section=phone-alerts", home: "settings", label: "Phone alerts", icon: Bell, childOnly: true, entitlement: "notifications.push_alerts", flag: "notifications.push_delivery", synonyms: ["phone alerts", "push alerts", "alerts on this phone", "notifications on phone"] },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, home: "settings", synonyms: ["settings", "account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
 ];
 
 export interface NavHome {
@@ -425,7 +435,11 @@ export function homeChildren(
   home?: NavHomeKey,
 ): NavItem[] {
   return childNav(can, canTenant, ctx).filter(
-    (item) => item.home === home && item.to !== "/app/notifications" && !item.actionOnly,
+    (item) =>
+      item.home === home &&
+      item.to !== "/app/notifications" &&
+      !item.actionOnly &&
+      !item.secondary,
   );
 }
 

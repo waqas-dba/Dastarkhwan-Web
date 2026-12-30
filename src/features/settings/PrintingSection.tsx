@@ -77,7 +77,18 @@ export function PrintingSection({ attempt = false }: { attempt?: boolean } = {})
       ? printingFlagMessage(printingFlag.state)
       : null;
   const [note, setNote] = useState<string | null>(null);
-  if (printingFlag.state === "loading") return null;
+  if (printingFlag.state === "loading") {
+    if (!attempt) return null;
+    return (
+      <SectionCard ariaLabel="Printing on this device" className="mb-6">
+        <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+          <Printer className="h-5 w-5 text-brand" aria-hidden />
+          Printing on this device
+        </h2>
+        <p className="text-sm text-muted" role="status">Checking printing…</p>
+      </SectionCard>
+    );
+  }
   if (printingFlag.state === "off" && !attempt) return null;
   if (printingFlag.state === "off") {
     return (
@@ -89,7 +100,8 @@ export function PrintingSection({ attempt = false }: { attempt?: boolean } = {})
         <p className="text-sm text-muted" role="note">
           Printing is not switched on for this business yet, so paper size and test print
           are not shown. When printing is switched on, this is where this device&apos;s
-          paper size is chosen.
+          paper size is chosen. Paper sizes already saved on this device are kept and
+          will be used then — nothing needs setting up again.
         </p>
       </SectionCard>
     );

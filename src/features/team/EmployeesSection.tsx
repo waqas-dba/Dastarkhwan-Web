@@ -439,7 +439,7 @@ function EmployeeCard({
     <li className="rounded-card border border-line p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <span className="min-w-0">
-          <span className="font-semibold">{name}</span>{" "}
+          <span className="break-words font-semibold">{name}</span>{" "}
           {isMe ? <Badge tone="info">You</Badge> : null}{" "}
           {employee.isOwner ? <Badge tone="brand">Owner</Badge> : null}{" "}
           <Badge tone={employeeStatusTone(employee.status)}>
@@ -447,7 +447,7 @@ function EmployeeCard({
           </Badge>
           {employee.email || employee.mobile ? (
             <span className="block text-sm text-muted">
-              {[employee.email, employee.mobile].filter(Boolean).join(" · ")}
+              <span className="break-all">{[employee.email, employee.mobile].filter(Boolean).join(" · ")}</span>
             </span>
           ) : null}
         </span>
@@ -458,7 +458,7 @@ function EmployeeCard({
       {employee.branches.length > 0 ? (
         employee.branches.map((b) => (
           <span key={b.branchId} className="mt-1 flex flex-wrap items-center gap-1">
-            <span className="text-sm text-muted">{b.branchName}:</span>
+            <span className="min-w-0 break-words text-sm text-muted">{b.branchName}:</span>
             {b.roles.length > 0 ? (
               b.roles.map((r) => <Badge key={r.id}>{roleLabel(r.name)}</Badge>)
             ) : (

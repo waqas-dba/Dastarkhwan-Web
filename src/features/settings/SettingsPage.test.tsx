@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,12 +44,33 @@ vi.mock("@/features/printing/printingFlag", async (importOriginal) => {
   };
 });
 
+const pushState = vi.hoisted(() => ({
+  status: {
+    configured: false, flagEnabled: false, entitled: false,
+    thisDeviceRegistered: false, deviceCount: 0,
+    preferences: [], eligibleCategories: [], firebase: null,
+  } as Record<string, unknown>,
+  // The refreshed /me identity (session user above is "u1").
+  meId: "u1",
+  statusCalls: [] as { userId?: string | null }[],
+}));
+vi.mock("@/lib/push/pushClient", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/push/pushClient")>();
+  return {
+    ...original,
+    fetchPushStatus: vi.fn(async (_plane: string, context?: { userId?: string | null }) => {
+      pushState.statusCalls.push(context ?? {});
+      return pushState.status;
+    }),
+  };
+});
+
 vi.mock("@/features/auth/api", () => ({
   cancelAccountDeletion: vi.fn(),
   changePassword: vi.fn(),
   fetchAccountDeletionRequest: vi.fn(async () => null),
   fetchMe: vi.fn(async () => ({
-    id: "u1",
+    id: pushState.meId,
     email: "owner@example.com",
     mobile: "03001234567",
     displayName: "Owner",
@@ -77,28 +98,35 @@ function renderSettings(path = "/app/settings") {
 
 beforeEach(() => {
   localStorage.clear();
+  pushState.status = {
+    configured: false, flagEnabled: false, entitled: false,
+    thisDeviceRegistered: false, deviceCount: 0,
+    preferences: [], eligibleCategories: [], firebase: null,
+  };
   state.anyBranchPermissions = null;
+  pushState.meId = "u1";
+  pushState.statusCalls = [];
 });
 
 describe("SettingsPage order sound gate", () => {
   it("shows New order sound to a person who receives order alerts", async () => {
     state.permissions = ["orders.view"];
-    renderSettings();
+    renderSettings("/app/settings?section=preferences");
     expect(await screen.findByRole("heading", { name: /New order sound/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Test sound/ })).toBeInTheDocument();
   });
 
   it("hides New order sound from a person without orders.view", async () => {
     state.permissions = ["kitchen.view", "catalog.view"];
-    renderSettings();
-    expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
+    renderSettings("/app/settings?section=preferences");
+    expect(await screen.findByRole("tab", { name: "Preferences" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /New order sound/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test sound/ })).not.toBeInTheDocument();
   });
 
   it("shows Printing on this device to orders.view and kitchen.view, hides it otherwise", async () => {
     state.permissions = ["orders.view"];
-    const first = renderSettings();
+    const first = renderSettings("/app/settings?section=printing");
     expect(
       await screen.findByRole("heading", { name: /Printing on this device/ }),
     ).toBeInTheDocument();
@@ -107,14 +135,14 @@ describe("SettingsPage order sound gate", () => {
     first.unmount();
 
     state.permissions = ["kitchen.view"];
-    const second = renderSettings();
+    const second = renderSettings("/app/settings?section=printing");
     expect(
       await screen.findByRole("heading", { name: /Printing on this device/ }),
     ).toBeInTheDocument();
     second.unmount();
 
     state.permissions = ["catalog.view"];
-    renderSettings();
+    renderSettings("/app/settings?section=printing");
     expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: /Printing on this device/ }),
@@ -125,7 +153,7 @@ describe("SettingsPage order sound gate", () => {
     // Selected branch grants no printing permission; another branch does.
     state.permissions = ["catalog.view"];
     state.anyBranchPermissions = ["catalog.view", "kitchen.view"];
-    renderSettings();
+    renderSettings("/app/settings?section=printing");
     expect(
       await screen.findByRole("heading", { name: /Printing on this device/ }),
     ).toBeInTheDocument();
@@ -151,5 +179,66 @@ describe("SettingsPage legacy section deep links", () => {
     renderSettings("/app/settings?section=shop");
     expect(await screen.findByText("Store setup body")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("P2 Settings discoverable contextual tabs", () => {
+  it("My account / Preferences / Printing tabs visible; Phone alerts absent while gated off", async () => {
+    state.permissions = ["orders.view"];
+    renderSettings();
+    expect(await screen.findByRole("tab", { name: "My account" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Preferences" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Printing on this device" })).toBeInTheDocument();
+    // Gated-off phone alerts: no ordinary tab (born-dark/not in plan).
+    expect(screen.queryByRole("tab", { name: "Phone alerts" })).not.toBeInTheDocument();
+    // Tab switch reaches Preferences without search.
+    fireEvent.click(screen.getByRole("tab", { name: "Preferences" }));
+    expect(await screen.findByRole("heading", { name: /New order sound/ })).toBeInTheDocument();
+  });
+
+  it("attempt deep link explains phone alerts instead of absent", async () => {
+    state.permissions = ["orders.view"];
+    renderSettings("/app/settings?section=phone-alerts");
+    expect(await screen.findByRole("tab", { name: "Phone alerts" })).toBeInTheDocument();
+    expect(await screen.findByText(/not switched on for businesses yet|does not include phone alerts/)).toBeInTheDocument();
+  });
+
+  it("already-registered device keeps Phone alerts tab so it can be turned off", async () => {
+    state.permissions = ["orders.view"];
+    pushState.status = {
+      configured: true, flagEnabled: false, entitled: false,
+      thisDeviceRegistered: true, deviceCount: 1,
+      preferences: [], eligibleCategories: ["orders"],
+      firebase: { apiKey: "x", authDomain: "x", projectId: "x", messagingSenderId: "x", appId: "x", vapidKey: "x" },
+    };
+    renderSettings();
+    expect(await screen.findByRole("tab", { name: "Phone alerts" })).toBeInTheDocument();
+  });
+
+  it("phone tab verdict and section check the same refreshed account id", async () => {
+    state.permissions = ["orders.view"];
+    // Stale session person u1; /me says the account is u2. The tab
+    // verdict and the section must both bind/check as u2 — never the
+    // tab as u1 (binding mismatch hides a registered phone).
+    pushState.meId = "u2";
+    pushState.status = {
+      configured: true, flagEnabled: false, entitled: false,
+      thisDeviceRegistered: true, deviceCount: 1,
+      preferences: [], eligibleCategories: ["orders"],
+      firebase: { apiKey: "x", authDomain: "x", projectId: "x", messagingSenderId: "x", appId: "x", vapidKey: "x" },
+    };
+    renderSettings("/app/settings?section=phone-alerts");
+    expect(await screen.findByRole("tab", { name: "Phone alerts" })).toBeInTheDocument();
+    // Section rendered (jsdom browser cannot do push, so it says so).
+    expect(await screen.findByText(/cannot show phone alerts/)).toBeInTheDocument();
+    expect(pushState.statusCalls.length).toBeGreaterThan(0);
+    expect(pushState.statusCalls.every((call) => call.userId === "u2")).toBe(true);
+  });
+
+  it("no printing permission = no printing tab, attempt falls back to My account", async () => {
+    state.permissions = ["catalog.view"];
+    renderSettings("/app/settings?section=printing");
+    expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Printing on this device" })).not.toBeInTheDocument();
   });
 });

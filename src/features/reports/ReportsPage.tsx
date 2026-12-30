@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
@@ -158,6 +158,37 @@ export default function ReportsPage() {
   // deep link (?advanced=1) — or when the server itself refused the
   // detailed reports (plan unreadable here, verdict from the API).
   const advancedAttempt = params.get("advanced") === "1" || advancedRefused;
+  // The entitlement verdict is known only once the plan has been read
+  // or the server has answered a detailed report (success = included,
+  // orders.reports_not_entitled = not). Before that verdict the
+  // Advanced link stays absent — showing it while the plan is still
+  // loading would flash a destination that then vanishes for shops
+  // whose plan does not include it.
+  const advancedServerIncluded = [daily, payMethods, topProducts, staff].some(
+    (query) => query.isSuccess,
+  );
+  const advancedVerdictKnown = plan.known || advancedRefused || advancedServerIncluded;
+  // Attempt deep link lands on the secondary Advanced section itself
+  // (scroll + focus), not the top of the basic summary — once only,
+  // after the verdict and the basic summary have settled (so the
+  // heading focused is the final one and does not move under the
+  // reader). Later filter changes/refetches must never steal focus
+  // back; leaving the attempt re-arms it for the next attempt.
+  const advancedParam = params.get("advanced");
+  const advancedFocusDone = useRef(false);
+  const summaryLoading = summary.isLoading;
+  useEffect(() => {
+    if (advancedParam !== "1") {
+      advancedFocusDone.current = false;
+      return;
+    }
+    if (advancedFocusDone.current || !advancedVerdictKnown || summaryLoading) return;
+    const el = document.getElementById("advanced-reports");
+    if (!el) return;
+    advancedFocusDone.current = true;
+    el.scrollIntoView?.({ block: "start" });
+    el.focus({ preventScroll: true });
+  }, [advancedParam, advancedVerdictKnown, summaryLoading]);
   // B7: staff-activity rows carry displayName from the server; the team
   // list join stays as fallback, then the short id.
   const tenant = useCurrentTenant();
@@ -240,7 +271,7 @@ export default function ReportsPage() {
         Google Sheets.
       </p>
       <FilterBar label="Report filters">
-        <div className="w-44">
+        <div className="w-full min-w-0 sm:w-44">
           <Field label="Time period" htmlFor="preset">
             <Select id="preset" value={preset} onChange={(e) => setPreset(e.target.value)}>
               <option value="today">Today</option>
@@ -252,12 +283,12 @@ export default function ReportsPage() {
         </div>
         {preset === "custom" ? (
           <>
-            <div className="w-44">
+            <div className="w-full min-w-0 sm:w-44">
               <Field label="From" htmlFor="customFrom">
                 <Input id="customFrom" type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} />
               </Field>
             </div>
-            <div className="w-44">
+            <div className="w-full min-w-0 sm:w-44">
               <Field label="To" htmlFor="customTo">
                 <Input id="customTo" type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} />
               </Field>
@@ -265,7 +296,7 @@ export default function ReportsPage() {
           </>
         ) : null}
         {showBranchSelector(branchOptions.length) ? (
-          <div className="w-52">
+          <div className="w-full min-w-0 sm:w-52">
             <Field label="Show branch" htmlFor="rbranch">
               <Select id="rbranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
@@ -317,7 +348,7 @@ export default function ReportsPage() {
                   ...(from ? { from } : {}),
                   ...(to ? { to } : {}),
                 }).toString()}`}
-                className="text-sm font-semibold text-brand underline"
+                className="inline-flex min-h-touch items-center text-sm font-semibold text-brand underline lg:min-h-control"
               >
                 See unpaid orders
               </Link>
@@ -382,9 +413,24 @@ export default function ReportsPage() {
         </>
       ) : null}
 
+      {/* P2: Advanced reports are secondary — below the basic summary
+          inside Reports, never a primary Reports/Customers tab. The
+          link shows only once the verdict says included (never before
+          it); not included stays absent ordinarily and explains on
+          attempt below. */}
+      {advancedVerdictKnown && !advancedNotEntitled ? (
+        <p className="mb-4">
+          <a
+            href="#advanced-reports"
+            className="inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-control"
+          >
+            Advanced reports below — sales each day, best-selling food and more
+          </a>
+        </p>
+      ) : null}
       {advancedNotEntitled && advancedAttempt ? (
         <SectionCard ariaLabel="Advanced reports" className="mb-6">
-          <h2 className="mb-1 text-base font-semibold">{t("reports.advanced")}</h2>
+          <h2 id="advanced-reports" tabIndex={-1} className="mb-1 scroll-mt-28 text-base font-semibold sm:scroll-mt-4">{t("reports.advanced")}</h2>
           <p className="text-sm text-muted">
             Advanced reports are not included in your plan, so the detailed reports — sales each
             day, best-selling food, how customers paid, branches compared and team activity — are
@@ -403,6 +449,13 @@ export default function ReportsPage() {
         </SectionCard>
       ) : advancedNotEntitled ? null : (
         <>
+      <h2
+        id="advanced-reports"
+        tabIndex={-1}
+        className="mb-3 scroll-mt-28 text-lg font-bold sm:scroll-mt-4"
+      >
+        {t("reports.advanced")}
+      </h2>
       <SectionCard ariaLabel="Daily sales" className="mb-6">
         <h2 className="mb-1 text-base font-semibold">{t("reports.salesEachDay")}</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
@@ -480,7 +533,7 @@ export default function ReportsPage() {
           <ol className="space-y-1.5">
             {(topProducts.data ?? []).map((p, i) => (
               <li key={p.menuItemId ?? i} className="flex justify-between gap-2">
-                <span>
+                <span className="min-w-0 break-words">
                   {i + 1}. {p.productName}
                   {p.variantName ? ` (${p.variantName})` : ""}{" "}
                   <span className="text-sm text-muted">
@@ -540,7 +593,7 @@ export default function ReportsPage() {
             <ul className="space-y-1.5">
               {(branchReport.data ?? []).map((b) => (
                 <li key={b.branchId} className="flex flex-wrap justify-between gap-2">
-                  <span>{branchNameFor(b.branchId, branches.data?.items, b.branchName)}</span>
+                  <span className="min-w-0 break-words">{branchNameFor(b.branchId, branches.data?.items, b.branchName)}</span>
                   <span>
                     {b.totalOrders} orders
                     {countRows(b.countByStatus, "status").length > 0
@@ -572,7 +625,7 @@ export default function ReportsPage() {
           />
           <ul className="space-y-1.5 text-sm">
             {(staff.data ?? []).map((p) => (
-              <li key={p.userId}>
+              <li key={p.userId} className="min-w-0 break-words">
                 <bdi>{p.displayName?.trim() || memberName(p.userId)}</bdi>: {p.ordersCreated} orders made,{" "}
                 {p.ordersCompleted} finished, {pkr(Number(p.paymentsCollectedAmount ?? 0))} collected
                 {p.paymentsRecorded ? ` (${p.paymentsRecorded} payments recorded)` : ""}
@@ -618,7 +671,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   return (
     <SectionCard variant="stat" ariaLabel={label} className="mb-0 min-w-0">
       <p className="text-sm text-muted">{label}</p>
-      <p className="text-2xl font-bold">{value}</p>
+      <p className="break-words text-2xl font-bold">{value}</p>
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}
     </SectionCard>
   );

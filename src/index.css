@@ -570,6 +570,20 @@ img { max-width: 100%; }
   html { scroll-behavior: auto !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+/* P2 contrast check: honour stronger-contrast requests — muted text
+   and decorative lines step up, focus ring thickens; forced-colors
+   (Windows HC) keeps focus and tab selection visible in system
+   colours instead of brand tints that the OS would strip. */
+@media (prefers-contrast: more) {
+  :root { --color-muted: 52 66 58; --color-line: 150 158 148; --color-strong: 74 88 79; }
+  .dark { --color-muted: 205 216 209; --color-line: 110 128 116; --color-strong: 168 181 173; }
+  :focus-visible { outline-width: 4px; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  [role="tab"][aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  button, a, input, select, textarea, summary { forced-color-adjust: auto; }
+}
 @media print {
   .no-print { display: none !important; }
   /* Belt-and-braces (printer MVP): thermal documents print from a

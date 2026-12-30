@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "./ReportsPage";
@@ -106,6 +106,7 @@ describe("advanced reports entitlement (reports.advanced)", () => {
     state.planHasAdvanced = false;
     wrap();
     expect(await screen.findByText("Orders")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Advanced reports below/ })).toBeNull();
     expect(screen.queryByText(/Advanced reports are not included in your plan/)).toBeNull();
     expect(screen.queryByText("Sales each day")).toBeNull();
     expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
@@ -125,6 +126,39 @@ describe("advanced reports entitlement (reports.advanced)", () => {
     expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
     expect(state.summary).toHaveBeenCalled();
     expect(state.report).not.toHaveBeenCalled();
+  });
+
+  it("no advanced link before the verdict; link appears once included is known", async () => {
+    state.planKnown = false;
+    let releaseReports: (rows: unknown[]) => void = () => undefined;
+    state.report.mockImplementation(
+      () => new Promise((resolve) => { releaseReports = resolve; }),
+    );
+    wrap();
+    // Basic summary settles, but the advanced verdict is still unknown:
+    // no link to a section that may be about to vanish.
+    expect(await screen.findByText("Orders")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Advanced reports below/ })).toBeNull();
+    releaseReports([]);
+    expect(
+      await screen.findByRole("link", { name: /Advanced reports below/ }),
+    ).toBeTruthy();
+  });
+
+  it("attempt deep link focuses the advanced heading once only", async () => {
+    // Fresh summary object per fetch, so a refetch really is new data.
+    state.summary.mockImplementation(async () => ({ ...summaryDto }));
+    wrap("/app/reports?advanced=1");
+    const heading = await screen.findByRole("heading", { name: "Advanced reports" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    // A later filter change refetches the summary; focus must stay
+    // where the person put it, never be stolen back to the heading.
+    const preset = screen.getByLabelText("Time period");
+    preset.focus();
+    fireEvent.change(preset, { target: { value: "today" } });
+    await waitFor(() => expect(state.summary.mock.calls.length).toBeGreaterThan(1));
+    await screen.findByText("Orders");
+    expect(document.activeElement).toBe(preset);
   });
 
   it("plan unreadable + server 403: same plain note instead of five error boxes", async () => {

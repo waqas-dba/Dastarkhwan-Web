@@ -236,6 +236,16 @@ export function PhoneAlertsSection({
             ? "Your plan does not include phone alerts, so no alert will buzz this phone — including plan, bill and safety alerts. Alerts inside Dastarkhwan still work. To get phone alerts, see Plan & bills for a plan that includes them — ask the owner if you cannot see that page."
             : "Phone alerts are not switched on for businesses yet, so there is nothing to turn on. Alerts inside Dastarkhwan still work — new orders also sound while Dastarkhwan is open, if sound is on."}
         </p>
+        {status.deviceCount > 0 ? (
+          <p className="mt-2 text-sm text-muted" role="note">
+            You already have {status.deviceCount} other{" "}
+            {status.deviceCount === 1 ? "phone" : "phones"} set up for alerts, but no alert
+            will buzz {status.deviceCount === 1 ? "it" : "them"} while{" "}
+            {!status.entitled
+              ? "your plan does not include phone alerts."
+              : "phone alerts are not switched on for businesses yet."}
+          </p>
+        ) : null}
       </SectionCard>
     );
   }
@@ -294,6 +304,18 @@ export function PhoneAlertsSection({
       binding.userId !== userId ||
       (plane === "tenant" && binding.tenantId !== null && binding.tenantId !== tenantId));
   const sendingPaused = !status.flagEnabled || (plane === "tenant" && !status.entitled);
+  // This phone is not set up, but another one is: say so plainly, so
+  // "off for this phone" is never read as "off everywhere" (and turning
+  // this phone on is an addition, not a move).
+  const otherPhonesNote =
+    !status.thisDeviceRegistered && status.deviceCount > 0 ? (
+      <p className="mb-3 text-sm text-muted" role="note">
+        You already have {status.deviceCount} other{" "}
+        {status.deviceCount === 1 ? "phone" : "phones"} set up for alerts. Turning alerts on
+        here adds this phone — it does not change{" "}
+        {status.deviceCount === 1 ? "that other phone" : "those other phones"}.
+      </p>
+    ) : null;
   const eligible = status.eligibleCategories;
   const preferenceFor = (category: PushCategory) =>
     status.preferences.find((p) => p.category === category);
@@ -331,6 +353,7 @@ export function PhoneAlertsSection({
 
       {env.permission === "denied" && !status.thisDeviceRegistered ? (
         <div>
+          {otherPhonesNote}
           <p className="text-sm text-ink" role="note">
             This phone is blocking alerts for Dastarkhwan. Open this phone&apos;s browser or app
             settings, allow notifications for Dastarkhwan, then come back here.
@@ -486,6 +509,7 @@ export function PhoneAlertsSection({
               here.
             </p>
           ) : null}
+          {otherPhonesNote}
           <p className="text-sm text-ink">
             Alerts are off for this phone.
             {env.permission === "default"

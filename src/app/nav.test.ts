@@ -36,10 +36,10 @@ describe("permission-true task navigation", () => {
       "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
     // Capability matrix: every pre-P0 sidebar destination (22) plus the
-    // inner Shop/Settings/Advanced destinations (12) has exactly one
+    // inner Shop/Settings/Advanced destinations (14) has exactly one
     // home, and every home child is reachable in-home or by search.
     const children = childNav(() => true);
-    expect(children).toHaveLength(34);
+    expect(children).toHaveLength(36);
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
     expect(byHome("today")).toEqual(["Today"]);
     expect(byHome("orders")).toEqual(["Orders", "New order", "Kitchen", "Delivery", "Tables", "Alerts"]);
@@ -52,7 +52,14 @@ describe("permission-true task navigation", () => {
     expect(byHome("reports")).toEqual(["Reports", "Advanced reports", "Customers"]);
     expect(byHome("team")).toEqual(["Team"]);
     expect(byHome("plan")).toEqual(["Plan & bills"]);
-    expect(byHome("settings")).toEqual(["Phone alerts", "Printing on this device", "Settings"]);
+    expect(byHome("settings")).toEqual(["My account", "Preferences", "Printing on this device", "Phone alerts", "Settings"]);
+    // P2: Reports & customers primary tabs are Reports/Customers only;
+    // Advanced reports is secondary inside Reports, never a tab.
+    expect(homeChildren(() => true, () => true, undefined, "reports").map((i) => i.label))
+      .toEqual(["Reports", "Customers"]);
+    expect(searchNav(attemptNav(() => true), "advanced reports").map((i) => i.label)).toContain("Advanced reports");
+    expect(searchNav(searchableNav(() => true), "preferences").map((i) => i.label)).toContain("Preferences");
+    expect(searchNav(searchableNav(() => true), "my account").map((i) => i.label)).toContain("My account");
     expect(NAV.every((i) => i.home)).toBe(true);
   });
 

@@ -29,6 +29,9 @@ const PhoneAlertsSection = lazy(() =>
   import("./PhoneAlertsSection").then((m) => ({ default: m.PhoneAlertsSection })),
 );
 import { PrintingSection } from "./PrintingSection";
+import { Tabs, TabPanel } from "@/components/ui/tabs";
+import { usePrintingFlag } from "@/features/printing/printingFlag";
+import { fetchPushStatus } from "@/lib/push/pushClient";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
@@ -42,7 +45,7 @@ export default function SettingsPage() {
   // TenantShell's useOrderAlerts), so the sound setting shows only to
   // them — nobody else is offered a control that would do nothing.
   const { can, canInAnyBranch } = usePermissions();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedSection = searchParams.get("section");
   const receivesOrderAlerts = can(PERM.ordersView);
   // Device printing settings belong to people who print receipts or
@@ -75,21 +78,71 @@ export default function SettingsPage() {
   const deletionPending = deletionRequest.data?.status === 0;
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [nameBusy, setNameBusy] = useState(false);
-  useEffect(() => {
-    if (requestedSection !== "phone-alerts" && requestedSection !== "printing") return;
-    document
-      .getElementById(`settings-${requestedSection}`)
-      ?.scrollIntoView({ block: "start" });
-  }, [requestedSection]);
+  // P2 discoverable sections: My account and Preferences are always
+  // visible tabs; Printing / Phone alerts tabs are contextual —
+  // absent ordinarily while born-dark / not in plan / no permission,
+  // present on attempt (typed search / deep link) to explain, and
+  // present while this device is already set up so existing device
+  // settings can be seen and turned off (never silently stranded).
+  // A loading verdict shows no tab yet (no born-dark flash); an
+  // unreadable verdict keeps the tab (unknown never hides).
+  const printingFlag = usePrintingFlag();
+  // The session user only comes from login/refresh payloads and can be
+  // stale (or blank after onboarding step 1 in older sessions). Refresh
+  // it from GET /identity/auth/me so the account details shown here —
+  // above all the account number given to an owner — are the real ones.
+  const me = useQuery({ queryKey: ["identity", "me"], queryFn: fetchMe, retry: false });
+  const account = me.data ?? user;
+  // One identity for the Phone alerts tab verdict AND the section
+  // itself: the refreshed account id (session id only as the fallback
+  // when /me cannot be read). Checking the tab as the stale session
+  // person while the section binds/presents the account person would
+  // hide a registered phone (binding mismatch) or strand it. Until
+  // /me settles neither side checks — the panel says it is checking.
+  const phoneIdentityReady = me.isSuccess || me.isError;
+  const phoneUserId = account?.id ?? user?.id ?? "";
+  const pushStatus = useQuery({
+    queryKey: ["notifications", "push-status", "tenant", phoneUserId, getSessionTenantId()],
+    queryFn: () =>
+      fetchPushStatus("tenant", { userId: phoneUserId, tenantId: getSessionTenantId() }),
+    enabled: phoneIdentityReady,
+    retry: false,
+  });
+  const push = pushStatus.data;
+  const phoneGatedOff =
+    !!push &&
+    (!push.configured || !push.firebase || !push.flagEnabled || !push.entitled) &&
+    !push.thisDeviceRegistered;
+  const showPrintingTab =
+    canPrint &&
+    (requestedSection === "printing" ||
+      printingFlag.state === "on" ||
+      printingFlag.state === "error");
+  const showPhoneTab =
+    requestedSection === "phone-alerts" ||
+    pushStatus.isError ||
+    (!!push && !phoneGatedOff);
+  const settingsTabs = [
+    { value: "account", label: "My account" },
+    { value: "preferences", label: "Preferences" },
+    ...(showPrintingTab ? [{ value: "printing", label: "Printing on this device" }] : []),
+    ...(showPhoneTab ? [{ value: "phone-alerts", label: "Phone alerts" }] : []),
+  ];
+  const activeSection = settingsTabs.some((tab) => tab.value === requestedSection)
+    ? requestedSection!
+    : "account";
+  const setSection = (section: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("section", section);
+    setSearchParams(next);
+  };
   const unsavedDialog = useUnsavedGuard(
     (!!currentPw || !!newPw || !!confirmPw || nameDraft !== null) && !pwBusy && !nameBusy,
+    true,
+    undefined,
+    true,
   );
 
-  // The session user only comes from login/refresh payloads and can be
-  // stale (or blank after onboarding step 1 in older sessions). Refresh it
-  // from GET /identity/auth/me so the account details shown here — above
-  // all the account number given to an owner — are the real ones.
-  const me = useQuery({ queryKey: ["identity", "me"], queryFn: fetchMe, retry: false });
   useEffect(() => {
     const session = getTenantSession();
     if (me.data && session && me.data.id && session.user.id !== me.data.id) {
@@ -101,7 +154,6 @@ export default function SettingsPage() {
       }
     }
   }, [me.data]);
-  const account = me.data ?? user;
 
   /** The server revokes EVERY session on a password change, this device
    *  included — so on success the local session is cleared and the user
@@ -175,6 +227,18 @@ export default function SettingsPage() {
     }
   };
 
+  // Phone alerts panel while the lazy section loads or the account
+  // identity is still being refreshed: say it is checking (the same
+  // words the section itself uses), never a blank panel.
+  const phoneAlertsChecking = (
+    <SectionCard ariaLabel="Alerts on this phone" className="mb-6">
+      <h2 className="mb-1 text-base font-semibold">Alerts on this phone</h2>
+      <p className="text-sm text-muted" role="status">
+        Checking phone alerts…
+      </p>
+    </SectionCard>
+  );
+
   // Legacy deep links: shop tax moved to Store setup > Tax & charges;
   // plan & bills lives directly in Administration > Plan & bills.
   if (requestedSection === "shop") return <Navigate to="/app/store?tab=tax" replace />;
@@ -185,7 +249,6 @@ export default function SettingsPage() {
       <PageHeader
         title={t("settings.title")}
         subtitle={t("settings.subtitle")}
-        scope={t("settings.scope")}
       />
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -206,15 +269,27 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
+      <Tabs
+        idPrefix="settings"
+        label="Settings sections"
+        variant="underline"
+        responsive
+        className="mb-4"
+        items={settingsTabs}
+        value={activeSection}
+        onChange={setSection}
+      />
+      {activeSection === "account" ? (
+      <TabPanel idPrefix="settings" value="account">
       <SectionCard ariaLabel={t("settings.yourAccount")} className="mb-6">
         <h2 className="mb-3 text-base font-semibold">{t("settings.yourAccount")}</h2>
         <dl className="space-y-1.5 text-base">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dt className="text-muted">Name</dt>
-            <dd className="flex flex-wrap items-center gap-2">
+            <dd className="flex min-w-0 flex-wrap items-center gap-2">
               {nameDraft === null ? (
                 <>
-                  <span>{account?.displayName ?? "—"}</span>
+                  <span className="min-w-0 break-words">{account?.displayName ?? "—"}</span>
                   <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" onClick={() => setNameDraft(account?.displayName ?? "")}>
                     Change name
                   </Button>
@@ -226,7 +301,7 @@ export default function SettingsPage() {
                     value={nameDraft}
                     maxLength={200}
                     onChange={(e) => setNameDraft(e.target.value)}
-                    className="w-56"
+                    className="min-h-touch w-full min-w-0 sm:w-56 lg:min-h-control"
                   />
                   <Button size="sm" className="min-h-touch lg:min-h-control" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
                     {nameBusy ? "Saving…" : "Save name"}
@@ -239,8 +314,8 @@ export default function SettingsPage() {
               )}
             </dd>
           </div>
-          <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Email</dt><dd><bdi>{account?.email ?? "—"}</bdi></dd></div>
-          <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
+          <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Email</dt><dd className="min-w-0 break-all text-end"><bdi>{account?.email ?? "—"}</bdi></dd></div>
+          <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd className="min-w-0 break-all text-end"><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
         </dl>
         <p className="mt-2 text-sm text-muted">Your email and mobile are how you sign in, so they cannot be changed here. If one is wrong, contact Dastarkhwan support.</p>
         {getSessionTenantId() && (tenants.data ?? []).length > 0
@@ -273,36 +348,6 @@ export default function SettingsPage() {
       </SectionCard>
 
       <GoogleSection />
-
-      {receivesOrderAlerts ? <OrderSoundSection /> : null}
-
-      {/* Phone alerts sit beside New order sound, for every signed-in
-          person whose plan/flag allows them (kitchen-only and
-          billing/safety roles included). Contextual visibility: flag
-          off / not in plan = absent ordinary; ?section=phone-alerts
-          (typed search / deep link) is the attempt that explains. */}
-      <div id="settings-phone-alerts" className="scroll-mt-28 sm:scroll-mt-4">
-      <Suspense fallback={null}>
-      <PhoneAlertsSection
-        attempt={requestedSection === "phone-alerts"}
-        plane="tenant"
-        userId={account?.id ?? user?.id ?? ""}
-        tenantId={getSessionTenantId()}
-        businessName={
-          (tenants.data ?? []).find((t) => t.tenantId === getSessionTenantId())?.tenantName ??
-          null
-        }
-      />
-      </Suspense>
-      </div>
-
-      {canPrint ? (
-        <div id="settings-printing" className="scroll-mt-28 sm:scroll-mt-4">
-          <PrintingSection attempt={requestedSection === "printing"} />
-        </div>
-      ) : null}
-
-      <AppearanceSection />
 
       <SectionCard ariaLabel="Password" className="mb-6">
         <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
@@ -371,6 +416,51 @@ export default function SettingsPage() {
         </Button>
         </details>
       </SectionCard>
+
+      </TabPanel>
+      ) : null}
+      {activeSection === "preferences" ? (
+      <TabPanel idPrefix="settings" value="preferences">
+      {receivesOrderAlerts ? <OrderSoundSection /> : null}
+
+      <AppearanceSection />
+
+      </TabPanel>
+      ) : null}
+      {activeSection === "printing" && showPrintingTab ? (
+      <TabPanel idPrefix="settings" value="printing">
+      <PrintingSection attempt={requestedSection === "printing"} />
+
+      </TabPanel>
+      ) : null}
+      {activeSection === "phone-alerts" && showPhoneTab ? (
+      <TabPanel idPrefix="settings" value="phone-alerts">
+      {/* Phone alerts sit beside New order sound, for every signed-in
+          person whose plan/flag allows them (kitchen-only and
+          billing/safety roles included). Contextual visibility: flag
+          off / not in plan = absent ordinary; ?section=phone-alerts
+          (typed search / deep link) is the attempt that explains. */}
+      <div id="settings-phone-alerts" className="scroll-mt-28 sm:scroll-mt-4">
+      {phoneIdentityReady ? (
+      <Suspense fallback={phoneAlertsChecking}>
+      <PhoneAlertsSection
+        attempt={requestedSection === "phone-alerts"}
+        plane="tenant"
+        userId={phoneUserId}
+        tenantId={getSessionTenantId()}
+        businessName={
+          (tenants.data ?? []).find((t) => t.tenantId === getSessionTenantId())?.tenantName ??
+          null
+        }
+      />
+      </Suspense>
+      ) : (
+        phoneAlertsChecking
+      )}
+      </div>
+
+      </TabPanel>
+      ) : null}
 
       <Dialog
         open={deleteOpen}

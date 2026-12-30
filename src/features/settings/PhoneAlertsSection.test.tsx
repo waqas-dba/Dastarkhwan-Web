@@ -217,6 +217,32 @@ describe("PhoneAlertsSection states", () => {
     expect(screen.getByText(/one place at a time/)).toBeInTheDocument();
   });
 
+  it("off here but set up on other phones: says so, turning on adds this phone", async () => {
+    state.status = baseStatus({ thisDeviceRegistered: false, deviceCount: 2 });
+    renderCard();
+    expect(
+      await screen.findByText(/already have 2 other phones set up for alerts/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/does not change those other phones/)).toBeInTheDocument();
+    expect(screen.getByText(/Alerts are off for this phone/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Turn on alerts on this phone/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("gated off with another phone set up: attempt says that phone will not buzz either", async () => {
+    state.status = baseStatus({
+      entitled: false, thisDeviceRegistered: false, deviceCount: 1,
+    });
+    renderCard("tenant", true);
+    expect(
+      await screen.findByText(/already have 1 other phone set up for alerts/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/no alert will buzz it while your plan does not include phone alerts/),
+    ).toBeInTheDocument();
+  });
+
   it("platform plane: no plan copy, platform line when on", async () => {
     state.status = baseStatus({
       entitled: false, thisDeviceRegistered: true, deviceCount: 1,

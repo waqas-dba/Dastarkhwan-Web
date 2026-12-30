@@ -1,0 +1,183 @@
+import { expect, test, type Page } from "@playwright/test";
+import { b11World, mockApi, signIn } from "./mockApi";
+import * as fs from "fs";
+
+/**
+ * P2 tenant UX (mock API — not live evidence): Settings discoverable
+ * contextual tabs (My account / Preferences always; Printing on this
+ * device when flag+permission allow; Phone alerts absent while
+ * born-dark/not-in-plan, attempt explains), Reports & customers
+ * primary tabs Reports/Customers with Advanced secondary, Team final
+ * tabs, mobile/a11y sweep 320/360/390/768/1280/1440 (overflow, 44px
+ * targets below 1024, keyboard tabs, unsaved Back, reduced motion /
+ * forced colours). SHOT_DIR captures labelled mock screenshots.
+ */
+const OUT = process.env.SHOT_DIR || "";
+const PERMS = [
+  "orders.view", "orders.create", "orders.update", "catalog.view", "catalog.manage",
+  "store.view", "store.manage", "billing.view", "tenants.members.read",
+  "access.roles.read", "access.assignments.read", "access.audit.read",
+  "payments.confirm", "tables.view", "tables.manage", "subscription.view", "kitchen.view",
+];
+
+async function shot(page: Page, name: string) {
+  if (!OUT) return;
+  fs.mkdirSync(OUT, { recursive: true });
+  await page.waitForTimeout(500);
+  await page.screenshot({
+    path: `${OUT}/p2-${name}-${page.viewportSize()?.width}-mock.png`,
+  });
+}
+
+async function overflow(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+}
+
+/** Open a Settings section however this width presents it. */
+async function openSettingsSection(page: Page, value: string, label: string) {
+  const selector = page.getByRole("combobox", { name: "Settings sections" });
+  if (await selector.isVisible().catch(() => false)) {
+    await selector.selectOption(value);
+  } else {
+    await page.getByRole("tab", { name: label }).click();
+  }
+}
+
+test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
+  test.setTimeout(300_000);
+  await mockApi(page, { permissions: PERMS, placedOrders: [], b11: b11World(), isOwner: true });
+  await page.goto("/login?returnTo=%2Fapp%2Fsettings");
+  await signIn(page);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/app/settings");
+
+  for (const width of [320, 360, 390, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/app/settings");
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    // Discoverable without search; Phone alerts absent (not configured
+    // / born-dark in this world), Printing present (flag on + perm).
+    if (width < 768) {
+      const selector = page.getByRole("combobox", { name: "Settings sections" });
+      await expect(selector).toBeVisible();
+      await expect(selector.locator("option")).toHaveText([
+        "My account", "Preferences", "Printing on this device",
+      ]);
+      const box = await selector.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    } else {
+      await expect(page.getByRole("tab", { name: "My account" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Preferences" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Printing on this device" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Phone alerts" })).toHaveCount(0);
+    }
+    await shot(page, "settings-account");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    await openSettingsSection(page, "preferences", "Preferences");
+    await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
+    await shot(page, "settings-preferences");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    await openSettingsSection(page, "printing", "Printing on this device");
+    await expect(page.getByRole("heading", { name: /Printing on this device/ })).toBeVisible();
+    await shot(page, "settings-printing");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    // Reports & customers: primary tabs only, Advanced secondary/absent.
+    await page.goto("/app/reports");
+    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    const reportsNav = page.getByLabel("Reports & customers sections");
+    await expect(reportsNav.getByRole("link")).toHaveText(["Reports", "Customers"]);
+    await expect(page.getByText(/Advanced reports are not included/)).toHaveCount(0);
+    await shot(page, "reports");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    await page.goto("/app/customers");
+    await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
+    await expect(page.getByText(/Muhammad Abdullah Khan/)).toBeVisible();
+    await shot(page, "customers");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  }
+
+  // Attempt explains phone alerts; no fake turn-on.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/app/settings?section=phone-alerts");
+  await expect(page.getByRole("heading", { name: /Alerts on this phone/ })).toBeVisible();
+  await expect(page.getByText(/not switched on|does not include phone alerts/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Turn on alerts/ })).toHaveCount(0);
+  await shot(page, "settings-phone-alerts-attempt");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // Attempt explains advanced reports (not in this plan).
+  await page.goto("/app/reports?advanced=1");
+  await expect(page.getByText(/Advanced reports are not included in your plan/)).toBeVisible();
+  await shot(page, "reports-advanced-attempt");
+
+  // Keyboard tabs (desktop): ArrowRight moves + activates.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/app/settings");
+  await page.getByRole("tab", { name: "My account" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Preferences" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tab", { name: "Printing on this device" })).toHaveAttribute("aria-selected", "true");
+
+  // Device printing choice preserved across tabs.
+  const widths = page.getByRole("group", { name: "Customer receipt paper" });
+  await widths.getByRole("button", { name: "58mm paper" }).click();
+  await openSettingsSection(page, "account", "My account");
+  await openSettingsSection(page, "printing", "Printing on this device");
+  await expect(widths.getByRole("button", { name: "58mm paper" })).toHaveAttribute("aria-pressed", "true");
+
+  // Unsaved name: tab switch keeps typing, leaving prompts.
+  await openSettingsSection(page, "account", "My account");
+  await page.getByRole("button", { name: "Change name" }).click();
+  await page.getByLabel("Your name").fill("Unsaved Owner Name");
+  await openSettingsSection(page, "preferences", "Preferences");
+  await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel("Your name")).toHaveValue("Unsaved Owner Name");
+  await page.getByRole("link", { name: "Today" }).first().click();
+  await expect(page.getByRole("heading", { name: "Leave without saving?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Your name")).toHaveValue("Unsaved Owner Name");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  // Team final tabs + More/sidebar homes unchanged.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/app/team");
+  await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
+  const teamSelector = page.getByRole("combobox", { name: "Team sections" });
+  if (await teamSelector.isVisible().catch(() => false)) {
+    await expect(teamSelector.locator("option")).toHaveText(["Employees", "Roles & access", "Activity"]);
+  }
+  await shot(page, "team");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page.goto("/app");
+  await page.getByRole("button", { name: "More" }).click();
+  const more = page.getByRole("dialog", { name: "More" });
+  await expect(more.getByRole("link")).toHaveText([
+    /Shop.*Shop profile, branches and opening setup/,
+    /Reports & customers.*Sales reports and your customer book/,
+    /Team.*Employees, roles and who may do what/,
+    /Plan & bills.*Your plan, bills and payments/,
+    /Settings.*Your account, alerts and printing/,
+  ]);
+  await shot(page, "more");
+  await page.keyboard.press("Escape");
+
+  // Reduced motion + forced colours: page still readable/usable.
+  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
+  await page.goto("/app/settings");
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  const transition = await page.evaluate(() => {
+    const el = document.querySelector("button");
+    return el ? getComputedStyle(el).transitionDuration : "";
+  });
+  expect(["0.01ms", "1e-05s", "0s"]).toContain(transition);
+  await shot(page, "settings-forced-colours");
+  await page.emulateMedia({ reducedMotion: null, forcedColors: null });
+});

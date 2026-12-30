@@ -216,12 +216,12 @@ export default function TeamPage() {
             {(roles.data ?? []).map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                 <span className="min-w-0">
-                  <span className="font-semibold">{roleLabel(r.name)}</span>{" "}
+                  <span className="break-words font-semibold">{roleLabel(r.name)}</span>{" "}
                   <span className="text-sm text-muted">
                     {r.memberCount} {r.memberCount === 1 ? "person" : "people"}
                   </span>
                   {roleDescription(r) ? (
-                    <span className="block text-sm text-muted">{roleDescription(r)}</span>
+                    <span className="block break-words text-sm text-muted">{roleDescription(r)}</span>
                   ) : null}
                 </span>
                 {canTenant(PERM.accessRolesManage) ? (
@@ -378,7 +378,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
                 {r.when ? ` · ${new Date(r.when).toLocaleString("en-PK")}` : ""}
                 {r.who ? ` · by ${r.who}` : ""}
               </span>
-              {r.details ? <span className="block text-muted">{r.details}</span> : null}
+              {r.details ? <span className="block break-words text-muted">{r.details}</span> : null}
             </li>
           ))}
         </ul>
@@ -670,7 +670,7 @@ function AssignRoles({
               checked={value.includes(r.id)}
               onChange={(e) => setSelected(toggleRoleId(value, r.id, e.target.checked))}
             />
-            <span>
+            <span className="min-w-0 break-words">
               {roleLabel(r.name)}
               {locked ? <span className="text-sm text-muted"> (more than you may give)</span> : null}
               {roleDescription(r) ? <span className="block text-sm text-muted">{roleDescription(r)}</span> : null}

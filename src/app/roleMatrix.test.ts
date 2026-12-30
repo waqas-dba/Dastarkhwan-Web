@@ -15,7 +15,7 @@ describe("role matrix", () => {
     expect(visibleNav(can(OWNER)).map((i) => i.label)).toEqual([
       "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
-    expect(childNav(can(OWNER)).length).toBe(34);
+    expect(childNav(can(OWNER)).length).toBe(36);
   });
   it("manager: menu+orders+team, no shop settings, no plan & bills", () => {
     const labels = visibleNav(can(MANAGER)).map((i) => i.label);
