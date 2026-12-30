@@ -32,23 +32,23 @@ export function SubscriptionStatusPanel({
     <section
       aria-label="Your plan status"
       aria-live="polite"
-      className={`mb-4 rounded-card border p-4 sm:p-4 ${box}`}
+      className={`mb-3 rounded-card border p-3 ${box}`}
     >
       <h2 className="flex items-start gap-2 text-base font-semibold">
         <Icon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
         <span className="min-w-0 break-words">{panel.heading}</span>
       </h2>
-      <p className="mt-1 text-base">{panel.body}</p>
+      <p className="mt-1 text-sm">{panel.body}</p>
       {panel.cta ? (
         panel.cta.action === "contact" && contactHref ? (
           <a
             href={contactHref}
-            className="mt-3 inline-flex min-h-touch lg:min-h-control items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
+            className="mt-2 inline-flex min-h-touch lg:min-h-control items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
           >
             {panel.cta.label}
           </a>
         ) : panel.cta.action !== "contact" ? (
-          <Button className="mt-3" onClick={() => onCta(panel.cta!.action)}>
+          <Button className="mt-2" onClick={() => onCta(panel.cta!.action)}>
             {panel.cta.label}
           </Button>
         ) : null

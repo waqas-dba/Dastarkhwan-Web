@@ -11,6 +11,7 @@
 import { ApiProblem } from "@/lib/api/problem";
 import { enumName } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
+import { normalizeMobile } from "@/lib/phone";
 
 export const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
@@ -292,6 +293,41 @@ export function paymentReferenceError(reference: string): string | null {
   if (/^cash-/i.test(ref))
     return "That reference starts with CASH-, which is only for cash our team records. Please write the reference from your own transfer.";
   return null;
+}
+
+/** Pay Bill (owner 2026-12-30): sender name + mobile are required,
+ *  mirroring the backend validator (shared Pakistani mobile rule). */
+export function senderNameError(name: string): string | null {
+  if (!name.trim())
+    return "Please write the sender name — the name on the bank account or wallet the money was sent from.";
+  if (name.trim().length > 160) return "Sender name is too long (160 characters at most).";
+  return null;
+}
+export function senderMobileError(mobile: string): string | null {
+  if (!mobile.trim()) return "Please write the sender mobile number.";
+  if (!normalizeMobile(mobile))
+    return "Use a Pakistani mobile number, like 0300 1234567.";
+  return null;
+}
+
+/** Stable PAY- submission reference: the backend derives it from
+ *  the payment id; derive the same value here only as a fallback
+ *  for payloads that predate the field. */
+export function submissionReference(pay: {
+  id: string;
+  submissionReference?: string | null;
+}): string {
+  if (pay.submissionReference) return pay.submissionReference;
+  const hex = (pay.id ?? "").replace(/-/g, "").slice(0, 12).toUpperCase();
+  return `PAY-${hex}`;
+}
+
+/** What the configured account number IS, per method — plain words
+ *  so a merchant never guesses IBAN vs wallet. */
+export function accountNumberLabel(method: string): string {
+  if (method === "BankTransfer") return "IBAN / account number";
+  if (method === "JazzCash" || method === "Easypaisa") return "Wallet / mobile number";
+  return "Account number";
 }
 
 /** "When did you pay" must be a real day inside the backend window

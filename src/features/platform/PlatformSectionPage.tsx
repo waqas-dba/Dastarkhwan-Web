@@ -81,7 +81,7 @@ export default function PlatformSectionPage() {
       ) : null}
       {section.key === "money" ? (
         <p className="mb-4 text-sm text-muted" role="note">
-          Verify or reject submitted transfers in Payments to review; fix orders waiting for a commission rate in Commission. To assign a plan, record cash,
+          Verify or reject submitted transfers in Payment verification; fix orders waiting for a commission rate in Commission. To assign a plan, record cash,
           or make money corrections for one business, open that business&apos;s Subscription tab.
         </p>
       ) : null}

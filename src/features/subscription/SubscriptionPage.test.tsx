@@ -41,6 +41,7 @@ const state = vi.hoisted(() => ({
   currentError: null as Error | null,
   plans: [] as unknown[],
   invoices: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
+  invoicesError: null as Error | null,
   payments: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   instructions: [] as unknown[],
   instructionsError: null as Error | null,
@@ -83,7 +84,10 @@ vi.mock("@/lib/api/client", () => ({
       const size = Number(q.get("pageSize") ?? 20);
       return { items: list.items.slice((pg - 1) * size, pg * size), totalCount: list.totalCount, page: pg, pageSize: size };
     };
-    if (path.startsWith("/subscription/invoices")) return paged(state.invoices);
+    if (path.startsWith("/subscription/invoices")) {
+      if (state.invoicesError) throw state.invoicesError;
+      return paged(state.invoices);
+    }
     if (path.startsWith("/subscription/payments") && method === "GET") return paged(state.payments);
     if (/^\/subscription\/payments\/[^/]+\/withdraw$/.test(path) && method === "POST") {
       state.payments = page(
@@ -91,7 +95,14 @@ vi.mock("@/lib/api/client", () => ({
       );
       return {};
     }
-    if (path === "/subscription/payments" && method === "POST") return {};
+    if (path === "/subscription/payments" && method === "POST")
+      return {
+        id: "11111111-2222-3333-4444-555555555555",
+        submissionReference: "PAY-111111112222",
+        senderName: (opts?.body as { senderName?: string })?.senderName ?? null,
+        senderMobile: (opts?.body as { senderMobile?: string })?.senderMobile ?? null,
+        status: "PendingReview",
+      };
     if (path === "/subscription/payment-instructions") {
       if (state.instructionsError) throw state.instructionsError;
       return state.instructions;
@@ -156,13 +167,13 @@ function activeSub(over: Record<string, unknown> = {}) {
   };
 }
 
-/** One Plan & billing page: sections are stacked; the secondary
- *  nav buttons jump to Bills / Payment history / Commission /
- *  History. Pay/plan sections are already on the page. */
+/** Compact Plan & bills: status + amount + pay form on top;
+ *  Bills / Payment history / Plan details / Commission / History
+ *  are secondary tabs below, one shown at a time. */
 async function openTab(name: string | RegExp) {
   const label = typeof name === "string" ? name : "Pay a bill";
-  if (label === "Pay a bill" || label === "My plan") return;
-  const target = label === "Payments" ? "Payment history" : label;
+  if (label === "Pay a bill") return;
+  const target = label === "Payments" ? "Payment history" : label === "My plan" ? "Plan details" : label;
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${target}`) }));
 }
 
@@ -188,6 +199,7 @@ beforeEach(() => {
   state.currentError = null;
   state.plans = PLANS;
   state.invoices = page([]);
+  state.invoicesError = null;
   state.payments = page([]);
   state.instructions = [
     { id: "i1", method: "BankTransfer", accountTitle: "Dastarkhwan", accountNumber: "PK00TEST123", instructions: "Use your bill number", active: true },
@@ -283,6 +295,7 @@ describe("Plan & bills status panel", () => {
   it("current plan card is marked with no redundant CTA; change needs confirm", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText("Your plan now")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change to Growth" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change to Starter" }));
@@ -309,7 +322,7 @@ describe("pay-form guard (G3)", () => {
     await openTab("Pay a bill");
     expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Submit details/ })).not.toBeInTheDocument();
   });
 
   it("D2: no payment details still shows the bill amount and due date, do-not-pay-yet", async () => {
@@ -342,7 +355,7 @@ describe("pay-form guard (G3)", () => {
     expect(screen.getAllByText(/bill due/).length).toBeGreaterThan(0);
     expect(screen.getByText(/add the payment details here|contact Dastarkhwan/i)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Submit details/ })).not.toBeInTheDocument();
   });
 
   it("D2: instructions error still shows the bill amount, never hides it", async () => {
@@ -392,7 +405,7 @@ describe("pay-form guard (G3)", () => {
     await openTab("Pay a bill");
     expect(await screen.findByLabelText("How did you pay?")).toBeInTheDocument();
     expect(screen.getAllByText("PK00TEST123").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /Copy Bank transfer account number/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy Bank transfer iban/ })).toBeInTheDocument();
   });
 });
 
@@ -433,6 +446,7 @@ describe("withdraw change / undo cancellation", () => {
       pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText(/Changing to Starter/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Cancel pending change/ }));
     expect(await screen.findByText("Keep your current plan?")).toBeInTheDocument();
@@ -444,6 +458,7 @@ describe("withdraw change / undo cancellation", () => {
   it("scheduled cancellation can be undone after confirming", async () => {
     state.current = activeSub({ cancelAtUtc: iso(10) });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText(/Your plan cancels on/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep my plan" }));
     expect(await screen.findByText("Keep your plan?")).toBeInTheDocument();
@@ -527,6 +542,7 @@ describe("pending change target matched by ID, not name", () => {
       pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText("Changing to this plan")).toBeInTheDocument();
     expect(screen.getAllByText("Changing to this plan")).toHaveLength(1);
     const cards = screen.getAllByLabelText("Growth plan");
@@ -545,6 +561,7 @@ describe("pending change target matched by ID, not name", () => {
       pendingPlanName: "Growth", pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
+    await openTab("My plan");
     // Name says Growth (current plan) but the version ID is Starter's:
     // Starter is the pending target and loses its CTA.
     expect(await screen.findByText("Changing to this plan")).toBeInTheDocument();
@@ -560,6 +577,7 @@ describe("pending change target matched by ID, not name", () => {
       pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
+    await openTab("My plan");
     const growth = await screen.findByLabelText("Growth plan");
     expect(within(growth).getByText("Your plan now")).toBeInTheDocument();
     expect(within(growth).getByText("Changing to this plan")).toBeInTheDocument();
@@ -575,6 +593,7 @@ describe("pending change target matched by ID, not name", () => {
   it("annual shop: yearly prices only, cycle locked, downgrade sends billingCycle 1", async () => {
     state.current = activeSub({ billingCycle: 1, agreedPrice: 29990 });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText(/Your billing cycle stays yearly — contact support to change it/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pay monthly" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pay yearly" })).not.toBeInTheDocument();
@@ -609,6 +628,7 @@ describe("pending change target matched by ID, not name", () => {
       billingCycle: 1, agreedPrice: 15000,
     });
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Growth" }));
     expect(await screen.findByText("Upgrade to Growth?")).toBeInTheDocument();
     expect(screen.getByText(/full Growth price — .*29,990.*every year/)).toBeInTheDocument();
@@ -628,6 +648,7 @@ describe("optional reason on cancel / plan change", () => {
   it("cancel sends the trimmed reason; the field resets on reopen", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Cancel my plan" }));
     const field = await screen.findByLabelText(/Why are you cancelling\?/);
     expect(screen.getByText(/This helps us improve\. You can leave it empty\./)).toBeInTheDocument();
@@ -648,6 +669,7 @@ describe("optional reason on cancel / plan change", () => {
   it("cancel with no reason sends null; Go back also resets the field", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Cancel my plan" }));
     fireEvent.change(await screen.findByLabelText(/Why are you cancelling\?/), {
       target: { value: "Changed my mind about telling" },
@@ -667,6 +689,7 @@ describe("optional reason on cancel / plan change", () => {
   it("plan change sends the trimmed reason", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
     const field = await screen.findByLabelText(/Why are you changing\?/);
     expect(field).toHaveAttribute("maxlength", "500");
@@ -689,6 +712,7 @@ describe("optional reason on cancel / plan change", () => {
       status: 0, createdAtUtc: iso(-5),
     };
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText("Your agreed terms")).toBeInTheDocument();
     expect(screen.getByText(/Rs\. 1,000 a month fixed/)).toBeInTheDocument();
     expect(screen.getByText(/agreed price stays at renewal/)).toBeInTheDocument();
@@ -697,6 +721,7 @@ describe("optional reason on cancel / plan change", () => {
   it("J-09: no agreement recorded shows no agreed-terms block", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("Your agreed terms")).not.toBeInTheDocument();
   });
@@ -708,6 +733,7 @@ describe("optional reason on cancel / plan change", () => {
       "Phone alerts are not included in the new plan: alerts inside the app keep working, but new-order alerts will not reach your phone.",
     ];
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save plan change" }));
     expect(await screen.findByText(/Plan change saved/)).toBeInTheDocument();
@@ -718,6 +744,7 @@ describe("optional reason on cancel / plan change", () => {
   it("saved cancellation reason is shown back while cancellation stands", async () => {
     state.current = activeSub({ cancelAtUtc: iso(10), cancellationReason: "Shop is closing for winter" });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText("Reason you gave")).toBeInTheDocument();
     expect(screen.getByText("Shop is closing for winter")).toBeInTheDocument();
   });
@@ -725,6 +752,7 @@ describe("optional reason on cancel / plan change", () => {
   it("reason is not shown when no cancellation stands", async () => {
     state.current = activeSub({ cancellationReason: "Old reason" });
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("Reason you gave")).not.toBeInTheDocument();
     expect(screen.queryByText("Old reason")).not.toBeInTheDocument();
@@ -745,6 +773,7 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
       { id: "p9", invoiceId: "inv9", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF9", paidAtUtc: iso(-1), status: "Confirmed", submittedAtUtc: iso(-1) },
     ]);
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
     // Sections that do not depend on the current plan still render
     // on the one page.
@@ -763,7 +792,6 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     state.currentError = null;
     state.current = activeSub();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
@@ -787,6 +815,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
   it("dark with no history: no Commission section at all (CT-07 born-dark absent)", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await vi.waitFor(() =>
       expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument(),
@@ -843,6 +872,7 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     state.current = activeSub();
     state.plans = [PLANS[1], zeroPlan("ZeroPrice", 3)];
     renderPage();
+    await openTab("My plan");
     const card = await screen.findByLabelText("ZeroPrice plan");
     expect(within(card).getByText(/Commission: 3% of each completed order \(Rs 30 on a Rs 1,000 order\)/)).toBeInTheDocument();
     expect(
@@ -869,6 +899,7 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     state.current = activeSub();
     state.plans = [PLANS[1], zeroPlan("TrulyFree", 0)];
     renderPage();
+    await openTab("My plan");
     const card = await screen.findByLabelText("TrulyFree plan");
     expect(
       within(card).getByText(
@@ -888,6 +919,7 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     state.current = activeSub();
     state.plans = [PLANS[1], zeroPlan("NullRate", null)];
     renderPage();
+    await openTab("My plan");
     const card = await screen.findByLabelText("NullRate plan");
     expect(within(card).getByText("No plan price.")).toBeInTheDocument();
     expect(within(card).queryByText(/Commission:/)).not.toBeInTheDocument();
@@ -902,6 +934,7 @@ describe("Rs 0 plan price never promises nothing to pay (BILL-10 fix, mock API)"
     state.current = activeSub();
     state.plans = [PLANS[1], zeroPlan("ZeroPrice", 3)];
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to ZeroPrice" }));
     expect(
       await screen.findByText(/your plan is ZeroPrice \(no plan price\)\..*Commission: 3% of each completed order/),
@@ -932,6 +965,7 @@ describe("change-plan commission disclosure, no trial tick (mock API)", () => {
     state.current = activeSub();
     state.plans = [PLANS[1], plan("PaidRate", 1500, 3)];
     renderPage();
+    await openTab("My plan");
     const card = await screen.findByLabelText("PaidRate plan");
     expect(within(card).getByText(/Commission: 3% of each completed order/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/free trial/i)).not.toBeInTheDocument();
@@ -942,6 +976,7 @@ describe("change-plan commission disclosure, no trial tick (mock API)", () => {
     state.current = activeSub();
     state.plans = [PLANS[1], plan("PaidNull", 1500, null)];
     renderPage();
+    await openTab("My plan");
     const card = await screen.findByLabelText("PaidNull plan");
     expect(within(card).queryByText(/Commission:/)).not.toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "Change to PaidNull" }));
@@ -954,6 +989,7 @@ describe("change-plan commission disclosure, no trial tick (mock API)", () => {
     state.current = activeSub();
     state.plans = [PLANS[1], plan("PaidRate", 1500, 3, 0)];
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to PaidRate" }));
     expect(
       await screen.findByText(/your plan is PaidRate \(.* every month\)\..*No charge today\..*Commission: 3% of each completed order/),
@@ -972,6 +1008,7 @@ describe("change-plan commission disclosure, no trial tick (mock API)", () => {
       "Deals will stop when the new plan starts.",
     ];
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Basic" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save plan change" }));
     expect(
@@ -988,6 +1025,7 @@ describe("upgrade/downgrade truth (owner 2026-12-28)", () => {
       planId: "plan-starter", planVersionId: "ver-starter", planName: "Starter", agreedPrice: 1500,
     });
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Growth" }));
     expect(await screen.findByText("Upgrade to Growth?")).toBeInTheDocument();
     expect(screen.getByText(/pay the full Growth price/)).toBeInTheDocument();
@@ -1001,6 +1039,7 @@ describe("upgrade/downgrade truth (owner 2026-12-28)", () => {
   it("downgrade confirm: renewal date, current until then, no refund, nothing deleted", async () => {
     state.current = activeSub();
     renderPage();
+    await openTab("My plan");
     fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
     expect(await screen.findByText(/everything it includes stay yours until then/)).toBeInTheDocument();
     expect(screen.getAllByText(/no refund for the difference/).length).toBeGreaterThan(0);
@@ -1023,6 +1062,7 @@ describe("upgrade/downgrade truth (owner 2026-12-28)", () => {
       },
     ]);
     renderPage();
+    await openTab("My plan");
     expect(await screen.findByText(/bill waiting to be paid/)).toBeInTheDocument();
     expect(screen.getAllByText(/Normal shop work is restricted/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Cancel pending change/ })).toBeInTheDocument();
@@ -1139,16 +1179,16 @@ describe("plan & billing one page (Phases 1-2)", () => {
     const billSelect = await screen.findByLabelText("Which bill?");
     await waitFor(() => expect(billSelect).toHaveValue("inv1"));
     expect(screen.getByText(/Pay exactly/)).toBeInTheDocument();
-    expect(screen.getByText("Check before sending")).toBeInTheDocument();
+    expect(screen.getByLabelText("Check before sending")).toBeInTheDocument();
     const amount = screen.getByLabelText(/Amount you paid/);
     expect(amount).toHaveValue("1500");
     fireEvent.change(amount, { target: { value: "500" } });
     expect(await screen.findByText(/still be owed and your plan will not start/)).toBeInTheDocument();
     fireEvent.change(amount, { target: { value: "2000" } });
     expect(await screen.findByText(/kept as credit and taken off your next bill/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Transaction reference"), { target: { value: "ref-used" } });
+    fireEvent.change(screen.getByLabelText("Transaction ID"), { target: { value: "ref-used" } });
     expect(await screen.findByText(/already confirmed for an earlier payment/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /send for confirmation/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Submit details/ })).toBeDisabled();
   });
 
   it("rejected payment: reason + Send corrected details preselects bill, clears reference", async () => {
@@ -1163,7 +1203,7 @@ describe("plan & billing one page (Phases 1-2)", () => {
     const buttons = await screen.findAllByRole("button", { name: "Send corrected details" });
     fireEvent.click(buttons[0]!);
     await waitFor(() => expect(screen.getByLabelText("Which bill?")).toHaveValue("inv1"));
-    expect(screen.getByLabelText("Transaction reference")).toHaveValue("");
+    expect(screen.getByLabelText("Transaction ID")).toHaveValue("");
     expect(screen.getByLabelText(/Amount you paid/)).toHaveValue("1500");
   });
 
@@ -1190,7 +1230,7 @@ describe("plan & billing one page (Phases 1-2)", () => {
     expect(await screen.findByText(/No bill is waiting to be paid right now/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Which bill?")).not.toBeInTheDocument();
     expect(screen.queryByText(/PK00TEST123/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /send for confirmation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Submit details/ })).not.toBeInTheDocument();
   });
 
   it("?tab=history opens History; nav re-opens it after closing", async () => {
@@ -1259,5 +1299,99 @@ describe("plan & billing one page (Phases 1-2)", () => {
     expect(await screen.findByText("How to pay your bill")).toBeInTheDocument();
     expect(await screen.findByLabelText("Which bill?")).toBeInTheDocument();
     expect(screen.getByText("Latest payment")).toBeInTheDocument();
+  });
+});
+
+describe("Pay Bill sender + compact page (owner 2026-12-30)", () => {
+  const bill = {
+    id: "inv1", number: "INV-1", issuedAtUtc: iso(-2), dueAtUtc: iso(12),
+    periodStartUtc: iso(-2), periodEndUtc: iso(28), currency: "PKR",
+    subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued",
+    purpose: "Initial", lines: [],
+  };
+
+  it("sender name + mobile required; submit sends them and shows PAY- reference under review", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill]);
+    renderPage();
+    const submit = await screen.findByRole("button", { name: /Submit details/ });
+    fireEvent.change(screen.getByLabelText("Transaction ID"), { target: { value: "TXN-9" } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Sender name"), { target: { value: "Ahmed Khan" } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Sender mobile number"), { target: { value: "123" } });
+    expect(await screen.findByText(/Use a Pakistani mobile number/)).toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Sender mobile number"), { target: { value: "0300 1234567" } });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByText(/Payment details submitted/)).toBeInTheDocument();
+    expect(screen.getAllByText(/PAY-111111112222/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Under review/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/not confirmed yet/).length).toBeGreaterThan(0);
+    const post = state.calls.find((c) => c.path === "/subscription/payments" && c.method === "POST");
+    expect(post?.body).toMatchObject({
+      invoiceId: "inv1", reference: "TXN-9",
+      senderName: "Ahmed Khan", senderMobile: "0300 1234567",
+    });
+  });
+
+  it("compact: secondary sections hidden until their tab; deep-link aliases select them", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill]);
+    renderPage();
+    expect(await screen.findByText("How to pay your bill")).toBeInTheDocument();
+    // Amount + due strip at the top, pay form immediately visible.
+    expect(screen.getByLabelText("Plan and amount summary")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Bills" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Payment history" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Your plan: Growth" })).not.toBeInTheDocument();
+    await openTab("Bills");
+    expect(await screen.findByRole("heading", { name: "Bills" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Payment history" })).not.toBeInTheDocument();
+  });
+
+  it("?tab=payment-history alias opens Payment history", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app/subscription?tab=payment-history"]}>
+          <SubscriptionPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Payment history" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["free", { agreedPrice: 0, planName: "Basic" }, /Free plan — no payment due/],
+    ["trial", { status: "Trialing", trialEndsAtUtc: iso(9) }, /Free trial — no plan price to pay now/],
+    ["no-bill", {}, /No bill is waiting to be paid right now/],
+  ])("compact strip: %s claim waits for bills to load, then shows", async (_name, over, claim) => {
+    state.current = activeSub(over);
+    state.invoicesError = new ApiProblem(500, "server.error", "Boom");
+    renderPage();
+    // Bills read failed: the strip must not claim nothing is due.
+    expect(await screen.findByText(/We could not load your bills/)).toBeInTheDocument();
+    const strip = screen.getByLabelText("Plan and amount summary");
+    expect(within(strip).queryByText(claim)).not.toBeInTheDocument();
+    // Once bills load (empty), the claim is honest and appears.
+    state.invoicesError = null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await within(strip).findByText(claim)).toBeInTheDocument();
+  });
+
+  it("compact strip: amount to pay says payment waiting for checking while pending", async () => {
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill]);
+    state.payments = page([
+      { id: "p1", invoiceId: "inv1", amount: 1500, currency: "PKR", method: "BankTransfer", reference: "REF-P", paidAtUtc: iso(-1), status: "PendingReview", submittedAtUtc: iso(-1), purpose: "Initial" },
+    ]);
+    renderPage();
+    const strip = await screen.findByLabelText("Plan and amount summary");
+    expect(await within(strip).findByText(/Amount to pay/)).toBeInTheDocument();
+    expect(within(strip).getByText(/payment waiting for checking/)).toBeInTheDocument();
   });
 });

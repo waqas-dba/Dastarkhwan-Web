@@ -138,7 +138,7 @@ export const PLATFORM_SECTIONS: PlatformSection[] = [
   {
     key: "money", to: "/platform/money", label: "Money",
     views: [
-      { key: "payments", label: "Payments to review", anyOf: [P.subscriptionsManage], legacyPath: "/platform/payments" },
+      { key: "payments", label: "Payment verification", anyOf: [P.subscriptionsManage], legacyPath: "/platform/payments" },
       { key: "dues", label: "Dues to chase", anyOf: [P.subscriptionsManage], legacyPath: "/platform/dues" },
       { key: "subscriptions", label: "All subscriptions", anyOf: [P.subscriptionsManage], legacyPath: "/platform/subscriptions" },
       // BILL-09: commission reads open with either money key (§10.2).
@@ -231,7 +231,7 @@ export function platformRouteAllowed(pathname: string, can: Can, search = ""): b
 /** First screen this person can actually open (for guard redirects). */
 export function firstAllowedPath(can: Can): string {
   // Waiting money is the daily job: a subscriptions manager lands on
-  // Payments to review, not on the Plans catalogue that precedes it.
+  // Payment verification, not on the Plans catalogue that precedes it.
   if (can(P.subscriptionsManage)) return "/platform/money";
   if (can(P.commissionManage)) return "/platform/money?view=commission";
   for (const section of PLATFORM_SECTIONS) {

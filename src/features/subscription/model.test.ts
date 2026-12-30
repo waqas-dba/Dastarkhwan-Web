@@ -19,6 +19,10 @@ import {
   paidAtUtcFromInput,
   paidDateError,
   paymentReferenceError,
+  senderNameError,
+  senderMobileError,
+  submissionReference,
+  accountNumberLabel,
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
@@ -559,5 +563,26 @@ describe("plan & billing one-page helpers (Phases 1-2)", () => {
       canView: true, canManage: true, canSubmitPayment: true,
     });
     expect(p.kind).toBe("active");
+  });
+});
+
+describe("Pay Bill sender + reference (owner 2026-12-30)", () => {
+  it("sender name and Pakistani mobile are required", () => {
+    expect(senderNameError("")).toMatch(/sender name/);
+    expect(senderNameError("Ahmed Khan")).toBeNull();
+    expect(senderMobileError("")).toMatch(/sender mobile/);
+    expect(senderMobileError("123")).toMatch(/Pakistani mobile/);
+    expect(senderMobileError("0300 1234567")).toBeNull();
+    expect(senderMobileError("+923001234567")).toBeNull();
+  });
+  it("PAY- reference prefers backend value, derives the same shape otherwise", () => {
+    expect(submissionReference({ id: "x", submissionReference: "PAY-ABC" })).toBe("PAY-ABC");
+    expect(submissionReference({ id: "11111111-2222-3333-4444-555555555555" }))
+      .toBe("PAY-111111112222");
+  });
+  it("account number label names IBAN vs wallet", () => {
+    expect(accountNumberLabel("BankTransfer")).toMatch(/IBAN/);
+    expect(accountNumberLabel("JazzCash")).toMatch(/Wallet/);
+    expect(accountNumberLabel("Easypaisa")).toMatch(/Wallet/);
   });
 });

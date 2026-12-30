@@ -174,7 +174,7 @@ test("kitchen not in plan: deep link explains, queue never polled", async ({ pag
   expect(callsTo(world, "GET", "/orders/kitchen/queue")).toHaveLength(0);
 });
 
-test("payment submit: one page, auto bill, send for confirmation (not confirmed yet)", async ({ page }) => {
+test("payment submit: compact page, auto bill, submit details (not confirmed yet)", async ({ page }) => {
   const world = b11World();
   // Pending (chosen, unpaid) plan with the open bill from the world.
   world.subscription = { ...world.subscription!, status: 0 };
@@ -190,14 +190,16 @@ test("payment submit: one page, auto bill, send for confirmation (not confirmed 
   await expect(page.getByText(/Pay exactly/)).toBeVisible();
   await expect(page.getByLabel("Which bill?")).toHaveValue("inv1");
 
-  const submit = page.getByRole("button", { name: /send for confirmation/ });
+  const submit = page.getByRole("button", { name: /Submit details/ });
   await expect(submit).toBeDisabled();
-  await page.getByLabel("Transaction reference").fill("REF-12345");
-  await expect(page.getByText("Check before sending")).toBeVisible();
+  await page.getByLabel("Transaction ID").fill("REF-12345");
+  await page.getByLabel("Sender name").fill("Ahmed Khan");
+  await page.getByLabel("Sender mobile number").fill("03001234567");
+  await expect(page.getByText(/Check:/)).toBeVisible();
   await expect(submit).toBeEnabled();
   await submit.click();
 
-  await expect(page.getByText(/Payment details sent successfully/)).toBeVisible();
+  await expect(page.getByText(/Payment details submitted/)).toBeVisible();
   await expect(page.getByText(/not confirmed yet/).first()).toBeVisible();
   const sent = callsTo(world, "POST", "/subscription/payments");
   expect(sent).toHaveLength(1);
@@ -206,6 +208,8 @@ test("payment submit: one page, auto bill, send for confirmation (not confirmed 
     method: "BankTransfer",
     reference: "REF-12345",
     amount: 1500,
+    senderName: "Ahmed Khan",
+    senderMobile: "03001234567",
   });
   expect(sent[0]!.body.idempotencyKey).toBeTruthy();
 });

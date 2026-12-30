@@ -8,7 +8,7 @@ import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { Field, JourneyBar, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -75,6 +75,10 @@ import {
   paidAtUtcFromInput,
   paidDateError,
   paymentReferenceError,
+  senderNameError,
+  senderMobileError,
+  submissionReference,
+  accountNumberLabel,
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
@@ -280,11 +284,24 @@ export default function SubscriptionPage() {
   type SubTab = "home" | "plan" | "pay" | "bills" | "commission" | "payments" | "history";
   const rawTab = searchParams.get("tab");
   const tab: SubTab =
-    rawTab === "plan" || rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
-      ? rawTab
-      : rawTab === "commission" && showCommissionTab
-        ? "commission"
-        : "home";
+    rawTab === "plan" || rawTab === "plan-details" || rawTab === "overview"
+      ? "plan"
+      : rawTab === "pay" || rawTab === "bills" || rawTab === "history"
+        ? rawTab
+        : rawTab === "payments" || rawTab === "payment-history"
+          ? "payments"
+          : rawTab === "commission" && showCommissionTab
+            ? "commission"
+            : "home";
+  // Compact page (owner 2026-12-30): status + amount + How to pay /
+  // I've paid are the page; everything secondary lives in ONE tab
+  // below, shown only when chosen (deep links select it). Home/pay
+  // show no secondary tab, so the primary action needs no scroll.
+  const secondaryTab: SubTab | null =
+    tab === "bills" || tab === "payments" || tab === "plan" ||
+    tab === "commission" || tab === "history"
+      ? tab
+      : null;
   // History is a controlled <details>: ?tab=history opens it (not
   // just the audit fetch), the merchant can close it again, and
   // tapping History in the nav re-opens + scrolls even when the
@@ -294,7 +311,7 @@ export default function SubscriptionPage() {
     value === "pay" ? "how-to-pay"
     : value === "plan" ? "your-plan"
     : value === "bills" ? "bills"
-    : value === "payments" ? "latest-payment"
+    : value === "payments" ? "payments"
     : value === "commission" ? "commission"
     : "history";
   const setTab = (next: SubTab) => {
@@ -305,6 +322,8 @@ export default function SubscriptionPage() {
   };
   const goToSection = (next: SubTab) => {
     if (next === "history") setHistoryOpen(true);
+    // Tapping the open secondary tab closes it (back to compact).
+    if (next === secondaryTab) { setTab("home"); return; }
     setTab(next);
     // Scroll here too, not only in the tab effect: tapping the
     // section already named in the URL changes nothing there, so
@@ -379,6 +398,8 @@ export default function SubscriptionPage() {
     method: restoredPay?.method || "BankTransfer",
     reference: "",
     remarks: "",
+    senderName: "",
+    senderMobile: "",
     paidDate: restoredPay?.paidDate || todayInputValue(),
     // MVP-05: amount actually paid — prefilled with the bill total,
     // editable when part (or extra) was paid.
@@ -406,6 +427,7 @@ export default function SubscriptionPage() {
   /** Facts of the payment just sent, shown as sent-not-confirmed. */
   const [lastSubmitted, setLastSubmitted] = useState<{
     billNumber: string; amount: string; method: string; reference: string; paidDate: string;
+    submissionReference: string; senderName: string; senderMobile: string;
   } | null>(null);
   // Auto-select the bill to pay (plan bill before commission, oldest
   // due first among those not already waiting for checking), so the
@@ -521,6 +543,8 @@ export default function SubscriptionPage() {
   const offeredMethods = [...new Set(activeInstructions.map((i) => i.method))];
   const payMethod = effectivePaymentMethod(payForm.method, offeredMethods);
   const referenceError = payForm.reference ? paymentReferenceError(payForm.reference) : null;
+  const senderNameErr = payForm.senderName ? senderNameError(payForm.senderName) : null;
+  const senderMobileErr = payForm.senderMobile ? senderMobileError(payForm.senderMobile) : null;
   const dateError = paidDateError(payForm.paidDate);
 
   // Upgrade restriction (owner 2026-12-28): explicit backend flag, or
@@ -587,19 +611,20 @@ export default function SubscriptionPage() {
       }));
       setProofUrl(null);
     }
-    scrollTo("how-to-pay");
+    if (secondaryTab) setTab("home");
+    setTimeout(() => scrollTo("how-to-pay"), 50);
   };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
     else if (action === "retry-setup") void retrySetup();
-    else if (action === "view-plans") scrollTo("change-plan");
+    else if (action === "view-plans") { if (secondaryTab !== "plan") goToSection("plan"); setTimeout(() => scrollTo("change-plan"), 80); }
     else if (action === "how-to-pay") scrollTo("how-to-pay");
     else if (action === "tell-again") {
       const rejected = latestPaymentsByPurpose(paymentItems).plan;
       if (rejected) onResubmit(rejected.invoiceId);
       else scrollTo("how-to-pay");
     } else if (action === "see-payment") scrollTo("latest-payment");
-    else if (action === "view-plan") scrollTo("your-plan");
+    else if (action === "view-plan") { if (secondaryTab !== "plan") goToSection("plan"); setTimeout(() => scrollTo("your-plan"), 80); }
   };
 
   // Commission tab pay buttons reuse this page's Pay-a-bill flow:
@@ -615,7 +640,8 @@ export default function SubscriptionPage() {
       }));
     else if (invoiceId) setPayForm((f) => ({ ...f, invoiceId: "", amount: "" }));
     setProofUrl(null);
-    scrollTo("how-to-pay");
+    if (secondaryTab) setTab("home");
+    setTimeout(() => scrollTo("how-to-pay"), 50);
   };
 
   const cycleLockedNote = (
@@ -1131,7 +1157,9 @@ export default function SubscriptionPage() {
         <p className="mt-0.5">
           {money(pay.amount, pay.currency)} · {paymentMethodLabel(pay.method)}
           {billNumber ? <> · Bill <bdi>{billNumber}</bdi></> : null}
+          {" · "}<bdi>{submissionReference(pay)}</bdi>
           {" · "}paid {formatDate(pay.paidAtUtc)} · sent {formatDate(pay.submittedAtUtc)}
+          {pay.senderName ? <> · from {pay.senderName}{pay.senderMobile ? ` (${pay.senderMobile})` : ""}</> : null}
         </p>
         <p className="mt-0.5">{latestPaymentStatusText(pay.status)}</p>
         {isRejected(pay.status) && pay.rejectionReason ? (
@@ -1161,9 +1189,12 @@ export default function SubscriptionPage() {
       <h2 className="mb-1 text-base font-semibold">Latest payment</h2>
       {lastSubmitted ? (
         <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm" role="status">
-          Sent just now: {lastSubmitted.amount} by {lastSubmitted.method} for bill{" "}
-          <bdi>{lastSubmitted.billNumber}</bdi>, reference <bdi className="break-all">{lastSubmitted.reference}</bdi>,
-          paid {lastSubmitted.paidDate}. This is <strong>not confirmed yet</strong> — our team is checking it.
+          Submitted: {lastSubmitted.amount} by {lastSubmitted.method} for bill{" "}
+          <bdi>{lastSubmitted.billNumber}</bdi>
+          {lastSubmitted.submissionReference ? <>, reference <bdi className="font-semibold">{lastSubmitted.submissionReference}</bdi></> : null}
+          , transaction ID <bdi className="break-all">{lastSubmitted.reference}</bdi>,
+          paid {lastSubmitted.paidDate} from {lastSubmitted.senderName} ({lastSubmitted.senderMobile}).
+          Status: <strong>Under review</strong> (waiting for confirmation) — <strong>not confirmed yet</strong>.
         </p>
       ) : null}
       {payments.isLoading ? (
@@ -1189,16 +1220,10 @@ export default function SubscriptionPage() {
   const amountConsequence = selectedInvoice
     ? paymentAmountConsequence(Number(payForm.amount), Number(selectedInvoice.outstanding), selectedInvoice.currency, selectedInvoice.purpose)
     : null;
-  const selectedInstruction =
-    activeInstructions.find((i) => i.method === payMethod) ?? null;
   const howToPaySection = (
     <SectionCard ariaLabel="How to pay" id="how-to-pay" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">{t("sub.howToPay")}</h2>
-      <JourneyBar
-        label="Paying your bill steps"
-        steps={["Pay the bill", "Send us the details", "We check and confirm"]}
-        current={pendingInvoices.size > 0 ? 2 : selectedInvoice ? 1 : 0}
-      />
+      <p className="mb-3 text-sm text-muted">1. Pay the bill · 2. Submit details · 3. We check and confirm</p>
       {/* D2: the bill truth stands on its own — amount and due date
           show even when payment instructions are not set up yet, so
           "pay the full bill in Pay a bill" never lands on a tab that
@@ -1305,16 +1330,12 @@ export default function SubscriptionPage() {
               {i.accountTitle.trim() ? <> — <span className="break-words">{i.accountTitle}</span></> : null}
               {i.accountNumber.trim() ? (
                 <span className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-muted">{accountNumberLabel(i.method)}:</span>
                   <bdi className="break-all font-medium">{i.accountNumber}</bdi>
-                  <CopyButton value={i.accountNumber} label={`${paymentMethodLabel(i.method)} account number`} />
+                  <CopyButton value={i.accountNumber} label={`${paymentMethodLabel(i.method)} ${accountNumberLabel(i.method).toLowerCase()}`} />
                 </span>
               ) : null}
               {i.instructions ? <span className="mt-1 block break-words text-muted">{i.instructions}</span> : null}
-              {selectedInvoice ? (
-                <span className="mt-1 block">
-                  Amount: <strong><bdi>{money(selectedInvoice.outstanding, selectedInvoice.currency)}</bdi></strong>
-                </span>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -1331,7 +1352,7 @@ export default function SubscriptionPage() {
         null
       ) : (
         <>
-          <h3 className="mb-2 font-semibold">I&apos;ve paid — send for confirmation</h3>
+          <h3 className="mb-2 font-semibold">I&apos;ve paid — Submit details</h3>
           {restoredPayDraft ? (
             <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
               <p className="font-medium">
@@ -1351,7 +1372,7 @@ export default function SubscriptionPage() {
                 className="mt-2"
                 onClick={() => {
                   setRestoredPayDraft(false);
-                  setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue(), amount: "" });
+                  setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", senderName: "", senderMobile: "", paidDate: todayInputValue(), amount: "" });
                   clearFormDraft(payDraftKeyRef.current);
                 }}
               >
@@ -1361,8 +1382,8 @@ export default function SubscriptionPage() {
           ) : null}
           <p className="mb-3 text-sm text-muted">
             {selectedInvoice && isCommissionPurpose(selectedInvoice.purpose)
-              ? "After you send the money, tell us here. We will check and confirm — this commission bill still shows as unpaid until we confirm."
-              : "After you send the money, tell us here. We will check and confirm — your plan is not active until we confirm."}
+              ? "Tell us here after paying — this commission bill still shows as unpaid until we confirm."
+              : "Tell us here after paying — your plan is not active until we confirm."}
           </p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
           <Field label="Which bill?" htmlFor="payInvoice" helper="Pick the bill this payment is for.">
@@ -1402,21 +1423,14 @@ export default function SubscriptionPage() {
               />
             </Field>
           </div>
-          {selectedInstruction ? (
-            <p className="mb-3 text-sm text-muted">
-              You paid to: <span className="font-medium text-ink">{paymentMethodLabel(selectedInstruction.method)}</span>
-              {selectedInstruction.accountTitle.trim() ? <> — {selectedInstruction.accountTitle}</> : null}{" "}
-              <bdi className="break-all font-medium text-ink">{selectedInstruction.accountNumber}</bdi>
-            </p>
-          ) : null}
           {amountConsequence ? (
             <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm" role="note">{amountConsequence}</p>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Transaction reference" htmlFor="payRef" helper="Copy it exactly from your bank, JazzCash or Easypaisa receipt — we use it to find your payment." error={referenceError ?? undefined}>
+            <Field label="Transaction ID" htmlFor="payRef" helper="Copy it exactly from your bank, JazzCash or Easypaisa receipt." error={referenceError ?? undefined}>
               <Input id="payRef" maxLength={120} placeholder="e.g. TID 123456789" disabled={busy !== null} value={payForm.reference} onChange={(e) => setPayForm((f) => ({ ...f, reference: e.target.value }))} />
             </Field>
-            <Field label="When did you pay?" htmlFor="payDate" helper="The day you sent the money." error={dateError ?? undefined}>
+            <Field label="Payment date" htmlFor="payDate" helper="The day you sent the money." error={dateError ?? undefined}>
               <Input
                 id="payDate"
                 type="date"
@@ -1433,36 +1447,43 @@ export default function SubscriptionPage() {
               {duplicateRef.message}
             </p>
           ) : null}
-          <Field label="Anything else?" htmlFor="payRemarks" optional helper="Anything that helps us find your payment.">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Sender name" htmlFor="paySenderName" helper="Name on the bank account or wallet you sent from." error={senderNameErr ?? undefined}>
+              <Input id="paySenderName" maxLength={160} autoComplete="name" placeholder="e.g. Ahmed Khan" disabled={busy !== null} value={payForm.senderName} onChange={(e) => setPayForm((f) => ({ ...f, senderName: e.target.value }))} />
+            </Field>
+            <Field label="Sender mobile number" htmlFor="paySenderMobile" helper="Pakistani mobile, like 0300 1234567." error={senderMobileErr ?? undefined}>
+              <Input id="paySenderMobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" disabled={busy !== null} value={payForm.senderMobile} onChange={(e) => setPayForm((f) => ({ ...f, senderMobile: e.target.value }))} />
+            </Field>
+          </div>
+          <Field label="Note" htmlFor="payRemarks" optional helper="Anything else that helps us find your payment.">
             <Input id="payRemarks" maxLength={1000} placeholder="e.g. Paid from my JazzCash" disabled={busy !== null} value={payForm.remarks} onChange={(e) => setPayForm((f) => ({ ...f, remarks: e.target.value }))} />
           </Field>
           <div className="mb-4">
             <p className="mb-1 text-sm font-medium text-ink">
-              Picture or PDF of your payment receipt <span className="font-normal text-muted">(optional — it helps us confirm faster)</span>
+              Receipt screenshot or PDF <span className="font-normal text-muted">(optional)</span>
             </p>
             <ImageUpload id="payProof" purpose="payment-proof" value={proofUrl} onChange={setProofUrl} disabled={busy !== null} onUploadingChange={setProofUploading} />
           </div>
           {selectedInvoice ? (
-            <div className="mb-4 rounded-control border border-line px-3 py-2 text-sm" aria-label="Check before sending">
-              <h4 className="mb-1 font-semibold">Check before sending</h4>
-              <dl className="space-y-1">
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Bill</dt><dd><bdi>{selectedInvoice.number}</bdi>{invoicePurposeLabel(selectedInvoice.purpose) ? ` (${invoicePurposeLabel(selectedInvoice.purpose)})` : ""}</dd></div>
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Paid by</dt><dd>{paymentMethodLabel(payMethod)}{selectedInstruction ? <> to <bdi className="break-all">{selectedInstruction.accountNumber}</bdi></> : null}</dd></div>
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Amount</dt><dd>{Number(payForm.amount) > 0 ? money(Number(payForm.amount), selectedInvoice.currency) : "—"}</dd></div>
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Reference</dt><dd><bdi className="break-all">{payForm.reference.trim() || "—"}</bdi></dd></div>
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Date paid</dt><dd>{payForm.paidDate || "—"}</dd></div>
-                <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Receipt</dt><dd>{proofUrl ? "Attached" : "Not attached (optional)"}</dd></div>
-              </dl>
-            </div>
+            <p className="mb-3 rounded-control border border-line px-3 py-2 text-sm" aria-label="Check before sending">
+              <span className="font-semibold">Check:</span> Bill <bdi>{selectedInvoice.number}</bdi>
+              {invoicePurposeLabel(selectedInvoice.purpose) ? ` (${invoicePurposeLabel(selectedInvoice.purpose)})` : ""}
+              {" · "}{Number(payForm.amount) > 0 ? money(Number(payForm.amount), selectedInvoice.currency) : "—"}
+              {" · "}{paymentMethodLabel(payMethod)}
+              {" · "}Transaction ID <bdi className="break-all">{payForm.reference.trim() || "—"}</bdi>
+              {" · "}{payForm.paidDate || "—"}
+              {payForm.senderName.trim() ? <>{" · "}From {payForm.senderName.trim()}{payForm.senderMobile.trim() ? ` (${payForm.senderMobile.trim()})` : ""}</> : null}
+              {" · "}Receipt {proofUrl ? "attached" : "not attached (optional)"}
+            </p>
           ) : null}
           <Button
             className="w-full"
-            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError || !(Number(payForm.amount) > 0) || duplicateRef?.kind === "block"}
+            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!senderNameError(payForm.senderName) || !!senderMobileError(payForm.senderMobile) || !!dateError || !(Number(payForm.amount) > 0) || duplicateRef?.kind === "block"}
             onClick={() => {
               if (!selectedInvoice) return;
               const invoice = selectedInvoice;
               void run("pay", async () => {
-                await subscriptionApi.submitPayment({
+                const submittedPayment = await subscriptionApi.submitPayment({
                   invoiceId: invoice.id,
                   method: payMethod,
                   reference: payForm.reference.trim(),
@@ -1471,26 +1492,34 @@ export default function SubscriptionPage() {
                   remarks: payForm.remarks || null,
                   idempotencyKey: payKey.current,
                   proofUrl,
+                  senderName: payForm.senderName.trim(),
+                  senderMobile: payForm.senderMobile.trim(),
                 });
                 // S-6: reset everything so a second click cannot re-submit
                 // into the one-pending-payment refusal.
-                setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue(), amount: "" });
+                setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", senderName: "", senderMobile: "", paidDate: todayInputValue(), amount: "" });
                 setRestoredPayDraft(false);
                 clearFormDraft(payDraftKeyRef.current);
                 setProofUrl(null);
                 payKey.current = newIdempotencyKey();
+                const payRef = submittedPayment?.id
+                  ? submissionReference(submittedPayment)
+                  : "";
                 setLastSubmitted({
                   billNumber: invoice.number,
                   amount: money(Number(payForm.amount), invoice.currency),
                   method: paymentMethodLabel(payMethod),
                   reference: payForm.reference.trim(),
                   paidDate: payForm.paidDate,
+                  submissionReference: payRef,
+                  senderName: payForm.senderName.trim(),
+                  senderMobile: payForm.senderMobile.trim(),
                 });
-                return "Payment details sent successfully. We have received your payment details and our team is checking them — this is not confirmed yet. You do not need to pay again.";
+                return `Payment details submitted${payRef ? ` — reference ${payRef}` : ""}. Status: Under review (waiting for confirmation) — not confirmed yet. You do not need to pay again.`;
               });
             }}
           >
-            {busy === "pay" ? "Please wait…" : proofUploading ? "Please wait — receipt uploading…" : "I've paid — send for confirmation"}
+            {busy === "pay" ? "Please wait…" : proofUploading ? "Please wait — receipt uploading…" : "I've paid — Submit details"}
           </Button>
         </>
       )}
@@ -1614,7 +1643,7 @@ export default function SubscriptionPage() {
 
   return (
     <div>
-      <PageHeader title={t("sub.title")} subtitle={t("sub.subtitle")} scope={t("sub.scope")} />
+      <PageHeader title={t("sub.title")} scope={t("sub.scope")} />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {panelSettling ? (
@@ -1636,32 +1665,51 @@ export default function SubscriptionPage() {
 
       {canView ? (
         <>
-          {summarySection}
-          <div className="mb-4">{howToPaySection}</div>
-          {latestSection}
-          {!currentLoadError ? (
-            sub ? (
-              <div className="mb-4">
-                {planSection}
-                {changePlanSection}
-              </div>
-            ) : (
-              <div className="mb-4">{noPlanSection}</div>
-            )
+          {/* Compact top (owner 2026-12-30): amount + due in one
+              line under the status panel; How to pay / I've paid
+              immediately after — no long scroll to the action.
+              Free/trial/no-bill claims wait for bills to load: an
+              unloaded or failed bills read is not "nothing due". */}
+          {sub ? (
+            <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line bg-surface px-3 py-2 text-sm" aria-label="Plan and amount summary">
+              <span className="font-semibold">{sub.planName}</span>
+              <Badge tone={status === "Active" || status === "Trialing" ? "success" : status === "PastDue" || status === "Pending" ? "warning" : "danger"}>
+                {subscriptionStatusLabel(displaySubscriptionStatus(sub))}
+              </Badge>
+              {planBillDue ? (
+                <span>Amount to pay <strong><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi></strong> · Bill <bdi>{planBillDue.number}</bdi> · due {formatDate(planBillDue.dueAtUtc)}{pendingInvoices.has(planBillDue.id) ? " · payment waiting for checking" : ""}</span>
+              ) : !invoices.isSuccess ? null
+              : sub.agreedPrice === 0 && status === "Active" ? (
+                <span>Free plan — no payment due.</span>
+              ) : status === "Trialing" ? (
+                <span>Free trial — no plan price to pay now.</span>
+              ) : unpaidInvoices.length === 0 ? (
+                <span>No bill is waiting to be paid right now.</span>
+              ) : null}
+              {commissionBillDue ? (
+                <span>Commission bill <strong><bdi>{money(commissionBillDue.outstanding, commissionBillDue.currency)}</bdi></strong> due {formatDate(commissionBillDue.dueAtUtc)}</span>
+              ) : null}
+              {overpayCredit > 0 ? <span>Credit saved up: <strong>{money(overpayCredit, creditCurrency)}</strong></span> : null}
+              {commissionCredit > 0 ? <span>Commission credit: <strong>{money(commissionCredit, creditCurrency)}</strong></span> : null}
+            </p>
           ) : null}
-          <nav aria-label="More plan and billing sections" className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-3">{howToPaySection}</div>
+          {latestSection}
+          <nav aria-label="More plan and billing sections" className="mb-3 flex flex-wrap gap-2">
             {(
               [
                 ["bills", "Bills"],
                 ["payments", "Payment history"],
+                ["plan", "Plan details"],
                 ...(showCommissionTab ? [["commission", "Commission"] as const] : []),
                 ["history", "History"],
               ] as [SubTab, string][]
             ).map(([value, label]) => (
               <Button
                 key={value}
-                variant="outline"
-                aria-current={tab === value ? "true" : undefined}
+                variant={secondaryTab === value ? "primary" : "outline"}
+                aria-current={secondaryTab === value ? "true" : undefined}
+                aria-expanded={secondaryTab === value}
                 onClick={() => goToSection(value)}
               >
                 {label}
@@ -1671,9 +1719,26 @@ export default function SubscriptionPage() {
               </Button>
             ))}
           </nav>
+          {secondaryTab === "plan" && !currentLoadError ? (
+            sub ? (
+              <div className="mb-4">
+                {summarySection}
+                {planSection}
+                {changePlanSection}
+              </div>
+            ) : (
+              <div className="mb-4">{noPlanSection}</div>
+            )
+          ) : null}
+          {/* No-plan setup/renewal actions stay reachable without
+              hunting: when there is no plan, Plan details content
+              is the next action, so it shows by default too. */}
+          {!sub && !currentLoadError && secondaryTab !== "plan" && canView ? (
+            <div className="mb-4">{noPlanSection}</div>
+          ) : null}
         </>
       ) : null}
-      {canView && showCommissionTab ? (
+      {canView && showCommissionTab && secondaryTab === "commission" ? (
         <div id="commission" className="mb-4 scroll-mt-20">
         <Suspense
           fallback={
@@ -1705,7 +1770,7 @@ export default function SubscriptionPage() {
       </div>
       ) : null}
 
-      {canView ? (
+      {canView && secondaryTab === "bills" ? (
       <SectionCard ariaLabel="Bills" id="bills" className="mb-4 scroll-mt-20">
         <h2 className="mb-3 text-base font-semibold">{t("sub.bills")}</h2>
         {invoices.isLoading ? (
@@ -1767,7 +1832,7 @@ export default function SubscriptionPage() {
       </SectionCard>
 
       ) : null}
-      {canView ? (
+      {canView && secondaryTab === "payments" ? (
       <SectionCard ariaLabel="Payments you told us about" id="payments" className="mb-4 scroll-mt-20">
         <h2 className="mb-3 text-base font-semibold">Payment history</h2>
         {payments.isLoading ? (
@@ -1789,8 +1854,11 @@ export default function SubscriptionPage() {
                       ) : null}
                       {" "}· paid {formatDate(p.paidAtUtc)} · sent {formatDate(p.submittedAtUtc)}
                       <span className="mt-1 flex flex-wrap items-center gap-2">
-                        <span>Ref <bdi className="break-all">{p.reference}</bdi></span>
-                        <CopyButton value={p.reference} label="payment reference" />
+                        <span><bdi className="font-semibold">{submissionReference(p)}</bdi></span>
+                        <CopyButton value={submissionReference(p)} label="submission reference" />
+                        <span>Transaction ID <bdi className="break-all">{p.reference}</bdi></span>
+                        {p.senderName ? <span>From {p.senderName}{p.senderMobile ? ` (${p.senderMobile})` : ""}</span> : null}
+                        {p.verifiedAtUtc ? <span>Checked {formatDate(p.verifiedAtUtc)}</span> : null}
                       </span>
                       {isPlatformRecorded(p.source) ? (
                         <span className="block text-muted">Cash recorded by our team</span>
@@ -1852,7 +1920,7 @@ export default function SubscriptionPage() {
       {/* G11: History tab — past plan episodes and what happened, in
           plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
-      {canView ? (
+      {canView && secondaryTab === "history" ? (
       <SectionCard ariaLabel="History" id="history" className="mb-4 scroll-mt-20">
         <details open={historyOpen}>
           {/* Controlled toggle: the summary click owns the state.

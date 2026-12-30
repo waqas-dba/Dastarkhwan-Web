@@ -135,6 +135,12 @@ export interface ManualPayment {
    *  commission bill payment). Absent on older payloads. */
   purpose?: string | null;
   invoiceNumber?: string | null;
+  /** Pay Bill: who sent the money (null on legacy/cash rows). */
+  senderName?: string | null;
+  senderMobile?: string | null;
+  /** Stable PAY- submission reference from the backend. */
+  submissionReference?: string | null;
+  verifiedAtUtc?: string | null;
 }
 export interface PaymentInstruction {
   id: string;
@@ -298,7 +304,10 @@ export const subscriptionApi = {
     /** URL of the uploaded payment proof (POST /media/upload, purpose
      *  payment-proof) when the tenant attached one. */
     proofUrl?: string | null;
-  }) => apiRequest(`${base}/payments`, { method: "POST", body }),
+    /** Required: who sent the money (name + Pakistani mobile). */
+    senderName: string;
+    senderMobile: string;
+  }) => apiRequest<ManualPayment>(`${base}/payments`, { method: "POST", body }),
   /** POST /subscription/payments/{id}/withdraw
    *  (subscription.payments.submit) — withdraws your own payment that
    *  is still waiting for checking. Idempotent; already reviewed

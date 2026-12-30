@@ -235,11 +235,16 @@ describe("platform payments review (verify / reject money)", () => {
     status: 0, submittedAtUtc: "2026-12-16T10:00:00Z", remarks: "sent",
     tenantId: TENANT_ID, tenantName: "Green Grocers",
     invoiceNumber: "INV-1", planName: "Starter", proofUrl: null,
+    senderName: "Ahmed Khan", senderMobile: "+923001234567",
+    submissionReference: "PAY-ABC123DEF456",
   };
 
   it("verify confirm names amount + tenant and calls verifyPayment with trimmed note", async () => {
     api.listPendingPayments.mockResolvedValue(page([payment]));
     wrap(<PaymentsPage />);
+    expect((await screen.findAllByText(/Ahmed Khan/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/PAY-ABC123DEF456/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Pending \/ under review: 1/)).toBeTruthy();
     fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Verify/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/1,500/)).toBeTruthy();
@@ -251,7 +256,7 @@ describe("platform payments review (verify / reject money)", () => {
     expect((confirmBtn as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(confirmBtn);
     await waitFor(() => expect(api.verifyPayment).toHaveBeenCalledWith("pay1", "seen in bank"));
-    expect(await screen.findByText(/Payment verified/)).toBeTruthy();
+    expect(await screen.findByText(/Payment confirmed/)).toBeTruthy();
     expect(api.rejectPayment).not.toHaveBeenCalled();
   });
 
@@ -269,7 +274,26 @@ describe("platform payments review (verify / reject money)", () => {
     fireEvent.click(submit);
     await waitFor(() =>
       expect(api.rejectPayment).toHaveBeenCalledWith("pay1", "Money did not arrive"));
-    expect(await screen.findByText("Payment rejected.")).toBeTruthy();
+    expect(await screen.findByText(/Payment rejected/)).toBeTruthy();
+  });
+
+  it("ask for corrected details maps to reject-with-reason, labelled clearly", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    api.rejectPayment.mockResolvedValue({ ...payment, verifiedByName: "Admin One", verifiedAtUtc: "2026-12-16T11:00:00Z" });
+    wrap(<PaymentsPage />);
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Ask for corrected details/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/marks the payment not accepted/)).toBeTruthy();
+    const submit = within(dialog).getByRole("button", { name: "Send correction request" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/What must they correct/), {
+      target: { value: "Transaction ID is wrong" },
+    });
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.rejectPayment).toHaveBeenCalledWith("pay1", "Transaction ID is wrong"));
+    expect(await screen.findByText(/Corrected details requested/)).toBeTruthy();
+    expect(screen.getByText(/checked by Admin One/)).toBeTruthy();
   });
 
   it("a refused verify surfaces the error and keeps the queue", async () => {
@@ -315,7 +339,9 @@ describe("platform payments review (verify / reject money)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
     expect((await screen.findAllByText("REF-NEW")).length).toBeGreaterThan(0);
     expect(screen.queryByText("REF-50")).toBeNull();
-  });
+    // 51 rows render as mobile cards + desktop table; jsdom role
+    // queries over that DOM need more than the default 5s on slow CI.
+  }, 20000);
 });
 
 describe("platform payment instructions (where tenants send money)", () => {
@@ -594,6 +620,8 @@ describe("payments queue Phase 3 (refresh / deep link / quantified confirm)", ()
     status: 0, submittedAtUtc: "2026-12-16T10:00:00Z", remarks: null,
     tenantId: TENANT_ID, tenantName: "Green Grocers",
     invoiceNumber: "INV-1", planName: "Starter", proofUrl: null,
+    senderName: "Ahmed Khan", senderMobile: "+923001234567",
+    submissionReference: "PAY-ABC123DEF456",
     invoiceTotal: 1500, invoiceOutstanding: 1500, purpose: "Renewal",
   };
 

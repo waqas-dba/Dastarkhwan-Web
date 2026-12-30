@@ -1395,11 +1395,14 @@ function b11Handle(
   if (path === "/subscription/payments" && method === "POST") {
     record();
     const payment = {
-      id: `pay${w.payments.length + 1}`, invoiceId: body.invoiceId,
+      id: "11111111-2222-3333-4444-555555555555", invoiceId: body.invoiceId,
       amount: body.amount, currency: "PKR", method: body.method,
       reference: body.reference, status: 0,
       paidAtUtc: body.paidAtUtc, submittedAtUtc: new Date().toISOString(),
       remarks: body.remarks ?? null,
+      senderName: body.senderName ?? null,
+      senderMobile: body.senderMobile ?? null,
+      submissionReference: "PAY-111111112222",
     };
     w.payments = [...w.payments, payment];
     return done(payment);

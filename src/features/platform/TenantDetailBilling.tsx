@@ -7,7 +7,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Tabs } from "@/components/ui/tabs";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { money, paymentMethodLabel, paymentStatusLabel } from "@/features/subscription/model";
+import { money, paymentMethodLabel, paymentStatusLabel, submissionReference } from "@/features/subscription/model";
 import {
   assignPlan, extendGrace, extendTrial, listFeatures, listPlanVersions, listPlans,
   reactivateSubscription, recordCashPayment, setOverrides, suspendSubscription,
@@ -983,6 +983,13 @@ export default function TenantDetailBilling({
                         · {paymentMethodLabel(p.method)} · {paymentStatusLabel(p.status)}
                         {p.invoiceNumber ? <span className="text-muted"> · invoice {p.invoiceNumber}</span> : null}
                         {invoicePurposeLabel(p.purpose) ? <span className="text-muted"> · {invoicePurposeLabel(p.purpose)}</span> : null}
+                        <span className="block text-xs text-muted">
+                          {submissionReference(p)} · transaction ID {p.reference}
+                          {p.senderName ? ` · from ${p.senderName}${p.senderMobile ? ` (${p.senderMobile})` : ""}` : ""}
+                          {p.verifiedAtUtc ? ` · checked${p.verifiedByName ? ` by ${p.verifiedByName}` : ""} ${formatDateTime(p.verifiedAtUtc)}` : ""}
+                          {p.rejectionReason ? ` · reason: ${p.rejectionReason}` : ""}
+                          {p.remarks ? ` · note: ${p.remarks}` : ""}
+                        </span>
                       </span>
                       <span className="text-muted">{formatDateTime(p.paidAtUtc)}</span>
                     </li>
@@ -1408,7 +1415,13 @@ export default function TenantDetailBilling({
                           <span>
                             <span className="font-medium">{money(p.amount, p.currency)}</span>{" "}
                             · {paymentMethodLabel(p.method)} · {paymentStatusLabel(p.status)}
-                            {p.remarks ? <span className="block text-xs text-muted">{p.remarks}</span> : null}
+                            <span className="block text-xs text-muted">
+                              {submissionReference(p)} · transaction ID {p.reference}
+                              {p.senderName ? ` · from ${p.senderName}${p.senderMobile ? ` (${p.senderMobile})` : ""}` : ""}
+                              {p.verifiedAtUtc ? ` · checked${p.verifiedByName ? ` by ${p.verifiedByName}` : ""} ${formatDateTime(p.verifiedAtUtc)}` : ""}
+                              {p.rejectionReason ? ` · reason: ${p.rejectionReason}` : ""}
+                              {p.remarks ? ` · note: ${p.remarks}` : ""}
+                            </span>
                           </span>
                           <span className="text-muted">{formatDateTime(p.paidAtUtc)}</span>
                         </li>

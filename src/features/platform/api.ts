@@ -202,6 +202,13 @@ export interface PaymentDto {
   nextStep?: string | null;
   /** BILL-07: the invoice's purpose (Commission = commission bill). */
   purpose?: string | null;
+  /** Pay Bill: who sent the money (null on legacy/cash rows). */
+  senderName?: string | null;
+  senderMobile?: string | null;
+  submissionReference?: string | null;
+  verifiedAtUtc?: string | null;
+  verifiedByName?: string | null;
+  verificationReason?: string | null;
 }
 
 /** DuePaymentDto — tenantName server-composed (D-146C). */
@@ -1129,14 +1136,14 @@ export async function countDues(): Promise<number> {
 }
 
 export function verifyPayment(paymentId: string, reason?: string) {
-  return apiRequest<unknown>(`/platform/subscriptions/payments/${paymentId}/verify`, {
+  return apiRequest<PaymentDto>(`/platform/subscriptions/payments/${paymentId}/verify`, {
     auth: "platform",
     body: { reason: reason?.trim() || null },
   });
 }
 
 export function rejectPayment(paymentId: string, reason: string) {
-  return apiRequest<unknown>(`/platform/subscriptions/payments/${paymentId}/reject`, {
+  return apiRequest<PaymentDto>(`/platform/subscriptions/payments/${paymentId}/reject`, {
     auth: "platform",
     body: { reason: reason.trim() },
   });
