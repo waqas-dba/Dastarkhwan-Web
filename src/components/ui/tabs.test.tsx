@@ -2,6 +2,7 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TabPanel, Tabs } from "./tabs";
+import { Users } from "lucide-react";
 
 function Harness() {
   const [value, setValue] = useState("one");
@@ -186,5 +187,22 @@ describe("Tabs (UX-023 APG pattern)", () => {
     expect(three.className).toContain("min-h-touch");
     expect(three.className).toContain("lg:min-h-control");
     expect(three.className).not.toContain("sm:min-h");
+  });
+});
+
+describe("Tabs app variant (owner app-tabs-top)", () => {
+  it("icon+short word, count badge, no selector", () => {
+    render(
+      <Tabs idPrefix="app" label="Menu sections" variant="app" value="extras" onChange={() => {}}
+        items={[
+          { value: "menu", label: "Menu", icon: Users },
+          { value: "extras", label: "Extra choices", shortLabel: "Extras", icon: Users, count: 2, countTone: "action", ariaLabel: "Extra choices, 2 needing attention" },
+        ]} />,
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    const tab = screen.getByRole("tab", { name: "Extra choices, 2 needing attention" });
+    expect(tab.textContent).toContain("Extras");
+    expect(tab.className).toContain("max-md:flex-col");
+    expect(tab.getAttribute("aria-selected")).toBe("true");
   });
 });

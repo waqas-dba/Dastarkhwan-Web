@@ -65,9 +65,10 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
 
     await page.goto("/app/orders");
     if (mobile) {
-      const section = page.getByLabel("Orders section", { exact: true });
-      await expect(section).toBeVisible();
-      await expect(section.locator("option")).toHaveText(["Orders", "Kitchen", "Delivery", "Tables"]);
+      const ordersNav = page.getByLabel("Orders sections");
+      await expect(ordersNav.getByRole("link")).toHaveCount(4);
+      await expect(ordersNav.getByRole("link", { name: "Kitchen" })).toBeVisible();
+      await expect(page.getByLabel("Orders section", { exact: true })).toHaveCount(0);
       const status = page.getByRole("combobox", { name: "Work queue" });
       await expect(status).toBeVisible();
       await expect(status.locator("option")).toHaveText([
@@ -79,7 +80,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();
     } else {
       const ordersNav = page.getByLabel("Orders sections");
-      await expect(ordersNav.getByRole("link")).toHaveText(["Orders", "Kitchen", "Delivery", "Tables"]);
+      await expect(ordersNav.getByRole("link")).toHaveCount(4);
       await page.getByRole("tab", { name: "Preparing (2)" }).click();
       await expect(page.getByRole("combobox", { name: "Work queue" })).toBeHidden();
     }
@@ -93,13 +94,14 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
 
     await page.goto("/app/menu/builder");
     if (mobile) {
-      // 3 short labels segment visibly — no selector, no hidden scroll.
+      // App tabs: icon+word one row — no selector, no hidden scroll.
       const menuNav = page.getByLabel("Menu sections");
-      await expect(menuNav.getByRole("link")).toHaveText(["Menu", "Foods", "Extra choices"]);
+      await expect(menuNav.getByRole("link")).toHaveCount(3);
       await expect(menuNav.getByRole("link", { name: "Extra choices" })).toBeVisible();
+      await expect(menuNav.getByText("Extras")).toBeVisible();
     } else {
       const menuNav = page.getByLabel("Menu sections");
-      await expect(menuNav.getByRole("link")).toHaveText(["Menu", "Foods", "Extra choices"]);
+      await expect(menuNav.getByRole("link")).toHaveCount(3);
     }
     // Deals not included: no banner, no Deals filter chip ordinarily.
     await expect(page.getByText(/Your plan does not include deals/)).toHaveCount(0);
@@ -128,11 +130,11 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await shot(page, "more");
   await page.keyboard.press("Escape");
 
-  // Branch workspace: mobile section selector.
+  // Branch workspace: mobile app tabs.
   await page.goto("/app/store/branches/b1/details");
-  const branchSelect = page.getByRole("combobox", { name: "Branch settings" });
-  await expect(branchSelect).toBeVisible();
-  await expect(branchSelect.locator("option")).toHaveText(["Details", "Ordering", "Team & equipment"]);
+  await expect(page.getByRole("tab", { name: "Details" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Ordering" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Team & equipment" })).toBeVisible();
   await shot(page, "branch");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 

@@ -4,7 +4,7 @@ import { workflowMessages } from "@/lib/messages/workflows";
 import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Copy } from "lucide-react";
+import { BellRing, Check, Copy, CreditCard, History, Percent, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
@@ -1695,29 +1695,36 @@ export default function SubscriptionPage() {
           ) : null}
           <div className="mb-3">{howToPaySection}</div>
           {latestSection}
-          <nav aria-label="More plan and billing sections" className="mb-3 flex flex-wrap gap-2">
+          <nav aria-label="More plan and billing sections" className="mb-3">
+            <ul className={`flex gap-1 border-b border-line max-md:grid max-md:gap-0 max-md:rounded-control max-md:border max-md:border-line max-md:bg-surface ${showCommissionTab ? "max-md:grid-cols-5" : "max-md:grid-cols-4"}`}>
             {(
               [
-                ["bills", "Bills"],
-                ["payments", "Payment history"],
-                ["plan", "Plan details"],
-                ...(showCommissionTab ? [["commission", "Commission"] as const] : []),
-                ["history", "History"],
-              ] as [SubTab, string][]
-            ).map(([value, label]) => (
-              <Button
-                key={value}
-                variant={secondaryTab === value ? "primary" : "outline"}
+                ["bills", "Bills", "Bills", Receipt],
+                ["payments", "Payment history", "Payments", CreditCard],
+                ["plan", "Plan details", "Plan", Receipt],
+                ...(showCommissionTab ? [["commission", "Commission", "Fees", Percent] as const] : []),
+                ["history", "History", "History", History],
+              ] as [SubTab, string, string, typeof Receipt][]
+            ).map(([value, label, short, Icon]) => (
+              <li key={value} className="shrink-0 max-md:min-w-0">
+              <button
+                type="button"
                 aria-current={secondaryTab === value ? "true" : undefined}
                 aria-expanded={secondaryTab === value}
+                aria-label={value === "bills" && unpaidInvoices.length > 0 ? `${label}, ${unpaidInvoices.length} to pay` : label}
                 onClick={() => goToSection(value)}
+                className={`relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs ${secondaryTab === value ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft" : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent"}`}
               >
-                {label}
+                <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                <span className="max-md:hidden">{label}</span>
+                <span className="md:hidden">{short}</span>
                 {value === "bills" && unpaidInvoices.length > 0 ? (
-                  <Badge tone="warning" className="ms-1.5">{unpaidInvoices.length}</Badge>
+                  <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">{unpaidInvoices.length}</span>
                 ) : null}
-              </Button>
+              </button>
+              </li>
             ))}
+            </ul>
           </nav>
           {secondaryTab === "plan" && !currentLoadError ? (
             sub ? (

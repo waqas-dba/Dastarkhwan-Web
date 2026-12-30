@@ -164,15 +164,15 @@ export function NavList({
 
 /** Workspace tabs (P1 + owner deep review visual levels): main
  *  navigation is icon+text (sidebar / phone bar / More); this second
- *  level is text-only underline tabs — Menu/Foods/Extra
- *  choices/Deals/Prices and Orders/Kitchen/Delivery/Tables, each
- *  permission/entitlement-true (absent, never disabled, when not
- *  included). Preview and Import & export sit beside the Menu tabs
- *  as visible actions, not tabs. New order never appears here: the
- *  shell header (tablet/desktop) or phone centre owns exactly one.
- *  Mobile never hides tabs in a sideways scroll: 2–3 short labels
- *  become a visible segmented row; 3 long or 4–5 become a visible
- *  section selector. The Menu workflow line names the building
+ *  level is app tabs on phone (owner 2026-12-30: icon over word,
+ *  one row, active tint + saffron top mark, real red count only
+ *  when action is needed) and underline tabs on desktop —
+ *  Menu/Foods/Extra choices/Deals/Prices and
+ *  Orders/Kitchen/Delivery/Tables, each permission/entitlement-true
+ *  (absent, never disabled, when not included). Preview and Import
+ *  & export sit beside the Menu tabs as visible actions, not tabs.
+ *  New order never appears here: the shell header (tablet/desktop)
+ *  or phone centre owns exactly one. The Menu workflow line names the building
  *  order in-page — group → food (price & photo) → extra choices →
  *  deals → preview → put live — guidance, not second destinations. */
 export function HomeSubNav({
@@ -181,23 +181,18 @@ export function HomeSubNav({
   actions = [],
   pathname,
   search = "",
+  counts = {},
 }: {
   homeLabel: string;
   items: NavItem[];
   actions?: NavItem[];
   pathname: string;
   search?: string;
+  /** Real counts by destination; red only when action is needed. */
+  counts?: Record<string, number>;
 }) {
-  const navigate = useNavigate();
   if (items.length < 2 && actions.length === 0) return null;
   const has = (to: string) => items.some((i) => i.to === to) || actions.some((i) => i.to === to);
-  const segmented =
-    items.length >= 2 &&
-    items.length <= 3 &&
-    items.every((i) => i.label.length <= 14) &&
-    items.reduce((n, i) => n + i.label.length, 0) <= 32;
-  const selector = items.length >= 2 && !segmented;
-  const activeItem = items.find((i) => isNavItemActive(items, i, pathname, search));
   const menuSteps: { label: string; current: boolean }[] =
     homeLabel === "Menu"
       ? [
@@ -222,64 +217,43 @@ export function HomeSubNav({
   return (
     <div className="mb-4">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        {selector ? (
-          <div className="min-w-0 flex-1 basis-52 md:hidden">
-            <label htmlFor="home-section-select" className="mb-1 block text-sm font-semibold text-ink">
-              {homeLabel} section
-            </label>
-            <Select
-              id="home-section-select"
-              className="min-h-touch w-full"
-              value={activeItem?.to ?? ""}
-              onChange={(e) => { if (e.target.value) navigate(e.target.value); }}
-            >
-              {/* Deep link to a section absent from this list (not in
-                  plan / no permission) or an action page (Preview):
-                  never claim the first section is current. Show the
-                  actual action, or no selection, honestly. */}
-              {!activeItem ? (
-                <option value="" disabled>
-                  {actions.find((a) => a.to === pathname)
-                    ? `${actions.find((a) => a.to === pathname)!.label} — choose a section`
-                    : `Choose a ${homeLabel} section`}
-                </option>
-              ) : null}
-              {items.map((item) => (
-                <option key={item.to} value={item.to}>
-                  {item.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-        ) : null}
-        <nav aria-label={`${homeLabel} sections`} className={cn("min-w-0 w-full md:w-auto md:flex-1", selector && "max-md:hidden")}>
+        <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full md:w-auto md:flex-1">
           <ul
             className={cn(
               "flex gap-1 border-b border-line",
-              segmented && "max-md:grid max-md:border-b-0",
-              segmented && items.length === 2 && "max-md:grid-cols-2",
-              segmented && items.length === 3 && "max-md:grid-cols-3",
+              "max-md:grid max-md:gap-0 max-md:rounded-control max-md:border max-md:border-line max-md:bg-surface",
+              items.length === 2 && "max-md:grid-cols-2",
+              items.length === 3 && "max-md:grid-cols-3",
+              items.length === 4 && "max-md:grid-cols-4",
+              items.length >= 5 && "max-md:grid-cols-5",
             )}
           >
             {items.map((item) => {
               const active = isNavItemActive(items, item, pathname, search);
+              const count = counts[item.to] ?? 0;
+              const short = item.label === "Extra choices" ? "Extras" : item.label;
               return (
-                <li key={item.to} className={cn("shrink-0", segmented && "max-md:min-w-0")}>
+                <li key={item.to} className="shrink-0 max-md:min-w-0">
                   <Link
                     to={item.to}
                     aria-current={active ? "page" : undefined}
+                    aria-label={count > 0 ? `${item.label}, ${count} needing attention` : item.label}
                     className={cn(
-                      "flex min-h-touch items-center px-3 text-sm lg:min-h-button",
+                      "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button",
+                      "max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs",
                       active
-                        ? "-mb-px border-b-2 border-brand font-bold text-brand-deep"
-                        : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink",
-                      segmented &&
-                        "max-md:mb-0 max-md:justify-center max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
-                      segmented && active && "max-md:border-brand max-md:bg-brand-soft",
-                      segmented && !active && "max-md:border-line max-md:bg-surface max-md:text-ink",
+                        ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft"
+                        : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent",
                     )}
                   >
-                    {item.label}
+                    <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+                    <span className="max-md:hidden">{item.label}</span>
+                    <span className="md:hidden">{short}</span>
+                    {count > 0 ? (
+                      <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">
+                        {count}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               );
@@ -976,6 +950,7 @@ function TenantShellInner() {
                   actions={subNavActions}
                   pathname={location.pathname}
                   search={location.search}
+                  counts={unread.data && unread.data > 0 ? { "/app/orders": unread.data } : {}}
                 />
               ) : null}
               <Outlet />

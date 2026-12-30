@@ -209,7 +209,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     renderPage();
     await screen.findByText(/no phone or WhatsApp number of its own yet/i);
     // Exactly three section tabs (P0b).
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual([
       "Details", "Ordering", "Team & equipment",
     ]);
     expect(screen.queryByRole("link", { name: /^Payment$/i })).toBeNull();

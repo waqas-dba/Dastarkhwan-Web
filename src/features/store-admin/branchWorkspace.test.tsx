@@ -317,7 +317,7 @@ describe("branch workspace component", () => {
     expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/details");
     // Staff sections: Details + Ordering (Ways to order read) only.
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Details", "Ordering"]);
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Details", "Ordering"]);
     fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
     expect(screen.queryByRole("heading", { name: /^Delivery areas/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: /^Payment ways/ })).toBeNull();

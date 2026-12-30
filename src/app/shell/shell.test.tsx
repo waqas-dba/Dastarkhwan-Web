@@ -211,7 +211,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByLabelText("Orders sections")).toBeTruthy();
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
       "Orders", "Kitchen", "Delivery", "Tables",
     ]);
     expect(screen.getByRole("link", { name: "Kitchen" }).getAttribute("aria-current")).toBe("page");
@@ -226,7 +226,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
         <HomeSubNav homeLabel="Menu" items={children} actions={actions} pathname="/app/menu/products" />
       </MemoryRouter>,
     );
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([
       "Menu", "Foods", "Extra choices", "Deals", "Prices", "Preview", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
@@ -242,22 +242,22 @@ describe("HomeSubNav in-home tabs (P1)", () => {
 });
 
 describe("Deep review visual levels", () => {
-  it("Orders workspace: mobile section selector lists all tabs; desktop underline links text-only", () => {
+  it("Orders workspace: app tabs icon+word one row, no selector, desktop underline", () => {
     const children = homeChildren(() => true, () => true, undefined, "orders");
     render(
       <MemoryRouter>
-        <HomeSubNav homeLabel="Orders" items={children} pathname="/app/orders" />
+        <HomeSubNav homeLabel="Orders" items={children} pathname="/app/orders" counts={{ "/app/orders": 3 }} />
       </MemoryRouter>,
     );
-    const select = screen.getByLabelText("Orders section") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.text)).toEqual(["Orders", "Kitchen", "Delivery", "Tables"]);
+    expect(screen.queryByLabelText("Orders section")).toBeNull();
     const kitchen = screen.getByRole("link", { name: "Kitchen" });
-    expect(kitchen.querySelector("svg")).toBeNull();
+    expect(kitchen.querySelector("svg")).toBeTruthy();
+    expect(kitchen.className).toContain("max-md:flex-col");
     expect(kitchen.className).toContain("border-b-2");
+    expect(screen.getByRole("link", { name: "Orders, 3 needing attention" })).toBeTruthy();
   });
 
-  it("absent-tab deep link: mobile selector shows no selection, never the first section", () => {
-    // Basic-like: Deals/Prices absent from Menu tabs; deep link to Deals.
+  it("absent-tab deep link: no tab claims current, absent tab not rendered", () => {
     const basic = {
       entitlementsKnown: true,
       hasEntitlement: (k: string) => k === "store.digital_menu",
@@ -271,13 +271,11 @@ describe("Deep review visual levels", () => {
         <HomeSubNav homeLabel="Menu" items={children} pathname="/app/menu/deals" />
       </MemoryRouter>,
     );
-    const select = screen.getByLabelText("Menu section") as HTMLSelectElement;
-    expect(select.value).toBe("");
-    expect(select.options[0]?.text).toBe("Choose a Menu section");
+    expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
   });
 
-  it("action page deep link: selector names the actual action, not a tab", () => {
+  it("action page deep link: no section tab claims current", () => {
     const children = homeChildren(() => true, () => true, undefined, "menu");
     const actions = homeActions(() => true, () => true, undefined, "menu");
     render(
@@ -285,9 +283,8 @@ describe("Deep review visual levels", () => {
         <HomeSubNav homeLabel="Menu" items={children} actions={actions} pathname="/app/menu/preview" />
       </MemoryRouter>,
     );
-    const select = screen.getByLabelText("Menu section") as HTMLSelectElement;
-    expect(select.value).toBe("");
-    expect(select.options[0]?.text).toBe("Preview — choose a section");
+    expect(screen.getByRole("link", { name: "Preview" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
   });
 
   it("More rows are flat, sidebar order, with plain explanations", () => {

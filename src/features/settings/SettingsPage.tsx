@@ -3,7 +3,7 @@ import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LogOut, Trash2 } from "lucide-react";
+import { Bell, KeyRound, LogOut, Palette, Receipt, Trash2, UserCog } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
@@ -123,10 +123,10 @@ export default function SettingsPage() {
     pushStatus.isError ||
     (!!push && !phoneGatedOff);
   const settingsTabs = [
-    { value: "account", label: "My account" },
-    { value: "preferences", label: "Preferences" },
-    ...(showPrintingTab ? [{ value: "printing", label: "Printing on this device" }] : []),
-    ...(showPhoneTab ? [{ value: "phone-alerts", label: "Phone alerts" }] : []),
+    { value: "account", label: "My account", shortLabel: "Account", icon: UserCog },
+    { value: "preferences", label: "Preferences", shortLabel: "Look", icon: Palette },
+    ...(showPrintingTab ? [{ value: "printing", label: "Printing on this device", shortLabel: "Printing", icon: Receipt }] : []),
+    ...(showPhoneTab ? [{ value: "phone-alerts", label: "Phone alerts", shortLabel: "Alerts", icon: Bell }] : []),
   ];
   const activeSection = settingsTabs.some((tab) => tab.value === requestedSection)
     ? requestedSection!
@@ -272,8 +272,7 @@ export default function SettingsPage() {
       <Tabs
         idPrefix="settings"
         label="Settings sections"
-        variant="underline"
-        responsive
+        variant="app"
         className="mb-4"
         items={settingsTabs}
         value={activeSection}
