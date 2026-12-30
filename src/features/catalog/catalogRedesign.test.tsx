@@ -129,6 +129,17 @@ const detail = (isPublished: boolean, hasUnpublishedChanges = false) => ({
   ],
 });
 
+/** Sticky save bar (2026-12-30): choose For later (save only), then
+ *  Save and new — blank next food in the same group, success note kept. */
+function saveLaterAndNew() {
+  fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+}
+function saveLaterAndClose() {
+  fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
+}
+
 function renderPage(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -534,13 +545,13 @@ describe("add-food panel extra choices (P1 attach retry / typed extras)", () => 
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValue({});
     await openPanelWithExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       await screen.findByText(/extra choices are not on it yet/),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Chicken Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1750" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
     expect(state.createProduct).toHaveBeenCalledTimes(1);
     expect(state.updateProduct).toHaveBeenCalledWith(
@@ -568,7 +579,7 @@ describe("add-food panel extra choices (P1 attach retry / typed extras)", () => 
       )!,
     );
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Sauce" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       (await screen.findAllByText(/typed extra choices below that are not saved yet/)).length,
     ).toBeGreaterThan(0);
@@ -618,13 +629,13 @@ describe("selling toggle partial-save retry (P1 review)", () => {
       .mockResolvedValue({});
     await openAddWithExtras();
     fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(await screen.findByText(/extra choices are not on it yet/)).toBeInTheDocument();
     expect(state.deactivateProduct).toHaveBeenCalledWith("p9");
     expect(state.activateProduct).not.toHaveBeenCalled();
     // Flip back on and retry: the choice must not be lost.
     fireEvent.click(screen.getByRole("radio", { name: /Available/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p9"));
     await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
   });
@@ -634,11 +645,11 @@ describe("selling toggle partial-save retry (P1 review)", () => {
       .mockRejectedValueOnce(new Error("network down"))
       .mockResolvedValue({});
     await openAddWithExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(await screen.findByText(/extra choices are not on it yet/)).toBeInTheDocument();
     expect(state.deactivateProduct).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p9"));
     expect(state.activateProduct).not.toHaveBeenCalled();
   });
@@ -650,14 +661,17 @@ describe("selling toggle partial-save retry (P1 review)", () => {
     state.listAllProducts.mockResolvedValue([
       { id: "p1", name: "Burger", basePrice: 450, isActive: true, currency: "PKR", isDeal: false },
     ]);
-    state.getProductDetail.mockResolvedValue({
+    let active = true;
+    state.getProductDetail.mockImplementation(async () => ({
       product: {
         id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
-        currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null,
+        currency: "PKR", isActive: active, isDeal: false, dealComponents: [], prepNotes: null,
         concurrencyStamp: "x",
       },
       variants: [], modifierGroups: [],
-    });
+    }));
+    state.deactivateProduct.mockImplementation(async () => { active = false; });
+    state.activateProduct.mockImplementation(async () => { active = true; });
     state.listMenusContainingProduct.mockResolvedValue([menu(false)]);
     state.updateProduct.mockResolvedValue({ id: "p1", name: "Burger", isActive: true });
     renderPage(<MenuBuilderPage />);
@@ -665,10 +679,14 @@ describe("selling toggle partial-save retry (P1 review)", () => {
     const available = await screen.findByRole("radio", { name: /Available/ });
     expect(available).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndClose();
     await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p1"));
+    // Save and close returned to the builder with the success note.
+    expect(await screen.findByText(/Food saved/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
+    expect(await screen.findByRole("radio", { name: /Not selling/ })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: /Available/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndClose();
     await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p1"));
   });
 });

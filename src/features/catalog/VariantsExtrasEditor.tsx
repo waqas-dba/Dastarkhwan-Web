@@ -106,7 +106,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   return (
     <SectionCard id="sizes" variant="stat" className="mb-4 scroll-mt-24">
       <h2 className="mb-1 text-base font-bold sm:text-base">Sizes</h2>
-      <p className="mb-2.5 text-sm text-muted">Customer pays the size price. Sizes save with their own buttons here — saving the food above does not save a size you have only typed.</p>
+      <p className="mb-2.5 text-sm text-muted">Customer pays the size price. Sizes save with their own buttons here — saving the food does not save a size you have only typed — save it here first, or it is lost when you close.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (
@@ -338,7 +338,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   return (
     <SectionCard id="add-ons" variant="stat" className="mb-4 scroll-mt-24">
       <h2 className="mb-1 text-base font-bold sm:text-base">Extra choices</h2>
-      <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them. Extra choices save with their own buttons here — saving the food above does not save choices you have only typed.</p>
+      <p className="mb-2.5 text-sm text-muted">Choices add their price on top. The same choices can be used by many foods — changing them changes every food using them. Extra choices save with their own buttons here — saving the food does not save choices you have only typed — save them here first, or they are lost when you close.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);

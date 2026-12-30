@@ -175,7 +175,15 @@ function ProductEditorInner() {
     queryKey: ["store", "branches", "summary"],
     queryFn: storeApi.listBranchSummaries,
   });
-  const [liveConfirm, setLiveConfirm] = useState<{ menus: string[]; action: "save" | "retry" } | null>(null);
+  const [liveConfirm, setLiveConfirm] = useState<{ menus: string[]; action: "save" | "retry"; after?: "new" | "close" } | null>(null);
+  // Sticky save choice (owner 2026-12-30): "Live now" publishes its
+  // menus; "For later" is save only — except menus already live still
+  // update, because there is no private draft (said plainly in the bar).
+  const [publishChoice, setPublishChoice] = useState<"live" | "later">("live");
+  const [busyAction, setBusyAction] = useState<"new" | "close" | null>(null);
+  // The last save intent, so retry buttons (extra-choices attach)
+  // finish the same Save-and-new / Save-and-close the owner tapped.
+  const pendingSaveRef = useRef<{ mode: "later" | "live"; after: "new" | "close" }>({ mode: "later", after: "close" });
   const liveConfirmedRef = useRef(false);
   // Owner rule 2026-12-16: without a group, do not create/add a food.
   // A new food here picks (or makes) its group on the main menu first.
@@ -438,8 +446,9 @@ function ProductEditorInner() {
       pendingRestoreSettled &&
       !pendingRestoreFailed &&
       typedExtras === null &&
-      pendingSizes.length === 0 &&
-      (!isNew || (newGroupId === "" && !(newGroupName ?? "").trim()));
+      pendingSizes.length === 0;
+    // A retained group alone (Save and new blanks the form in the same
+    // group) is not kept typing — no draft, no welcome-back banner.
     if (matchesSaved || sanitizeProductEditorDraft(draft) === null)
       clearFormDraft(draftKeyRef.current);
     else saveFormDraft(draftKeyRef.current, draft);
@@ -635,10 +644,13 @@ function ProductEditorInner() {
     }
     await invalidateCatalogAndStorefront(queryClient);
     await detail.refetch();
+    return { outcome, note };
   };
+  const afterChangeVoid: OnChanged = async (okText) => { await afterChange(okText); };
 
-  const save = async (mode: "later" | "live" = "later") => {
+  const save = async (mode: "later" | "live" = "later", after: "new" | "close" = "close") => {
     if (busyRef.current) return;
+    pendingSaveRef.current = { mode, after };
     setErr(null);
     setMsg(null);
     if (photoUploading) {
@@ -771,25 +783,25 @@ function ProductEditorInner() {
           const fresh = defaultMenuDetail.data ?? (await defaultMenuDetail.refetch()).data;
           const freshMenu = targetMenuId ? fresh?.menu : (defaultMenu.data ?? (await defaultMenu.refetch()).data);
           if (!freshMenu) {
-            setErr(`We could not check ${targetMenuName} just now, so nothing was put live. Tap Try again above, then Put live now again.`);
+            setErr(`We could not check ${targetMenuName} just now, so nothing was put live. Tap Try again above, then save with Live now again.`);
             return;
           }
           if (!freshMenu.isPublished || freshMenu.hasUnpublishedChanges) scopeMenus = [freshMenu];
         } else {
           const menus = containingMenus.data ?? (await containingMenus.refetch()).data;
           if (!menus) {
-            setErr("We could not check which menus this is on just now, so nothing was put live. Wait a moment, then tap Put live now again.");
+            setErr("We could not check which menus this is on just now, so nothing was put live. Wait a moment, then save with Live now again.");
             return;
           }
           scopeMenus = menus.filter((m) => !m.isPublished || m.hasUnpublishedChanges);
         }
         if (scopeMenus.length > 0) {
-          setLiveConfirm({ menus: scopeMenus.map((m) => m.name), action: "save" });
+          setLiveConfirm({ menus: scopeMenus.map((m) => m.name), action: "save", after });
           return;
         }
       }
       liveConfirmedRef.current = false;
-      void doSave(parsedPrice.value, validated.discountValue, mode);
+      void doSave(parsedPrice.value, validated.discountValue, mode, after);
     };
     if (parsedPrice.value === 0 || zeroSize) {
       confirmZero(
@@ -827,6 +839,7 @@ function ProductEditorInner() {
     sectionId: string,
     mode: "later" | "live",
     note: string,
+    after: "new" | "close" = "close",
   ) => {
     loadedForm.current = JSON.stringify(form);
     loadedDiscount.current = JSON.stringify(discount);
@@ -852,24 +865,34 @@ function ProductEditorInner() {
       }
     }
     let outcome: PublishOutcome | null = null;
-    // Save for later never republishes: the new food stays out of the
-    // live snapshot until Put live now (or another menu publish).
+    // For later never republishes: the new food stays out of the
+    // live snapshot until Live now (or another menu publish).
     if (mode === "live") outcome = await publishAllMenusForProduct(productId);
     const live = !!outcome && outcome.published.length > 0 && outcome.failed.length === 0;
     const publishFailed = !!outcome && outcome.failed.length > 0;
-    setSavedNew({ productId, name: form.name.trim() || (isDeal ? "Deal" : "Food"), isDeal, groupName, live, publishFailed });
     const fullNote = outcome
       ? `${note} ${publishOutcomeNote(outcome)}`
-      : `${note} It is not live for customers yet — tap “Put live now” when you are ready.`;
-    if (publishFailed) {
+      : `${note} It is not live for customers yet — open it and choose “Live now” when you are ready.`;
+    await invalidateCatalogAndStorefront(queryClient);
+    // Partial/total publish failure — or Live now with nothing actually
+    // published — stays here with the saved panel and its retry; the
+    // owner is never closed/newed away from a food that is not live.
+    if (publishFailed || (mode === "live" && !live)) {
+      setSavedNew({ productId, name: form.name.trim() || (isDeal ? "Deal" : "Food"), isDeal, groupName, live, publishFailed });
       setErr(fullNote);
       setMsg(null);
+      try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
+      return;
+    }
+    setErr(null);
+    if (after === "new") {
+      // Blank next food in the same group; the success note stays on
+      // screen above it (addAnother keeps the group, choice and note).
+      addAnother(fullNote);
     } else {
       setMsg(fullNote);
-      setErr(null);
+      navigate(backTo, { state: { savedNote: fullNote } });
     }
-    await invalidateCatalogAndStorefront(queryClient);
-    try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
   };
 
   const retryPublish = async (confirmed = false) => {
@@ -909,7 +932,7 @@ function ProductEditorInner() {
     }
   };
 
-  const addAnother = () => {
+  const addAnother = (note?: string) => {
     const sectionId = createdRef.current?.sectionId ?? newGroupId;
     createdRef.current = null;
     // The next food's new group is a NEW group — never reuse or rename
@@ -919,7 +942,7 @@ function ProductEditorInner() {
     attachPendingRef.current = false;
     setAttachFailed(false);
     setSavedNew(null);
-    setMsg(null);
+    setMsg(note ?? null);
     setErr(null);
     setFieldErrors({});
     setForm({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
@@ -945,10 +968,11 @@ function ProductEditorInner() {
     window.setTimeout(() => document.getElementById("pname")?.focus(), 50);
   };
 
-  const doSave = async (priceValue: number | null, discountValue: number | null, mode: "later" | "live" = "later") => {
+  const doSave = async (priceValue: number | null, discountValue: number | null, mode: "later" | "live" = "later", after: "new" | "close" = "close") => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setBusyAction(after);
     const existing = detail.data?.product;
     const body = productWriteBody(isNew ? null : existing, {
       name: form.name.trim(),
@@ -1033,6 +1057,7 @@ function ProductEditorInner() {
           skipAttach
             ? "Food saved and put on your menu in its group. Its extra choices are saved in your shop but not on this food yet."
             : `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it.`,
+          after,
         );
       } else if (isNew) {
         // F-01: resolve the main menu and the group first — the
@@ -1122,6 +1147,7 @@ function ProductEditorInner() {
               : pendingGroups.length > 0
                 ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it.`
                 : "Food saved and put on your menu in its group.",
+          after,
         );
       } else {
         await catalogApi.updateProduct(id as string, body);
@@ -1130,7 +1156,27 @@ function ProductEditorInner() {
           else await catalogApi.deactivateProduct(id as string);
           appliedSelling.current = selling;
         }
-        await afterChange(isDeal ? "Deal saved." : "Food saved.", true, mode);
+        const { outcome, note } = await afterChange(isDeal ? "Deal saved." : "Food saved.", true, mode);
+        // Publish truth gates leaving: a failed republish, or Live now
+        // with no menu actually published, stays here with the plain
+        // note — never close/new as if customers can see it.
+        if (outcome.failed.length > 0 || (mode === "live" && outcome.published.length === 0)) {
+          setErr(note);
+          setMsg(null);
+        } else if (after === "new") {
+          const placement = placements[0];
+          const params = new URLSearchParams();
+          if (isDeal) params.set("deal", "1");
+          if (placement) {
+            params.set("menuId", placement.menu.id);
+            if (placement.item.sectionId) params.set("group", placement.item.sectionId);
+          }
+          if (searchParams.get("return") === "builder") params.set("return", "builder");
+          const qs = params.toString();
+          navigate(`/app/menu/products/new${qs ? `?${qs}` : ""}`, { state: { savedNote: note } });
+        } else {
+          navigate(backTo, { state: { savedNote: note } });
+        }
       }
     } catch (e) {
       if (attachPendingRef.current && createdRef.current) {
@@ -1150,6 +1196,7 @@ function ProductEditorInner() {
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -1313,7 +1360,7 @@ function ProductEditorInner() {
       </div>
       <p className="mt-1 text-sm text-muted">
         This choice applies when you save{isLive ? " — saving a live food puts the change live" : ""}.
-        {!isNew && !isDeal ? " “Sold out now” on a menu and “Not sold here” at a branch are in Where sold below; on a live menu they go live straight away, on a menu that is not live yet they wait for Put live now." : ""}
+        {!isNew && !isDeal ? " “Sold out now” on a menu and “Not sold here” at a branch are in Where sold below; on a live menu they go live straight away, on a menu that is not live yet they wait until you choose Live now and save." : ""}
       </p>
     </fieldset>
   );
@@ -1447,12 +1494,12 @@ function ProductEditorInner() {
         <Badge tone={isLive && !hasWaiting ? "success" : "warning"}>{statusWords}</Badge>
         <span className="text-sm text-muted">
           {isNew && !savedNew
-            ? "Not live yet — fill name, group and price, then Put live now."
+            ? "Not live yet — fill name, group and price, then choose Live now or For later below."
             : dirty
               ? "You have unsaved changes."
               : isLive
                 ? "Customers can see this on your live menu."
-                : "Saved, but customers do not see it until you Put live now."}
+                : "Saved, but customers do not see it until you choose Live now and save."}
         </span>
       </p>
       {!canManage ? (
@@ -1539,7 +1586,7 @@ function ProductEditorInner() {
           if (action === "retry") void retryPublish(true);
           else {
             liveConfirmedRef.current = true;
-            void save("live");
+            void save("live", liveConfirm?.after ?? "close");
           }
         }}
       />
@@ -1573,7 +1620,7 @@ function ProductEditorInner() {
           <ErrorState message={err} />
           {attachFailed && createdRef.current ? (
             <span className="mt-2 flex flex-wrap gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => void save()}>
+              <Button variant="outline" disabled={busy} onClick={() => void save(pendingSaveRef.current.mode, pendingSaveRef.current.after)}>
                 Try adding the extra choices again
               </Button>
               <Button
@@ -1584,7 +1631,7 @@ function ProductEditorInner() {
                   // before skipping the attach) — unsaved edits are
                   // never discarded or snapshot as saved.
                   continueWithoutRef.current = true;
-                  void save();
+                  void save(pendingSaveRef.current.mode, pendingSaveRef.current.after);
                 }}
               >
                 Continue without the extra choices for now
@@ -1737,7 +1784,7 @@ function ProductEditorInner() {
           defaultOpen={typeof window !== "undefined" && window.location.hash === "#sizes"}
         >
           {!isNew && detail.data ? (
-            <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+            <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChangeVoid} />
           ) : null}
 
         {isNew && !isDeal ? (
@@ -1820,7 +1867,7 @@ function ProductEditorInner() {
           defaultOpen={typeof window !== "undefined" && window.location.hash === "#add-ons"}
         >
           {!isNew && detail.data ? (
-            <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+            <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChangeVoid} />
           ) : null}
           {isNew ? (
             <>
@@ -1959,7 +2006,7 @@ function ProductEditorInner() {
               hasSizes={detail.data.variants.some((v) => v.isActive)}
               sizes={detail.data.variants}
               canManage={canManage}
-              onChanged={afterChange}
+              onChanged={afterChangeVoid}
             />
           </div>
         ) : (
@@ -2006,7 +2053,7 @@ function ProductEditorInner() {
                       const copy = await catalogApi.copyProduct(id as string);
                       await invalidateCatalogAndStorefront(queryClient);
                       navigate(`/app/menu/products/${copy.product.id}`, {
-                        state: { savedNote: `Copy made — this is the new copy of “${detail.data?.product.name}”. The original is unchanged. Check its name, price and group, then Put live now.` },
+                        state: { savedNote: `Copy made — this is the new copy of “${detail.data?.product.name}”. The original is unchanged. Check its name, price and group, then choose Live now and save.` },
                       });
                     } catch (e) {
                       setErr(problemMessage(e));
@@ -2039,7 +2086,7 @@ function ProductEditorInner() {
       {canManage && !savedNew ? (
         <StickyActionBar
           label={isDeal ? "Save this deal" : "Save this food"}
-          status={<span className="min-w-0 flex-1 basis-40">
+          status={<span className="min-w-0 flex-1 basis-64">
             {photoUploading && !busy ? (
               <span className="font-semibold">Photo sending…</span>
             ) : busy || dirty || !isNew ? (
@@ -2050,12 +2097,49 @@ function ProductEditorInner() {
             ) : (
               <span className="text-sm text-muted">{statusWords}</span>
             )}
-            <span className="block text-sm text-muted">
-              {isNew
-                ? "Save for later keeps it off the live menu. Put live now shows it to customers."
-                : isLive
-                  ? "This menu is live, so saving puts changes live too — there is no private draft."
-                  : "Save for later keeps it not live. Put live now shows it to customers."}
+            <fieldset className="mt-1.5">
+              <legend className="sr-only">When you save</legend>
+              <span className="flex gap-1.5" role="radiogroup" aria-label="When you save">
+                {([
+                  { value: "live", title: "Live now", sub: "Customers see it" },
+                  { value: "later", title: "For later", sub: "Save only" },
+                ] as const).map((opt) => (
+                  <label
+                    key={opt.value}
+                    className={`relative flex min-h-touch flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 text-center transition sm:flex-none sm:px-3 ${
+                      publishChoice === opt.value ? "border-brand bg-brand-soft text-brand-deep" : "border-line bg-surface text-ink"
+                    } ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="food-publish-choice"
+                      checked={publishChoice === opt.value}
+                      disabled={busy}
+                      onChange={() => setPublishChoice(opt.value)}
+                      className="peer sr-only"
+                    />
+                    <span className="text-sm font-bold leading-tight">{opt.title}</span>
+                    <span className="text-xs leading-tight text-muted">{opt.sub}</span>
+                    {publishChoice === opt.value ? (
+                      <span aria-hidden className="absolute end-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">✓</span>
+                    ) : null}
+                    <span aria-hidden className="pointer-events-none absolute inset-0 rounded-control peer-focus-visible:ring-2 peer-focus-visible:ring-brand" />
+                  </label>
+                ))}
+              </span>
+            </fieldset>
+            <span className="mt-1 block text-sm text-muted">
+              {publishChoice === "live"
+                ? isNew
+                  ? "Customers will see it in its group."
+                  : isLive
+                    ? "Customers see the change. Menus not live yet go live too."
+                    : "Its menus go live, so customers will see it."
+                : isNew
+                  ? "Saved in its group, not live yet."
+                  : isLive
+                    ? "Already-live menus still update — there is no private draft. Menus not live yet stay not live."
+                    : "Saved only — customers do not see it yet."}
             </span>
           </span>}
         >
@@ -2072,21 +2156,25 @@ function ProductEditorInner() {
             size="lg"
             variant="outline"
             className="min-w-0 flex-1 px-2 sm:flex-none"
-            onClick={() => void save("later")}
+            onClick={() => void save(publishChoice, "new")}
             disabled={busy || photoUploading}
           >
-            {busy ? "Saving…" : photoUploading ? "Photo sending…" : !isNew && isLive ? "Save and put live" : "Save for later"}
+            {busy && busyAction === "new"
+              ? publishChoice === "live" ? "Putting live…" : "Saving…"
+              : photoUploading ? "Photo sending…"
+              : publishChoice === "live" ? "Save live and new" : "Save and new"}
           </Button>
-          {!(!isNew && isLive && !dirty && !hasWaiting) ? (
-            <Button
-              size="lg"
-              className="min-w-0 flex-1 px-2 sm:flex-none"
-              onClick={() => void save("live")}
-              disabled={busy || photoUploading}
-            >
-              {busy ? "Putting live…" : "Put live now"}
-            </Button>
-          ) : null}
+          <Button
+            size="lg"
+            className="min-w-0 flex-1 px-2 sm:flex-none"
+            onClick={() => void save(publishChoice, "close")}
+            disabled={busy || photoUploading}
+          >
+            {busy && busyAction === "close"
+              ? publishChoice === "live" ? "Putting live…" : "Saving…"
+              : photoUploading ? "Photo sending…"
+              : publishChoice === "live" ? "Save live and close" : "Save and close"}
+          </Button>
         </StickyActionBar>
       ) : null}
       </div>

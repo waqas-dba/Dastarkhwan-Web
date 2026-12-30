@@ -123,6 +123,13 @@ beforeEach(() => {
   state.deactivateProduct.mockResolvedValue({});
 });
 
+/** Sticky save bar (2026-12-30): choose For later (save only), then
+ *  Save and new — blank next food in the same group, success note kept. */
+function saveLaterAndNew() {
+  fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+}
+
 describe("must-pick / may-pick presets", () => {
   it("each preset sets the consistent isRequired/fewest/most triple", () => {
     const other = { isRequired: false, minSelections: 2, maxSelections: 3 };
@@ -405,7 +412,7 @@ describe("new food → extra choices chain (product editor page)", () => {
   it("extra choices made before first save attach right after food create and show on return", async () => {
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
@@ -422,7 +429,7 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockResolvedValue({});
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();
@@ -451,14 +458,14 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Sauce" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       (await screen.findAllByText(/typed extra choices below that are not saved yet/)).length,
     ).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
     // Clearing the typed extras unblocks the same save.
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
   });
 
@@ -537,7 +544,7 @@ describe("new food → extra choices chain (product editor page)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, make it free" }));
     expect(await screen.findByText(/will go on this food when you save/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
     );
@@ -587,14 +594,14 @@ describe("new food → extra choices chain (product editor page)", () => {
     expect(await screen.findByLabelText(/Food name/)).toHaveValue("Kept Burger");
     // No typed extras in this draft: banner must not claim they are kept.
     expect(screen.queryByText(/Extra choices you had only typed are kept/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       await screen.findByText(/still putting back the extra choices you picked before/),
     ).toBeInTheDocument();
     expect(state.createProduct).not.toHaveBeenCalled();
     resolveGroups([group({})]);
     expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.setProductModifierGroups).toHaveBeenCalledWith("p9", ["g1"]),
     );
@@ -644,15 +651,15 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("option", { name: "Burgers" });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Wraps" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save for later" })).not.toBeDisabled(),
+      expect(screen.getByRole("button", { name: "Save and new" })).not.toBeDisabled(),
     );
     expect(state.createSection).toHaveBeenCalledTimes(1);
     // Rename after the partial failure: retry must not ignore it.
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Smash Burgers" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.updateSection).toHaveBeenCalledWith(
         "m1",
@@ -698,7 +705,7 @@ describe("new food → extra choices chain (product editor page)", () => {
     renderEditor();
     await fillFoodAndExtras();
     fireEvent.click(screen.getByRole("radio", { name: /Not selling/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();
@@ -715,7 +722,7 @@ describe("new food → extra choices chain (product editor page)", () => {
       .mockResolvedValue({});
     renderEditor();
     await fillFoodAndExtras();
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect(
       await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
     ).toBeInTheDocument();

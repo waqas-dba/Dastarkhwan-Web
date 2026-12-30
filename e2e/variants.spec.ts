@@ -170,7 +170,8 @@ test("new food: extra choices built before first save attach after create", asyn
   // Parent values survived the inline expansion; food not created yet.
   await expect(page.getByLabel(/Food name/)).toHaveValue("Chicken Karahi");
   expect(calls).not.toContain("POST /catalog/products");
-  await page.getByRole("button", { name: "Save for later" }).click();
+  await page.locator("label", { hasText: "For later" }).click();
+  await page.getByRole("button", { name: "Save and new" }).click();
   await expect(page.getByText(/with extra choices “Drink choice” on it/)).toBeVisible();
   await expect(page.getByText(/Drink choice/).first()).toBeVisible();
   // Order: group+choices one call, then food create, then attach.

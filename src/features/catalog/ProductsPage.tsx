@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -110,7 +110,11 @@ export default function ProductsPage() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [republishProductId, setRepublishProductId] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  // Success note carried from Save and close in the food editor.
+  const location = useLocation();
+  const [msg, setMsg] = useState<string | null>(
+    (location.state as { savedNote?: string } | null)?.savedNote ?? null,
+  );
   const [err, setErr] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductDto | null>(null);
   const products = useQuery({

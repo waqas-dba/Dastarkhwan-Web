@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -103,7 +103,11 @@ export default function MenuBuilderPage() {
     queryFn: () => catalogApi.getMenu(menuId as string),
     enabled: !!menuId,
   });
-  const [msg, setMsg] = useState<string | null>(null);
+  // Success note carried from Save and close in the food editor.
+  const location = useLocation();
+  const [msg, setMsg] = useState<string | null>(
+    (location.state as { savedNote?: string } | null)?.savedNote ?? null,
+  );
   const [err, setErr] = useState<string | null>(null);
   const [archiveConfirm, setArchiveConfirm] = useState(false);
   const [unpublishConfirm, setUnpublishConfirm] = useState(false);

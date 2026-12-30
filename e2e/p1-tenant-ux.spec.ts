@@ -155,7 +155,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: /Group/ })).toBeVisible();
   await page.locator("summary", { hasText: "Where sold" }).click();
   await expect(page.getByRole("radio", { name: /Available/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
   await shot(page, "food-entry");
 
   // Legacy deep links preserved; attempt explains.

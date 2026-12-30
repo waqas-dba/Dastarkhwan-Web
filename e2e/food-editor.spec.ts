@@ -5,8 +5,9 @@ import { mockApi, signIn, type MockState } from "./mockApi";
  *  editor — name/group/price, discount radio cards with genuine-saving
  *  equation, photo by image link (server copies it; mock returns the
  *  own-copy URL), sizes typed during Add, summary rows, sticky
- *  preview/checklist, Save for later vs Put live now truth, and
- *  Add another. Screenshots are mock/synthetic evidence, labelled in
+ *  preview/checklist, sticky Cancel / Save and new / Save and close
+ *  with the Live now vs For later choice. Screenshots are mock/
+ *  synthetic evidence, labelled in
  *  their filenames; they prove browser wiring only. */
 
 const SHOTS =
@@ -21,7 +22,7 @@ const PNG = Buffer.from(
   "base64",
 );
 
-test("food editor Concept A: add, discount, photo link, sizes, put live, add another (mock)", async ({ page }, testInfo) => {
+test("food editor Concept A: add, discount, photo link, sizes, save live and new (mock)", async ({ page }, testInfo) => {
   const label = testInfo.project.name.includes("mobile") ? "mobile-360" : "desktop-1280";
   const state: MockState = { permissions: OWNER, placedOrders: [] };
   await mockApi(page, state);
@@ -127,21 +128,36 @@ test("food editor Concept A: add, discount, photo link, sizes, put live, add ano
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  await expect(page.getByRole("button", { name: "Save for later" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
+  // Sticky actions: Cancel + Save and new / Save and close, wording
+  // following the Live now (default) vs For later choice.
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Live now/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Save live and new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-sticky-actions-${label}.png` });
+  await page.locator("label", { hasText: "For later" }).click();
+  await expect(page.getByRole("button", { name: "Save and new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save and close" })).toBeVisible();
+  await expect(page.getByText("Saved in its group, not live yet.")).toBeVisible();
+  await page.locator("label", { hasText: "Live now" }).click();
 
-  // Put live now: create -> size -> publish, then success panel.
-  await page.getByRole("button", { name: "Put live now" }).click();
-  await expect(page.getByText(/Zinger Burger is live/)).toBeVisible();
+  // Save live and new: create -> size -> publish, success note kept
+  // above a blank next food in the same group.
+  await page.getByRole("button", { name: "Save live and new" }).click();
+  await expect(page.getByText(/Food saved and put on your menu in its group.*Customers see it now/)).toBeVisible();
   expect(calls).toContain("POST /catalog/products");
   expect(calls).toContain("POST /catalog/products/p9/variants");
   expect(calls).toContain("POST /catalog/menus/m1/publish");
-  await page.screenshot({ path: `${SHOTS}/mock-food-editor-live-success-${label}.png`, fullPage: true });
-
-  // Add another keeps the group and resets the food.
-  await page.getByRole("button", { name: /Add another food in Burgers/ }).click();
   await expect(page.getByLabel(/Food name/)).toHaveValue("");
   await expect(page.locator("#pgroup")).toHaveValue("s1");
+  await page.screenshot({ path: `${SHOTS}/mock-food-editor-live-success-${label}.png`, fullPage: true });
+
+  // Cancel with unsaved typing warns before leaving.
+  await page.getByLabel(/Food name/).fill("Unsaved Fries");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Leave without saving?")).toBeVisible();
+  await page.getByRole("button", { name: "Go back" }).click();
+  await expect(page.getByLabel(/Food name/)).toHaveValue("Unsaved Fries");
 });
 
 test("food editor at 320px: discount cards equal, no overflow (mock)", async ({ page }) => {
@@ -195,7 +211,9 @@ test("food editor at 320px: discount cards equal, no overflow (mock)", async ({ 
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  await expect(page.getByRole("button", { name: "Put live now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live and new" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live and close" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-320.png`, fullPage: true });
 });
 
@@ -261,6 +279,8 @@ test("already-added food put on this menu + per-menu wording (mock)", async ({ p
         variants: [], modifierGroups: [],
       });
     if (path === "/catalog/products/p1/menus") return json([menuDto]);
+    if (path === "/catalog/products" && req.method() === "GET")
+      return json({ items: [{ id: "p1", name: "Burger", basePrice: 450, currency: "PKR", isActive: true, isDeal: false }], totalCount: 1 });
     if (path === "/catalog/menus/m1/items/i1" && req.method() === "PUT") {
       const body = req.postDataJSON() as { description?: string };
       expect(body.description).toBe("Breakfast wording");
@@ -381,7 +401,7 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   // Paste a link but save without using it: blocked, nothing saved.
   await page.locator("label", { hasText: "Image link" }).click();
   await page.getByLabel(/Paste image link/).fill("https://example.com/new-burger.png");
-  await page.getByRole("button", { name: "Save and put live" }).click();
+  await page.getByRole("button", { name: "Save live and close" }).click();
   await expect(page.getByText(/have not used it yet/)).toBeVisible();
   expect(calls).not.toContain("PUT /catalog/products/p1");
 
@@ -389,9 +409,10 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   // clean live menu is republished, preview shows the new photo.
   await page.getByRole("button", { name: "Use this image" }).click();
   await expect(page.getByText(/Photo ready/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Save and put live" }).click();
+  await page.getByRole("button", { name: "Save live and close" }).click();
+  // Save live and close lands on All foods with the success note.
+  await expect(page).toHaveURL(/\/app\/menu\/products$/);
   await expect(page.getByText(/Food saved\. Customers see it now\./)).toBeVisible();
   expect(calls).toContain("PUT /catalog/products/p1");
   expect(calls).toContain("POST /catalog/menus/m1/publish");
-  await expect(page.locator('img[src*="copied-2.png"]').first()).toBeVisible();
 });

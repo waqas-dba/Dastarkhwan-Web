@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { money } from "@/lib/format";
 import { productWriteBody } from "./api";
@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   createVariant: vi.fn(),
   deleteVariant: vi.fn(),
   createProduct: vi.fn(),
+  updateProduct: vi.fn(),
   createSection: vi.fn(),
   listModifierGroups: vi.fn(),
 }));
@@ -56,6 +57,7 @@ vi.mock("./api", async (importOriginal) => {
       createVariant: state.createVariant,
       deleteVariant: state.deleteVariant,
       createProduct: state.createProduct,
+      updateProduct: state.updateProduct,
       createSection: state.createSection,
       listModifierGroups: state.listModifierGroups,
     },
@@ -85,11 +87,18 @@ vi.mock("./api", async (importOriginal) => {
     publishAllMenusForProduct: vi.fn(async (productId: string) => {
       const menus = await state.listMenusContainingProduct(productId);
       const published: string[] = [];
+      const failed: { name: string; error: unknown; wasPublished: boolean }[] = [];
       for (const m of menus) {
-        if (!(m.isPublished && !m.hasUnpublishedChanges)) await state.publishMenu(m.id);
-        published.push(m.name);
+        try {
+          if (!(m.isPublished && !m.hasUnpublishedChanges)) await state.publishMenu(m.id);
+          published.push(m.name);
+        } catch (error) {
+          // Mirror the real helper: a failed publish is reported in
+          // the outcome, never thrown at the caller.
+          failed.push({ name: m.name, error, wasPublished: m.isPublished });
+        }
       }
-      return { published, failed: [], notLive: [], warnings: [] };
+      return { published, failed, notLive: [], warnings: [] };
     }),
   };
 });
@@ -148,6 +157,17 @@ const detail = (isPublished: boolean) => ({
     },
   ],
 });
+
+/** Sticky save bar (2026-12-30): choose For later (save only), then
+ *  Save and new — blank next food in the same group, success note kept. */
+function saveLaterAndNew() {
+  fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+}
+function SavedNoteProbe() {
+  const loc = useLocation();
+  return <div>All foods page {(loc.state as { savedNote?: string } | null)?.savedNote ?? ""}</div>;
+}
 
 function renderPage(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -490,7 +510,7 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     expect((await screen.findAllByText("Pick a group for this food, or make a new group.")).length).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
     expect(state.addItem).not.toHaveBeenCalled();
@@ -498,7 +518,7 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     // (atomic placement), and no addItem follows it.
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.createProduct).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Fries", sectionId: "s9" }),
@@ -524,13 +544,13 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     // The plain backend refusal, verbatim — not a generic failure.
     expect(
       await screen.findByText("Pick a group for this food, or make a new group."),
     ).toBeInTheDocument();
     // Panel and typed words stay; saving again reuses the made group.
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(2));
     expect(state.createSection).toHaveBeenCalledTimes(1);
     expect(state.createProduct).toHaveBeenLastCalledWith(
@@ -594,7 +614,7 @@ describe("new food/deal never reads saved before save", () => {
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.createProduct).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Fries", sectionId: "s9" }),
@@ -664,6 +684,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/app/menu/builder" element={<MenuBuilderPage />} />
+            <Route path="/app/menu/products" element={<SavedNoteProbe />} />
             <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
             <Route path="/app/menu/products/:id" element={<ProductEditorPage />} />
           </Routes>
@@ -694,7 +715,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     expect(document.getElementById("pgroup")).toHaveValue("s2");
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Omelette" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "300" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() =>
       expect(state.createProduct).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Omelette", sectionId: "s2" }),
@@ -702,7 +723,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     );
   });
 
-  it("Add another makes a genuinely new group instead of reusing the saved food's group", async () => {
+  it("Save and new blanks in the same group; a genuinely new group is not the saved food's group", async () => {
     state.getDefaultMenu.mockResolvedValue(menu(false));
     state.getMenu.mockResolvedValue(detailFor(menu(false)));
     state.createSection
@@ -717,13 +738,15 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Add another food in Sides/ }));
+    saveLaterAndNew();
+    // Blank next food, success note kept, group retained (Sides).
+    expect(await screen.findByText(/Food saved and put on your menu in its group/)).toBeInTheDocument();
+    expect(document.getElementById("pname")).toHaveValue("");
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Cola" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "100" } });
     fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Drinks" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    saveLaterAndNew();
     await waitFor(() => expect(state.createSection).toHaveBeenCalledTimes(2));
     expect(state.createSection).toHaveBeenLastCalledWith(
       "m1", expect.objectContaining({ name: "Drinks" }),
@@ -743,24 +766,28 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live and new" }));
     expect(await screen.findByText(/puts the whole of Menu live/)).toBeInTheDocument();
     expect(state.createProduct).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, put live now" }));
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
   });
 
-  it("saved panel Put live asks scope, and edits after saving are guarded", async () => {
+  it("publish failure stays with saved panel; retry asks scope, edits after saving are guarded", async () => {
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")]));
     state.createProduct.mockResolvedValue({ id: "p9", name: "Fries", isActive: true });
     state.listMenusContainingProduct.mockResolvedValue([{ ...menu(true), hasUnpublishedChanges: true }]);
+    state.publishMenu.mockRejectedValueOnce(new Error("publish down"));
     renderEditor("/app/menu/products/new?group=s1");
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
-    const putLive = await screen.findByRole("button", { name: "Put live now" });
+    // Live now is the default choice; the publish fails, so Save and
+    // new must NOT blank away — the saved panel stays with its retry.
+    fireEvent.click(screen.getByRole("button", { name: "Save live and new" }));
+    const putLive = await screen.findByRole("button", { name: "Try putting live again" });
+    expect(document.getElementById("pname")).toHaveValue("Fries");
     // Edit after saving: panel warns and Add another is guarded.
     fireEvent.change(document.getElementById("pname")!, { target: { value: "Changed Fries" } });
     expect(await screen.findByText(/changed things below after saving/)).toBeInTheDocument();
@@ -770,9 +797,10 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     fireEvent.click(screen.getAllByRole("button", { name: "Go back" }).at(-1)!);
     fireEvent.click(putLive);
     expect(await screen.findByText(/puts the whole of Menu live/)).toBeInTheDocument();
-    expect(state.publishMenu).not.toHaveBeenCalled();
+    // Only the failed first attempt so far; scope confirm gates retry.
+    expect(state.publishMenu).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Yes, put live now" }));
-    await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
+    await waitFor(() => expect(state.publishMenu).toHaveBeenCalledTimes(2));
   });
 
   it("existing food Put live is blocked when containing menus cannot be checked", async () => {
@@ -787,9 +815,103 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     });
     renderEditor("/app/menu/products/p1");
     await screen.findByRole("heading", { name: "Edit food" });
-    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save live and close" }));
     expect(await screen.findByText(/could not check which menus/)).toBeInTheDocument();
     expect(state.publishMenu).not.toHaveBeenCalled();
+  });
+
+
+  it("sticky bar: Live now / For later choice drives button wording; Cancel warns on unsaved", async () => {
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detailFor(menu(false), [section("s1", "m1", "Burgers")]));
+    renderEditor("/app/menu/products/new?group=s1");
+    await screen.findByRole("heading", { name: "Add food" });
+    // Default Live now: wording follows the choice.
+    expect(screen.getByRole("radio", { name: /Live now/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Save live and new" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save live and close" })).toBeInTheDocument();
+    expect(screen.getByText("Customers will see it in its group.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+    expect(screen.getByRole("button", { name: "Save and new" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and close" })).toBeInTheDocument();
+    expect(screen.getByText("Saved in its group, not live yet.")).toBeInTheDocument();
+    // Unsaved typing: Cancel asks before leaving.
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Leave without saving?")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Go back" }).at(-1)!);
+    expect(document.getElementById("pname")).toHaveValue("Fries");
+  });
+
+  it("Save and close (For later) closes to All foods with the success note; double-tap creates once", async () => {
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detailFor(menu(false), [section("s1", "m1", "Burgers")]));
+    let release!: (v: unknown) => void;
+    state.createProduct.mockReturnValue(new Promise((r) => { release = r; }));
+    renderEditor("/app/menu/products/new?group=s1");
+    await screen.findByRole("heading", { name: "Add food" });
+    fireEvent.change(document.getElementById("pname")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+    const close = screen.getByRole("button", { name: "Save and close" });
+    fireEvent.click(close);
+    fireEvent.click(close);
+    await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    release({ id: "p9", name: "Fries", isActive: true });
+    expect(await screen.findByText(/All foods page Food saved and put on your menu in its group/)).toBeInTheDocument();
+    expect(screen.getByText(/not live for customers yet/)).toBeInTheDocument();
+    expect(state.publishMenu).not.toHaveBeenCalled();
+  });
+
+  it("existing food Save and new (For later) blanks with its group retained and note kept", async () => {
+    const item = {
+      id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
+      productIsActive: true, displayOrder: 0, price: null, description: null,
+      currency: "PKR", isAvailable: true, dineIn: true, takeaway: true,
+      whatsAppOrdering: true, delivery: true, concurrencyStamp: "s1",
+    };
+    state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
+    state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")], [item]));
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null,
+        concurrencyStamp: "x",
+      },
+      variants: [], modifierGroups: [],
+    });
+    state.updateProduct.mockResolvedValue({ id: "p1", name: "Burger", isActive: true });
+    renderEditor("/app/menu/products/p1");
+    await screen.findByRole("heading", { name: "Edit food" });
+    // Already-live truth: For later cannot keep a private draft.
+    fireEvent.click(screen.getByRole("radio", { name: /For later/ }));
+    expect(screen.getByText(/Already-live menus still update/)).toBeInTheDocument();
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and new" }));
+    expect(await screen.findByRole("heading", { name: "Add food" })).toBeInTheDocument();
+    expect(await screen.findByText(/Food saved\. Customers see it now\./)).toBeInTheDocument();
+    expect(document.getElementById("pname")).toHaveValue("");
+    await waitFor(() => expect(document.getElementById("pgroup")).toHaveValue("s1"));
+  });
+
+  it("existing food Live now with no menu stays put and says customers do not see it", async () => {
+    state.listMenusContainingProduct.mockResolvedValue([]);
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null,
+        concurrencyStamp: "x",
+      },
+      variants: [], modifierGroups: [],
+    });
+    state.updateProduct.mockResolvedValue({ id: "p1", name: "Burger", isActive: true });
+    renderEditor("/app/menu/products/p1");
+    await screen.findByRole("heading", { name: "Edit food" });
+    fireEvent.click(screen.getByRole("button", { name: "Save live and close" }));
+    await waitFor(() => expect(state.updateProduct).toHaveBeenCalled());
+    expect(await screen.findByText(/not on a live menu yet, so customers do not see it/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Edit food" })).toBeInTheDocument();
   });
 
   it("per-menu wording can be edited in Where sold", async () => {
