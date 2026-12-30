@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
-import { EmptyState, ErrorState, PageHeader, problemMessage, JourneyBar } from "@/components/shared";
+import { EmptyState, ErrorState, PageHeader, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import {
@@ -38,12 +38,14 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
  * only a look — ordering, cart and checkout do not exist here.
  */
 export default function PreviewPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
   const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
-  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(params.get("menuId"));
-  const requestedMenuId = selectedMenuId ?? defaultMenu.data?.id ?? null;
+  // The URL owns the chosen menu: a ?menuId= deep link arriving
+  // while this page is already open (or Back/Forward) must change
+  // the preview, and picking a menu updates the link to share.
+  const requestedMenuId = params.get("menuId") ?? defaultMenu.data?.id ?? null;
   // An unknown ?menuId= must not load a phantom menu: fall back to the
   // main menu and say so. A closed (archived) menu stays selectable
   // below, labelled, so the selector value is always among its options.
@@ -112,19 +114,8 @@ export default function PreviewPage() {
         title="Preview your menu"
         scope="Whole shop — one menu, branch prices can differ"
         subtitle="Your menu as customers see it."
-        action={
-          <Link to="/app/menu/builder" className={buttonClasses({ variant: "outline", size: "compact" })}>
-            Back to Menu builder
-          </Link>
-        }
       />
       <PlanMenuNote />
-      <JourneyBar
-        label="Menu steps"
-        steps={["Draft", "Check", "Preview", "Put live"]}
-        current={2}
-        done={!!detail.data && detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges}
-      />
       <div
         role="status"
         className="mb-2.5 flex items-start gap-2 rounded-card border border-warning/60 bg-warning/10 px-3 py-2"
@@ -185,7 +176,11 @@ export default function PreviewPage() {
             <Select
               id="previewMenuPick"
               value={menuId ?? ""}
-              onChange={(e) => setSelectedMenuId(e.target.value)}
+              onChange={(e) => {
+                const next = new URLSearchParams(params);
+                next.set("menuId", e.target.value);
+                setParams(next);
+              }}
               className="max-w-60"
             >
               {(menus.data ?? [])
@@ -290,10 +285,10 @@ export default function PreviewPage() {
         <EmptyState
           kind="first-run"
           title="Nothing to preview yet"
-          body="Add groups and foods in the Menu builder, then come back here to see them as a customer would."
+          body="Add groups and foods in Menu, then come back here to see them as a customer would."
           action={
             <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
-              Open Menu builder
+              Open Menu
             </Link>
           }
         />

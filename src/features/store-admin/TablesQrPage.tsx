@@ -29,7 +29,7 @@ import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPick
  * table-session lifetime. One editor, two entry points (UX-SM-01
  * SM-05): Shop tab (branch picker + whole-shop QR card) and the
  * branch tab (branch fixed, branch QR only). Floor operations stay
- * on Tables now. Table setup is tables.manage in the branch being
+ * on Tables. Table setup is tables.manage in the branch being
  * edited OR whole-business store.manage — tables.manage held only
  * in another branch leaves this branch read-only. Lifetime + QR
  * issue/revoke stay whole-business store.manage.
@@ -111,7 +111,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           Your sign-in can manage tables, but it cannot read the branch list, so table setup cannot
           open here. Ask the shop owner to add shop viewing to your role. Open tables and bills are
           on the{" "}
-          <Link className="font-semibold text-brand" to="/app/tables">Tables now screen</Link>.
+          <Link className="font-semibold text-brand" to="/app/tables">Tables screen</Link>.
         </p>
       </div>
     );
@@ -145,14 +145,14 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
           {fixedBranchId
-            ? "Tables, QR codes and table checks for this branch only. Use Tables now for open tables and bills."
-            : "Tables, QR codes and table checks, one branch at a time — plus the whole-shop QR code below. Use Tables now for open tables and bills."}
+            ? "Tables, QR codes and table checks for this branch only. Use Tables for open tables and bills."
+            : "Tables, QR codes and table checks, one branch at a time — plus the whole-shop QR code below. Use Tables for open tables and bills."}
         </p>
       ) : (
         <PageHeader
           title="Tables & QR codes"
           scope={`Editing branch: ${options.find((b) => b.id === branchId)?.name ?? "none found yet"}`}
-          subtitle="The one home for table areas, tables and QR codes. Open tables and bills are on the Tables now screen."
+          subtitle="The one home for table areas, tables and QR codes. Open tables and bills are on the Tables screen."
         />
       )}
       {msg ? (
@@ -263,7 +263,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           <p className="mt-4 text-sm text-muted">
             Working the floor?{" "}
             <Link className="font-semibold text-brand" to="/app/tables">
-              Go to Tables now
+              Go to Tables
             </Link>{" "}
             for open tables and bills.
           </p>

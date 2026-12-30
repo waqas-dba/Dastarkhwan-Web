@@ -46,7 +46,6 @@ import {
   ONBOARDING_STEP_NAMES,
   ONBOARDING_TOTAL_STEPS,
   deriveResumeStep,
-  firstIncompleteBranchStep,
   mainBranch,
   readinessNextRequirement,
   readinessResumeStep,
@@ -56,6 +55,9 @@ import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
 import { REFUSE_REASONS, ReasonPicker, composeReason, reasonReady } from "./ReasonPicker";
 import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
+import { Checklist } from "@/components/shared/guidance";
+import { todaySetupComplete, todaySetupTasks } from "./todaySetup";
+import { branchAddressComplete, lifecycleState } from "@/features/onboarding/resume";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -114,6 +116,17 @@ export default function DashboardPage() {
   const canSeeShopCard =
     can(PERM.storeView) && (canTenant(PERM.storeManage) || canTenant(PERM.catalogManage));
   const canSeeSales = can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
+  // Owner-setup audience (checklist / Continue setup): staff never
+  // trigger those reads. Computed early for query gating; the
+  // derivation below reuses it.
+  const scopedTenantIdEarly = getSessionTenantId();
+  const ownerSetupEarly =
+    myTenants.isSuccess &&
+    (myTenants.data.length === 0 ||
+      myTenants.data.some((t) => t.isOwner && (!scopedTenantIdEarly || t.tenantId === scopedTenantIdEarly)));
+  const ownerBusinessIdEarly = myTenants.data?.find(
+    (t) => t.isOwner && (!scopedTenantIdEarly || t.tenantId === scopedTenantIdEarly),
+  )?.tenantId;
   const canAnswer = can(PERM.ordersUpdate);
   const store = useQuery({
     queryKey: ["store"],
@@ -146,22 +159,35 @@ export default function DashboardPage() {
     queryKey: ["onboarding", "status"],
     queryFn: onboardingApi.status,
     retry: false,
+    // Only the owner-setup audience needs readiness on Today.
+    enabled: ownerSetupEarly,
   });
+  // Checklist leg reads (hours / delivery / menu detail) only when
+  // needed: owner audience, readiness has answered, and it does not
+  // already say setup is complete for this business. A ready shop
+  // (the common load) skips all three; an older backend without
+  // readiness still gets the local-facts fallback reads.
+  const readinessComplete =
+    onboardingStatus.data?.readiness?.scope === "tenant" &&
+    onboardingStatus.data.readiness.tenantId === ownerBusinessIdEarly &&
+    onboardingStatus.data.readiness.setupComplete === true;
+  const checklistReadsNeeded =
+    ownerSetupEarly && canSeeShopCard && onboardingStatus.isFetched && !readinessComplete;
   // Continue-setup derivation facts (UX-003): the same resume
   // derivation the wizard uses, so stopping at any step shows the
   // correct next step here instead of the card vanishing after step 2.
-  // Each read fires only when every earlier leg already passes, and a
-  // failed read is "unknown" (no card), never a false nag.
+  // P1 checklist is flexible-order, so each leg reads independently;
+  // a failed read is "unknown" (Could not check), never a false nag.
   const contactsOk =
     !!store.data && (!!store.data.phone?.trim() || !!store.data.whatsAppNumber?.trim());
-  const setupGate = usePlanGate(canSeeShopCard && contactsOk);
+  const setupGate = usePlanGate(canSeeShopCard);
   // D1: restricted (unpaid upgrade bill) means the plan is ON — it
   // satisfies the setup plan leg and must not trigger the
   // onboarding-needed story for a set-up, open shop. Operations
   // stay paused via the gate/banner; setup truth is separate.
   const setupPlanOn = setupPlanSatisfied(setupGate.state);
   const setupMainBranch = mainBranch(branches.data?.items);
-  const setupBranchReads = canSeeShopCard && contactsOk && setupPlanOn === true && !!setupMainBranch;
+  const setupBranchReads = checklistReadsNeeded && !!setupMainBranch;
   const setupHours = useQuery({
     queryKey: ["store", "branches", setupMainBranch?.id, "hours"],
     queryFn: () => storeApi.getHours(setupMainBranch!.id),
@@ -174,22 +200,10 @@ export default function DashboardPage() {
     enabled: setupBranchReads,
     retry: false,
   });
-  const setupBranchStep =
-    setupMainBranch &&
-    setupHours.isFetched &&
-    !setupHours.isError &&
-    setupDelivery.isFetched &&
-    !setupDelivery.isError
-      ? firstIncompleteBranchStep(
-          setupMainBranch,
-          setupHours.data?.weekly ?? [],
-          setupDelivery.data ?? null,
-        )
-      : undefined;
   const setupMenuDetail = useQuery({
     queryKey: ["catalog", "menus", "detail", menu.data?.id],
     queryFn: () => catalogApi.getMenu(menu.data!.id),
-    enabled: setupBranchReads && setupBranchStep === null && !!menu.data && can(PERM.catalogView),
+    enabled: checklistReadsNeeded && !!menu.data && can(PERM.catalogView),
     retry: false,
   });
   const unread = useQuery({
@@ -353,14 +367,8 @@ export default function DashboardPage() {
   // with no business yet) — staff are never sent into owner setup, and
   // a ready shop never sees the card. Unknown reads hide it rather
   // than guessing a step.
-  const scopedTenantId = getSessionTenantId();
-  const ownerSetup =
-    myTenants.isSuccess &&
-    (myTenants.data.length === 0 ||
-      myTenants.data.some((t) => t.isOwner && (!scopedTenantId || t.tenantId === scopedTenantId)));
-  const ownerBusinessId = myTenants.data?.find(
-    (t) => t.isOwner && (!scopedTenantId || t.tenantId === scopedTenantId),
-  )?.tenantId;
+  const ownerSetup = ownerSetupEarly;
+  const ownerBusinessId = ownerBusinessIdEarly;
   const setupResult =
     ownerSetup && (noTenantYet || canSeeShopCard)
       ? (readinessResumeStep(onboardingStatus.data?.readiness, ownerBusinessId, {
@@ -404,6 +412,75 @@ export default function DashboardPage() {
   const onboardingIncomplete = setupStep !== null;
   const menuNotLive =
     canSeeShopCard && !!menu.data && !menu.data.isPublished && setupResult.kind === "ready";
+  // P1 six-task checklist (flexible order, real status). Readiness is
+  // authority; local facts are the older-backend fallback with
+  // unknown explicit. Shown only to the owner-side setup audience,
+  // and only once a shop exists — before that the guided Continue
+  // setup card below is the one safe path.
+  const setupTasks = todaySetupTasks(
+    onboardingStatus.data?.readiness,
+    ownerBusinessId,
+    {
+      shopContact: store.data ? contactsOk : storeNotSetUp ? false : null,
+      planOn: setupPlanOn,
+      branchAddressHours: !setupMainBranch
+        ? branches.data
+          ? false
+          : null
+        : !branchAddressComplete(setupMainBranch)
+          ? false
+          : setupHours.isError || !setupHours.isFetched
+            ? null
+            : (setupHours.data?.weekly ?? []).some((d) => d.intervals.length > 0),
+      orderingWays: !setupMainBranch
+        ? branches.data
+          ? false
+          : null
+        : setupDelivery.isError || !setupDelivery.isFetched
+          ? setupMainBranch.takeawayEnabled || setupMainBranch.dineInEnabled || setupMainBranch.whatsAppOrderingEnabled
+            ? true
+            : null
+          : Boolean(
+              setupMainBranch.takeawayEnabled ||
+                setupMainBranch.dineInEnabled ||
+                setupMainBranch.whatsAppOrderingEnabled ||
+                (setupDelivery.data?.enabled &&
+                  (setupDelivery.data.deliveryAreaType === "polygon" ||
+                    (setupDelivery.data.deliveryRadiusKm ?? 0) > 0)),
+            ),
+      menuFoods: setupMenuDetail.data
+        ? setupMenuDetail.data.items.length > 0
+        : null,
+      menuLiveShopOpen:
+        menu.data && store.data && setupMainBranch
+          ? menu.data.isPublished &&
+            lifecycleState(store.data.status) === "active" &&
+            store.data.isPublic === true &&
+            lifecycleState(setupMainBranch.status) === "active"
+          : null,
+      mainBranchId: setupMainBranch?.id ?? null,
+    },
+    { planLegSatisfied: setupGate.state === "restricted" },
+  );
+  const setupChecklistDone = todaySetupComplete(setupTasks);
+  // Unknown alone never nags: a ready shop whose reads are still
+  // loading (or one leg failed, MF1) gets no checklist. A known
+  // blocked task shows it, with unknown rows named Could not check.
+  const showSetupChecklist =
+    ownerSetup &&
+    canSeeShopCard &&
+    !!store.data &&
+    !setupChecklistDone &&
+    setupTasks.some((t) => t.state === "blocked");
+  const setupDoneCount = setupTasks.filter((t) => t.state === "done").length;
+  const taskActionAllowed = (id: (typeof setupTasks)[number]["id"]) =>
+    id === "plan"
+      ? canTenant(PERM.subscriptionView)
+      : id === "menu" || id === "open"
+        ? canTenant(PERM.catalogManage)
+        : id === "branch" || id === "ordering"
+          ? canTenant(PERM.storeManage) || can(PERM.branchesManage)
+          : canTenant(PERM.storeManage);
 
   // Owner live report 2026-12-18: sketches showed over a silently
   // empty Today. Home is ungated, so access pending/errored/empty
@@ -444,11 +521,78 @@ export default function DashboardPage() {
         status: selectedBranch.status,
         // Restricted is "Upgrade waiting", never "Paused — plan
         // needed": the plan is on (D1).
-        planPaused: setupPlanOn === null ? undefined : !setupPlanOn,
-        upgradeRestricted: setupGate.state === "restricted",
+        planPaused:
+          canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading"
+            ? planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted"
+            : setupPlanOn === null
+              ? undefined
+              : !setupPlanOn,
+        upgradeRestricted:
+          planSummaryGate.state === "restricted" || setupGate.state === "restricted",
         subject: "branch",
       })
     : null;
+
+  // P1 attention-first facts: shop state, new/active orders,
+  // payment/subscription issue, incomplete setup — each real and
+  // permission-true, unknown named as Could not check with retry.
+  const activeParts = counts.data
+    ? [counts.data.confirmed, counts.data.preparing, counts.data.ready]
+    : [];
+  const activeCount =
+    activeParts.length === 3 && activeParts.every((n) => typeof n === "number" && Number.isFinite(n))
+      ? activeParts.reduce((a, b) => a + b, 0)
+      : undefined;
+  const planIssue =
+    canTenant(PERM.subscriptionView) &&
+    planSummaryGate.state !== "loading" &&
+    planSummaryGate.state !== "entitled";
+  const shopAttention = selectedBranch && branchWords
+    ? `${selectedBranch.name}: ${branchWords.label}`
+    : branchCtx.branches.length > 1
+      ? `${branchCtx.branches.length} branches: ${branchCtx.branches.filter((b) => b.status === "Active" || String(b.status) === "1").length} open`
+      : store.data?.name
+        ? `${store.data.name}: ${shopStatusWords({ status: store.data.status, planPaused: planSummaryGate.state === "loading" || !canTenant(PERM.subscriptionView) ? undefined : planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted", upgradeRestricted: planSummaryGate.state === "restricted" }).label}`
+        : null;
+  // Duplication reduce: the attention row names only what needs an
+  // answer. Shop-open already sits in the header badge + Your shop
+  // card; setup progress sits in the checklist card right below;
+  // known order totals sit in Needs you now / Working orders.
+  const shopWords =
+    branchWords ??
+    (store.data
+      ? shopStatusWords({
+          status: store.data.status,
+          planPaused:
+            planSummaryGate.state === "loading" || !canTenant(PERM.subscriptionView)
+              ? undefined
+              : planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted",
+          upgradeRestricted: planSummaryGate.state === "restricted",
+        })
+      : null);
+  const openBranchCount = branchCtx.branches.filter(
+    (b) => b.status === "Active" || String(b.status) === "1",
+  ).length;
+  const shopNeedsAttention =
+    !shopAttention ||
+    (!selectedBranch && branchCtx.branches.length > 1
+      ? openBranchCount < branchCtx.branches.length
+      : shopWords === null ||
+        (shopWords.key !== "open-now" && shopWords.key !== "open-hours-unknown"));
+  const newNeedsAttention =
+    can(PERM.ordersView) && (newOrders.isError || newOrders.isLoading || (newCount ?? 0) > 0);
+  const activeNeedsAttention =
+    can(PERM.ordersView) &&
+    (counts.isError || counts.isLoading || (!counts.isLoading && activeCount === undefined));
+  const planNeedsAttention =
+    planIssue || (canTenant(PERM.subscriptionView) && (subAlerts.data ?? 0) > 0);
+  const anythingNeedsAttention =
+    shopNeedsAttention || newNeedsAttention || activeNeedsAttention || planNeedsAttention || showSetupChecklist;
+  const salesKnown =
+    summary.data != null &&
+    ["salesTotal", "totalOrders", "collectedAmount", "outstandingAmount"].every(
+      (k) => typeof s[k] === "number" && Number.isFinite(s[k] as number),
+    );
 
   return (
     <div>
@@ -474,7 +618,132 @@ export default function DashboardPage() {
         }
       />
 
-      {onboardingIncomplete || menuNotLive ? (
+      <section aria-label="Needs attention" className="mb-3">
+        <h2 className="mb-1.5 text-base font-bold text-ink">Needs your attention</h2>
+        <ul className="flex flex-wrap gap-1.5">
+          {!anythingNeedsAttention ? (
+            <li className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-button">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
+              Nothing needs your answer right now.
+            </li>
+          ) : null}
+          {shopNeedsAttention ? (
+          <li className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-button">
+            <StoreIcon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+            {shopAttention ?? (
+              <>
+                Shop status: could not check{" "}
+                <button type="button" className="font-semibold text-brand underline" onClick={() => { void store.refetch(); branchCtx.refetch?.(); }}>
+                  Try again
+                </button>
+              </>
+            )}
+          </li>
+          ) : null}
+          {newNeedsAttention ? (
+            <li>
+              <Link to={`/app/orders?status=0${branchParam}`} className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
+                <BellRing className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+                {newOrders.isError
+                  ? "New orders: could not check"
+                  : newOrders.isLoading || newCount === undefined
+                    ? "Checking new orders…"
+                    : newCount === 0
+                      ? "No new orders waiting"
+                      : `${newCount} new order${newCount === 1 ? "" : "s"} waiting for your answer`}
+              </Link>
+            </li>
+          ) : null}
+          {activeNeedsAttention ? (
+            <li>
+              <Link to={`/app/orders${branchParam ? `?branchId=${scopeBranchId}` : ""}`} className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
+                <ClipboardCheck className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                {counts.isError || (!counts.isLoading && activeCount === undefined)
+                  ? "Orders being made: could not check"
+                  : counts.isLoading || activeCount === undefined
+                    ? "Checking orders being made…"
+                    : activeCount === 0
+                      ? "No orders being made now"
+                      : `${activeCount} order${activeCount === 1 ? "" : "s"} being made or ready`}
+              </Link>
+            </li>
+          ) : null}
+          {planIssue ? (
+            <li>
+              <Link to="/app/subscription" className="flex min-h-touch items-center gap-2 rounded-control border border-warning/60 bg-warning/10 px-3 text-sm font-bold text-warning lg:min-h-button">
+                <CreditCard className="h-4 w-4 shrink-0" aria-hidden />
+                {planSummaryGate.state === "pending-payment"
+                  ? "Plan payment waiting — see Plan & bills"
+                  : planSummaryGate.state === "restricted"
+                    ? "Upgrade bill waiting — see Plan & bills"
+                    : planSummaryGate.state === "suspended"
+                      ? "Plan paused — see Plan & bills"
+                      : planSummaryGate.state === "no-plan"
+                        ? "Plan being set up — see Plan & bills"
+                        : "Plan ended — see Plan & bills"}
+              </Link>
+            </li>
+          ) : canTenant(PERM.subscriptionView) && (subAlerts.data ?? 0) > 0 ? (
+            <li>
+              <Link to="/app/subscription" className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
+                <CreditCard className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                Plan &amp; bills: {subAlerts.data} message{subAlerts.data === 1 ? "" : "s"} not read
+              </Link>
+            </li>
+          ) : null}
+        </ul>
+        {can(PERM.ordersView) && (newOrders.isError || counts.isError) ? (
+          <p className="mt-1 text-sm text-muted" role="note">
+            Some order counts could not be checked.{" "}
+            <button type="button" className="font-semibold text-brand underline" onClick={() => { void newOrders.refetch(); void counts.refetch(); }}>
+              Try again
+            </button>
+          </p>
+        ) : null}
+      </section>
+
+      {showSetupChecklist ? (
+        <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
+          <div id="today-setup">
+          <h2 className="mb-1 text-base font-bold">{t("dash.finishSetup")}</h2>
+          <p className="mb-2 text-sm text-muted" role="status">
+            {setupDoneCount} of {setupTasks.length} done. Do these in any order — each one opens
+            the exact place to finish it.
+            {onboardingIncomplete && setupStep !== null
+              ? ` Guided setup is at Step ${setupStep} of ${ONBOARDING_TOTAL_STEPS} — ${ONBOARDING_STEP_NAMES[setupStep - 1]}.`
+              : ""}
+            {readinessNextLabel ? ` Next task: ${readinessNextLabel}.` : ""}
+          </p>
+          <Checklist
+            label="Setup checklist"
+            items={setupTasks.map((task) => ({
+              id: task.id,
+              label: task.label,
+              state: task.state === "done" ? "done" : task.state === "unknown" ? "unknown" : "blocked",
+              consequence: task.why,
+              action:
+                task.state !== "done" && task.to && taskActionAllowed(task.id) ? (
+                  <Link
+                    to={task.id === "open" && menu.data?.isPublished ? "/onboarding" : task.to}
+                    className={buttonClasses({ variant: "outline", size: "compact" })}
+                  >
+                    {task.id === "open" && menu.data?.isPublished ? "Open shop" : task.actionLabel}
+                  </Link>
+                ) : task.state === "unknown" ? (
+                  <Button variant="outline" size="compact" onClick={() => { void onboardingStatus.refetch(); void store.refetch(); void branches.refetch(); void setupHours.refetch(); void setupDelivery.refetch(); void setupMenuDetail.refetch(); }}>
+                    Try again
+                  </Button>
+                ) : undefined,
+            }))}
+          />
+          {onboardingIncomplete ? (
+            <Link to="/onboarding" className={buttonClasses({ size: "lg", className: "mt-3 min-h-touchxl" })}>
+              Continue setup
+            </Link>
+          ) : null}
+          </div>
+        </SectionCard>
+      ) : onboardingIncomplete || menuNotLive ? (
         <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
           <h2 className="mb-2 text-base font-bold">{t("dash.finishSetup")}</h2>
           <ul className="mb-3 space-y-1 text-base">
@@ -763,9 +1032,10 @@ export default function DashboardPage() {
 
           {canSeeSales ? (
             <SectionCard ariaLabel="Today's money">
-              {summary.isError ? (
+              <h2 className="mb-1 text-section">{t("dash.todaysMoney")}</h2>
+              {summary.isError || (summary.data && !salesKnown) ? (
                 <p className="text-base" role="alert">
-                  Today&apos;s sales could not be loaded.{" "}
+                  Could not check today&apos;s sales.{" "}
                   <button
                     type="button"
                     className="font-semibold text-brand underline min-h-touch lg:min-h-control"
@@ -774,25 +1044,24 @@ export default function DashboardPage() {
                     Try again
                   </button>
                 </p>
-              ) : summary.data ? (
+              ) : salesKnown ? (
                 <>
-                  <h2 className="mb-1 text-section">{t("dash.todaysMoney")}</h2>
                   <p className="text-base">
                     Today so far:{" "}
                     <span className="font-extrabold text-price">
-                      {pkr(Number(s.salesTotal ?? 0))}
+                      {pkr(Number(s.salesTotal))}
                     </span>{" "}
-                    · {String(s.totalOrders ?? 0)} order
-                    {Number(s.totalOrders ?? 0) === 1 ? "" : "s"}
+                    · {String(s.totalOrders)} order
+                    {Number(s.totalOrders) === 1 ? "" : "s"}
                   </p>
                   <p className="mt-1 text-base text-muted">
-                    Collected {pkr(Number(s.collectedAmount ?? 0))} · still to collect{" "}
-                    {pkr(Number(s.outstandingAmount ?? 0))}
+                    Collected {pkr(Number(s.collectedAmount))} · still to collect{" "}
+                    {pkr(Number(s.outstandingAmount))}
                   </p>
                 </>
               ) : (
                 <p className="text-base text-muted" role="status">
-                  Today so far: …
+                  Checking today&apos;s sales…
                 </p>
               )}
             </SectionCard>

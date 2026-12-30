@@ -268,10 +268,12 @@ export default function StoreWorkspacePage() {
         <Tabs
           idPrefix="store"
           label={`${headerTitle} sections`}
-          variant="filled"
+          variant="underline"
+          responsive
           className="mb-4"
           items={subTabs.map((tab) => ({
             value: tab.key,
+            textLabel: tab.label,
             ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
             label: (
               <>

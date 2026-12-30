@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   createModifierGroupStore: vi.fn(),
   setProductModifierGroups: vi.fn(),
   addItem: vi.fn(),
+  activateProduct: vi.fn(),
+  deactivateProduct: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -53,6 +55,8 @@ vi.mock("./api", async (importOriginal) => {
       createModifierGroupStore: state.createModifierGroupStore,
       setProductModifierGroups: state.setProductModifierGroups,
       addItem: state.addItem,
+      activateProduct: state.activateProduct,
+      deactivateProduct: state.deactivateProduct,
     },
   };
 });
@@ -143,6 +147,8 @@ beforeEach(() => {
   state.setBranchOverride.mockResolvedValue({});
   state.bulkAvailability.mockResolvedValue({ changed: 2 });
   state.listModifierGroups.mockResolvedValue([]);
+  state.activateProduct.mockResolvedValue({});
+  state.deactivateProduct.mockResolvedValue({});
   state.publishCheck.mockResolvedValue({
     problems: [],
     warnings: [],
@@ -261,7 +267,7 @@ describe("sold-out switch + publish bar", () => {
 });
 
 describe("where it's sold: branch differences home", () => {
-  it("removing a branch difference happens in Branch prices, linked from here", async () => {
+  it("removing a branch difference happens in Prices, linked from here", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     state.getMenu.mockResolvedValue(detail(true));
     state.listBranchOverrides.mockResolvedValue([
@@ -270,7 +276,7 @@ describe("where it's sold: branch differences home", () => {
     renderPage(
       <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={vi.fn(async () => undefined)} />,
     );
-    const home = await screen.findByRole("link", { name: /Managed in Menu → Branch prices/ });
+    const home = await screen.findByRole("link", { name: /Change in Prices/ });
     expect(home.getAttribute("href")).toContain("q=Burger");
     expect(screen.queryByRole("button", { name: /Use the one price for Burger/ })).not.toBeInTheDocument();
     expect(state.clearBranchOverride).not.toHaveBeenCalled();
@@ -278,7 +284,7 @@ describe("where it's sold: branch differences home", () => {
 });
 
 describe("one price + branch prices home (Phase 4 D5a)", () => {
-  it("branch differences link to the one Branch prices home; different menu price can be cleared to one price", async () => {
+  it("branch differences link to the one Prices home; different menu price can be cleared to one price", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     state.getMenu.mockResolvedValue(detail(true)); // item price 450 on this menu
     state.listBranchOverrides.mockResolvedValue([
@@ -290,7 +296,7 @@ describe("one price + branch prices home (Phase 4 D5a)", () => {
     );
     expect(await screen.findByText("Different price at a branch")).toBeInTheDocument();
     expect(screen.getByText(/1 branch different/)).toBeInTheDocument();
-    const home = screen.getByRole("link", { name: /Managed in Menu → Branch prices/ });
+    const home = screen.getByRole("link", { name: /Change in Prices/ });
     expect(home.getAttribute("href")).toContain("/app/menu/branch-prices?menuId=m1");
     expect(home.getAttribute("href")).toContain("q=Burger");
     // No second branch-price editor here.
@@ -321,7 +327,7 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     expect(screen.queryByText(/not on any menu yet/)).not.toBeInTheDocument();
   });
 
-  it("sized food branch prices are managed in Branch prices, not edited here", async () => {
+  it("sized food branch prices are changed in Prices, not edited here", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     const d = detail(true);
     d.branchIds = ["b1", "b2"];
@@ -332,12 +338,12 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     renderPage(
       <WhereSold productId="p1" productName="Burger" currency="PKR" hasSizes canManage onChanged={vi.fn(async () => undefined)} />,
     );
-    expect(await screen.findByRole("link", { name: /Managed in Menu → Branch prices/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Change in Prices/ })).toBeInTheDocument();
     expect(screen.getByText(/including each size's price/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Price for Burger at/)).not.toBeInTheDocument();
   });
 
-  it("sold-out food still links to Branch prices with the different count", async () => {
+  it("sold-out food still links to Prices with the different count", async () => {
     state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
     const d = detail(true);
     d.items[0]!.isAvailable = false;
@@ -349,7 +355,7 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
       <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={vi.fn(async () => undefined)} />,
     );
     expect(await screen.findByText(/1 branch different/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Managed in Menu → Branch prices/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Change in Prices/ })).toBeInTheDocument();
   });
 });
 
@@ -459,7 +465,7 @@ describe("publish check dialog (2026-12-16)", () => {
     expect(state.publishMenu).not.toHaveBeenCalled();
   });
 
-  it("group copy/delete and menu-screen links are reachable in the builder", async () => {
+  it("group copy/delete reachable; no duplicate menu-screen links in the builder (P1 tabs/actions own them)", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
@@ -467,14 +473,10 @@ describe("publish check dialog (2026-12-16)", () => {
     await screen.findByRole("switch", { name: /Burger: available/ });
     expect(screen.getByRole("button", { name: "Copy group Burgers" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete group Burgers" })).toBeInTheDocument();
-    for (const label of ["Preview", "Extra choices", "Deals", "Branch prices", "Import / Export"]) {
-      // Header links and the same links inside menu tools both render.
-      expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThanOrEqual(1);
+    for (const label of ["Preview", "Extra choices", "Deals", "Prices", "Import & export"]) {
+      expect(screen.queryByRole("link", { name: label })).toBeNull();
     }
-    expect(screen.getByRole("navigation", { name: "Other menu screens" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("navigation", { name: "Other menu screens (in menu tools)" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: /Other menu screens/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Sold out" })).toBeInTheDocument();
     expect(screen.getByLabelText("Sort foods")).toBeInTheDocument();
   });
@@ -561,5 +563,105 @@ describe("add-food panel extra choices (P1 attach retry / typed extras)", () => 
       (await screen.findAllByText(/typed extra choices below that are not saved yet/)).length,
     ).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
+  });
+});
+
+describe("selling toggle partial-save retry (P1 review)", () => {
+  const drinkGroup2 = {
+    id: "g1", productId: null, name: "Drink choice", isRequired: true,
+    minSelections: 1, maxSelections: 1, displayOrder: 0, isActive: true,
+    concurrencyStamp: "stamp",
+    modifiers: [{ id: "m1", groupId: "g1", name: "Coke", priceDelta: 100, displayOrder: 0, isActive: true }],
+    assignedProducts: [],
+  };
+  async function openAddWithExtras() {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Karahi", isActive: true });
+    state.updateProduct.mockResolvedValue({ id: "p9", name: "Karahi", isActive: true });
+    state.getProductDetail.mockResolvedValue({
+      product: { id: "p9", name: "Karahi", basePrice: 1650, isActive: true, isDeal: false },
+      variants: [], modifierGroups: [],
+    });
+    state.createModifierGroupStore.mockResolvedValue(drinkGroup2);
+    state.addItem.mockResolvedValue({ id: "i9" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    fireEvent.change(await screen.findByLabelText("Food name"), { target: { value: "Karahi" } });
+    fireEvent.change(screen.getByLabelText(/Price \(Rs\)/), { target: { value: "1650" } });
+    fireEvent.click(
+      [...document.querySelectorAll("summary")].find((el) =>
+        el.textContent?.includes("can be made now"),
+      )!,
+    );
+    fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Drink choice" } });
+    fireEvent.change(screen.getByLabelText("Choice 1 name"), { target: { value: "Coke" } });
+    fireEvent.change(screen.getByLabelText(/Extra price for choice 1/), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save these extra choices" }));
+    expect(await screen.findByText("Will go on this food")).toBeInTheDocument();
+  }
+
+  it("off then attach fails, flipped back on: retry reactivates", async () => {
+    state.setProductModifierGroups
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({});
+    await openAddWithExtras();
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(await screen.findByText(/extra choices are not on it yet/)).toBeInTheDocument();
+    expect(state.deactivateProduct).toHaveBeenCalledWith("p9");
+    expect(state.activateProduct).not.toHaveBeenCalled();
+    // Flip back on and retry: the toggle must not be lost.
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p9"));
+    await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
+  });
+
+  it("on then attach fails, flipped off: retry deactivates", async () => {
+    state.setProductModifierGroups
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({});
+    await openAddWithExtras();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(await screen.findByText(/extra choices are not on it yet/)).toBeInTheDocument();
+    expect(state.deactivateProduct).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p9"));
+    expect(state.activateProduct).not.toHaveBeenCalled();
+  });
+
+  it("quick edit shows Selling for a food; partial save flip-back reactivates", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.listAllProducts.mockResolvedValue([
+      { id: "p1", name: "Burger", basePrice: 450, isActive: true, currency: "PKR", isDeal: false },
+    ]);
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null,
+        concurrencyStamp: "x",
+      },
+      variants: [], modifierGroups: [],
+    });
+    state.updateProduct.mockResolvedValue({ id: "p1", name: "Burger", isActive: true });
+    state.updateItem.mockRejectedValueOnce(new Error("network down")).mockResolvedValue({});
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
+    const selling = await screen.findByRole("switch", { name: "Selling this food" });
+    expect(selling).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(selling);
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(await screen.findByText(/did not save fully/)).toBeInTheDocument();
+    expect(state.deactivateProduct).toHaveBeenCalledWith("p1");
+    // Flip back on: item prop still says active, but the server was
+    // deactivated by the partial save — retry must reactivate.
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p1"));
   });
 });

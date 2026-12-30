@@ -213,6 +213,39 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
                 }`}
           </p>
         )}
+        {(() => {
+          const done = checklist.filter((i) => i.done).length;
+          const unknown = checklist.filter((i) => i.unknown).length;
+          // Denominator is only what could be checked: unknown items
+          // are named separately, never implied not-done.
+          const checked = checklist.length - unknown;
+          return (
+            <div className="mt-3">
+              <p className="text-sm font-semibold text-ink" role="status">
+                {checked > 0
+                  ? `Shop setup: ${done} of ${checked} checked done`
+                  : "Shop setup: could not be checked yet"}
+                {unknown > 0 && checked > 0 ? ` · ${unknown} could not be checked` : ""}
+                {checked > 0 && done === checked && unknown === 0
+                  ? " — everything needed is ready."
+                  : ""}
+              </p>
+              <div
+                role="progressbar"
+                aria-label="Shop setup progress"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(checked, 1)}
+                aria-valuenow={done}
+                className="mt-1.5 h-2 overflow-hidden rounded-full bg-line"
+              >
+                <div
+                  className="h-full rounded-full bg-brand"
+                  style={{ width: checked > 0 ? `${Math.round((done / checked) * 100)}%` : "0%" }}
+                />
+              </div>
+            </div>
+          );
+        })()}
         {branches.data?.isOverLimit ? (
           <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
             Your branches still work. Choose a bigger plan to add more.{" "}

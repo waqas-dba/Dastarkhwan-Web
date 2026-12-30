@@ -113,6 +113,71 @@ describe("Tabs (UX-023 APG pattern)", () => {
     expect(list.scrollLeft).toBe(148);
   });
 
+  it("responsive: 4-5/long labels get a visible mobile section selector, desktop tabs stay", () => {
+    const onChange = vi.fn();
+    render(
+      <Tabs
+        idPrefix="branch"
+        label="Branch settings"
+        variant="underline"
+        responsive
+        value="details"
+        onChange={onChange}
+        items={[
+          { value: "details", label: "Details" },
+          { value: "ordering", label: "Ordering" },
+          { value: "team", label: "Team & equipment" },
+        ]}
+      />,
+    );
+    const select = screen.getByRole("combobox", { name: "Branch settings" });
+    expect(select.tagName).toBe("SELECT");
+    fireEvent.change(select, { target: { value: "ordering" } });
+    expect(onChange).toHaveBeenCalledWith("ordering");
+    // Underline workspace level: text-only, brand underline when active.
+    expect(screen.getByRole("tab", { name: "Details" }).className).toContain("border-brand");
+  });
+
+  it("responsive: absent-tab value shows no selection in the mobile selector", () => {
+    render(
+      <Tabs
+        idPrefix="branch2"
+        label="Branch settings"
+        variant="underline"
+        responsive
+        value={"gone" as never}
+        onChange={() => {}}
+        items={[
+          { value: "details", label: "Details" },
+          { value: "ordering", label: "Ordering" },
+          { value: "team", label: "Team & equipment" },
+        ]}
+      />,
+    );
+    const select = screen.getByRole("combobox", { name: "Branch settings" }) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(select.options[0]?.text).toBe("Choose a section");
+  });
+
+  it("responsive: 2-3 short labels segment visibly, no selector, no hidden scroll", () => {
+    render(
+      <Tabs
+        idPrefix="seg"
+        label="Seg"
+        variant="underline"
+        responsive
+        value="one"
+        onChange={() => {}}
+        items={[
+          { value: "one", label: "One" },
+          { value: "two", label: "Two" },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("tablist").className).toContain("max-md:grid-cols-2");
+  });
+
   it("click still selects; density classes hold 44px until lg", () => {
     render(<Harness />);
     const three = screen.getByRole("tab", { name: "Three" });

@@ -8,14 +8,14 @@ import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, Grip
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Chip, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, Field, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar, SectionCard, ListCard, Alert } from "@/components/shared";
+import { ErrorState, Field, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, SectionCard, ListCard, Alert } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { Checklist, stickyActionBarContentClass, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
+import { PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   catalogApi,
   productWriteBody,
@@ -78,7 +78,7 @@ import {
   type BulkPriceBatch,
 } from "./menuLogic";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, OptionalDisclosure, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, OptionalDisclosure, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
 import {
   NewExtraChoicesForm,
@@ -350,18 +350,6 @@ export default function MenuBuilderPage() {
         }
       />
       <PlanMenuNote />
-      <DealsPlanNote />
-      {/* P1 journey bar: Draft → Check → Preview → Put live, current
-          step from real menu state (live+clean = done; checking =
-          Check; otherwise Draft). Preview is its own screen. */}
-      {detail.data ? (
-        <JourneyBar
-          label="Menu steps"
-          steps={["Draft", "Check", "Preview", "Put live"]}
-          current={publishCheckOpen ? 1 : 0}
-          done={detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges && !publishCheckOpen}
-        />
-      ) : null}
       {(() => {
         const age = detail.data
           ? draftAgeWords(detail.data.menu.draftChangedAtUtc, detail.data.menu.isPublished)
@@ -372,12 +360,11 @@ export default function MenuBuilderPage() {
           </p>
         ) : null;
       })()}
+      {/* P1: Preview / Import & export are shell actions beside the
+          Menu tabs; Extra choices / Deals / Prices are tabs. No
+          duplicate screen links on the page. */}
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <SeeAsCustomerLink />
-        {/* Links show for whole-business catalog.manage even when the
-            plan pauses writes: Preview is read-only and has no nav
-            entry, so hiding these would make it unreachable. */}
-        {canTenant(PERM.catalogManage) ? <MenuScreenLinks menuId={menuId} /> : null}
       </div>
       {menuList.length > 1 ? (
         <div className="mb-2 max-w-xs">
@@ -1097,7 +1084,7 @@ function Builder({
       ) : null}
       {branchesError ? (
         <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
-          <span className="font-semibold">Branch prices cannot be shown.</span> Your sign-in cannot list branches
+          <span className="font-semibold">Prices cannot be shown.</span> Your sign-in cannot list branches
           (that needs branch permission), so branch choices and different branch prices are hidden here. The shared
           menu below still works — ask the owner if a branch price needs changing.
         </p>
@@ -1248,6 +1235,11 @@ function Builder({
                   { value: "discount", label: "Discount" },
                   { value: "noprice", label: "No price" },
                 ] as { value: BuilderFilter; label: string }[]
+              ).filter(
+                (chip) =>
+                  chip.value !== "deals" ||
+                  !dealsNotEntitled ||
+                  detail.items.some((i) => productById.get(i.productId)?.isDeal),
               ).map((chip) => (
                 <Chip key={chip.value} selected={filter === chip.value} onClick={() => setFilter(chip.value)}>
                   {chip.label}
@@ -2299,6 +2291,10 @@ function AddFoodPanel({
   // finishes the job instead of minting a duplicate group/food.
   const createdSectionId = useRef<string | null>(null);
   const createdProductId = useRef<string | null>(null);
+  // Selling state the server actually has for the created food, so a
+  // partial-save retry syncs the toggle BOTH ways: flipped back on
+  // after a deactivate landed reactivates; flipped off deactivates.
+  const appliedSelling = useRef<boolean | null>(null);
 
   const nextOrderFor = (sectionId: string | null) =>
     nextDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
@@ -2407,6 +2403,7 @@ function AddFoodPanel({
           }),
         );
         createdProductId.current = product.id;
+        appliedSelling.current = product.isActive !== false;
       } else {
         // Retry after a partial save: apply any corrections typed since.
         const existing = await catalogApi.getProductDetail(createdProductId.current);
@@ -2459,7 +2456,11 @@ function AddFoodPanel({
           );
         }
       }
-      if (isDealMode && !dealSelling) await catalogApi.deactivateProduct(createdProductId.current);
+      if (appliedSelling.current !== dealSelling) {
+        if (dealSelling) await catalogApi.activateProduct(createdProductId.current);
+        else await catalogApi.deactivateProduct(createdProductId.current);
+        appliedSelling.current = dealSelling;
+      }
       if (!isDealMode && pendingGroups.length === 0) {
         attachPending.current = false;
         setAttachFailed(false);
@@ -2473,8 +2474,8 @@ function AddFoodPanel({
         attachPending.current = false;
         setAttachFailed(false);
       }
-    }, isDealMode && !dealSelling
-      ? `${name.trim()} deal added to your menu, turned off. Turn it on when you are ready to sell it.`
+    }, !dealSelling
+      ? `${name.trim()} ${isDealMode ? "deal" : "food"} added to your menu, turned off. Turn it on when you are ready to sell it.`
       : pendingGroups.length > 0
         ? `${name.trim()} added to your menu, with extra choices ${pendingGroups.map((g) => `“${g.name}”`).join(", ")} on it.`
         : `${name.trim()} added to your menu.`);
@@ -2484,6 +2485,7 @@ function AddFoodPanel({
       // Save-and-add-another: keep the group (and deal/food choice),
       // clear the rest so the next food can be typed straight away.
       createdProductId.current = null;
+      appliedSelling.current = null;
       if (newGroup !== null) {
         setGroupId(createdSectionId.current);
         setNewGroup(null);
@@ -2518,7 +2520,7 @@ function AddFoodPanel({
       <p className="mb-3 text-sm text-muted">
         {isDealMode
           ? "Combine foods you already sell into one deal price."
-          : "Add a food item so customers can see it in your menu. Name, group and price are enough to start."}
+          : "One journey: name, price, group, photo if you like, extra choices, then selling. Name, price and group are enough to start."}
       </p>
       {error ? (
         <div className="mb-3">
@@ -2527,6 +2529,9 @@ function AddFoodPanel({
       ) : null}
       <Field label={isDealMode ? "Deal name" : "Food name"} htmlFor="addFoodName" error={fieldErrors.name}>
         <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDealMode ? "e.g. Burger Deal" : "e.g. Chicken Burger"} autoFocus />
+      </Field>
+      <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? undefined : "Leave empty only if you will add sizes after saving."}>
+        <Input id="addFoodPrice" type="text" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-52" />
       </Field>
       {fieldErrors.group ? <p role="alert" className="mb-2 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
       <div className="mb-2.5">
@@ -2568,9 +2573,6 @@ function AddFoodPanel({
           This group is hidden from customers, so the food will not show until you show the group again.
         </p>
       ) : null}
-      <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? undefined : "Leave empty only if you will add sizes after saving."}>
-        <Input id="addFoodPrice" type="text" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-52" />
-      </Field>
       {isDealMode ? (
         <DealComponentsEditor
           idPrefix="addFood"
@@ -2581,14 +2583,6 @@ function AddFoodPanel({
           dealPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
           discount={discount}
         />
-      ) : null}
-      {isDealMode ? (
-        <div className="mb-2">
-          <Switch label="Selling this deal" checked={dealSelling} onChange={setDealSelling} />
-          <p className="text-sm text-muted">
-            {dealSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
-          </p>
-        </div>
       ) : null}
       {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
       <OptionalDisclosure
@@ -2714,6 +2708,14 @@ function AddFoodPanel({
           </div>
         </OptionalDisclosure>
       ) : null}
+      <div className="mb-3 rounded-control border border-line p-3">
+        <Switch label={isDealMode ? "Selling this deal" : "Selling this food"} checked={dealSelling} onChange={setDealSelling} />
+        <p className="text-sm text-muted">
+          {dealSelling
+            ? `Customers can order this ${isDealMode ? "deal" : "food"} when the menu is live.`
+            : `Turned off: customers will not see this ${isDealMode ? "deal" : "food"} until you turn it on.`}
+        </p>
+      </div>
       {attachFailed ? (
         <p className="mb-2 text-sm font-medium text-warning" role="alert">
           The food is saved; only adding its extra choices still needs to happen.
@@ -2879,6 +2881,10 @@ function ItemEditPanel({
   const [discount, setDiscount] = useState<DiscountDraft | null>(null);
   const [dealComponents, setDealComponents] = useState<DealComponentDraft[] | null>(null);
   const [dealSelling, setDealSelling] = useState<boolean | null>(null);
+  // Server selling state as last applied by THIS panel: after a
+  // partial save (toggle landed, a later step failed) the item prop
+  // is stale, so flipping the toggle back must still sync.
+  const appliedSelling = useRef(item.productIsActive);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3009,9 +3015,10 @@ function ItemEditPanel({
               : [],
           }),
           );
-        if (isDeal && shownSelling !== item.productIsActive) {
+        if (shownSelling !== appliedSelling.current) {
           if (shownSelling) await catalogApi.activateProduct(item.productId);
           else await catalogApi.deactivateProduct(item.productId);
+          appliedSelling.current = shownSelling;
         }
         await catalogApi.updateItem(
           menuId,
@@ -3062,14 +3069,9 @@ function ItemEditPanel({
           />
         </div>
       ) : null}
-      <div className="mb-2.5">
-        <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
-        <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
-      </div>
       <Field label={isDeal ? "Deal name" : "Food name"} htmlFor={`name-${item.id}`} error={fieldErrors.name}>
         <Input id={`name-${item.id}`} maxLength={CATALOG_LIMITS.productName} value={shownName} onChange={(e) => setName(e.target.value)} />
       </Field>
-      <DescriptionField id={`desc-${item.id}`} value={description ?? p?.description ?? ""} onChange={setDescription} error={fieldErrors.description} />
       <div className="flex flex-wrap gap-x-4">
         <Field
           label={plainPriceLabel(p?.currency, isDeal)}
@@ -3092,6 +3094,11 @@ function ItemEditPanel({
         </Field>
       </div>
 
+      <div className="mb-2.5">
+        <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
+        <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
+      </div>
+      <DescriptionField id={`desc-${item.id}`} value={description ?? p?.description ?? ""} onChange={setDescription} error={fieldErrors.description} />
       {hadDifferentMenuPrice ? (
         <p className="mb-2.5 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
           This menu had a different price ({money(item.price as number, item.currency ?? p?.currency)}), and
@@ -3113,14 +3120,16 @@ function ItemEditPanel({
             disabled={!canManage}
             excludeProductId={item.productId}
           />
-          <div className="mb-1">
-            <Switch label="Selling this deal" checked={shownSelling} disabled={!canManage} onChange={setDealSelling} />
-            <p className="text-sm text-muted">
-              {shownSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
-            </p>
-          </div>
         </>
       ) : null}
+      <div className="mb-1">
+        <Switch label={isDeal ? "Selling this deal" : "Selling this food"} checked={shownSelling} disabled={!canManage} onChange={setDealSelling} />
+        <p className="text-sm text-muted">
+          {shownSelling
+            ? `Customers can order this ${isDeal ? "deal" : "food"} when the menu is live.`
+            : `Turned off: customers will not see this ${isDeal ? "deal" : "food"} anywhere until you turn it on.`}
+        </p>
+      </div>
       <DiscountFields
         idPrefix={`edit-${item.id}`}
         draft={shownDiscount}
@@ -3313,7 +3322,7 @@ function ItemEditPanel({
 
 /**
  * Branch differences for one food (Phase 4 D5a): sold-here + branch
- * price have ONE home — Menu → Branch prices, where the unified row
+ * price have ONE home — Menu → Prices, where the unified row
  * carries both legs. This panel only summarises and links there,
  * landing on this food. Only shown with more than one branch.
  */
@@ -3346,14 +3355,14 @@ function BranchOverrides({
         ) : null}
       </p>
       <p className="mb-2 mt-1 text-sm text-muted">
-        Sold-here and different branch prices are managed in Branch prices — one row per
+        Sold-here and different branch prices are changed in Prices — one row per
         food at each branch, so price and sold-here are changed together.
       </p>
       <Link
         to={`/app/menu/branch-prices?menuId=${menuId}&q=${encodeURIComponent(item.productName)}`}
         className="font-semibold text-brand underline"
       >
-        Managed in Menu → Branch prices
+        Change in Prices
       </Link>
     </div>
   );
@@ -3476,17 +3485,13 @@ function MenuTools({
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={detail.menu.isDefault ? "/app/menu/import" : `/app/menu/import?menuId=${menuId}`}>
-            <Button size="compact" variant="outline">Bring in a list from a file</Button>
+            <Button size="compact" variant="outline">Bring in a list for this menu</Button>
           </Link>
           <ExportMenuButton
             menuId={menuId}
             onDone={(message) => { setExportMsg(message); setExportErr(null); }}
             onError={(message) => { setExportErr(message); setExportMsg(null); }}
           />
-          <Link to="/app/menu/products">
-            <Button size="compact" variant="outline">All foods</Button>
-          </Link>
-          <MenuScreenLinks menuId={menuId} label="Other menu screens (in menu tools)" />
           {detail.menu.isDefault ? (
             <p className="text-sm text-muted">Your main menu cannot be closed.</p>
           ) : (
@@ -3521,7 +3526,7 @@ function itemBody(item: MenuItemDto, patch: Partial<MenuItemDto>): MenuItemWrite
 
 /**
  * One branch's differences (Phase 4 D5a/D5c): the unified sold-here +
- * branch-price row lives in Menu → Branch prices. This view only
+ * branch-price row lives in Menu → Prices. This view only
  * summarises how much differs at the branch and links there.
  */
 function BranchViewLink({ menuId, branch }: { menuId: string; branch: BranchSummaryDto }) {
@@ -3554,7 +3559,7 @@ function BranchViewLink({ menuId, branch }: { menuId: string; branch: BranchSumm
         to={`/app/menu/branch-prices?menuId=${menuId}&branchId=${branch.id}`}
         className={buttonClasses({ size: "compact" })}
       >
-        Managed in Menu → Branch prices
+        Change in Prices
       </Link>
     </SectionCard>
   );

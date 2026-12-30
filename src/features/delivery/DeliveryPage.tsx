@@ -28,6 +28,7 @@ import { memberLabel } from "@/features/team/model";
 import { deliveryApi, type DeliveryBoardItem } from "./api";
 import { codState, codStatusName, type CodPaymentDto } from "@/features/orders/cod";
 import { ordersApi } from "@/features/orders/api";
+import { NotInPlanExplain, useKnownNotInPlan } from "@/features/subscription/NotInPlan";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import {
   DELIVERY_TABS,
@@ -63,6 +64,10 @@ export default function DeliveryPage() {
 
 function DeliveryBoard() {
   const { can, canTenant, canInBranch } = usePermissions();
+  // P1 attempt surface: Delivery tab absent when ordering.delivery is
+  // not included; a deep link/search landing explains, existing
+  // delivery orders below stay finishable.
+  const deliveryNotInPlan = useKnownNotInPlan("ordering.delivery");
   const branchCtx = useBranch();
   const queryClient = useQueryClient();
   // Actions gate on each order's own branch: holding orders.update /
@@ -230,8 +235,8 @@ function DeliveryBoard() {
     : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
   const header = (
     <PageHeader
-      title="Delivery orders"
-      subtitle="Orders to deliver and who is taking them."
+      title="Delivery"
+      subtitle="Orders to deliver and who is taking them. Give each order to a rider, then collect the cash when it is delivered."
       scope={branchScopeLine("Show branch", scopeOptions, effectiveBranchId)}
     />
   );
@@ -257,6 +262,12 @@ function DeliveryBoard() {
   return (
     <div>
       {header}
+      {deliveryNotInPlan ? (
+        <NotInPlanExplain
+          title="Delivery is not in your plan"
+          body="Your plan does not include delivery ordering, so new delivery orders cannot come in. Orders already placed can still be finished here."
+        />
+      ) : null}
       {deliverySettings.data && !deliverySettings.data.enabled ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           Delivery is turned off at this branch, so no delivery orders can come in.{" "}
@@ -330,7 +341,8 @@ function DeliveryBoard() {
       <Tabs
         idPrefix="delivery-step"
         label="Delivery step"
-        variant="filled"
+        variant="underline"
+        responsive
         className="mb-3 gap-1"
         tabClassName={() => "font-medium"}
         items={DELIVERY_TABS.map((t) => ({

@@ -50,7 +50,7 @@ test("P0 flat sidebar, mobile More, branch sections (mock)", async ({ page }) =>
     // Orders home: children visible in-page, not search-only.
     await page.getByRole("link", { name: "Orders", exact: true }).first().click();
     await expect(page).toHaveURL(/\/app\/orders$/);
-    for (const child of ["New order", "Kitchen", "Delivery board", "Tables now"])
+    for (const child of ["Kitchen", "Delivery", "Tables"])
       await expect(page.getByRole("link", { name: child, exact: true }).first()).toBeVisible();
     await shot(page, "orders-home");
   }

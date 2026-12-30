@@ -130,6 +130,9 @@ export interface NavItem {
   home: NavHomeKey;
   /** Set only on the eight primary home items visibleNav returns. */
   homeKey?: NavHomeKey;
+  /** One plain line saying what is inside — phone More rows only
+   *  (deep review: flat More with explanations, sidebar order). */
+  description?: string;
   /** Extra route prefixes that light this item up, including workspace
    *  detail pages that sit below the destination route. */
   activePrefixes?: string[];
@@ -148,6 +151,11 @@ export interface NavItem {
    *  Advanced reports): reached inside its home and by search
    *  shortcut, never a duplicate sidebar/More row. */
   childOnly?: boolean;
+  /** P1: a visible action inside its home, never a tab/section chip
+   *  (New order in the shell header / phone centre; Preview and
+   *  Import & export beside the Menu tabs). The route, search-by-name
+   *  attempt surface and deep links stay; ordinary tab strips skip it. */
+  actionOnly?: boolean;
   /** J-06 five-state visibility: plan entitlement that must be included
    *  for this item to sit in ordinary nav. Known not-included = absent
    *  from nav; search-by-name / deep link still lands on the page,
@@ -217,6 +225,7 @@ export const NAV: NavItem[] = [
   {
     to: "/app/orders/new",
     label: "New order",
+    actionOnly: true,
     icon: Plus,
     home: "orders",
     requirement: { anyOf: [PERM.ordersCreate] },
@@ -226,20 +235,20 @@ export const NAV: NavItem[] = [
   {
     to: "/app/delivery",
     entitlement: "ordering.delivery",
-    label: "Delivery board",
+    label: "Delivery",
     icon: Bike,
     home: "orders",
     requirement: { allOf: [PERM.ordersView] },
-    synonyms: ["delivery orders", "riders", "rider", "dispatch"],
+    synonyms: ["delivery board", "delivery orders", "riders", "rider", "dispatch"],
   },
   {
     to: "/app/tables",
     entitlement: "ordering.dine_in",
-    label: "Tables now",
+    label: "Tables",
     icon: LayoutGrid,
     home: "orders",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
-    synonyms: ["tables", "dine in", "table sessions", "live tables", "open tables"],
+    synonyms: ["tables now", "tables", "dine in", "table sessions", "live tables", "open tables"],
   },
   {
     to: "/app/notifications",
@@ -253,11 +262,11 @@ export const NAV: NavItem[] = [
   {
     to: "/app/menu/builder",
     entitlement: "store.digital_menu",
-    label: "Menu builder",
+    label: "Menu",
     icon: ListTree,
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
-    synonyms: ["edit menu", "publish menu", "put live"],
+    synonyms: ["menu builder", "edit menu", "publish menu", "put live", "groups"],
   },
   {
     to: "/app/menu/products",
@@ -288,25 +297,27 @@ export const NAV: NavItem[] = [
   {
     to: "/app/menu/branch-prices",
     hideWhenSingleBranch: true,
-    label: "Branch prices",
+    label: "Prices",
     icon: Tags,
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
-    synonyms: ["price per branch", "different price"],
+    synonyms: ["branch prices", "price per branch", "different price", "prices"],
   },
   {
     to: "/app/menu/preview",
     entitlement: "store.digital_menu",
-    label: "Preview menu",
+    label: "Preview",
+    actionOnly: true,
     icon: Eye,
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
-    synonyms: ["preview", "see menu", "customer view", "check menu"],
+    synonyms: ["preview menu", "preview", "see menu", "customer view", "check menu"],
   },
   {
     to: "/app/menu/import",
     entitlement: "store.digital_menu",
     label: "Import & export",
+    actionOnly: true,
     icon: Upload,
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
@@ -348,7 +359,7 @@ export const NAV: NavItem[] = [
     icon: UserCog,
     home: "team",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
-    synonyms: ["manage employees", "staff", "employees", "jobs", "roles"],
+    synonyms: ["manage employees", "staff", "employees", "jobs", "roles", "roles & access", "access"],
   },
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, home: "plan", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
@@ -361,6 +372,8 @@ export const NAV: NavItem[] = [
 export interface NavHome {
   key: NavHomeKey;
   label: string;
+  /** Plain explanation shown under the label in phone More. */
+  description: string;
   icon: LucideIcon;
   /** Landing destinations in priority order: the first one this
    *  person may ordinarily open is where the home row goes (Menu
@@ -371,14 +384,14 @@ export interface NavHome {
 
 /** Exactly eight homes, in sidebar order (owner P0 2026-12-30). */
 export const NAV_HOMES: NavHome[] = [
-  { key: "today", label: "Today", icon: Home, landings: ["/app"] },
-  { key: "orders", label: "Orders", icon: ClipboardList, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
-  { key: "menu", label: "Menu", icon: BookOpen, landings: ["/app/menu/builder", "/app/menu/products"] },
-  { key: "shop", label: "Shop", icon: StoreIcon, landings: ["/app/store", "/app/store?tab=branches", "/app/store?tab=tables-qr", "/app/store?tab=delivery"] },
-  { key: "reports", label: "Reports & customers", icon: TrendingUp, landings: ["/app/reports", "/app/customers"] },
-  { key: "team", label: "Team", icon: UserCog, landings: ["/app/team"] },
-  { key: "plan", label: "Plan & bills", icon: CreditCard, landings: ["/app/subscription"] },
-  { key: "settings", label: "Settings", icon: SettingsIcon, landings: ["/app/settings"] },
+  { key: "today", label: "Today", description: "Shop status, new orders and today's money", icon: Home, landings: ["/app"] },
+  { key: "orders", label: "Orders", description: "Take orders — kitchen, delivery and tables", icon: ClipboardList, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
+  { key: "menu", label: "Menu", description: "Foods, prices, extra choices and deals", icon: BookOpen, landings: ["/app/menu/builder", "/app/menu/products"] },
+  { key: "shop", label: "Shop", description: "Shop profile, branches and opening setup", icon: StoreIcon, landings: ["/app/store", "/app/store?tab=branches", "/app/store?tab=tables-qr", "/app/store?tab=delivery"] },
+  { key: "reports", label: "Reports & customers", description: "Sales reports and your customer book", icon: TrendingUp, landings: ["/app/reports", "/app/customers"] },
+  { key: "team", label: "Team", description: "Employees, roles and who may do what", icon: UserCog, landings: ["/app/team"] },
+  { key: "plan", label: "Plan & bills", description: "Your plan, bills and payments", icon: CreditCard, landings: ["/app/subscription"] },
+  { key: "settings", label: "Settings", description: "Your account, alerts and printing", icon: SettingsIcon, landings: ["/app/settings"] },
 ];
 
 export function navHomeLabel(key: NavHomeKey): string {
@@ -398,8 +411,13 @@ export function childNav(
   );
 }
 
-/** Visible children of one home, in section order. Alerts is
- *  excluded: its entry is the topbar bell, not a section chip. */
+/** Visible tab children of one home, in tab order (P1: Menu =
+ *  Menu/Foods/Extra choices/Deals/Prices; Orders =
+ *  Orders/Kitchen/Delivery/Tables). Alerts is excluded (topbar bell)
+ *  and actionOnly items are excluded (shell header / beside-tab
+ *  actions, never tabs). Prices carries hideWhenSingleBranch, so it
+ *  appears only when branch pricing can actually differ;
+ *  Kitchen/Delivery/Tables/Deals follow their entitlement verdicts. */
 export function homeChildren(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
@@ -407,7 +425,23 @@ export function homeChildren(
   home?: NavHomeKey,
 ): NavItem[] {
   return childNav(can, canTenant, ctx).filter(
-    (item) => item.home === home && item.to !== "/app/notifications",
+    (item) => item.home === home && item.to !== "/app/notifications" && !item.actionOnly,
+  );
+}
+
+/** Visible beside-tab actions of one home (P1 Menu: Preview,
+ *  Import & export), permission/entitlement-true like the tabs.
+ *  New order is deliberately not rendered from here: the shell owns
+ *  exactly one per breakpoint (desktop/tablet header, phone centre). */
+export function homeActions(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+  ctx?: NavVisibilityContext,
+  home?: NavHomeKey,
+): NavItem[] {
+  if (home !== "menu") return [];
+  return childNav(can, canTenant, ctx).filter(
+    (item) => item.home === home && item.actionOnly,
   );
 }
 
@@ -431,6 +465,7 @@ export function visibleNav(
     homes.push({
       to: landing.to,
       label: home.label,
+      description: home.description,
       icon: home.icon,
       home: home.key,
       homeKey: home.key,
@@ -498,18 +533,39 @@ export function mobileBarTabs(
     visible.get("/app/notifications"),
   ];
   const menu = visible.get("/app/menu/builder") ?? visible.get("/app/menu/products");
-  const tabs: NavItem[] = [];
-  const push = (item: NavItem | undefined) => {
-    if (item && tabs.length < MOBILE_BAR_SLOTS && !tabs.some((t) => t.to === item.to)) tabs.push(item);
+  // Stable centre (deep review): the role's main job stays in the
+  // centre slot (third of five with More) even when Orders/Menu are
+  // absent — fillers take the empty side slots first, never pushing
+  // the centre job sideways. Owner order is unchanged.
+  const used = new Set<string>();
+  const take = (item: NavItem | undefined) => {
+    if (!item || used.has(item.to)) return undefined;
+    used.add(item.to);
+    return item;
   };
-  push(visible.get("/app"));
-  push(visible.get("/app/orders"));
-  const centre = centreCandidates.find((i) => i && !tabs.some((t) => t.to === i.to));
-  if (centre) push({ ...centre, prominent: true });
-  if (menu) push({ ...menu, label: "Menu", activePrefixes: ["/app/menu"] });
-  // Fill any still-empty slots so the bar is never short.
-  for (const item of [...centreCandidates, visible.get("/app/settings")]) push(item);
-  return tabs;
+  const left = [take(visible.get("/app")), take(visible.get("/app/orders"))].filter(
+    (i): i is NavItem => !!i,
+  );
+  const centreItem = centreCandidates.map((i) => (i && !used.has(i.to) ? i : undefined)).find(Boolean);
+  const centreTaken = take(centreItem);
+  const right = [
+    take(menu ? { ...menu, label: "Menu", activePrefixes: ["/app/menu"] } : undefined),
+  ].filter((i): i is NavItem => !!i);
+  const fillers = [...centreCandidates, visible.get("/app/settings")];
+  if (centreTaken) {
+    for (const candidate of fillers) {
+      if (left.length >= 2) break;
+      const filler = take(candidate);
+      if (filler) left.push(filler);
+    }
+  }
+  const tabs = [...left, ...(centreTaken ? [{ ...centreTaken, prominent: true }] : []), ...right];
+  for (const item of fillers) {
+    if (tabs.length >= MOBILE_BAR_SLOTS) break;
+    const filler = take(item);
+    if (filler) tabs.push(filler);
+  }
+  return tabs.slice(0, MOBILE_BAR_SLOTS);
 }
 
 /** Phone "More" sheet: the flat homes not already in the bottom

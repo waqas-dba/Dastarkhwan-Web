@@ -32,6 +32,7 @@ vi.mock("@/lib/auth/useSession", () => ({
     canInBranch: (p: string) => state.permissions.includes(p),
   }),
   useTenantSession: () => ({ user: { id: "u1" } }),
+  useHasTenantScope: () => true,
 }));
 vi.mock("@/lib/auth/session", () => ({
   getSessionTenantId: () => "t1",

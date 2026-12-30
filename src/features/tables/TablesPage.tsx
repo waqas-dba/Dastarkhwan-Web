@@ -23,6 +23,7 @@ import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/Status
 import { StaffLineDialog, type StaffLine } from "@/features/orders/StaffLineDialog";
 import { discountProblem, isPakistaniMobile } from "@/features/orders/model";
 import { ordersApi } from "@/features/orders/api";
+import { NotInPlanExplain, useKnownNotInPlan } from "@/features/subscription/NotInPlan";
 import {
   changeDue,
   outstandingOf,
@@ -77,6 +78,10 @@ const STATE_CARD: Record<TableState, string> = {
 
 export function TablesPage() {
   const { can, canInBranch } = usePermissions();
+  // P1 attempt surface: Tables tab absent when ordering.dine_in is
+  // not included; a deep link/search landing explains, open table
+  // bills below stay finishable.
+  const tablesNotInPlan = useKnownNotInPlan("ordering.dine_in");
   const branchCtx = useBranch();
   const { user } = useTenantSession();
   // Device remember is scoped to this person in this business; without
@@ -237,7 +242,7 @@ export function TablesPage() {
   return (
     <div>
       <PageHeader
-        title="Tables now"
+        title="Tables"
         scope={
           activeBranchName
             ? `Working branch: ${activeBranchName}`
@@ -247,6 +252,12 @@ export function TablesPage() {
         }
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
+      {tablesNotInPlan ? (
+        <NotInPlanExplain
+          title="Tables are not in your plan"
+          body="Your plan does not include eating in at tables, so new table orders cannot start. Table bills already open can still be finished here."
+        />
+      ) : null}
 
       {!activeBranch && !branches.isLoading ? (
         <EmptyState

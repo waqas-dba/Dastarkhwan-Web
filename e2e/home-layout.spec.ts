@@ -27,7 +27,7 @@ async function overrides(page: Page) {
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (path === "/store") return json({ id: "s1", name: "Karahi House", slug: "karahi-house" });
     if (path === "/store/branches")
-      return json({ items: [{ id: "b1", name: "Gojra", code: "gojra", status: "Open", isMain: true, timezone: "Asia/Karachi" }], totalCount: 1 });
+      return json({ items: [{ id: "b1", name: "Gojra", code: "gojra", status: "Active", isMain: true, timezone: "Asia/Karachi" }], totalCount: 1 });
     if (path === "/catalog/menus/default") return json({ id: "m1", isPublished: true });
     if (path === "/orders/counts")
       return json({ pendingConfirmation: 2, confirmed: 4, preparing: 7, ready: 2, completed: 18, rejected: 1, cancelled: 0 });

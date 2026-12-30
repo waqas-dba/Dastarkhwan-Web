@@ -23,8 +23,8 @@ describe("role matrix", () => {
     expect(labels).toContain("Orders");
     expect(labels).not.toContain("Plan & bills");
     const children = childNav(can(MANAGER)).map((i) => i.label);
-    expect(children).toContain("Menu builder");
-    expect(children).toContain("Delivery board");
+    expect(children).toContain("Menu");
+    expect(children).toContain("Delivery");
     expect(children).not.toContain("Shop overview"); // whole-business only
     expect(children).toContain("Tables & QR codes"); // inside Shop home
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
@@ -37,7 +37,7 @@ describe("role matrix", () => {
     const labels = visibleNav(can(STAFF)).map((i) => i.label);
     expect(labels).toEqual(["Today", "Orders", "Menu", "Shop", "Settings"]);
     const children = childNav(can(STAFF)).map((i) => i.label);
-    expect(children).not.toContain("Menu builder");
+    expect(children).not.toContain("Menu");
     expect(children).toContain("Foods");
     expect(children).toContain("Branches");
     expect(children).not.toContain("Reports");
@@ -67,13 +67,13 @@ describe("management shell role matrix", () => {
     }
   });
   it("Preview in Menu nav for catalog managers only; kitchen keeps delivery/alerts", () => {
-    expect(childNav(can(OWNER)).map((i) => i.label)).toContain("Preview menu");
-    expect(childNav(can(MANAGER)).map((i) => i.label)).toContain("Preview menu");
+    expect(childNav(can(OWNER)).map((i) => i.label)).toContain("Preview");
+    expect(childNav(can(MANAGER)).map((i) => i.label)).toContain("Preview");
     for (const role of [STAFF, KITCHEN, CASHIER, WAITER])
-      expect(childNav(can(role)).map((i) => i.label)).not.toContain("Preview menu");
+      expect(childNav(can(role)).map((i) => i.label)).not.toContain("Preview");
     // Preserved visibility (not silently changed by the shell round):
     const kitchen = childNav(can(KITCHEN)).map((i) => i.label);
-    expect(kitchen).toContain("Delivery board");
+    expect(kitchen).toContain("Delivery");
     expect(kitchen).toContain("Alerts");
     expect(kitchen).toContain("Kitchen");
   });

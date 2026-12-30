@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { ChevronDown, Download, Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -194,37 +193,6 @@ export async function invalidateCatalogAndStorefront(queryClient: QueryClient): 
     queryClient.invalidateQueries({ queryKey: ["public", "menu"] }),
     queryClient.invalidateQueries({ queryKey: ["public", "profile"] }),
   ]);
-}
-
-/**
- * Plain links to the other menu screens, shared by the builder and the
- * menu tools so every screen is findable from the owner's main journey
- * at phone width (not only from the side nav / More sheet).
- */
-export function MenuScreenLinks({
-  menuId,
-  label = "Other menu screens",
-}: {
-  menuId?: string | null;
-  /** Distinct aria-label when the links appear twice on one page. */
-  label?: string;
-}) {
-  const links = [
-    { to: menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview", label: "Preview" },
-    { to: "/app/menu/addons", label: "Extra choices" },
-    { to: "/app/menu/deals", label: "Deals" },
-    { to: "/app/menu/branch-prices", label: "Branch prices" },
-    { to: "/app/menu/import", label: "Import / Export" },
-  ];
-  return (
-    <nav aria-label={label} className="flex flex-wrap gap-1.5 sm:gap-2">
-      {links.map((link) => (
-        <Link key={link.to} to={link.to} className={buttonClasses({ variant: "outline", size: "compact", className: "whitespace-nowrap" })}>
-          {link.label}
-        </Link>
-      ))}
-    </nav>
-  );
 }
 
 /** Save a copy of a menu (CSV) — one download path for builder/import. */

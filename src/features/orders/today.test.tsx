@@ -29,7 +29,7 @@ const state = vi.hoisted(() => ({
   permissions: [] as string[],
   pending: [] as unknown[],
   transition: vi.fn(async () => ({})),
-  summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, outstandingAmount: 0 })),
+  summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, collectedAmount: 7000, outstandingAmount: 1200 })),
   listCalls: [] as { status?: string; branchId?: string }[],
   countsCalls: [] as (string | undefined)[],
   planBlocked: false,
@@ -259,6 +259,8 @@ describe("Today home", () => {
 
   it("shows the plain empty state when no orders are waiting", async () => {
     state.pending = [];
+    // Orders-only job: no shop/setup cards, shop open, nothing waiting.
+    state.permissions = ["orders.view", "orders.update"];
     renderToday();
     expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
     expect(screen.getByText(/checks for new orders every 30 seconds/)).toBeInTheDocument();
@@ -340,8 +342,8 @@ describe("Today home", () => {
   it("has no page-level New order button — the shell owns the one action (owner 2026-12-17)", async () => {
     renderToday();
     await screen.findByText("A-101");
-    expect(screen.queryByRole("link", { name: /New order/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /New order/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^New order$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^New order$/ })).not.toBeInTheDocument();
   });
 
   it("hides Accept/Refuse without orders.update", async () => {
@@ -351,6 +353,46 @@ describe("Today home", () => {
     expect(screen.queryByRole("button", { name: "Accept order A-101" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refuse order A-101" })).not.toBeInTheDocument();
     expect(screen.getByText(/does not include accepting or refusing/)).toBeInTheDocument();
+  });
+});
+
+describe("Today P1 attention and honest sales", () => {
+  it("attention first: only what needs an answer, no duplicated totals", async () => {
+    renderToday();
+    const attention = await screen.findByLabelText("Needs attention");
+    await waitFor(() => expect(attention.textContent).toContain("1 new order waiting for your answer"));
+    // Shop-open sits in the header badge; active totals sit in
+    // Working orders — neither repeats in the attention row.
+    expect(attention.textContent).not.toContain("Main Branch: Open");
+    expect(attention.textContent).not.toContain("being made or ready");
+  });
+
+  it("nothing waiting: one plain line instead of duplicated zero chips", async () => {
+    state.pending = [];
+    // Orders-only job: no shop/setup cards, shop open, nothing waiting.
+    state.permissions = ["orders.view", "orders.update"];
+    renderToday();
+    const attention = await screen.findByLabelText("Needs attention");
+    await waitFor(() =>
+      expect(attention.textContent).toContain("Nothing needs your answer right now."),
+    );
+    expect(attention.textContent).not.toContain("No new orders waiting");
+  });
+
+  it("sales summary with missing fields is Could not check, never fake zero", async () => {
+    state.permissions = [...state.permissions, "billing.view"];
+    state.summary.mockResolvedValueOnce({ salesTotal: 0 } as never);
+    renderToday();
+    expect(await screen.findByText(/Could not check today's sales/)).toBeInTheDocument();
+    expect(screen.queryByText(/Today so far/)).not.toBeInTheDocument();
+  });
+
+  it("sales failure is Could not check with retry", async () => {
+    state.permissions = [...state.permissions, "billing.view"];
+    state.summary.mockRejectedValueOnce(new Error("down"));
+    renderToday();
+    expect(await screen.findByText(/Could not check today's sales/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
   });
 });
 

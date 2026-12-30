@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
   listModifierGroups: vi.fn(),
   createModifierGroupStore: vi.fn(),
   setProductModifierGroups: vi.fn(),
+  activateProduct: vi.fn(),
+  deactivateProduct: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -49,6 +51,8 @@ vi.mock("./api", async (importOriginal) => {
       listModifierGroups: state.listModifierGroups,
       createModifierGroupStore: state.createModifierGroupStore,
       setProductModifierGroups: state.setProductModifierGroups,
+      activateProduct: state.activateProduct,
+      deactivateProduct: state.deactivateProduct,
     },
     publishAffectedMenusForProduct: vi.fn(async () => ({
       published: [],
@@ -115,6 +119,8 @@ beforeEach(() => {
   setTenantSession(null);
   state.listModifierGroups.mockResolvedValue([]);
   state.setProductModifierGroups.mockResolvedValue({});
+  state.activateProduct.mockResolvedValue({});
+  state.deactivateProduct.mockResolvedValue({});
 });
 
 describe("must-pick / may-pick presets", () => {
@@ -683,5 +689,40 @@ describe("new food → extra choices chain (product editor page)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard kept typing" }));
     expect(screen.getByLabelText("Food name")).toHaveValue("Karahi");
     expect(localStorage.getItem(formDraftKey("product-editor:p9")!)).toBeNull();
+  });
+
+  it("P1 selling retry: off, attach fails, flipped on reactivates", async () => {
+    state.setProductModifierGroups
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({});
+    renderEditor();
+    await fillFoodAndExtras();
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(
+      await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
+    ).toBeInTheDocument();
+    expect(state.deactivateProduct).toHaveBeenCalledWith("p9");
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try adding the extra choices again" }));
+    await waitFor(() => expect(state.activateProduct).toHaveBeenCalledWith("p9"));
+    await waitFor(() => expect(state.setProductModifierGroups).toHaveBeenCalledTimes(2));
+  });
+
+  it("P1 selling retry: on, attach fails, flipped off deactivates", async () => {
+    state.setProductModifierGroups
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({});
+    renderEditor();
+    await fillFoodAndExtras();
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect(
+      await screen.findByText(/Your food is saved and on your menu, but its extra choices are not on it yet/),
+    ).toBeInTheDocument();
+    expect(state.deactivateProduct).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("switch", { name: "Selling this food" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try adding the extra choices again" }));
+    await waitFor(() => expect(state.deactivateProduct).toHaveBeenCalledWith("p9"));
+    expect(state.activateProduct).not.toHaveBeenCalled();
   });
 });

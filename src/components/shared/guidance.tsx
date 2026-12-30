@@ -156,8 +156,9 @@ export const stickyActionBarContentClass = "pb-52 md:pb-36";
  *  in words, plus optional SaveStatus; the caller owns the
  *  buttons and the save boundary words.
  *
- *  Geometry: sticks above the phone bottom nav (bottom-20 clears
- *  it; safe-area added), md+ sits bottom-4. z-bar (20) keeps it
+ *  Geometry: sticks above the phone bottom nav including its
+ *  raised centre button, which protrudes above the bar
+ *  (5.5rem + safe-area clears it), md+ sits bottom-4. z-bar (20) keeps it
  *  under topbar/nav/dialog/toast in the token order. Pair with
  *  stickyActionBarContentClass on the content wrapper. */
 export function StickyActionBar({
@@ -185,7 +186,7 @@ export function StickyActionBar({
       className={cn(
         "sticky z-bar flex flex-wrap items-center gap-2.5 rounded-card border border-line bg-surface p-3 shadow-pop",
         aboveBottomNav
-          ? "bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-4"
+          ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4"
           : "bottom-[max(1rem,env(safe-area-inset-bottom))]",
         className,
       )}

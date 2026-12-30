@@ -529,7 +529,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       });
       return json({ privacyPolicy: doc(0), orderingTerms: doc(1) });
     }
-    if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem)) return;
+    if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem, url.search)) return;
     if (path === "/tenants/me") {
       return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: state.isOwner === true, isDefault: true }]);
     }
@@ -547,7 +547,9 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         {
           branchId: "b1",
           name: "Main",
-          status: "Open",
+          // Real lifecycle vocabulary (Draft/Active/Suspended/Closed),
+          // never the display word "Open".
+          status: "Active",
           isMain: true,
           accessLevel: "tenant",
           roles: ["Cashier"],
@@ -557,7 +559,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (path === "/orders/notifications/unread-count") return json(0);
     if (path === "/orders/counts")
-      return json({ pendingConfirmation: 0, confirmed: 0, preparing: 0, ready: 1, completed: 0, rejected: 0, cancelled: 0 });
+      return json({ pendingConfirmation: 0, confirmed: 0, preparing: 0, ready: 1, completed: 0, rejected: 0, cancelled: 0, needsCheck: 0 });
     if (path === "/subscription/current") {
       return problem(404, "subscription.not_found", "No current subscription was found.");
     }
@@ -915,12 +917,12 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (path === "/store/branches")
       return json({
-        items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
+        items: [{ id: "b1", name: "Main", code: "main", status: "Active", isMain: true }],
         totalCount: 1,
       });
     // Branch summaries: bare array (GET /store/branches/summary).
     if (path === "/store/branches/summary")
-      return json([{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }]);
+      return json([{ id: "b1", name: "Main", code: "main", status: "Active", isMain: true }]);
     // printing.enabled release flag: on in the general mock world.
     if (path === "/feature-flags/evaluated") {
       return json({
@@ -1159,6 +1161,7 @@ function b11Handle(
   requestBody: () => Dict,
   json: (body: unknown, status?: number) => Promise<void>,
   problem: (status: number, code: string, detail: string) => Promise<void>,
+  search = "",
 ): boolean {
   const body = method === "GET" ? {} : requestBody();
   const done = (value: unknown, status = 200) => { void json(value, status); return true; };
@@ -1558,7 +1561,11 @@ function b11Handle(
     if (product) Object.assign(product, body);
     return done(product ?? { id, ...body });
   }
-  if (path.startsWith("/catalog/products")) return done(pageOf(w.products));
+  if (path.startsWith("/catalog/products")) {
+    // Grandfathered-deals probe (isDeal=true) must answer truthfully.
+    const dealsOnly = search.includes("isDeal=true");
+    return done(pageOf(dealsOnly ? w.products.filter((x) => (x as Dict).isDeal === true) : w.products));
+  }
   if (path === "/catalog/import/rows" && method === "POST") {
     record();
     const rows = ((body.rows as Dict[]) ?? []).map((r, i) => ({
@@ -1593,6 +1600,60 @@ function b11Handle(
     return w.importSession ? done(w.importSession) : fail(404, "catalog.not_found", "No import session.");
   }
 
+  if (path.startsWith("/orders/summary")) {
+    return done({ salesTotal: 8200, totalOrders: 9, collectedAmount: 7000, outstandingAmount: 1200 });
+  }
+  if (path.startsWith("/orders/counts")) {
+    // Truthful counts from the same order world the list below
+    // serves (kitchen queue orders, branch b1): a branch filter for
+    // any other branch counts zero, never the main branch's orders.
+    const branchId = new URLSearchParams(search).get("branchId");
+    const world = branchId && branchId !== "b1" ? [] : w.kitchenOrders;
+    const by = (st: number) => world.filter((o) => o.status === st).length;
+    return done({
+      pendingConfirmation: by(0), confirmed: by(1), preparing: by(2), ready: by(3),
+      completed: by(4), rejected: by(5), cancelled: by(6), needsCheck: 0,
+    });
+  }
+  if (path.startsWith("/orders?") || path === "/orders") {
+    if (method === "GET") {
+      // Same world as counts: the list must show the orders the
+      // status counts claim (status/search/branch filters applied).
+      const q = new URLSearchParams(search);
+      const status = q.get("status");
+      const branchId = q.get("branchId");
+      const term = (q.get("search") ?? "").toLowerCase();
+      const items = w.kitchenOrders
+        .filter((o) => status === null || o.status === Number(status))
+        .filter(() => !branchId || branchId === "b1")
+        .filter(
+          (o) =>
+            !term ||
+            String(o.orderNumber ?? "").toLowerCase().includes(term) ||
+            String(o.customerName ?? "").toLowerCase().includes(term),
+        )
+        .map((o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          branchId: "b1",
+          branchName: "Main Branch",
+          channel: 0,
+          orderType: o.orderType ?? 0,
+          status: o.status,
+          paymentStatus: 0,
+          fulfillmentStatus: 0,
+          customerName: o.customerName,
+          total: ((o.items as Dict[] | undefined) ?? []).reduce(
+            (sum, i) => sum + Number(i.lineTotal ?? 0),
+            0,
+          ),
+          currency: "PKR",
+          amountPaid: 0,
+          createdAtUtc: o.createdAtUtc,
+        }));
+      return done(pageOf(items));
+    }
+  }
   // --- orders: staff create + kitchen --------------------------------
   if (path === "/orders" && method === "POST") {
     record();

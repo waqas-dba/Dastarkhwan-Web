@@ -15,7 +15,7 @@ const en = {
   "dash.wholeShopNamed": "Whole shop: {name}",
   // Orders
   "orders.title": "Orders",
-  "orders.subtitle": "Tap an order to see it and take action.",
+  "orders.subtitle": "New orders need Accept or Refuse. Tap an order to see it and take the next step.",
   "orders.saveCopyCsv": "Save a copy (CSV)",
   "orders.status": "Order status",
   "orders.all": "All orders",
@@ -24,7 +24,7 @@ const en = {
   "catalog.foodsTitle": "Your foods",
   "catalog.menuTitle": "Your menu",
   "catalog.scope": "Whole shop — one menu, branch prices can differ",
-  "catalog.foodsSubtitle": "Everything you sell.",
+  "catalog.foodsSubtitle": "Everything you sell. Open a food to change its price and photo.",
   "catalog.bringList": "Bring in a list",
   "catalog.saveMenuCopy": "Save a copy of this menu",
   "catalog.addDeal": "Add deal",

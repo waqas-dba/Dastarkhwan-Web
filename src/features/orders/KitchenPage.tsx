@@ -261,6 +261,7 @@ export default function KitchenPage() {
           <h1 className="flex items-center gap-2 text-title">
             <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
           </h1>
+          <p className="mt-1 text-sm text-white/85">Oldest first: tap Start cooking, then Food is ready when it is done.</p>
           <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
             {activeBranchName
               ? `Working branch: ${activeBranchName}`

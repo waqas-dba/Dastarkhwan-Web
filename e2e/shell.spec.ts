@@ -45,7 +45,7 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
   // Menu children live in-home: Menu home opens builder, section
   // strip carries Preview menu etc.
   await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Preview menu", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Preview", exact: true })).toBeVisible();
   await page.locator("aside").getByRole("link", { name: "Today", exact: true }).click();
   await shot(page, "dashboard");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);

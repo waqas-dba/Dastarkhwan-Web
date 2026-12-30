@@ -64,7 +64,7 @@ describe("StickyActionBar shell", () => {
     const bar = screen.getByRole("group", { name: "Save food" });
     expect(bar.className).toContain("sticky");
     expect(bar.className).toContain("z-bar");
-    expect(bar.className).toContain("bottom-[calc(5rem+env(safe-area-inset-bottom))]");
+    expect(bar.className).toContain("bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))]");
     expect(bar.className).toContain("md:bottom-4");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save food" })).toBeInTheDocument();

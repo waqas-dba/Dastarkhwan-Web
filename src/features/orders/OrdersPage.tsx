@@ -23,7 +23,7 @@ import { branchScopeLine, resolveBranchIdParam, showBranchSelector } from "@/lib
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
+import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, needsCheckCount, orderChannelLabel, orderStatusCount, orderTypeLabel } from "./model";
 import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
 import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
 
@@ -46,7 +46,6 @@ const ALL_FILTER_KEYS = ["status", "search", "needsCheck", ...EXTRA_FILTER_KEYS]
 
 export default function OrdersPage() {
   const t = useT(workflowMessages);
-  const tw = t;
   const { can } = usePermissions();
   const branchCtx = useBranch();
   const gate = usePlanGate();
@@ -110,6 +109,20 @@ export default function OrdersPage() {
     enabled: !(range.fromUtc && range.toUtc && range.fromUtc > range.toUtc),
     refetchInterval: visibleRefetchInterval(60_000) /* reconciler; 5s changes feed drives freshness */,
   });
+
+  // Status counts (deep review): one grouped counts read, branch-scoped
+  // like the list. Counts show only when real numbers came back —
+  // loading/error shows plain status names, never fake zeros.
+  const counts = useQuery({
+    queryKey: ["orders", "counts", effectiveBranchId || "all"],
+    queryFn: () => ordersApi.counts(effectiveBranchId || undefined),
+    refetchInterval: visibleRefetchInterval(60_000),
+  });
+  const statusLabel = (label: string, status: string) => {
+    const n = orderStatusCount(counts.data, status);
+    return n === null ? label : `${label} (${n})`;
+  };
+  const needsCheckN = needsCheckCount(counts.data);
 
   const setParam = (key: string, value: string) => {
     if ((params.get(key) ?? "") === value) return;
@@ -204,20 +217,12 @@ export default function OrdersPage() {
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
       ) : null}
-      <Tabs
-        idPrefix="orders"
-        label={t("orders.status")}
-        variant="filled"
-        className="mb-3"
-        items={TABS.map((t) => ({
-          value: t.status || "all",
-          label: t.status === "" ? tw("orders.all") : <OrderStatusBadge status={Number(t.status)} />,
-        }))}
-        value={params.get("status") || "all"}
-        onChange={(v) => setParam("status", v === "all" ? "" : v)}
-      />
+      {/* Deep review: search first; mobile gets a visible status
+          selector (all statuses, reliable counts) plus Needs check
+          and Filters — never a sideways-scrolling tab strip.
+          Desktop keeps the underline status nav with counts. */}
       <FilterBar label={t("orders.find")}>
-        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-0 flex-1 basis-52">
+        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-0 flex-1 basis-full sm:basis-52">
           <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
             id="ordersSearch"
@@ -234,13 +239,27 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </FilterField>
+        <FilterField label="Order status" htmlFor="ordersStatusSelect" className="min-w-0 flex-1 basis-40 md:hidden">
+          <Select
+            id="ordersStatusSelect"
+            className="min-h-touch w-full"
+            value={params.get("status") || "all"}
+            onChange={(e) => setParam("status", e.target.value === "all" ? "" : e.target.value)}
+          >
+            {TABS.map((tab) => (
+              <option key={tab.status || "all"} value={tab.status || "all"}>
+                {statusLabel(tab.label, tab.status)}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
         <Button
           variant={params.get("needsCheck") === "1" ? "primary" : "outline"}
           className="min-h-touch lg:min-h-control"
           aria-pressed={params.get("needsCheck") === "1"}
           onClick={() => setParam("needsCheck", params.get("needsCheck") === "1" ? "" : "1")}
         >
-          Needs check
+          Needs check{needsCheckN === null ? "" : ` (${needsCheckN})`}
         </Button>
         <Button
           variant="outline"
@@ -253,6 +272,37 @@ export default function OrdersPage() {
           {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
         </Button>
       </FilterBar>
+      {counts.data ? (
+        <p className="mb-2 text-sm text-muted" role="status">
+          Counts cover every order{" "}
+          {effectiveBranchId
+            ? `at ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "the chosen branch"}`
+            : "at all branches"}
+          {" "}— search and the other filters do not change them.
+        </p>
+      ) : null}
+      {counts.isError ? (
+        <p className="mb-3 text-sm text-muted" role="status">
+          Order counts could not be checked.{" "}
+          <button type="button" className="min-h-touch font-semibold text-brand underline lg:min-h-control" onClick={() => void counts.refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      <div className="max-md:hidden">
+        <Tabs
+          idPrefix="orders"
+          label={t("orders.status")}
+          variant="underline"
+          className="mb-3"
+          items={TABS.map((tab) => ({
+            value: tab.status || "all",
+            label: statusLabel(tab.label, tab.status),
+          }))}
+          value={params.get("status") || "all"}
+          onChange={(v) => setParam("status", v === "all" ? "" : v)}
+        />
+      </div>
       {filtersOpen ? (
         <SectionCard id="order-filters" variant="stat" className="mb-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

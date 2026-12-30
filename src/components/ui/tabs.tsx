@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Select } from "./input";
 
 /** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
  *  roving tabindex (only the selected tab is in the Tab order),
@@ -14,6 +15,9 @@ export interface TabItem<T extends string = string> {
   label: ReactNode;
   /** Accessible name when the visible label is a badge/icon composite. */
   ariaLabel?: string;
+  /** Plain-text label for the mobile section selector when the
+   *  visible label is a badge/icon composite. */
+  textLabel?: string;
   disabled?: boolean;
   /** Visible group heading drawn before the first tab of each group
    *  (Shop workspace: Identity / Selling / Branches / Business). One
@@ -33,6 +37,7 @@ export function Tabs<T extends string>({
   className,
   tabClassName,
   variant = "soft",
+  responsive = false,
 }: {
   idPrefix: string;
   label: string;
@@ -42,9 +47,15 @@ export function Tabs<T extends string>({
   className?: string;
   /** Extra (non-conflicting) classes per tab, e.g. flex-1 on phone. */
   tabClassName?: (active: boolean) => string;
-  /** soft = brand-soft selected (Orders); filled = solid brand
-   *  selected (Delivery, Audit) — the two shipped looks, kept. */
-  variant?: "soft" | "filled";
+  /** soft = brand-soft selected; filled = solid brand selected;
+   *  underline = workspace level (owner deep review): text-only tabs
+   *  with a brand underline, no boxes/icons — main navigation keeps
+   *  icon+text, page headings carry no nav buttons. */
+  variant?: "soft" | "filled" | "underline";
+  /** Mobile never hides tabs in a sideways scroll (deep review):
+   *  2–3 short labels become a visible segmented row; 3 long or 4–5
+   *  labels become a visible section selector. Desktop keeps tabs. */
+  responsive?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   // UX-SM-01 SM-09C: edge fade + "more tabs" cue when the strip
@@ -121,13 +132,49 @@ export function Tabs<T extends string>({
     items.find((i) => i.value === value && !i.disabled)?.value ??
     items.find((i) => !i.disabled)?.value;
 
+  const textOf = (item: TabItem<T>) =>
+    item.textLabel ?? (typeof item.label === "string" ? item.label : item.ariaLabel ?? item.value);
+  const segmented =
+    responsive &&
+    items.length >= 2 &&
+    items.length <= 3 &&
+    items.every((i) => textOf(i).length <= 14) &&
+    items.reduce((n, i) => n + textOf(i).length, 0) <= 32;
+  const selector = responsive && items.length >= 2 && !segmented;
+
   return (
     <div className="relative">
+    {selector ? (
+      <div className="mb-1 md:hidden">
+        <label htmlFor={`${idPrefix}-section-select`} className="mb-1 block text-sm font-semibold text-ink">
+          {label}
+        </label>
+        <Select
+          id={`${idPrefix}-section-select`}
+          className="min-h-touch w-full"
+          value={items.some((i) => i.value === value) ? value : ""}
+          onChange={(e) => { if (e.target.value) onChange(e.target.value as T); }}
+        >
+          {/* Absent-tab deep link: no selection is honest; the
+              browser would otherwise show the first tab as current. */}
+          {!items.some((i) => i.value === value) ? (
+            <option value="" disabled>
+              Choose a section
+            </option>
+          ) : null}
+          {items.map((item) => (
+            <option key={item.value} value={item.value} disabled={item.disabled}>
+              {item.ariaLabel ?? textOf(item)}
+            </option>
+          ))}
+        </Select>
+      </div>
+    ) : null}
     {cue.left ? (
-      <span aria-hidden data-tab-cue="left" className="pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent" />
+      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", responsive && "max-md:hidden")} />
     ) : null}
     {cue.right ? (
-      <span aria-hidden data-tab-cue="right" className="pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep">
+      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", responsive && "max-md:hidden")}>
         More ›
       </span>
     ) : null}
@@ -141,7 +188,15 @@ export function Tabs<T extends string>({
       aria-label={label}
       onKeyDown={onKeyDown}
       onScroll={measureCue}
-      className={cn("flex gap-1.5 overflow-x-auto pb-1", className)}
+      className={cn(
+        "flex gap-1.5 overflow-x-auto pb-1",
+        variant === "underline" && "gap-1 border-b border-line pb-0",
+        selector && "max-md:hidden",
+        segmented && "max-md:grid max-md:overflow-visible max-md:border-b-0",
+        segmented && items.length === 2 && "max-md:grid-cols-2",
+        segmented && items.length === 3 && "max-md:grid-cols-3",
+        className,
+      )}
     >
       {items.map((item, index) => {
         const active = item.value === value;
@@ -165,11 +220,19 @@ export function Tabs<T extends string>({
             onClick={() => onChange(item.value)}
             className={cn(
               "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
-              active
-                ? variant === "filled"
-                  ? "border border-brand bg-brand text-on-brand"
-                  : "border-2 border-brand bg-brand-soft text-brand-deep"
-                : "border border-line bg-surface text-ink",
+              variant === "underline"
+                ? active
+                  ? "-mb-px rounded-none border-b-2 border-brand font-bold text-brand-deep"
+                  : "-mb-px rounded-none border-b-2 border-transparent font-medium text-muted hover:text-ink"
+                : active
+                  ? variant === "filled"
+                    ? "border border-brand bg-brand text-on-brand"
+                    : "border-2 border-brand bg-brand-soft text-brand-deep"
+                  : "border border-line bg-surface text-ink",
+              segmented &&
+                "max-md:mb-0 max-md:min-w-0 max-md:justify-center max-md:whitespace-normal max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
+              segmented && active && "max-md:border-brand max-md:bg-brand-soft max-md:text-brand-deep",
+              segmented && !active && "max-md:border-line max-md:bg-surface max-md:text-ink",
               "disabled:cursor-not-allowed disabled:opacity-50",
               tabClassName?.(active),
             )}

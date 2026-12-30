@@ -280,3 +280,39 @@ export function dateRangeWindow(fromDate: string, toDate: string): { fromUtc?: s
 export function canDownloadOrdersCsv(can: (permission: string) => boolean): boolean {
   return can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
 }
+
+/** Reliable status counts for the Orders status selector/nav (deep
+ *  review): a count shows only when the counts API returned a real
+ *  number for it — loading/error/missing fields show the plain
+ *  status name, never a fake zero. "All" needs every status count. */
+export interface OrderCountsLike {
+  pendingConfirmation?: unknown;
+  confirmed?: unknown;
+  preparing?: unknown;
+  ready?: unknown;
+  completed?: unknown;
+  rejected?: unknown;
+  cancelled?: unknown;
+  needsCheck?: unknown;
+}
+const COUNT_FIELDS = [
+  "pendingConfirmation", "confirmed", "preparing", "ready",
+  "completed", "rejected", "cancelled",
+] as const;
+export function orderStatusCount(
+  counts: OrderCountsLike | null | undefined,
+  status: string,
+): number | null {
+  if (!counts) return null;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  if (status === "") {
+    const parts = COUNT_FIELDS.map((f) => num(counts[f]));
+    return parts.every((n) => n !== null) ? parts.reduce((a, b) => a + (b ?? 0), 0) : null;
+  }
+  const field = COUNT_FIELDS[Number(status)];
+  return field ? num(counts[field]) : null;
+}
+export function needsCheckCount(counts: OrderCountsLike | null | undefined): number | null {
+  const v = counts?.needsCheck;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}

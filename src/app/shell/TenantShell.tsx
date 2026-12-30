@@ -18,6 +18,7 @@ import { CountBadge, SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
   breadcrumbFor,
+  homeActions,
   homeChildren,
   homeForPath,
   isMobileBarTabActive,
@@ -138,7 +139,14 @@ export function NavList({
             )}
           >
             <item.icon className="h-5 w-5 shrink-0" aria-hidden />
-            <span className={cn("min-w-0 truncate", iconOnly && "sr-only")}>{item.label}</span>
+            <span className={cn("min-w-0", iconOnly && "sr-only")}>
+              <span className="block truncate">{item.label}</span>
+              {mode === "more" && item.description ? (
+                <span className={cn("block truncate text-xs font-normal", active ? "text-brand-deep/80" : "text-muted")}>
+                  {item.description}
+                </span>
+              ) : null}
+            </span>
             {badge ? (
               iconOnly ? (
                 <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
@@ -153,50 +161,171 @@ export function NavList({
   );
 }
 
-/** In-home section strip: the child destinations of the current
- *  home as flat icon+label links above the page, so nothing that
- *  left the sidebar became search-only. Rendered for Orders, Menu
- *  and Reports & customers; Shop children live on the Shop hub,
- *  Settings children are its own sections, Today/Team/Plan & bills
- *  are single destinations. Permission/entitlement-true: the shell
- *  passes only ordinarily-visible children. */
+/** Workspace tabs (P1 + owner deep review visual levels): main
+ *  navigation is icon+text (sidebar / phone bar / More); this second
+ *  level is text-only underline tabs — Menu/Foods/Extra
+ *  choices/Deals/Prices and Orders/Kitchen/Delivery/Tables, each
+ *  permission/entitlement-true (absent, never disabled, when not
+ *  included). Preview and Import & export sit beside the Menu tabs
+ *  as visible actions, not tabs. New order never appears here: the
+ *  shell header (tablet/desktop) or phone centre owns exactly one.
+ *  Mobile never hides tabs in a sideways scroll: 2–3 short labels
+ *  become a visible segmented row; 3 long or 4–5 become a visible
+ *  section selector. The Menu workflow line names the building
+ *  order in-page — group → food (price & photo) → extra choices →
+ *  deals → preview → put live — guidance, not second destinations. */
 export function HomeSubNav({
   homeLabel,
   items,
+  actions = [],
   pathname,
   search = "",
 }: {
   homeLabel: string;
   items: NavItem[];
+  actions?: NavItem[];
   pathname: string;
   search?: string;
 }) {
-  if (items.length < 2) return null;
+  const navigate = useNavigate();
+  if (items.length < 2 && actions.length === 0) return null;
+  const has = (to: string) => items.some((i) => i.to === to) || actions.some((i) => i.to === to);
+  const segmented =
+    items.length >= 2 &&
+    items.length <= 3 &&
+    items.every((i) => i.label.length <= 14) &&
+    items.reduce((n, i) => n + i.label.length, 0) <= 32;
+  const selector = items.length >= 2 && !segmented;
+  const activeItem = items.find((i) => isNavItemActive(items, i, pathname, search));
+  const menuSteps: { label: string; current: boolean }[] =
+    homeLabel === "Menu"
+      ? [
+          ...(has("/app/menu/builder")
+            ? [{ label: "Groups", current: pathname === "/app/menu/builder" }]
+            : []),
+          ...(has("/app/menu/products")
+            ? [{ label: "Foods — price & photo", current: pathname.startsWith("/app/menu/products") }]
+            : []),
+          ...(has("/app/menu/addons")
+            ? [{ label: "Extra choices", current: pathname === "/app/menu/addons" }]
+            : []),
+          ...(has("/app/menu/deals")
+            ? [{ label: "Deals", current: pathname === "/app/menu/deals" }]
+            : []),
+          ...(has("/app/menu/preview")
+            ? [{ label: "Preview", current: pathname === "/app/menu/preview" }]
+            : []),
+          ...(has("/app/menu/builder") ? [{ label: "Put live", current: false }] : []),
+        ]
+      : [];
   return (
-    <nav aria-label={`${homeLabel} sections`} className="mb-4">
-      <ul className="flex gap-1.5 overflow-x-auto pb-1">
-        {items.map((item) => {
-          const active = isNavItemActive(items, item, pathname, search);
-          return (
-            <li key={item.to} className="shrink-0">
-              <Link
-                to={item.to}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-touch items-center gap-2 rounded-control border px-3 text-sm lg:min-h-button",
-                  active
-                    ? "border-brand bg-brand font-semibold text-on-brand"
-                    : "border-line bg-surface text-ink hover:bg-brand-soft/60",
-                )}
-              >
-                <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <div className="mb-4">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        {selector ? (
+          <div className="min-w-0 flex-1 basis-52 md:hidden">
+            <label htmlFor="home-section-select" className="mb-1 block text-sm font-semibold text-ink">
+              {homeLabel} section
+            </label>
+            <Select
+              id="home-section-select"
+              className="min-h-touch w-full"
+              value={activeItem?.to ?? ""}
+              onChange={(e) => { if (e.target.value) navigate(e.target.value); }}
+            >
+              {/* Deep link to a section absent from this list (not in
+                  plan / no permission) or an action page (Preview):
+                  never claim the first section is current. Show the
+                  actual action, or no selection, honestly. */}
+              {!activeItem ? (
+                <option value="" disabled>
+                  {actions.find((a) => a.to === pathname)
+                    ? `${actions.find((a) => a.to === pathname)!.label} — choose a section`
+                    : `Choose a ${homeLabel} section`}
+                </option>
+              ) : null}
+              {items.map((item) => (
+                <option key={item.to} value={item.to}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
+        <nav aria-label={`${homeLabel} sections`} className={cn("min-w-0 w-full md:w-auto md:flex-1", selector && "max-md:hidden")}>
+          <ul
+            className={cn(
+              "flex gap-1 border-b border-line",
+              segmented && "max-md:grid max-md:border-b-0",
+              segmented && items.length === 2 && "max-md:grid-cols-2",
+              segmented && items.length === 3 && "max-md:grid-cols-3",
+            )}
+          >
+            {items.map((item) => {
+              const active = isNavItemActive(items, item, pathname, search);
+              return (
+                <li key={item.to} className={cn("shrink-0", segmented && "max-md:min-w-0")}>
+                  <Link
+                    to={item.to}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-touch items-center px-3 text-sm lg:min-h-button",
+                      active
+                        ? "-mb-px border-b-2 border-brand font-bold text-brand-deep"
+                        : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink",
+                      segmented &&
+                        "max-md:mb-0 max-md:justify-center max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
+                      segmented && active && "max-md:border-brand max-md:bg-brand-soft",
+                      segmented && !active && "max-md:border-line max-md:bg-surface max-md:text-ink",
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        {actions.length > 0 ? (
+          <div className="flex w-full flex-wrap gap-1.5 md:ms-auto md:w-auto md:shrink-0" role="group" aria-label={`${homeLabel} actions`}>
+            {actions.map((item) => {
+              const active = pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control border px-3 text-sm font-semibold md:flex-none lg:min-h-button",
+                    active
+                      ? "border-brand bg-brand-soft text-brand-deep"
+                      : "border-strong bg-surface text-brand hover:bg-brand-soft/60",
+                  )}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      {menuSteps.length > 1 ? (
+        <p className="mt-2 text-sm text-muted" aria-label="How your menu is built">
+          <span className="font-semibold text-ink">How your menu is built:</span>{" "}
+          {menuSteps.map((step, i) => (
+            <span key={step.label}>
+              {i > 0 ? <span aria-hidden> → </span> : null}
+              <span className={step.current ? "font-bold text-brand-deep" : undefined} aria-current={step.current ? "step" : undefined}>
+                {i + 1}. {step.label}
+              </span>
+            </span>
+          ))}
+          {has("/app/menu/branch-prices") ? (
+            <span> · Prices only where one branch is different.</span>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -353,6 +482,8 @@ function TenantShellInner() {
     currentHome === "orders" || currentHome === "menu" || currentHome === "reports"
       ? homeChildren(can, canTenant, navVisibility, currentHome)
       : [];
+  const subNavActions =
+    currentHome === "menu" ? homeActions(can, canTenant, navVisibility, currentHome) : [];
   const currentBusiness =
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
@@ -820,10 +951,11 @@ function TenantShellInner() {
                 </div>
               ) : null}
               <PlanGateBanner />
-              {currentHome && subNavItems.length > 1 ? (
+              {currentHome && (subNavItems.length > 1 || subNavActions.length > 0) ? (
                 <HomeSubNav
                   homeLabel={navHomeLabel(currentHome)}
                   items={subNavItems}
+                  actions={subNavActions}
                   pathname={location.pathname}
                   search={location.search}
                 />

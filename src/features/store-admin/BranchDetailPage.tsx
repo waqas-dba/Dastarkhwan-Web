@@ -425,10 +425,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       <Tabs
         idPrefix="branch"
         label="Branch settings"
-        variant="filled"
+        variant="underline"
+        responsive
         className="mb-4"
         items={stripSections.map((sec) => ({
           value: sec.key,
+          textLabel: sec.label,
           ariaLabel: sectionDirty(sec.key) ? `${sec.label} (unsaved changes)` : sec.label,
           label: (
             <>

@@ -122,7 +122,7 @@ const ACTIVATION_WORDS: Record<DineInActivationMode, string> = {
   scan_and_order:
     "A guest scans the table QR code and can order straight away. No staff action is needed to start. This is the normal setting.",
   waiter_activation:
-    "A waiter must open the table first (Tables now screen). Until then, guests can see the menu but cannot send an order.",
+    "A waiter must open the table first (Tables screen). Until then, guests can see the menu but cannot send an order.",
 };
 
 const POLICY_WORDS: Record<DineInVerificationPolicy, string> = {

@@ -163,7 +163,7 @@ export default function AddonGroupsPage() {
       <PageHeader
         title="Extra choices"
         scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Choices customers can add, shared by many foods — like sauces or drink choice."
+        subtitle="Choices customers can add, shared by many foods — like sauces or drink choice. Make them here, then add them to a food."
         action={
           canManage ? (
             <Button size="compact" onClick={() => { setCreating((v) => !v); setEditingId(null); }}>

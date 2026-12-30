@@ -183,7 +183,7 @@ export function PutOnMenu({
         <p className="mt-2 text-sm text-muted">
           This menu has no groups yet.{" "}
           <Link to="/app/menu/builder" className="font-semibold text-brand underline">
-            Open Menu builder
+            Open Menu
           </Link>{" "}
           to add a group first.
         </p>

@@ -45,14 +45,14 @@ describe("mobile bottom bar tabs", () => {
 
   it("kitchen staff get Kitchen in the prominent centre slot, then Delivery fills", () => {
     const bar = tabs(KITCHEN);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Kitchen", "Delivery board"]);
+    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Kitchen", "Delivery"]);
     expect(bar[2]?.prominent).toBe(true);
     expect(bar).toHaveLength(4);
   });
 
-  it("floor staff without orders.create get Tables now in the centre slot", () => {
+  it("floor staff without orders.create get Tables in the centre slot", () => {
     const bar = tabs(["orders.view", "tables.view", "catalog.view"]);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Tables now", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Tables", "Menu"]);
     expect(bar[2]?.prominent).toBe(true);
   });
 
@@ -72,6 +72,12 @@ describe("mobile bottom bar tabs", () => {
     const bar = tabs(effective, []);
     expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
     expect(bar[3]?.to).toBe("/app/menu/products");
+  });
+
+  it("centre job stays centre even without Orders/Menu (kitchen-only)", () => {
+    const bar = tabs(["kitchen.view"]);
+    expect(bar[2]?.label).toBe("Kitchen");
+    expect(bar[2]?.prominent).toBe(true);
   });
 
   it("a person with no job yet gets Today and Settings only", () => {

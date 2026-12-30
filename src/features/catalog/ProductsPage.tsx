@@ -13,7 +13,7 @@ import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
 import { isArchivedMenu } from "./menuLogic";
-import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
+import { PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { extraChoiceNamesByProduct } from "./extraChoices";
@@ -251,7 +251,6 @@ export default function ProductsPage() {
         }
       />
       <PlanMenuNote />
-      <DealsPlanNote />
       {!canExport ? (
         <p className="mb-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
           You can see these foods, but saving a copy of the menu needs permission to see the

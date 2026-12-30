@@ -132,8 +132,8 @@ export default function BranchPricingPage() {
   return (
     <div>
       <PageHeader
-        title="Branch prices"
-        subtitle="The one place for sold-here and different prices at a branch. Only where one branch is different."
+        title="Prices"
+        subtitle="Only where one branch is different: pick a branch below and change only that branch. Every other branch keeps the shared menu price — change the shared price in Menu."
         scope={branch ? `Editing branch: ${branch.name}` : "Editing branch: none found yet"}
       />
       <PlanMenuNote />
@@ -166,10 +166,10 @@ export default function BranchPricingPage() {
         <EmptyState
           kind="waiting"
           title={branches.data.length === 0 ? "No branches yet" : "You have one branch"}
-          body="With one branch, every food has one price. Change prices in Menu builder."
+          body="With one branch, every food has one price. Change prices in Menu."
           action={
             <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
-              Open Menu builder
+              Open Menu
             </Link>
           }
         />

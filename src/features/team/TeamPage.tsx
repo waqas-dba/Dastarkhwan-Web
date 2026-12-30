@@ -36,7 +36,7 @@ import {
 /**
  * Manage employees (D-154): the employee lifecycle (add, edit, branch/job,
  * deactivate, activate, remove, activation links, per-branch plan limits)
- * lives in EmployeesSection; this page keeps the Jobs (roles) editor and
+ * lives in EmployeesSection; this page keeps the Roles & access editor and
  * Recent activity below it, permission-true as before.
  */
 export default function TeamPage() {
@@ -115,7 +115,7 @@ export default function TeamPage() {
     .reduce((n, r) => n + (r.memberCount ?? 0), 0);
   const teamTabs = [
     { value: "employees", label: "Employees" },
-    ...(canReadRoles ? [{ value: "jobs", label: "Jobs (roles)" }] : []),
+    ...(canReadRoles ? [{ value: "jobs", label: "Roles & access" }] : []),
     ...(canSeeActivity ? [{ value: "activity", label: "Activity" }] : []),
   ];
   const requestedTab = searchParams.get("tab");
@@ -156,7 +156,8 @@ export default function TeamPage() {
       <Tabs
         idPrefix="team"
         label="Team sections"
-        variant="filled"
+        variant="underline"
+        responsive
         className="mb-4"
         items={teamTabs}
         value={teamTab}
@@ -186,10 +187,10 @@ export default function TeamPage() {
       </div>
 
       {canReadRoles ? (
-        <SectionCard id="team-jobs" hidden={teamTab !== "jobs"} className="scroll-mt-16" ariaLabel="Roles">
+        <SectionCard id="team-jobs" hidden={teamTab !== "jobs"} className="scroll-mt-16" ariaLabel="Roles & access">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-semibold">
-              <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Jobs (roles)
+              <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Roles &amp; access
             </h2>
             {canTenant(PERM.accessRolesManage) ? (
               <Button
@@ -203,7 +204,7 @@ export default function TeamPage() {
             ) : null}
           </div>
           <p className="mb-3 text-sm text-muted">
-            A job says what a person may do. Whole-business jobs work at every branch; branch
+            A role is a job: it says what a person may do. Whole-business jobs work at every branch; branch
             jobs (Branch Manager, Cashier, Waiter, Kitchen) work only at the branch you give
             them for.
           </p>

@@ -140,6 +140,11 @@ function ProductEditorInner() {
     isNew && restoredDraftData ? restoredDraftData.selling : true,
   );
   const loadedSelling = useRef<boolean>(true);
+  // Selling state last applied to the server by this page. Distinct
+  // from the loaded baseline: if a save lands the toggle then a later
+  // step fails, flipping the toggle back and retrying must sync the
+  // opposite way, not read as "unchanged from loaded".
+  const appliedSelling = useRef<boolean>(true);
   const isDeal = newIsDeal || !!detail.data?.product.isDeal;
   const allProducts = useQuery({
     queryKey: ["catalog", "products", "all"],
@@ -179,7 +184,7 @@ function ProductEditorInner() {
   // MVP-13: a new food/deal creation remembers what already succeeded,
   // so a retry after a lost response finishes the remaining steps
   // instead of creating a second food.
-  const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; deactivated: boolean } | null>(null);
+  const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; appliedSelling: boolean } | null>(null);
   // A new group made for this food, remembered even if the food
   // create then fails, so a retry reuses it instead of remaking it.
   const createdSectionRef = useRef<{ id: string; name: string; displayOrder: number; concurrencyStamp?: string } | null>(null);
@@ -252,8 +257,8 @@ function ProductEditorInner() {
     extrasFormDirty ||
     (loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current) ||
     JSON.stringify(discount) !== loadedDiscount.current ||
-    (isDeal &&
-      (JSON.stringify(dealComponents) !== loadedComponents.current || selling !== loadedSelling.current));
+    selling !== loadedSelling.current ||
+    (isDeal && JSON.stringify(dealComponents) !== loadedComponents.current);
   // Truthful leave copy: with a device draft (signed in) the typing
   // is kept, not lost — say so. Existing-food sizes/extras typed
   // without their own save buttons are the one thing not kept.
@@ -292,6 +297,7 @@ function ProductEditorInner() {
       loadedComponents.current = JSON.stringify(loadedComps);
       setDealComponents(loadedComps);
       loadedSelling.current = p.isActive;
+      appliedSelling.current = p.isActive;
       setSelling(p.isActive);
       // D4g: a kept draft that differs from the saved food is
       // restored over it (baseline stays the saved food, so it
@@ -480,6 +486,7 @@ function ProductEditorInner() {
       loadedDiscount.current = JSON.stringify(discount);
       loadedComponents.current = JSON.stringify(dealComponents);
       loadedSelling.current = selling;
+      appliedSelling.current = selling;
     }
     await invalidateCatalogAndStorefront(queryClient);
     await detail.refetch();
@@ -639,6 +646,14 @@ function ProductEditorInner() {
           progress.sectionId = sectionId;
           progress.placed = true;
         }
+        // Sync the selling toggle both ways before the attach retry:
+        // flipped back on after a deactivate landed reactivates;
+        // flipped off deactivates. Never lost to a partial save.
+        if (selling !== progress.appliedSelling) {
+          if (selling) await catalogApi.activateProduct(createdId);
+          else await catalogApi.deactivateProduct(createdId);
+          progress.appliedSelling = selling;
+        }
         if (!skipAttach && pendingGroups.length > 0)
           await catalogApi.setProductModifierGroups(
             createdId,
@@ -680,12 +695,13 @@ function ProductEditorInner() {
         } else {
           const created = await catalogApi.createProduct({ ...body, sectionId });
           createdId = created.id;
-          createdRef.current = { productId: createdId, sectionId, placed: true, deactivated: false };
+          createdRef.current = { productId: createdId, sectionId, placed: true, appliedSelling: created.isActive !== false };
         }
         const progress = createdRef.current!;
-        if (isDeal && !selling && !progress.deactivated) {
-          await catalogApi.deactivateProduct(createdId);
-          progress.deactivated = true;
+        if (selling !== progress.appliedSelling) {
+          if (selling) await catalogApi.activateProduct(createdId);
+          else await catalogApi.deactivateProduct(createdId);
+          progress.appliedSelling = selling;
         }
         // Retry with a different group than the create placed it in:
         // move the placement (or place a pre-atomic-placement food).
@@ -748,16 +764,19 @@ function ProductEditorInner() {
           state: {
             savedNote: isDeal
               ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
-              : pendingGroups.length > 0
-                ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below. Add sizes below if you need them.`
-                : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
+              : !selling
+                ? "Food saved and put on your menu in its group, turned off. Turn Selling on when you are ready."
+                : pendingGroups.length > 0
+                  ? `Food saved and put on your menu in its group, with extra choices ${attachedNames} on it below. Add sizes below if you need them.`
+                  : "Food saved and put on your menu in its group. Add sizes or extra choices below if you need them.",
           },
         });
       } else {
         await catalogApi.updateProduct(id as string, body);
-        if (isDeal && selling !== loadedSelling.current) {
+        if (selling !== appliedSelling.current) {
           if (selling) await catalogApi.activateProduct(id as string);
           else await catalogApi.deactivateProduct(id as string);
+          appliedSelling.current = selling;
         }
         await afterChange(isDeal ? "Deal saved." : "Food saved.", true);
       }
@@ -882,9 +901,18 @@ function ProductEditorInner() {
       ) : null}
       <SectionCard ariaLabel="Basics" variant="stat" className="mb-4">
         <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
+        <p className="mb-3 text-sm text-muted">
+          {isNew
+            ? "One journey: 1. Name → 2. Price → 3. Group → 4. Photo if you like → 5. Extra choices → 6. Selling."
+            : "One journey: name, price, photo, sizes and extra choices, where it is sold, then selling."}
+        </p>
         <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname" example={isDeal ? "Burger Deal" : "Chicken Burger"}>
           <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
+        </Field>
+        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
+          <Input id="pprice" type="text" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
+          {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
         </Field>
         {isNew ? (
           <Field label="Group" htmlFor="pgroup" helper="Every food needs a group." error={fieldErrors.group}>
@@ -919,10 +947,6 @@ function ProductEditorInner() {
             ) : null}
           </Field>
         ) : null}
-        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" example="450" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
-          <Input id="pprice" type="text" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
-          {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
-        </Field>
         {isDeal ? (
           <>
             <DealComponentsEditor
@@ -937,12 +961,6 @@ function ProductEditorInner() {
               disabled={!canManage}
               excludeProductId={isNew ? null : id}
             />
-            <div className="mb-1">
-              <Switch label="Selling this deal" checked={selling} disabled={!canManage} onChange={setSelling} />
-              <p className="text-sm text-muted">
-                {selling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
-              </p>
-            </div>
           </>
         ) : null}
         <OptionalDisclosure
@@ -1126,6 +1144,17 @@ function ProductEditorInner() {
           )}
         </SectionCard>
       ) : null}
+
+      <SectionCard ariaLabel="Selling" variant="stat" className="mb-4">
+        <h2 className="mb-2 text-base font-bold sm:text-base">Selling</h2>
+        <Switch label={isDeal ? "Selling this deal" : "Selling this food"} checked={selling} disabled={!canManage} onChange={setSelling} />
+        <p className="text-sm text-muted">
+          {selling
+            ? `Customers can order this ${isDeal ? "deal" : "food"} when the menu is live.`
+            : `Turned off: customers will not see this ${isDeal ? "deal" : "food"} anywhere until you turn it on.`}
+          {!isNew && !isDeal ? " Sold out at one branch only is set in “Where it's sold” above." : ""}
+        </p>
+      </SectionCard>
 
       {!isNew && canManage && detail.data ? (
         <section className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/40 bg-surface px-3.5 py-2.5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
@@ -1348,7 +1377,7 @@ export function WhereSold({
       ) : null}
       {branches.isError ? (
         <p className="rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
-          Branch prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
+          Prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
         </p>
       ) : null}
       {placements.map(({ menuName, isPublished, groupName, branchIds, item }, placementIdx) => {
@@ -1460,14 +1489,14 @@ export function WhereSold({
                 </p>
                 <p className="mb-2 mt-1 text-sm text-muted">
                   Sold-here and different branch prices{hasSizes ? " (including each size's price)" : ""} are
-                  managed in Branch prices — one row per food at each branch, so price and
+                  changed in Prices — one row per food at each branch, so price and
                   sold-here are changed together.
                 </p>
                 <Link
                   to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`}
                   className="font-semibold text-brand underline"
                 >
-                  Managed in Menu → Branch prices
+                  Change in Prices
                 </Link>
               </div>
             ) : null}

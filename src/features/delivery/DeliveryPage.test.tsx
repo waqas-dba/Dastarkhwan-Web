@@ -31,6 +31,7 @@ vi.mock("@/components/shared/MapPicker", () => ({
 vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({ can: (p: string) => state.permissions.includes(p), canTenant: (p: string) => state.permissions.includes(p), canInBranch: (p: string) => state.permissions.includes(p), canAny: (ps: string[]) => ps.some((p) => state.permissions.includes(p)), canAll: (ps: string[]) => ps.every((p) => state.permissions.includes(p)) }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
+  useHasTenantScope: () => true,
   useTenantSession: () => ({ user: { id: "u1", email: "a@b.c" }, isSignedIn: true }),
 }));
 
@@ -155,7 +156,7 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path === "/subscription/current") {
-      return { entitlements: [{ featureKey: "ordering.delivery", booleanValue: state.deliveryInPlan }] };
+      return { status: 1, planName: "Basic", entitlements: [{ featureKey: "ordering.delivery", booleanValue: state.deliveryInPlan }] };
     }
     throw new Error(`unexpected ${path}`);
   }),
@@ -529,6 +530,15 @@ describe("delivery settings contextual visibility", () => {
     expect(await screen.findByText("Delivery settings is not in your plan")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Delivery fee/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Save delivery/ })).toBeNull();
+  });
+
+  it("P1 board attempt: tab absent in nav model, deep link explains, orders stay finishable", async () => {
+    state.permissions = [...state.permissions, "subscription.view"];
+    state.deliveryInPlan = false;
+    state.board = [item()];
+    renderPage("/app/delivery");
+    expect(await screen.findByText("Delivery is not in your plan")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Delivery" })).toBeInTheDocument();
   });
 
   it("not in plan but on: form stays so delivery can be turned off", async () => {

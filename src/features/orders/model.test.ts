@@ -13,7 +13,9 @@ import {
   linesDroppedBySwitch,
   staffChannelTypeAllowed,
   staffOrderKindHelp,
+  needsCheckCount,
   orderChannelLabel,
+  orderStatusCount,
   orderTypeLabel,
   paymentStatusLabel,
   zonedDayWindow,
@@ -150,5 +152,22 @@ describe("Q-05 staff order-kind clarity + line safety", () => {
     expect(linesDroppedBySwitch(lines, "2", "0")).toEqual(["Shake"]);
     expect(linesDroppedBySwitch(lines, "1", "2")).toEqual(["Burger"]);
     expect(linesDroppedBySwitch(lines, "1", "0")).toEqual([]);
+  });
+});
+
+describe("reliable status counts (deep review)", () => {
+  const counts = { pendingConfirmation: 2, confirmed: 3, preparing: 1, ready: 4, completed: 9, rejected: 1, cancelled: 0, needsCheck: 5 };
+  it("per-status and All sum from real numbers only", () => {
+    expect(orderStatusCount(counts, "0")).toBe(2);
+    expect(orderStatusCount(counts, "3")).toBe(4);
+    expect(orderStatusCount(counts, "")).toBe(20);
+    expect(needsCheckCount(counts)).toBe(5);
+  });
+  it("missing/error shapes are unknown, never fake zero", () => {
+    expect(orderStatusCount(undefined, "0")).toBeNull();
+    expect(orderStatusCount(null, "")).toBeNull();
+    expect(orderStatusCount({ pendingConfirmation: 2 }, "")).toBeNull();
+    expect(orderStatusCount({ ready: "4" }, "3")).toBeNull();
+    expect(needsCheckCount({})).toBeNull();
   });
 });

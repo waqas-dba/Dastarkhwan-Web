@@ -621,9 +621,9 @@ export default function ImportPage() {
   return (
     <div>
       <PageHeader
-        title="Import / Export your menu"
+        title="Import & export"
         scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Bring in a menu list, or save a copy."
+        subtitle="Bring in a menu list from a file, or save a copy of your menu."
       />
       <PlanMenuNote />
       {/* P1 journey bar + import first: bringing a menu in is the main

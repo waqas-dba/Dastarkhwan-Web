@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { homeChildren, searchableNav, visibleNav } from "../nav";
+import { homeActions, homeChildren, searchableNav, visibleNav } from "../nav";
 import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
 import { HomeSubNav, NavList } from "./TenantShell";
@@ -54,8 +54,10 @@ describe("NavSearch (Ctrl+K palette)", () => {
     const input = screen.getByRole("combobox", { name: "Find a screen" });
     fireEvent.change(input, { target: { value: "tables & qr" } });
     expect(screen.getByRole("option", { name: /Tables & QR/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "tables now" } });
+    // P1 renamed the tab to Tables; the old words still find it.
+    expect(screen.getAllByRole("option").some((o) => o.textContent?.includes("Tables"))).toBe(true);
     fireEvent.change(input, { target: { value: "tables" } });
-    expect(screen.getByRole("option", { name: /Tables now/ })).toBeTruthy();
     expect(screen.getByRole("option", { name: /Tables & QR/ })).toBeTruthy();
   });
 
@@ -79,11 +81,19 @@ describe("Breadcrumb", () => {
   it("top-level shows group only (no duplicated page title)", () => {
     render(
       <MemoryRouter>
-        <Breadcrumb pathname="/app/menu/builder" />
+        <Breadcrumb pathname="/app/menu/products" />
       </MemoryRouter>,
     );
     expect(screen.getByLabelText("Breadcrumb").textContent).toContain("Menu");
     expect(screen.queryByRole("link")).toBeNull();
+  });
+  it("P1 Menu tab page needs no breadcrumb — tab and title already say Menu", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <Breadcrumb pathname="/app/menu/builder" />
+      </MemoryRouter>,
+    );
+    expect(container.textContent).toBe("");
   });
 
   it("detail shows group, parent link and current segment", () => {
@@ -192,8 +202,8 @@ describe("NavList flat one-level homes (P0 2026-12-30)", () => {
   });
 });
 
-describe("HomeSubNav in-home sections (P0)", () => {
-  it("Orders children are visible links in-page, active child lit, Alerts absent", () => {
+describe("HomeSubNav in-home tabs (P1)", () => {
+  it("Orders tabs are Orders/Kitchen/Delivery/Tables; New order and Alerts absent", () => {
     const children = homeChildren(() => true, () => true, undefined, "orders");
     render(
       <MemoryRouter>
@@ -202,10 +212,101 @@ describe("HomeSubNav in-home sections (P0)", () => {
     );
     expect(screen.getByLabelText("Orders sections")).toBeTruthy();
     expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Orders", "New order", "Kitchen", "Delivery board", "Tables now",
+      "Orders", "Kitchen", "Delivery", "Tables",
     ]);
     expect(screen.getByRole("link", { name: "Kitchen" }).getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "New order" })).toBeNull();
+  });
+  it("Menu tabs plus Preview/Import actions and the workflow line, no duplicates", () => {
+    const children = homeChildren(() => true, () => true, undefined, "menu");
+    const actions = homeActions(() => true, () => true, undefined, "menu");
+    render(
+      <MemoryRouter>
+        <HomeSubNav homeLabel="Menu" items={children} actions={actions} pathname="/app/menu/products" />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Menu", "Foods", "Extra choices", "Deals", "Prices", "Preview", "Import & export",
+    ]);
+    expect(screen.getByLabelText("Menu actions")).toBeTruthy();
+    const guide = screen.getByLabelText("How your menu is built");
+    expect(guide.textContent).toContain("Groups");
+    expect(guide.textContent).toContain("Foods — price & photo");
+    expect(guide.textContent).toContain("Extra choices");
+    expect(guide.textContent).toContain("Deals");
+    expect(guide.textContent).toContain("Preview");
+    expect(guide.textContent).toContain("Put live");
+    expect(guide.textContent).toContain("Prices only where one branch is different");
+  });
+});
+
+describe("Deep review visual levels", () => {
+  it("Orders workspace: mobile section selector lists all tabs; desktop underline links text-only", () => {
+    const children = homeChildren(() => true, () => true, undefined, "orders");
+    render(
+      <MemoryRouter>
+        <HomeSubNav homeLabel="Orders" items={children} pathname="/app/orders" />
+      </MemoryRouter>,
+    );
+    const select = screen.getByLabelText("Orders section") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toEqual(["Orders", "Kitchen", "Delivery", "Tables"]);
+    const kitchen = screen.getByRole("link", { name: "Kitchen" });
+    expect(kitchen.querySelector("svg")).toBeNull();
+    expect(kitchen.className).toContain("border-b-2");
+  });
+
+  it("absent-tab deep link: mobile selector shows no selection, never the first section", () => {
+    // Basic-like: Deals/Prices absent from Menu tabs; deep link to Deals.
+    const basic = {
+      entitlementsKnown: true,
+      hasEntitlement: (k: string) => k === "store.digital_menu",
+      branchCount: 2,
+      hasGrandfathered: () => false as boolean | undefined,
+    };
+    const children = homeChildren(() => true, () => true, basic, "menu");
+    expect(children.map((i) => i.label)).not.toContain("Deals");
+    render(
+      <MemoryRouter>
+        <HomeSubNav homeLabel="Menu" items={children} pathname="/app/menu/deals" />
+      </MemoryRouter>,
+    );
+    const select = screen.getByLabelText("Menu section") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(select.options[0]?.text).toBe("Choose a Menu section");
+    expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("action page deep link: selector names the actual action, not a tab", () => {
+    const children = homeChildren(() => true, () => true, undefined, "menu");
+    const actions = homeActions(() => true, () => true, undefined, "menu");
+    render(
+      <MemoryRouter>
+        <HomeSubNav homeLabel="Menu" items={children} actions={actions} pathname="/app/menu/preview" />
+      </MemoryRouter>,
+    );
+    const select = screen.getByLabelText("Menu section") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(select.options[0]?.text).toBe("Preview — choose a section");
+  });
+
+  it("More rows are flat, sidebar order, with plain explanations", () => {
+    const homes = visibleNav(() => true);
+    render(
+      <MemoryRouter>
+        <NavList items={homes} allItems={homes} pathname="/app" mode="more" unreadCount={0} />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "TodayShop status, new orders and today's money",
+      "OrdersTake orders — kitchen, delivery and tables",
+      "MenuFoods, prices, extra choices and deals",
+      "ShopShop profile, branches and opening setup",
+      "Reports & customersSales reports and your customer book",
+      "TeamEmployees, roles and who may do what",
+      "Plan & billsYour plan, bills and payments",
+      "SettingsYour account, alerts and printing",
+    ]);
   });
 });
 

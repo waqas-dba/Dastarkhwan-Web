@@ -104,7 +104,7 @@ export default function DealsPage() {
       <PageHeader
         title="Deals"
         scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Foods sold together for one price."
+        subtitle="Foods sold together for one price. Make the foods first, then put them together here and set one deal price."
         action={
           canCreateDeal ? (
             <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
