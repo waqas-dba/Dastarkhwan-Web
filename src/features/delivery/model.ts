@@ -9,7 +9,10 @@ import type { DeliveryAreaType, DeliveryCheck, DeliverySettings, DeliverySetting
  */
 
 export const DELIVERY_TABS = [
-  { status: 2, label: "Ready to send", empty: "No delivery orders are waiting to be sent." },
+  // Status 2 holds every not-yet-sent delivery order, including ones
+  // the kitchen has not finished — "Ready to send" would lie about
+  // those; each card says waiting-for-kitchen until it is ready.
+  { status: 2, label: "To send out", empty: "No delivery orders are waiting to be sent." },
   { status: 3, label: "On its way", empty: "No orders are out for delivery right now." },
   { status: 5, label: "Failed", empty: "No failed deliveries. Good." },
   { status: 4, label: "Delivered", empty: "No delivered orders yet." },
@@ -28,7 +31,7 @@ export function canReadDeliverySettings(can: (permission: string) => boolean): b
 export function deliveryStatusLabel(status: number): string {
   switch (status) {
     case 2:
-      return "Ready to send";
+      return "Waiting to send out";
     case 3:
       return "On its way";
     case 4:

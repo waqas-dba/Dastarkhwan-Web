@@ -1636,7 +1636,15 @@ function b11Handle(
       const status = q.get("status");
       const branchId = q.get("branchId");
       const term = (q.get("search") ?? "").toLowerCase();
-      const items = w.kitchenOrders
+      const oldestFirst = q.get("oldestFirst") === "true";
+      const page = Math.max(1, Number(q.get("page") ?? 1));
+      const pageSize = Math.max(1, Number(q.get("pageSize") ?? 30));
+      const sorted = [...w.kitchenOrders].sort((a, b) =>
+        oldestFirst
+          ? String(a.createdAtUtc).localeCompare(String(b.createdAtUtc))
+          : String(b.createdAtUtc).localeCompare(String(a.createdAtUtc)),
+      );
+      const filteredAll = sorted
         .filter((o) => status === null || o.status === Number(status))
         .filter(() => !branchId || branchId === "b1")
         .filter(
@@ -1664,7 +1672,8 @@ function b11Handle(
           amountPaid: 0,
           createdAtUtc: o.createdAtUtc,
         }));
-      return done(pageOf(items));
+      const items = filteredAll.slice((page - 1) * pageSize, page * pageSize);
+      return done({ items, totalCount: filteredAll.length, page, pageSize });
     }
   }
   // --- orders: staff create + kitchen --------------------------------

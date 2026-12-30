@@ -1,7 +1,8 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { originState, resolveBack } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, CircleX, Clock, ConciergeBell, Plus, UtensilsCrossed } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -250,7 +251,7 @@ export function TablesPage() {
               ? "Working branch: finding your branch…"
               : "Working branch: none found for your access"
         }
-        subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
+        subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table. This floor updates by itself — no need to refresh."
       />
       {tablesNotInPlan ? (
         <NotInPlanExplain
@@ -527,6 +528,8 @@ export function TablesPage() {
 
 export function SessionDetailPage() {
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const back = resolveBack(location.state, location.pathname, { to: "/app/tables", label: "Tables" });
   const { can, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const { sessionId: id = "" } = useParams();
@@ -840,8 +843,8 @@ export function SessionDetailPage() {
 
   return (
     <div>
-      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand">
-        ← All tables
+      <Link to={back.to} state={back.state} className="mb-2 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand">
+        ← Back to {back.label}
       </Link>
       <PageHeader
         title={
@@ -868,7 +871,7 @@ export function SessionDetailPage() {
               const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
               return (
                 <li key={o.orderId} className="flex items-center justify-between py-2">
-                  <Link to={`/app/orders/${o.orderId}`} className="font-medium text-brand">
+                  <Link to={`/app/orders/${o.orderId}`} state={originState(location.pathname, "table bill")} className="font-medium text-brand">
                     Order <bdi>{o.orderNumber}</bdi>
                   </Link>
                   <span className={excluded ? "text-muted line-through" : ""}>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { originState, readOrigin, resolveBack } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -114,6 +115,7 @@ function dialablePhone(phone: string | null | undefined): string | null {
 
 export default function OrderDetailPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const { canInBranch } = usePermissions();
   const order = useQuery({ queryKey: ["orders", id], queryFn: () => ordersApi.get(id) });
@@ -233,9 +235,9 @@ export default function OrderDetailPage() {
     return (
       <Button
         key={a.to}
-        variant={a.danger ? "outlineDanger" : "primary"}
+        variant={a.danger ? "ghost" : "primary"}
         size="lg"
-        className="min-h-touchxl w-full"
+        className={a.danger ? "min-h-touch w-full text-danger underline-offset-4 hover:underline" : "min-h-touchxl w-full"}
         disabled={busy || completeBlocked || refundBlocked}
         onClick={() => {
           if (a.danger) {
@@ -361,16 +363,21 @@ export default function OrderDetailPage() {
 
   return (
     <div>
-      <Link to="/app/orders" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All orders
-      </Link>
+      {(() => {
+        const back = resolveBack(location.state, location.pathname, { to: "/app/orders", label: "Orders" });
+        return (
+          <Link to={back.to} state={back.state} className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+            <ArrowLeft className="h-5 w-5" aria-hidden /> Back to {back.label}
+          </Link>
+        );
+      })()}
       <PageHeader
         title={`Order ${o.orderNumber}`}
         scope={`Order branch: ${o.branchName ?? "this branch"}`}
         subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
         action={
           <div className="flex flex-wrap items-start gap-2">
-            <Link to={`/app/orders/${o.id}/receipt`}>
+            <Link to={`/app/orders/${o.id}/receipt`} state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))}>
               <Button variant="outline" className="min-h-touch lg:min-h-control">
                 <Printer className="h-5 w-5" aria-hidden /> Bill / receipt
               </Button>
@@ -419,24 +426,33 @@ export default function OrderDetailPage() {
             the item list (order-first). From lg up it is the right-hand
             column again. */}
         <div className="contents lg:block lg:space-y-4">
-          {actions.length === 0 ? (
-            <SectionCard ariaLabel="Next steps" className="order-first mb-0">
-              <h2 className="mb-1 text-base font-semibold">What to do now</h2>
+          {actions.length === 0 && !showFinish ? (
+            <SectionCard ariaLabel="Next step" className="order-first mb-0">
+              <h2 className="mb-1 text-base font-semibold">Next step</h2>
               <p className="text-base text-muted">
                 {terminal
                   ? statusName === "Completed"
-                    ? "This order is finished. Nothing more to do."
-                    : statusName === "Rejected"
-                      ? "This order was refused. Nothing more to do."
-                      : "This order was cancelled. Nothing more to do."
+                    ? codDue > 0
+                      ? "This order is completed, but cash on delivery is still to collect below."
+                      : outstanding > 0
+                        ? "This order is completed, but cash is still to take below."
+                        : "This order is finished. Nothing more to do."
+                    : refundable > 0
+                      ? `This order was ${statusName === "Rejected" ? "refused" : "cancelled"}, but ${pkr(refundable)} taken for it still needs giving back below.`
+                      : statusName === "Rejected"
+                        ? "This order was refused. Nothing more to do."
+                        : "This order was cancelled. Nothing more to do."
                   : "You can see this order, but your job does not include changing it. Ask a team member who can update orders."}
               </p>
             </SectionCard>
           ) : null}
-          {actions.length > 0 ? (
-            <SectionCard ariaLabel="Next steps" className="order-first mb-0">
-              <h2 className="mb-1 text-base font-semibold">What to do now</h2>
+          {actions.length > 0 && !(showFinish && mainActions.length === 0) ? (
+            <SectionCard ariaLabel="Next step" className="order-first mb-0">
+              <h2 className="mb-1 text-base font-semibold">Next step</h2>
               {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
+              {!canUpdate && canKitchen ? (
+                <p className="mb-3 text-sm text-muted">Your job covers the kitchen steps for this order. Accepting, payment and finishing need a team member who can update orders.</p>
+              ) : null}
               <div className="space-y-2" aria-busy={busy}>
                 {mainActions.map(renderAction)}
                 {busy ? (
@@ -472,11 +488,23 @@ export default function OrderDetailPage() {
 
 
           {showFinish ? (
-            <SectionCard ariaLabel="Finish this order" variant="emphasis" className="order-first mb-0">
-              <h2 className="mb-1 text-base font-semibold">Finish this order</h2>
+            <SectionCard ariaLabel="Next step — finish this order" variant="emphasis" className="order-first mb-0">
+              <h2 className="mb-1 text-base font-semibold">Next step — finish this order</h2>
               <p className="mb-3 text-sm text-muted">
+                {typeName === "Delivery"
+                  ? "Delivery ending: collect the cash on delivery first, then mark Delivered, then Complete. Delivered and Complete stay blocked until the cash is collected."
+                  : typeName === "DineIn"
+                    ? `Dine-in ending: give the food to ${o.tableName ?? "the table"} and take any cash for this order, then Complete. The table bill is separate — it closes from Tables when the guests finish.`
+                    : "Pickup ending: hand the food to the customer and take any cash, then Complete."}{" "}
                 One place, in order. Nothing is finished until every step below is done.
               </p>
+              {typeName === "DineIn" && o.tableSessionId ? (
+                <p className="mb-3 text-sm">
+                  <Link to={`/app/tables/sessions/${o.tableSessionId}`} state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))} className="inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
+                    Open {o.tableName ? `${o.tableName}'s` : "this table's"} bill
+                  </Link>
+                </p>
+              ) : null}
               <ol className="mb-3 space-y-2" aria-label="Finish checklist">
                 {finishChecklist.map((step) => {
                   const result = finishResults?.find((r) => r.id === step.id);
@@ -545,9 +573,22 @@ export default function OrderDetailPage() {
                 <p className="mt-2 text-sm text-muted" role="note">{finishDisabledReason}</p>
               ) : null}
               {typeName === "Delivery" && finishBlocked ? (
-                <Link to="/app/delivery" className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
+                <Link to="/app/delivery" state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))} className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
                   Open Delivery
                 </Link>
+              ) : null}
+              {mainActions.length === 0 && stopActions.length > 0 ? (
+                <div className="mt-4 border-t border-line pt-3">
+                  <p className="text-sm text-muted">Not going ahead with this order?</p>
+                  {stopActions.map(renderAction)}
+                  {refundable > 0 && !terminal ? (
+                    <p className="text-sm text-muted">
+                      Money was taken for this order ({pkr(refundable)}). Give a refund{" "}
+                      {canPay ? "below" : "(ask a team member who can take payments)"}{" "}
+                      before cancelling — the system will not cancel a paid order.
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </SectionCard>
           ) : null}
@@ -569,14 +610,19 @@ export default function OrderDetailPage() {
             <SectionCard ariaLabel="Delivery" className="mb-0">
               <h2 className="mb-2 text-base font-semibold">Delivery</h2>
               <p className="mb-1 text-base text-ink">
-                {
-                  {
-                    AwaitingDispatch: "Ready to send",
-                    Dispatched: "On its way",
-                    Delivered: "Delivered",
-                    DeliveryFailed: "Delivery failed",
-                  }[fulfillmentName] ?? fulfillmentName
-                }
+                {fulfillmentName === "AwaitingDispatch"
+                  ? statusName === "Ready"
+                    ? "Ready to send"
+                    : statusName === "PendingConfirmation"
+                      ? "Not sent yet — waiting for your answer first"
+                      : terminal
+                        ? "Not sent"
+                        : "Not sent yet — the kitchen has not marked it ready"
+                  : ({
+                      Dispatched: "On its way",
+                      Delivered: "Delivered",
+                      DeliveryFailed: "Delivery failed",
+                    }[fulfillmentName] ?? fulfillmentName)}
               </p>
               <p className="mb-3 text-sm text-muted">
                 {o.riderName ? `Rider: ${o.riderName}.` : o.assignedRiderUserId ? "A rider is assigned." : "No rider yet."}
@@ -584,7 +630,7 @@ export default function OrderDetailPage() {
                 {o.deliveredAtUtc ? ` Delivered ${formatDateTime(o.deliveredAtUtc)}.` : ""}{" "}
                 Rider and delivery steps are managed in the Delivery area.
               </p>
-              <Link to="/app/delivery">
+              <Link to="/app/delivery" state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))}>
                 <Button variant="outline" className="w-full">
                   Open Delivery
                 </Button>
@@ -660,7 +706,7 @@ export default function OrderDetailPage() {
                           Cash collected — {pkr(cod.due)}
                         </Button>
                         ) : (
-                          <p className="mb-2 text-sm text-muted">Collect it with “Finish this order” above — cash first, then delivered, then completed.</p>
+                          <p className="mb-2 text-sm text-muted">Collect it with “Next step — finish this order” above — cash first, then delivered, then completed.</p>
                         )}
                         {cod.status !== "failed" ? (
                           <Button
@@ -762,7 +808,7 @@ export default function OrderDetailPage() {
 
           <AcceptedTermsEvidence accepted={o.acceptedOrderingTerms} />
 
-          <SectionCard ariaLabel="History" className="mb-0">
+          <SectionCard ariaLabel="Other — what happened" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">What happened</h2>
             <ol className="space-y-2 text-sm">
               {[...o.history].reverse().map((h) => (
@@ -798,8 +844,8 @@ export default function OrderDetailPage() {
           && o.amountPaid - o.amountRefunded <= 0 ? (
           <div className="lg:col-span-2"><AmendOrder order={o} onDone={() => void refresh()} /></div>
         ) : null}
-        <SectionCard ariaLabel="Items" className="mb-0 lg:col-span-2">
-          <h2 className="mb-3 text-base font-semibold">Items</h2>
+        <SectionCard ariaLabel="Order information" className="mb-0 lg:col-span-2">
+          <h2 className="mb-3 text-base font-semibold">Order information</h2>
           <ul className="divide-y divide-line">
             {o.items.map((item) => (
               <li key={item.id} className="py-2">
@@ -864,7 +910,7 @@ export default function OrderDetailPage() {
           {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
           {o.tableSessionId ? (
             <p className="mt-2 text-sm">
-              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
+              <Link to={`/app/tables/sessions/${o.tableSessionId}`} state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))} className="inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
                 Open {o.tableName ? `${o.tableName}'s` : "this table's"} bill
               </Link>
             </p>

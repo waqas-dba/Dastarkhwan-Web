@@ -18,6 +18,12 @@ import {
   orderStatusCount,
   orderTypeLabel,
   paymentStatusLabel,
+  QUEUE_GROUPS,
+  groupForStatus,
+  mergeQueueOrders,
+  mergeQueuePage,
+  queueGroup,
+  queueGroupCount,
   zonedDayWindow,
 } from "./model";
 
@@ -169,5 +175,42 @@ describe("reliable status counts (deep review)", () => {
     expect(orderStatusCount({ pendingConfirmation: 2 }, "")).toBeNull();
     expect(orderStatusCount({ ready: "4" }, "3")).toBeNull();
     expect(needsCheckCount({})).toBeNull();
+  });
+});
+
+describe("ORD-UX-02 work queue groups", () => {
+  it("groups cover every status exactly once", () => {
+    const all = QUEUE_GROUPS.flatMap((g) => [...g.statuses]).sort();
+    expect(all).toEqual(["0", "1", "2", "3", "4", "5", "6"]);
+    expect(groupForStatus("1")).toBe("preparing");
+    expect(groupForStatus("6")).toBe("history");
+    expect(queueGroup("bogus").value).toBe("new");
+  });
+  it("group counts need every member count, never a fake partial", () => {
+    const counts = { pendingConfirmation: 2, confirmed: 3, preparing: 4, ready: 1, completed: 5, rejected: 1, cancelled: 2 };
+    expect(queueGroupCount(counts, "preparing")).toBe(7);
+    expect(queueGroupCount(counts, "history")).toBe(8);
+    expect(queueGroupCount({ confirmed: 3 }, "preparing")).toBeNull();
+    expect(queueGroupCount(null, "new")).toBeNull();
+  });
+  it("merge dedupes and orders live work oldest first, history newest first", () => {
+    const o = (id: string, mins: number) => ({ id, createdAtUtc: new Date(Date.now() - mins * 60000).toISOString() });
+    const merged = mergeQueueOrders([[o("a", 5), o("b", 30)], [o("b", 30), o("c", 10)]], "preparing");
+    expect(merged.map((x) => x.id)).toEqual(["b", "c", "a"]);
+    expect(mergeQueueOrders([[o("a", 5), o("b", 30)]], "history").map((x) => x.id)).toEqual(["a", "b"]);
+  });
+  it("merged page past 30 per status is exactly the queue's oldest 30", () => {
+    // Each status page is the server's oldest 30 of 35; interleaved
+    // ages prove the merged cut, not per-status blocks.
+    const at = (id: string, mins: number) => ({ id, createdAtUtc: new Date(mins * 60000).toISOString() });
+    const confirmed = Array.from({ length: 30 }, (_, i) => at(`c${i}`, i * 2));
+    const preparing = Array.from({ length: 30 }, (_, i) => at(`p${i}`, i * 2 + 1));
+    const page = mergeQueuePage([confirmed, preparing], "preparing");
+    expect(page).toHaveLength(30);
+    expect(page[0]!.id).toBe("c0");
+    expect(page[29]!.id).toBe("p14"); // minutes 0..29, nothing newer
+    const history = mergeQueuePage(
+      [Array.from({ length: 30 }, (_, i) => at(`h${i}`, 100 - i))], "history");
+    expect(history[0]!.id).toBe("h0");
   });
 });

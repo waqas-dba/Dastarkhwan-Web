@@ -26,9 +26,15 @@ function lockBodyScroll() {
   if (lockCount === 0) {
     savedOverflow = document.body.style.overflow;
     savedPaddingRight = document.body.style.paddingRight;
-    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+    // With scrollbar-gutter: stable on html the gutter stays reserved
+    // while locked, so clientWidth does not change and no padding
+    // compensation is needed (adding it would shift content left).
+    // Measure the real delta so classic-scrollbar browsers without
+    // gutter support still get exact compensation.
+    const widthBefore = document.documentElement.clientWidth;
     document.body.style.overflow = "hidden";
-    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
+    const delta = document.documentElement.clientWidth - widthBefore;
+    if (delta > 0) document.body.style.paddingRight = `${delta}px`;
   }
   lockCount += 1;
 }

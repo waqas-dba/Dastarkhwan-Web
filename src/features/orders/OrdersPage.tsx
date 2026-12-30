@@ -3,7 +3,8 @@ import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { originState } from "@/lib/navigation/origin";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,13 +24,15 @@ import { branchScopeLine, resolveBranchIdParam, showBranchSelector } from "@/lib
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, needsCheckCount, orderChannelLabel, orderStatusCount, orderTypeLabel } from "./model";
+import { QUEUE_GROUPS, canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, groupForStatus, mergeQueuePage, needsCheckCount, orderChannelLabel, orderStatusCount, orderTypeLabel, queueGroup, queueGroupCount, type QueueGroup } from "./model";
 import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
 import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
 
-const TABS = [
-  { label: "All", status: "" },
-  { label: "New", status: "0" },
+/** Exact statuses live in Filters (ORD-UX-02); the queue itself is
+ *  the four QUEUE_GROUPS. Legacy ?status= links stay exact. */
+const EXACT_STATUSES = [
+  { label: "All statuses", status: "" },
+  { label: "New — waiting for answer", status: "0" },
   { label: "Accepted", status: "1" },
   { label: "Preparing", status: "2" },
   { label: "Ready", status: "3" },
@@ -40,9 +43,9 @@ const TABS = [
 
 /** URL parameters behind the "Filters" button. The status tabs and the search
  *  box are always visible, so they are not counted as hidden filters. */
-const EXTRA_FILTER_KEYS = ["branchId", "channel", "orderType", "paymentStatus", "from", "to"] as const;
+const EXTRA_FILTER_KEYS = ["branchId", "channel", "orderType", "paymentStatus", "from", "to", "status"] as const;
 /** Every URL parameter that narrows the list (used for the empty state). */
-const ALL_FILTER_KEYS = ["status", "search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
+const ALL_FILTER_KEYS = ["search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
 
 export default function OrdersPage() {
   const t = useT(workflowMessages);
@@ -51,6 +54,8 @@ export default function OrdersPage() {
   const gate = usePlanGate();
   const planBlocked = gate.state !== "loading" && gate.state !== "entitled";
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const here = `${location.pathname}${location.search}`;
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
   const extraFilterCount = EXTRA_FILTER_KEYS.filter((key) => !!params.get(key)).length;
@@ -91,8 +96,39 @@ export default function OrdersPage() {
     // params identity changes each render; the stale check is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramBranch, effectiveBranchId, branchOptions.length]);
+  // ORD-UX-02 queue mode: exact ?status= wins (legacy links, Filters);
+  // a search / Needs-check with no group chosen searches every status;
+  // otherwise the chosen group, defaulting to New (action-first).
+  // A hand-edited ?status=99 / ?group=bogus is not a real filter: it
+  // is ignored and stripped from the URL, never sent to the backend
+  // (which would answer an empty list or a binding error) and never
+  // named in copy as if it were a status.
+  const rawStatus = params.get("status") ?? "";
+  const exactStatus = EXACT_STATUSES.some((x) => x.status === rawStatus && rawStatus !== "")
+    ? rawStatus
+    : "";
+  const invalidStatus = rawStatus !== "" && exactStatus === "";
+  const rawGroup = params.get("group");
+  const groupParam = QUEUE_GROUPS.some((g) => g.value === rawGroup) ? rawGroup : null;
+  const invalidGroup = rawGroup !== null && groupParam === null;
+  useEffect(() => {
+    if (!invalidStatus && !invalidGroup) return;
+    const next = new URLSearchParams(params);
+    if (invalidStatus) next.delete("status");
+    if (invalidGroup) next.delete("group");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invalidStatus, invalidGroup]);
+  const searchingAll = !exactStatus && !groupParam && (!!params.get("search") || params.get("needsCheck") === "1");
+  const activeGroup: QueueGroup = exactStatus ? groupForStatus(exactStatus) : queueGroup(groupParam).value;
+  const groupStatuses: readonly string[] = exactStatus
+    ? [exactStatus]
+    : searchingAll
+      ? []
+      : queueGroup(activeGroup).statuses;
+  const multiStatusGroup = groupStatuses.length > 1;
   const filters: OrderFilters = {
-    status: params.get("status") ?? undefined,
+    status: exactStatus || undefined,
     channel: params.get("channel") ?? undefined,
     orderType: params.get("orderType") ?? undefined,
     paymentStatus: params.get("paymentStatus") ?? undefined,
@@ -103,9 +139,42 @@ export default function OrdersPage() {
     toUtc: range.toUtc,
     page: Number(params.get("page") ?? 1),
   };
+  // Live work reads oldest-first FROM THE SERVER (oldestFirst): the
+  // page itself holds the longest-waiting orders. Re-sorting a
+  // newest-first page in the client hid them past 30 in a status.
+  // History and cross-status search stay newest-first; a bare
+  // Needs-check queue is live work, so it is oldest-first too.
+  const liveQueue =
+    !searchingAll && activeGroup !== "history"
+      ? true
+      : searchingAll && params.get("needsCheck") === "1" && !params.get("search");
   const orders = useQuery({
-    queryKey: ["orders", "list", JSON.stringify(filters)],
-    queryFn: () => ordersApi.list(filters),
+    queryKey: ["orders", "list", JSON.stringify(filters), groupStatuses.join(","), liveQueue],
+    queryFn: async () => {
+      if (!multiStatusGroup) {
+        // Single-status group (New/Ready) filters by that status;
+        // exact/search-all keep their own filter shape.
+        const page = await ordersApi.list({
+          ...(groupStatuses.length === 1 ? { ...filters, status: groupStatuses[0] } : filters),
+          oldestFirst: liveQueue || undefined,
+        });
+        return { ...page, truncated: false };
+      }
+      // Backend filter is single-status: the oldest (live) or newest
+      // (history) bounded page per status, merged and cut to one
+      // page of 30. Any order in the merged top 30 is inside its own
+      // status's top 30, so "oldest/newest 30 of N" is exact — and
+      // the note below says when more are waiting behind it. No
+      // pager over merged pages.
+      const pages = await Promise.all(
+        groupStatuses.map((status) =>
+          ordersApi.list({ ...filters, status, page: 1, oldestFirst: liveQueue || undefined }),
+        ),
+      );
+      const totalCount = pages.reduce((n, pg) => n + pg.totalCount, 0);
+      const items = mergeQueuePage(pages.map((pg) => pg.items), activeGroup);
+      return { items, totalCount, truncated: totalCount > items.length };
+    },
     enabled: !(range.fromUtc && range.toUtc && range.fromUtc > range.toUtc),
     refetchInterval: visibleRefetchInterval(60_000) /* reconciler; 5s changes feed drives freshness */,
   });
@@ -119,8 +188,33 @@ export default function OrdersPage() {
     refetchInterval: visibleRefetchInterval(60_000),
   });
   const statusLabel = (label: string, status: string) => {
-    const n = orderStatusCount(counts.data, status);
+    const n = status ? orderStatusCount(counts.data, status) : null;
     return n === null ? label : `${label} (${n})`;
+  };
+  const groupLabel = (value: QueueGroup, label: string) => {
+    const n = queueGroupCount(counts.data, value);
+    return n === null ? label : `${label} (${n})`;
+  };
+  // VIS: the count area is reserved from first paint (invisible
+  // placeholder, tabular numbers) so tabs do not widen when counts
+  // land or change digit count.
+  const groupTabLabel = (value: QueueGroup, label: string) => {
+    const n = queueGroupCount(counts.data, value);
+    return (
+      <span className="inline-flex items-baseline gap-1">
+        {label}
+        <span aria-hidden className={`min-w-[6ch] text-start tabular-nums ${n === null ? "invisible" : ""}`}>
+          ({n ?? 0})
+        </span>
+      </span>
+    );
+  };
+  const setGroup = (value: string) => {
+    const next = new URLSearchParams(params);
+    next.set("group", value);
+    next.delete("status");
+    next.delete("page");
+    setParams(next, { replace: true });
   };
   const needsCheckN = needsCheckCount(counts.data);
 
@@ -157,7 +251,8 @@ export default function OrdersPage() {
     // X-Requested-With: XMLHttpRequest, one 401 -> refresh -> retry,
     // and the server's problem detail on failure.
     const qs = new URLSearchParams();
-    if (filters.status) qs.set("status", filters.status);
+    const exportStatus = filters.status ?? (groupStatuses.length === 1 ? groupStatuses[0] : undefined);
+    if (exportStatus) qs.set("status", exportStatus);
     if (filters.channel) qs.set("channel", filters.channel);
     if (filters.orderType) qs.set("orderType", filters.orderType);
     if (filters.paymentStatus) qs.set("paymentStatus", filters.paymentStatus);
@@ -201,7 +296,9 @@ export default function OrdersPage() {
                 so it follows the sales-reports permission — hidden (never
                 shown disabled) for waiter/kitchen jobs; the server refuses
                 a direct request either way. */}
-            {canDownloadOrdersCsv(can) ? (
+            {canDownloadOrdersCsv(can) && multiStatusGroup ? (
+              <p className="self-center text-sm text-muted">To download, pick an exact status in Filters.</p>
+            ) : canDownloadOrdersCsv(can) ? (
               <Button variant="outline" className="min-h-touch lg:min-h-control" onClick={() => void exportCsv()}>
                 <Download className="h-5 w-5" aria-hidden /> {t("orders.saveCopyCsv")}
               </Button>
@@ -239,16 +336,16 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </FilterField>
-        <FilterField label="Order status" htmlFor="ordersStatusSelect" className="min-w-0 flex-1 basis-40 md:hidden">
+        <FilterField label="Work queue" htmlFor="ordersStatusSelect" className="min-w-0 flex-1 basis-40 md:hidden">
           <Select
             id="ordersStatusSelect"
             className="min-h-touch w-full"
-            value={params.get("status") || "all"}
-            onChange={(e) => setParam("status", e.target.value === "all" ? "" : e.target.value)}
+            value={activeGroup}
+            onChange={(e) => setGroup(e.target.value)}
           >
-            {TABS.map((tab) => (
-              <option key={tab.status || "all"} value={tab.status || "all"}>
-                {statusLabel(tab.label, tab.status)}
+            {QUEUE_GROUPS.map((g) => (
+              <option key={g.value} value={g.value}>
+                {groupLabel(g.value, g.label)}
               </option>
             ))}
           </Select>
@@ -272,8 +369,9 @@ export default function OrdersPage() {
           {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
         </Button>
       </FilterBar>
+      <div className="mb-2 min-h-5">
       {counts.data ? (
-        <p className="mb-2 text-sm text-muted" role="status">
+        <p className="text-sm text-muted" role="status">
           Counts cover every order{" "}
           {effectiveBranchId
             ? `at ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "the chosen branch"}`
@@ -281,6 +379,7 @@ export default function OrdersPage() {
           {" "}— search and the other filters do not change them.
         </p>
       ) : null}
+      </div>
       {counts.isError ? (
         <p className="mb-3 text-sm text-muted" role="status">
           Order counts could not be checked.{" "}
@@ -292,20 +391,61 @@ export default function OrdersPage() {
       <div className="max-md:hidden">
         <Tabs
           idPrefix="orders"
-          label={t("orders.status")}
+          label="Work queue"
           variant="underline"
-          className="mb-3"
-          items={TABS.map((tab) => ({
-            value: tab.status || "all",
-            label: statusLabel(tab.label, tab.status),
+          className="mb-1"
+          items={QUEUE_GROUPS.map((g) => ({
+            value: g.value,
+            label: groupTabLabel(g.value, g.label),
+            ariaLabel: groupLabel(g.value, g.label),
+            textLabel: groupLabel(g.value, g.label),
           }))}
-          value={params.get("status") || "all"}
-          onChange={(v) => setParam("status", v === "all" ? "" : v)}
+          value={activeGroup}
+          onChange={setGroup}
         />
       </div>
+      <p className="mb-3 text-sm text-muted">
+        {invalidStatus || invalidGroup
+          ? "That link had a queue or status that does not exist, so it was ignored. "
+          : ""}
+        {exactStatus
+          ? `Showing only: ${EXACT_STATUSES.find((x) => x.status === exactStatus)?.label ?? exactStatus}${liveQueue ? " — oldest first" : " — newest first"}. Clear it in Filters to see the whole ${queueGroup(activeGroup).label} queue.`
+          : searchingAll
+            ? params.get("search")
+              ? "Searching every status, newest first. Pick a queue above to narrow it."
+              : "Needs check across every live status — oldest first. Pick a queue above to narrow it."
+            : params.get("search") || params.get("needsCheck") === "1"
+              ? `${params.get("search") ? "Search" : "Needs check"} is inside the ${queueGroup(activeGroup).label} queue only (${activeGroup === "history" ? "newest" : "oldest"} first) — it does not look in other queues.`
+              : queueGroup(activeGroup).hint}
+        {!exactStatus && !searchingAll && (params.get("search") || params.get("needsCheck") === "1") ? (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.delete("group");
+                next.delete("status");
+                next.delete("page");
+                setParams(next, { replace: true });
+              }}
+            >
+              Search every status instead
+            </button>
+          </>
+        ) : null}
+      </p>
       {filtersOpen ? (
         <SectionCard id="order-filters" variant="stat" className="mb-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <FilterField label="Exact status" htmlFor="ordersExactStatus">
+              <Select id="ordersExactStatus" value={exactStatus} onChange={(e) => setParam("status", e.target.value)} className="w-full min-h-touch lg:min-h-control">
+                {EXACT_STATUSES.map((x) => (
+                  <option key={x.status || "all"} value={x.status}>{statusLabel(x.label, x.status)}</option>
+                ))}
+              </Select>
+            </FilterField>
             {showBranchSelector(branchOptions.length) ? (
               <FilterField label="Show branch" htmlFor="ordersBranch">
               <Select id="ordersBranch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touch lg:min-h-control">
@@ -362,7 +502,7 @@ export default function OrdersPage() {
       ) : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
-      <TabPanel idPrefix="orders" value={params.get("status") || "all"}>
+      <TabPanel idPrefix="orders" value={activeGroup}>
       {orders.isLoading ? <SkeletonPage /> : null}
       <StaleDataBanner show={orders.isError && !!orders.data} />
       {orders.isError && !orders.data ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
@@ -370,7 +510,7 @@ export default function OrdersPage() {
         hasAnyFilter ? (
           <EmptyState
             kind="filtered" title="No orders match"
-            body="Try a different tab, or clear the filters to see every order."
+            body="Try a different queue, or clear the filters to see every order."
             action={<Button variant="outline" onClick={clearFilters}>Show all orders</Button>}
           />
         ) : (
@@ -397,6 +537,7 @@ export default function OrdersPage() {
               </div>
               <Link
                 to={`/app/orders/${selectedOrder.id}`}
+                state={originState(here, "Orders")}
                 className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
               >
                 Open full order
@@ -407,6 +548,7 @@ export default function OrdersPage() {
               <p className="text-sm text-muted">This order is not on the current page of the list.</p>
               <Link
                 to={`/app/orders/${selectedOrderId}`}
+                state={originState(here, "Orders")}
                 className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
               >
                 Open full order
@@ -421,6 +563,7 @@ export default function OrdersPage() {
           <li key={o.id}>
             <Link
               to={`/app/orders/${o.id}`}
+              state={originState(here, "Orders")}
               aria-current={o.id === selectedOrderId ? "true" : undefined}
               onClick={(e) => {
                 if (window.matchMedia("(min-width: 1280px)").matches && !e.metaKey && !e.ctrlKey) {
@@ -472,7 +615,15 @@ export default function OrdersPage() {
           </li>
         ))}
       </ul>
-      {orders.data ? (
+      {orders.data?.truncated ? (
+        <p className="mt-3 text-sm text-muted" role="note">
+          Showing the {activeGroup === "history" ? "newest" : "oldest"} {orders.data.items.length} of {orders.data.totalCount} orders in this queue.{" "}
+          {activeGroup === "history"
+            ? "Use search or Filters (exact status, dates) to find older ones."
+            : "Finish some and the next oldest will appear here — or use search or Filters (exact status, dates) to find a particular order."}
+        </p>
+      ) : null}
+      {orders.data && !multiStatusGroup ? (
         <Pager
           page={filters.page!}
           pageSize={30}

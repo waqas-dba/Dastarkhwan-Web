@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { resolveBack } from "@/lib/navigation/origin";
 import { PERM } from "@/lib/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
@@ -36,6 +37,8 @@ const INTENT_LABEL: Record<string, string> = {
  *  paper, and printing never changes the order. */
 export default function ReceiptPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
+  const back = resolveBack(location.state, location.pathname, { to: `/app/orders/${id}`, label: "order" });
   const { can, canInBranch } = usePermissions();
   const receipt = useQuery({ queryKey: ["orders", id, "receipt"], queryFn: () => ordersApi.receipt(id) });
   const store = useQuery({
@@ -91,8 +94,8 @@ export default function ReceiptPage() {
   return (
     <div>
       <div className="no-print mb-4 flex items-center justify-between">
-        <Link to={`/app/orders/${id}`} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-          <ArrowLeft className="h-5 w-5" aria-hidden /> Back to order
+        <Link to={back.to} state={back.state} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+          <ArrowLeft className="h-5 w-5" aria-hidden /> Back to {back.label}
         </Link>
         {/* Hidden while the branch print policy or the printing flag
             verdict loads — same convention as order detail (review

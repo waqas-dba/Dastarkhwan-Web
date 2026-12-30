@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { originState } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CheckCheck, OctagonX } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage, Pager } from "@/components/shared";
 import { formatDateTime, pkr } from "@/lib/format";
 import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
+import { ageLabel, orderAgeMinutes, unacceptedThresholdMinutes } from "./urgency";
 import { ordersApi } from "./api";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { qk } from "@/lib/api/queryKeys";
@@ -20,6 +22,7 @@ const PAGE_SIZE = 50;
  *  (one call, idempotent) — never a page walk of single mark-reads. */
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
+  const location = useLocation();
   // Same working-branch scope as the shell badge and dashboard count:
   // explicit branchId in the read AND in the key, so switching branch
   // never shows the previous branch's alerts from cache.
@@ -61,7 +64,9 @@ export default function NotificationsPage() {
 
   if (list.isLoading) return <SkeletonPage />;
   if (list.isError) return <ErrorState message={problemMessage(list.error)} onRetry={() => void list.refetch()} />;
-  const items = list.data?.items ?? [];
+  // ORD-UX-01: one row per alert id — a replayed page/refetch overlap
+  // never shows the same alert twice.
+  const items = [...new Map((list.data?.items ?? []).map((n) => [n.id, n])).values()];
   const total = list.data?.totalCount ?? 0;
 
   return (
@@ -95,10 +100,24 @@ export default function NotificationsPage() {
               : kind === 4 ? `Rider assigned for order ${n.orderNumber}`
               : kind === 5 ? `Cash collection failed for order ${n.orderNumber}`
               : `New order ${n.orderNumber}${dineInTableLabel(n) ? ` — ${dineInTableLabel(n)}` : ""} — ${pkr(n.total)}`;
+            // Overdue means the ORDER is still unanswered — the
+            // current status rides the alert row now. An answered
+            // order never claims "waiting" just because this person
+            // has not opened the alert; unknown status (older
+            // backend / order gone) says only what is known.
+            const stillWaiting =
+              n.orderStatus === 0 || n.orderStatus === "0" ||
+              n.orderStatus === "PendingConfirmation";
+            const statusKnown = n.orderStatus !== null && n.orderStatus !== undefined;
+            const overdue =
+              kind === 0 && !n.isRead &&
+              orderAgeMinutes(n.createdAtUtc) >= unacceptedThresholdMinutes() &&
+              (stillWaiting || !statusKnown);
             return (
               <li key={n.id}>
                 <Link
                   to={`/app/orders/${n.orderId}`}
+                  state={originState(`${location.pathname}${location.search}`, "Order alerts")}
                   onClick={() => void markOne(n.id)}
                   className={`flex min-h-touchxl items-start gap-3 rounded-card border p-4 ${n.isRead ? "border-line bg-surface" : "border-2 border-brand bg-brand-soft/60"}`}
                 >
@@ -111,11 +130,21 @@ export default function NotificationsPage() {
                     <span className="block text-base font-semibold">
                       {headline}
                     </span>
+                    {overdue ? (
+                      <span className="block text-base font-bold text-danger" role="alert">
+                        {stillWaiting
+                          ? `Waiting too long — still not accepted after ${unacceptedThresholdMinutes()} minutes. Open it now.`
+                          : `Not seen by you for over ${unacceptedThresholdMinutes()} minutes — it may already have been answered. Open it to check.`}
+                      </span>
+                    ) : null}
+                    {kind !== 0 ? (
+                      <span className="block text-base font-medium text-ink">{pkr(n.total)}</span>
+                    ) : null}
                     {n.isPossibleDuplicate ? (
                       <span className="block text-base font-medium text-warning">Maybe a repeat order — please check</span>
                     ) : null}
                     <span className="text-base text-muted">
-                      {formatDateTime(n.createdAtUtc)}
+                      {formatDateTime(n.createdAtUtc)} · {ageLabel(n.createdAtUtc)}
                       {n.branchName ? ` · ${n.branchName}` : ""}
                       {n.channel != null ? ` · ${orderChannelLabel(n.channel)}` : ""}
                       {dineInTableLabel(n)

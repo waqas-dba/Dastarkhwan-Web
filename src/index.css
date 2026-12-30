@@ -181,7 +181,11 @@
   --shadow-bar: 0 12px 32px -12px rgb(0 0 0 / .8);
 }
 
-html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
+/* VIS flicker root fix: reserve the scrollbar gutter on the root
+   scroller (html, not body) so content width never jumps when a
+   page grows/shrinks past the viewport (queue tab switch measured
+   scrollHeight 1275 -> 900) or a dialog locks scroll. */
+html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; scrollbar-gutter: stable; }
 body { @apply bg-warm text-ink font-sans antialiased; min-width: 0; /* Q-13d (L9-16): 200% zoom / <320px reflows, never forced h-scroll */ font-size: 16px; line-height: 1.55; }
 button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }

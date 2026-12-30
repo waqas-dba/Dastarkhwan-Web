@@ -95,7 +95,7 @@ beforeEach(() => {
 describe("guided Finish checklist (UX-018)", () => {
   it("shows handed → cash → completed and runs them in order, with change helper", async () => {
     renderPage();
-    expect(await screen.findByRole("heading", { name: "Finish this order" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Next step — finish this order" })).toBeInTheDocument();
     expect(screen.getByText("Food given to the table")).toBeInTheDocument();
     expect(screen.getByText(/Take .* cash/)).toBeInTheDocument();
     expect(screen.getByText("Order completed")).toBeInTheDocument();
@@ -175,5 +175,28 @@ describe("guided Finish checklist (UX-018)", () => {
     expect(await screen.findByText("Handed over.")).toBeInTheDocument();
     expect(state.calls).toContain("/orders/o1/fulfillment");
     expect(state.calls).not.toContain("/orders/o1/payments");
+  });
+
+  it("one Next step only: cashier at Ready sees Finish, not a duplicate card", async () => {
+    state.permissions = ["orders.view", "payments.confirm"];
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Next step — finish this order" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Next step" })).not.toBeInTheDocument();
+  });
+
+  it("one Next step only: kitchen at Ready sees Finish, not a duplicate card", async () => {
+    state.permissions = ["orders.view", "kitchen.view", "kitchen.update"];
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Next step — finish this order" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Next step" })).not.toBeInTheDocument();
+  });
+
+  it("one Next step only: completed with cash due is not called finished", async () => {
+    state.status = 4;
+    state.fulfillmentStatus = 1;
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Next step — finish this order" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Next step" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing more to do/)).not.toBeInTheDocument();
   });
 });

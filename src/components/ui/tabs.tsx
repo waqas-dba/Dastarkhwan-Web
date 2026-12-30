@@ -222,8 +222,8 @@ export function Tabs<T extends string>({
               "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               variant === "underline"
                 ? active
-                  ? "-mb-px rounded-none border-b-2 border-brand font-bold text-brand-deep"
-                  : "-mb-px rounded-none border-b-2 border-transparent font-medium text-muted hover:text-ink"
+                  ? "-mb-px rounded-none border-b-2 border-brand font-semibold text-brand-deep"
+                  : "-mb-px rounded-none border-b-2 border-transparent font-semibold text-muted hover:text-ink"
                 : active
                   ? variant === "filled"
                     ? "border border-brand bg-brand text-on-brand"

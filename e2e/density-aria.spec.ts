@@ -62,14 +62,18 @@ async function sweepWidths(page: Page, ready: () => Promise<void>) {
 test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", async ({ page }) => {
   test.setTimeout(180_000);
   await mockApi(page, { permissions: PERMS, placedOrders: [] });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  await expect(page.getByRole("tab", { name: "All orders" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^New/ })).toBeVisible();
   await sweepWidths(page, async () => {
-    await expect(page.getByRole("tab", { name: "All orders" })).toBeVisible();
+    // Phone: work-queue select; tablet/desktop: queue tabs.
+    const w = page.viewportSize()?.width ?? 0;
+    if (w < 768) await expect(page.getByRole("combobox", { name: "Work queue" })).toBeVisible();
+    else await expect(page.getByRole("tab", { name: /^New/ })).toBeVisible();
   });
   // At 1024 (lg) compact density returns: tab + search shrink below 44.
-  const tabBox = await page.getByRole("tab", { name: "All orders" }).boundingBox();
+  const tabBox = await page.getByRole("tab", { name: /^New/ }).boundingBox();
   expect(tabBox?.height).toBeLessThanOrEqual(40);
   const searchBox = await page
     .getByLabel(/Search by order number/)
@@ -77,33 +81,35 @@ test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", a
   expect(searchBox?.height).toBeLessThanOrEqual(40);
   // And at 768 the same controls are full touch height.
   await page.setViewportSize({ width: 768, height: 900 });
-  const tab768 = await page.getByRole("tab", { name: "All orders" }).boundingBox();
+  const tab768 = await page.getByRole("tab", { name: /^New/ }).boundingBox();
   expect(tab768?.height).toBeGreaterThanOrEqual(44);
 });
 
 test("Orders + Delivery tabs: arrow/Home/End keyboard pattern (mock)", async ({ page }) => {
   test.setTimeout(180_000);
   await mockApi(page, { permissions: PERMS, placedOrders: [] });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  const all = page.getByRole("tab", { name: "All orders" });
+  // ORD-UX-02: the tablist is the four work-queue groups.
+  const all = page.getByRole("tab", { name: /^New/ });
   await expect(all).toBeVisible();
   await all.focus();
   await page.keyboard.press("ArrowRight");
-  const newTab = page.getByRole("tab", { name: "New" });
+  const newTab = page.getByRole("tab", { name: /^Preparing/ });
   await expect(newTab).toBeFocused();
   await expect(newTab).toHaveAttribute("aria-selected", "true");
   const panel = page.getByRole("tabpanel");
-  await expect(panel).toHaveAttribute("aria-labelledby", "orders-tab-0");
-  await expect(newTab).toHaveAttribute("aria-controls", "orders-panel-0");
+  await expect(panel).toHaveAttribute("aria-labelledby", "orders-tab-preparing");
+  await expect(newTab).toHaveAttribute("aria-controls", "orders-panel-preparing");
   await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: "Cancelled" })).toBeFocused();
+  await expect(page.getByRole("tab", { name: /^History/ })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(all).toBeFocused();
   await expect(all).toHaveAttribute("aria-selected", "true");
 
   await page.goto("/app/delivery");
-  const ready = page.getByRole("tab", { name: /Ready to send/ });
+  const ready = page.getByRole("tab", { name: /To send out/ });
   await expect(ready).toBeVisible();
   await ready.focus();
   await page.keyboard.press("ArrowRight");
@@ -173,7 +179,7 @@ test("tenant shell axe pass on Orders (mock)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  await expect(page.getByRole("tab", { name: "All orders" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Work queue" })).toBeVisible();
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
 });

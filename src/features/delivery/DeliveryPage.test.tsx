@@ -233,7 +233,7 @@ describe("delivery board", () => {
     ];
     renderPage();
     expect(await screen.findByText("Order 1001")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Ready to send \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /To send out \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /On its way \(1\)/ })).toBeInTheDocument();
     expect(screen.getByText(/House 4, Main Road/)).toBeInTheDocument();
     // Q-14 (L6-06): matched delivery area named on the board card.

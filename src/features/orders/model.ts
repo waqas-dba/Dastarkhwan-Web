@@ -316,3 +316,61 @@ export function needsCheckCount(counts: OrderCountsLike | null | undefined): num
   const v = counts?.needsCheck;
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
+
+/** ORD-UX-02 action-first work queue: four groups instead of eight
+ *  status tabs. Exact statuses stay available as a filter (and legacy
+ *  ?status= links keep their exact meaning). Preparing = Accepted +
+ *  Preparing (accepted work not yet ready); History = Completed +
+ *  Refused + Cancelled. The backend list filter is single-status, so
+ *  a multi-status group merges one bounded page per status — the UI
+ *  says so when a group holds more than it shows, never fakes a
+ *  pager over merged pages. */
+export const QUEUE_GROUPS = [
+  { value: "new", label: "New", statuses: ["0"], hint: "Waiting for your answer — oldest first." },
+  { value: "preparing", label: "Preparing", statuses: ["1", "2"], hint: "Accepted and cooking — oldest first." },
+  { value: "ready", label: "Ready", statuses: ["3"], hint: "Ready to hand over, serve or send — waiting longest first." },
+  { value: "history", label: "History", statuses: ["4", "5", "6"], hint: "Completed, refused and cancelled — newest first." },
+] as const;
+export type QueueGroup = (typeof QUEUE_GROUPS)[number]["value"];
+export function queueGroup(value: string | null | undefined) {
+  return QUEUE_GROUPS.find((g) => g.value === value) ?? QUEUE_GROUPS[0];
+}
+export function groupForStatus(status: string | null | undefined): QueueGroup {
+  return QUEUE_GROUPS.find((g) => (g.statuses as readonly string[]).includes(status ?? ""))?.value ?? "new";
+}
+/** Group count only when every member status count is a real number. */
+export function queueGroupCount(
+  counts: OrderCountsLike | null | undefined,
+  group: QueueGroup,
+): number | null {
+  const parts = queueGroup(group).statuses.map((s) => orderStatusCount(counts, s));
+  return parts.every((n) => n !== null) ? parts.reduce((a, b) => a + (b ?? 0), 0) : null;
+}
+/** Merge per-status pages into one queue order: live work oldest
+ *  first (the longest-waiting order is the next action), history
+ *  newest first. Dedupes by order id. */
+/** One merged queue page: per-status pages (each already the
+ *  server's oldest/newest 30 for its status) merged and cut to 30.
+ *  Any order in the merged top 30 sits inside its own status's top
+ *  30, so the cut page is exactly the queue's oldest/newest 30 even
+ *  when a status holds more than a page. */
+export function mergeQueuePage<T extends { id: string; createdAtUtc: string }>(
+  pages: readonly (readonly T[])[],
+  group: QueueGroup,
+  limit = 30,
+): T[] {
+  return mergeQueueOrders(pages, group).slice(0, limit);
+}
+export function mergeQueueOrders<T extends { id: string; createdAtUtc: string }>(
+  pages: readonly (readonly T[])[],
+  group: QueueGroup,
+): T[] {
+  const byId = new Map<string, T>();
+  for (const page of pages) for (const o of page) if (!byId.has(o.id)) byId.set(o.id, o);
+  const dir = group === "history" ? -1 : 1;
+  return [...byId.values()].sort(
+    (a, b) =>
+      dir * (Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc)) ||
+      dir * (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}

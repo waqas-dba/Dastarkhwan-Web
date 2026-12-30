@@ -80,6 +80,46 @@ describe("order alerts mark-all", () => {
 
 });
 
+describe("order alerts overdue truth (current order status)", () => {
+  const renderPage = () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <NotificationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+  const alertWith = (orderStatus: unknown) => ({
+    items: [{
+      id: "n1", orderId: "o1", orderNumber: "DK-9", kind: 0, orderType: 0,
+      total: 500, createdAtUtc: new Date(Date.now() - 60 * 60000).toISOString(),
+      isRead: false, orderStatus,
+    }],
+    totalCount: 1, page: 1, pageSize: 50,
+  });
+
+  it("still-unanswered order says waiting too long", async () => {
+    notifications.mockResolvedValueOnce(alertWith(0) as never);
+    renderPage();
+    expect(await screen.findByText(/still not accepted/)).toBeTruthy();
+  });
+
+  it("answered order never claims waiting just because the alert is unread", async () => {
+    notifications.mockResolvedValueOnce(alertWith(1) as never);
+    renderPage();
+    expect(await screen.findByText(/New order DK-9/)).toBeTruthy();
+    expect(screen.queryByText(/Waiting too long|still not accepted|Not seen by you/)).toBeNull();
+  });
+
+  it("unknown status says only what is known", async () => {
+    notifications.mockResolvedValueOnce(alertWith(null) as never);
+    renderPage();
+    expect(await screen.findByText(/may already have been answered/)).toBeTruthy();
+  });
+});
+
 describe("order alerts branch scope (regression hardening)", () => {
   it("switching branch refetches that branch's alerts instead of serving stale cache", async () => {
     branchState.selectedBranchId = "b1";

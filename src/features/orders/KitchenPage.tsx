@@ -11,6 +11,7 @@ import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS } from "@/lib/enums";
 import { dineInTableLabel, orderTypeLabel } from "./model";
+import { orderAgeMinutes, unacceptedThresholdMinutes } from "./urgency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { showBranchSelector } from "@/lib/branch/branchScope";
@@ -187,6 +188,10 @@ export default function KitchenPage() {
       );
       await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen", activeBranch] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "counts"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", orderId] });
+      await queryClient.invalidateQueries({ queryKey: ["delivery", "board"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions"] });
     } catch (e) {
       if (isKitchenForbidden(e)) {
         setBoardRefused(true);
@@ -261,7 +266,7 @@ export default function KitchenPage() {
           <h1 className="flex items-center gap-2 text-title">
             <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
           </h1>
-          <p className="mt-1 text-sm text-white/85">Oldest first: tap Start cooking, then Food is ready when it is done.</p>
+          <p className="mt-1 text-sm text-white/85">Oldest first: tap Start cooking, then Food is ready when it is done. This board updates by itself — no need to refresh.</p>
           <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
             {activeBranchName
               ? `Working branch: ${activeBranchName}`
@@ -371,6 +376,11 @@ export default function KitchenPage() {
                 </span>
                 <span className="flex items-center gap-1 text-base font-medium text-warning">
                   <Clock className="h-5 w-5" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
+                  {orderAgeMinutes(o.createdAtUtc) >= unacceptedThresholdMinutes() ? (
+                    <span className="font-bold text-danger" role="alert">
+                      {status === "Confirmed" ? "Waiting to start — long" : "Cooking long"}
+                    </span>
+                  ) : null}
                 </span>
               </div>
               <p className="mb-2 flex flex-wrap items-center gap-2 text-base text-muted">

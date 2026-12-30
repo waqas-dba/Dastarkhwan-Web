@@ -178,6 +178,10 @@ export interface OrderNotification {
   /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
   tableName?: string | null;
   branchName?: string | null;
+  /** The order's CURRENT status (composed at read time; the alert
+   *  facts above are frozen). Null/absent on older backends or when
+   *  the order row is gone — overdue words must stay honest then. */
+  orderStatus?: string | number | null;
 }
 export interface ReceiptDto {
   orderId: string;
@@ -244,6 +248,10 @@ export interface OrderFilters {
   fromUtc?: string;
   toUtc?: string;
   page?: number;
+  /** Work-queue read: server returns the oldest page first
+   *  (CreatedAtUtc, Id ascending). Omitted = newest first, the
+   *  historical list order for every other consumer. */
+  oldestFirst?: boolean;
 }
 
 /** GET /orders/counts (PERF-04): live counts by status in one grouped
@@ -284,6 +292,7 @@ export const ordersApi = {
     if (f.search) qs.set("search", f.search);
     if (f.fromUtc) qs.set("fromUtc", f.fromUtc);
     if (f.toUtc) qs.set("toUtc", f.toUtc);
+    if (f.oldestFirst) qs.set("oldestFirst", "true");
     return apiRequest(`${base}?${qs.toString()}`).then(toPage<OrderSummary>);
   },
   get: (id: string) => apiRequest<OrderDetail>(`${base}/${id}`),

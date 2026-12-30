@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { originState, readOrigin, readParentOrigin, readRestoreScroll } from "@/lib/navigation/origin";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { usePushForeground } from "@/lib/push/usePushForeground";
 import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
@@ -442,7 +443,13 @@ function TenantShellInner() {
   });
   // Incremental order polling (~5s, cursor) + toast/beep for new orders.
   // Branch/permission scoping is server-side; targeted cache updates only.
-  const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
+  const orderAlerts = useOrderAlerts(
+    can(PERM.ordersView) && !!access,
+    // Dedupe/cursor scope: a different person, business or working
+    // branch must not inherit claimed alert keys (a new order for
+    // them would stay silent) or the previous scope's cursor.
+    `${user?.id ?? ""}:${getSessionTenantId() ?? ""}:${branchCtx.selectedBranchId ?? ""}`,
+  );
   // Foreground phone alerts join the same toast stack, deduped against
   // the poll by the shared claim registry (one toast per alert). Runs
   // for any signed-in person whose phone turned alerts on — including
@@ -540,6 +547,17 @@ function TenantShellInner() {
     setDrawerOpen(false);
     setMoreQuery("");
   }, [location.pathname, location.search]);
+  // NAV: contextual Back restores the origin scroll position (queue
+  // filters/branch ride in the origin URL itself). Browser
+  // Back/Forward keep ScrollRestoration; this covers Link Back.
+  useEffect(() => {
+    const y = readRestoreScroll(location.state);
+    if (y === null) return;
+    const restore = () => window.scrollTo(0, y);
+    const raf = requestAnimationFrame(restore);
+    const t = window.setTimeout(restore, 350);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(t); };
+  }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useModalBehaviour(drawerOpen, () => setDrawerOpen(false), drawerRef);
   // Ctrl/Cmd+K opens searchable navigation from anywhere in the workspace.
   useEffect(() => {
@@ -817,7 +835,7 @@ function TenantShellInner() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
-            <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
+            <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -947,7 +965,7 @@ function TenantShellInner() {
               ) : null}
               {breadcrumbFor(location.pathname)?.parent ? (
                 <div className="md:hidden">
-                  <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
+                  <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
                 </div>
               ) : null}
               <PlanGateBanner />
@@ -967,7 +985,12 @@ function TenantShellInner() {
                 soundMode={orderAlerts.soundMode}
                 setSound={orderAlerts.setSound}
                 onOpen={(orderId, path) =>
-                  navigate(path ?? `/app/orders/${orderId}`)
+                  navigate(path ?? `/app/orders/${orderId}`, {
+                    state: originState(
+                      `${location.pathname}${location.search}`,
+                      location.pathname.startsWith("/app/notifications") ? "Order alerts" : "Orders",
+                    ),
+                  })
                 }
               />
             </>

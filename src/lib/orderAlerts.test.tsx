@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OrderAlertToasts, resetClaimedAlertKeys, useOrderAlerts } from "./orderAlerts";
+import { OrderAlertToasts, claimOrderVersion, orderToastFor, resetClaimedAlertKeys, useOrderAlerts } from "./orderAlerts";
 import { OrderSoundSection } from "@/features/settings/OrderSoundSection";
 
 /** Mock WebAudio (jsdom has none): count oscillators as "beeped". */
@@ -45,8 +45,8 @@ vi.mock("@/features/orders/api", () => ({
   },
 }));
 
-function Harness({ withSettings = false }: { withSettings?: boolean }) {
-  const alerts = useOrderAlerts(true);
+function Harness({ withSettings = false, scope = "" }: { withSettings?: boolean; scope?: string }) {
+  const alerts = useOrderAlerts(true, scope);
   return (
     <>
       {withSettings ? <OrderSoundSection /> : null}
@@ -134,6 +134,36 @@ describe("order alerts polling", () => {
     vi.useRealTimers();
   });
 
+  it("scope switch resets dedupe and cursor: same order alerts for the new scope", async () => {
+    feed.queue = [
+      { items: [], nextCursor: "c1", serverTimeUtc: "", hasMore: false },
+      { items: [newOrder], nextCursor: "c2", serverTimeUtc: "", hasMore: false },
+      // After the switch the poll re-seeds (cursor null, no history
+      // toast), then the same order change arrives for the new scope.
+      { items: [], nextCursor: "c3", serverTimeUtc: "", hasMore: false },
+      { items: [newOrder], nextCursor: "c4", serverTimeUtc: "", hasMore: false },
+    ];
+    const qc = new QueryClient();
+    const tree = (scope: string) => (
+      <QueryClientProvider client={qc}>
+        <Harness scope={scope} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree("user1:t1:b1"));
+    await waitFor(() => expect(feed.calls).toEqual([null]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("New order A-101")).toBeTruthy();
+
+    rerender(tree("user2:t1:b2"));
+    // Previous scope's toast is gone at once.
+    expect(screen.queryByText("New order A-101")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(feed.calls).toEqual([null, "c1", null]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(await screen.findByText("New order A-101")).toBeTruthy();
+    vi.useRealTimers();
+  });
+
   it("beeps on a new order when the saved choice is on", async () => {
     localStorage.setItem("dk.orderSound", "on");
     await renderAndNewOrder();
@@ -182,5 +212,30 @@ describe("order alerts polling", () => {
     expect(await screen.findByText("New order A-101")).toBeTruthy();
     expect(audio.oscillators).toBe(0);
     vi.useRealTimers();
+  });
+});
+
+describe("ORD-UX-01 exact preview + version dedupe", () => {
+  beforeEach(() => { resetClaimedAlertKeys(); localStorage.clear(); });
+  const base = { ...newOrder, orderType: 3, tableName: "Table 4", branchName: "Main Branch", concurrencyStamp: "v1" };
+  it("preview names the exact order: customer, table, channel, total, branch", () => {
+    const toast = orderToastFor(base as never);
+    expect(toast?.title).toBe("New order A-101 — Dine-in · Table 4");
+    expect(toast?.body).toContain("Ali");
+    expect(toast?.body).toContain("Website");
+    expect(toast?.body).toContain("Main Branch");
+    expect(toast?.body).toMatch(/900/);
+  });
+  it("overdue unaccepted order says waiting too long in words", () => {
+    const old = { ...base, createdAtUtc: new Date(Date.now() - 25 * 60_000).toISOString() };
+    expect(orderToastFor(old as never)?.body).toMatch(/Waiting too long/);
+  });
+  it("same order version claims once; a newer version claims again", () => {
+    expect(claimOrderVersion(base as never)).toBe(true);
+    expect(claimOrderVersion(base as never)).toBe(false);
+    expect(claimOrderVersion({ ...base, concurrencyStamp: "v2" } as never)).toBe(true);
+  });
+  it("non-alert statuses produce no toast", () => {
+    expect(orderToastFor({ ...base, status: 2 } as never)).toBeNull();
   });
 });

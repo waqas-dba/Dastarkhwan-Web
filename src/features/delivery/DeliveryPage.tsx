@@ -2,6 +2,7 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { originState } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -177,6 +178,8 @@ function DeliveryBoard() {
       await queryClient.invalidateQueries({ queryKey: ["delivery", "board"] });
       await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "counts"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] });
     } catch (e) {
       setErr(describeError(e));
       // A step may have landed before the failure (cash taken, then a
@@ -338,6 +341,7 @@ function DeliveryBoard() {
         </Field>
       ) : null}
 
+      <p className="mb-2 text-sm text-muted">This board updates by itself when orders change — no need to refresh. Cash is collected before Delivered, always.</p>
       <Tabs
         idPrefix="delivery-step"
         label="Delivery step"
@@ -613,6 +617,7 @@ function DeliveryCard({
         ) : null}
         <Link
           to={`/app/orders/${item.orderId}`}
+          state={originState("/app/delivery", "Delivery")}
           className="inline-flex min-h-touch lg:min-h-control items-center rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
         >
           View order
