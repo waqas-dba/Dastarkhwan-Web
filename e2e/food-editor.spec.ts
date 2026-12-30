@@ -289,3 +289,109 @@ test("already-added food put on this menu + per-menu wording (mock)", async ({ p
   await expect.poll(() => calls).toContain("PUT /catalog/menus/m1/items/i1");
   await page.screenshot({ path: `${SHOTS}/mock-per-menu-wording-${label}.png`, fullPage: true });
 });
+
+test("existing food photo update: unapplied link blocked, save republishes clean live menu (mock)", async ({ page }) => {
+  // Owner report 2026-12-30: updated product image not showing on the
+  // frontend. Two traps pinned here: (1) a pasted link saved without
+  // "Use this image" kept the old photo while looking successful;
+  // (2) a live menu with no unpublished-changes flag was never
+  // republished, so the snapshot customers see kept the old photo
+  // while the save claimed "Customers see it now".
+  const state: MockState = { permissions: OWNER, placedOrders: [] };
+  await mockApi(page, state);
+  const calls: string[] = [];
+  let imageUrl = "/media/files/t1/old-1.png";
+  const menuDto = {
+    id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
+    isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
+    concurrencyStamp: "stamp",
+  };
+  const item = {
+    id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Burger",
+    productIsActive: true, displayOrder: 0, price: null, description: null,
+    currency: "PKR", isAvailable: true, dineIn: true, takeaway: true,
+    whatsAppOrdering: true, delivery: true, concurrencyStamp: "x",
+  };
+  await page.route("**/subscription/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/subscription/current")
+      return json({
+        status: "Active", startsAtUtc: "2026-01-01T00:00:00Z",
+        entitlements: [{ featureKey: "store.digital_menu", booleanValue: true }],
+      });
+    return json({ items: [], totalCount: 0 });
+  });
+  await page.route("**/media/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/media/import-url")
+      return route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ url: "/media/files/t1/copied-2.png", fileName: "copied-2.png" }),
+      });
+    if (path.startsWith("/media/files/"))
+      return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+    return route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ usedBytes: 0, quotaBytes: 524288000 }),
+    });
+  });
+  await page.route("**/catalog/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    calls.push(`${req.method()} ${path}`);
+    if (path === "/catalog/menus/default") return json(menuDto);
+    if (path === "/catalog/menus") return json({ items: [menuDto], totalCount: 1 });
+    if (path === "/catalog/menus/m1")
+      return json({
+        menu: menuDto,
+        sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+        items: [item], branchIds: [],
+      });
+    if (path === "/catalog/products/p1/detail")
+      return json({
+        product: { id: "p1", name: "Burger", description: "Usual", imageUrl, basePrice: 450, currency: "PKR", isActive: true, isDeal: false, dealComponents: [], prepNotes: null, concurrencyStamp: "x" },
+        variants: [], modifierGroups: [],
+      });
+    // Live menu, flag stays false even after the product update.
+    if (path === "/catalog/products/p1/menus") return json([menuDto]);
+    if (path === "/catalog/products/p1" && req.method() === "PUT") {
+      const body = req.postDataJSON() as { imageUrl?: string };
+      expect(body.imageUrl).toBe("/media/files/t1/copied-2.png");
+      imageUrl = body.imageUrl as string;
+      return json({ id: "p1", name: "Burger", imageUrl, basePrice: 450, currency: "PKR", isActive: true, concurrencyStamp: "y" });
+    }
+    if (path === "/catalog/menus/m1/publish") return json({ ...menuDto, warnings: [] });
+    if (path.includes("branch-overrides")) return json([]);
+    if (path === "/catalog/modifier-groups") return json([]);
+    return json({});
+  });
+
+  await page.goto("/login");
+  await signIn(page);
+  await page.goto("/app/menu/products/p1");
+  await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();
+  await expect(page.locator('img[src*="old-1.png"]').first()).toBeVisible();
+
+  // Paste a link but save without using it: blocked, nothing saved.
+  await page.locator("label", { hasText: "Image link" }).click();
+  await page.getByLabel(/Paste image link/).fill("https://example.com/new-burger.png");
+  await page.getByRole("button", { name: "Save and put live" }).click();
+  await expect(page.getByText(/have not used it yet/)).toBeVisible();
+  expect(calls).not.toContain("PUT /catalog/products/p1");
+
+  // Use the image, then save: payload carries the shop copy, the
+  // clean live menu is republished, preview shows the new photo.
+  await page.getByRole("button", { name: "Use this image" }).click();
+  await expect(page.getByText(/Photo ready/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Save and put live" }).click();
+  await expect(page.getByText(/Food saved\. Customers see it now\./)).toBeVisible();
+  expect(calls).toContain("PUT /catalog/products/p1");
+  expect(calls).toContain("POST /catalog/menus/m1/publish");
+  await expect(page.locator('img[src*="copied-2.png"]').first()).toBeVisible();
+});

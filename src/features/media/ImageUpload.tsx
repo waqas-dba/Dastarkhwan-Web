@@ -60,6 +60,7 @@ export function ImageUpload({
   onChange,
   disabled,
   onUploadingChange,
+  onPendingLinkChange,
   previewClassName,
   collapsible,
   hidePasteLink,
@@ -70,6 +71,11 @@ export function ImageUpload({
   onChange: (url: string | null, meta?: UploadResult) => void;
   disabled?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
+  /** A pasted image link typed but not yet applied with "Use this
+   *  image" is not part of the form value — saving then would save
+   *  the old photo while looking successful. Lets the form block
+   *  save until the link is used or cleared. */
+  onPendingLinkChange?: (pending: boolean) => void;
   previewClassName?: string;
   collapsible?: boolean;
   /** Shop logo/cover keep upload-only here (their save path refuses
@@ -99,6 +105,10 @@ export function ImageUpload({
   useEffect(() => {
     onUploadingChange?.(busy);
   }, [busy, onUploadingChange]);
+  const pendingLink = showLinkSource && source === "link" && linkDraft.trim() !== "";
+  useEffect(() => {
+    onPendingLinkChange?.(pendingLink);
+  }, [pendingLink, onPendingLinkChange]);
   useEffect(() => {
     let live = true;
     getMediaUsage()
@@ -118,6 +128,7 @@ export function ImageUpload({
     setBusy(true);
     try {
       const result = await uploadMedia(await downscaleImage(file, purpose), purpose);
+      setLinkDraft("");
       setFileName(result.fileName);
       setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
       onChange(result.url, result);

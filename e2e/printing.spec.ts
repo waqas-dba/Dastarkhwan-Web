@@ -167,9 +167,13 @@ test("device settings: 58mm choice persists and test print uses it", async ({ pa
   await loginTo(page, "/app/settings");
 
   // P2: Printing is a Settings tab (selector on phone widths).
-  const selector = page.getByRole("combobox", { name: "Settings sections" });
-  if (await selector.isVisible().catch(() => false)) {
+  // Decide by width, not by an isVisible race before Settings renders.
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    const selector = page.getByRole("combobox", { name: "Settings sections" });
+    await expect(selector).toBeVisible();
     await selector.selectOption("printing");
+    await expect(selector).toHaveValue("printing");
   } else {
     await page.getByRole("tab", { name: "Printing on this device" }).click();
   }

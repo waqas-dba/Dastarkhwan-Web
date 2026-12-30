@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mockApi, signIn, type MockState } from "./mockApi";
 
@@ -10,6 +10,24 @@ const STAFF = ["orders.view", "store.view"];
 
 function state(permissions: string[]): MockState {
   return { permissions, placedOrders: [], codCalls: [] };
+}
+
+/** Open the "On its way" delivery step however this width presents
+ *  it: below md the approved responsive Tabs render a visible
+ *  section selector instead of the tab strip (deep review), so
+ *  decide by width, not by an isVisible race before render. */
+async function openOnItsWay(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    const selector = page.getByRole("combobox", { name: "Delivery step" });
+    await expect(selector).toBeVisible();
+    await expect(selector.locator("option")).toHaveText([
+      /To send out \(\d+\)/, /On its way \(\d+\)/, /Failed \(\d+\)/, /Delivered \(\d+\)/,
+    ]);
+    await selector.selectOption("3"); // status 3 = On its way
+    await expect(selector).toHaveValue("3");
+  } else {
+    await page.getByRole("tab", { name: /On its way/ }).click();
+  }
 }
 
 test("login persistence: reload + new browser context stay signed in; logout signs out", async ({ page, browser }) => {
@@ -52,7 +70,7 @@ test("COD board: collect cash incl. fee on delivery completion", async ({ page }
   await mockApi(page, s);
   await page.goto("/login?returnTo=%2Fapp%2Fdelivery");
   await signIn(page);
-  await page.getByRole("tab", { name: /On its way/ }).click();
+  await openOnItsWay(page);
   await expect(page.getByText(/Cash to collect:/)).toBeVisible();
   await expect(page.getByText(/includes delivery fee/).first()).toBeVisible();
   await page.getByRole("button", { name: /Collect .* & delivered/ }).click();
@@ -70,7 +88,7 @@ test("COD board view-only staff cannot collect", async ({ page }) => {
   await mockApi(page, s);
   await page.goto("/login?returnTo=%2Fapp%2Fdelivery");
   await signIn(page);
-  await page.getByRole("tab", { name: /On its way/ }).click();
+  await openOnItsWay(page);
   await expect(page.getByText(/Cash to collect:/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Collect .* & delivered/ })).toHaveCount(0);
 });
@@ -91,7 +109,7 @@ test("COD board: orders.update without payments.confirm cannot collect", async (
   await mockApi(page, s);
   await page.goto("/login?returnTo=%2Fapp%2Fdelivery");
   await signIn(page);
-  await page.getByRole("tab", { name: /On its way/ }).click();
+  await openOnItsWay(page);
   await expect(page.getByText(/Cash to collect:/)).toBeVisible();
   await expect(page.getByText(/do not have permission to take payments/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Collect .* & delivered/ })).toBeDisabled();

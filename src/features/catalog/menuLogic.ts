@@ -265,10 +265,17 @@ export function primaryPublishedMenuId(menus: readonly MenuServingInfo[]): strin
   return candidates[0]?.id ?? null;
 }
 
-/** Menus a product-level edit should republish: already live and now stale.
- *  Never-published draft menus are NOT published as a side effect. */
+/** Menus a product-level edit should republish: every already-live
+ *  menu in scope. Customers only see the publish snapshot, and a
+ *  missing hasUnpublishedChanges flag is NOT proof the snapshot
+ *  already carries this edit (owner report 2026-12-30: updated
+ *  product image never showed while the save claimed customers saw
+ *  it) — so republish live menus unconditionally; publishing a
+ *  clean live menu only refreshes its snapshot with the edit just
+ *  saved. Never-published draft menus are NOT published as a side
+ *  effect. */
 export function menusToRepublish<T extends MenuServingInfo>(menus: readonly T[]): T[] {
-  return menus.filter((m) => m.isPublished && m.hasUnpublishedChanges && !isArchivedMenu(m.status));
+  return menus.filter((m) => m.isPublished && !isArchivedMenu(m.status));
 }
 
 export interface PublishProblem {

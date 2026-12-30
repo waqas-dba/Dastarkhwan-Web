@@ -263,6 +263,7 @@ function ProductEditorInner() {
     return made.id;
   };
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoLinkPending, setPhotoLinkPending] = useState(false);
   // Extra choices built/picked before this new food is first saved.
   // Each group is already saved in the shop (reusable); its id is carried
   // here and attached immediately after the food is created.
@@ -642,6 +643,14 @@ function ProductEditorInner() {
     setMsg(null);
     if (photoUploading) {
       setErr("Your photo is still sending. Wait a moment, then save — saving now would save without the photo.");
+      return;
+    }
+    if (photoLinkPending) {
+      // A pasted link is not the photo until "Use this image" copies
+      // it into the shop; saving now would keep the old photo while
+      // looking successful (updated-photo report 2026-12-30).
+      setErr("You pasted an image link but have not used it yet. Tap “Use this image” so we copy the picture into your shop, then save — or clear the link to keep the current photo. Nothing was saved yet.");
+      document.getElementById("pimage-url")?.focus();
       return;
     }
     if (isNew && !pendingRestoreSettled) {
@@ -1688,6 +1697,7 @@ function ProductEditorInner() {
               value={form.imageUrl || null}
               onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
               onUploadingChange={setPhotoUploading}
+              onPendingLinkChange={setPhotoLinkPending}
               disabled={!canManage}
             />
             {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}

@@ -180,14 +180,16 @@ describe("menu serving truth", () => {
     expect(isArchivedMenu(0)).toBe(false);
     expect(primaryPublishedMenuId([menu("old", { status: 1 })])).toBeNull();
   });
-  it("republish only already-live menus with stale snapshots, never drafts", () => {
+  it("republish every already-live menu (stale flag or not), never drafts", () => {
     const menus = [
       menu("live-stale", { hasUnpublishedChanges: true }),
       menu("live-fresh"),
       menu("draft", { isPublished: false, hasUnpublishedChanges: true }),
       menu("closed", { status: 1, hasUnpublishedChanges: true }),
     ];
-    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live-stale"]);
+    // live-fresh included: no stale flag is not proof the snapshot
+    // carries the edit just saved (updated-photo report 2026-12-30).
+    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live-stale", "live-fresh"]);
   });
 });
 
@@ -318,7 +320,7 @@ describe("publication rule (FE-01)", () => {
       { id: "arch", name: "Arch", isDefault: false, displayOrder: 2, status: 1, isPublished: true, hasUnpublishedChanges: true },
       { id: "clean", name: "Clean", isDefault: false, displayOrder: 3, status: 0, isPublished: true, hasUnpublishedChanges: false },
     ];
-    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live"]);
+    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live", "clean"]);
   });
 });
 

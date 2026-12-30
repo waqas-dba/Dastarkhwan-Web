@@ -801,9 +801,10 @@ export const catalogApi = {
  * A product-level edit (name, price, sizes, extras, stop/start selling)
  * bumps the draft of EVERY menu placing that product. Publishing only the
  * default menu left other live menus stale while the toast claimed
- * customers could see the change. This republishes only already-live
- * menus containing the edited product(s) that now have unpublished
- * changes (C-A09: never an unrelated menu's staged edits), and reports
+ * customers could see the change. This republishes every already-live
+ * menu containing the edited product(s), stale flag or not — the flag
+ * is not proof the snapshot carries the edit just saved, e.g. a new
+ * photo (C-A09: never an unrelated menu's staged edits) — and reports
  * exactly which menus
  * went live, which failed (and why), and which are still not live at all
  * (never-published drafts are never published as a side effect).
@@ -854,13 +855,6 @@ export async function publishAffectedMenus(opts?: {
     } catch (error) {
       outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
     }
-  }
-  // Scoped menus that are live with nothing unpublished are already
-  // serving the change (the edit did not bump them, or it is already
-  // live) — say customers see it instead of "not on a live menu".
-  if (opts?.onlyMenuIds && outcome.published.length === 0 && outcome.failed.length === 0) {
-    const live = menus.filter((m) => m.isPublished && !isArchivedMenu(m.status));
-    if (live.length > 0) outcome.published = live.map((m) => m.name);
   }
   return outcome;
 }
@@ -928,13 +922,6 @@ export async function publishAffectedMenusForProduct(productId: string): Promise
       outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
     }
   }
-  // A live menu with no unpublished changes is already serving the change
-  // only if the edit bumped it; if nothing was stale, say customers see it
-  // when at least one placing menu is live.
-  if (outcome.published.length === 0 && outcome.failed.length === 0) {
-    const live = menus.filter((m) => m.isPublished && !isArchivedMenu(m.status));
-    if (live.length > 0) outcome.published = live.map((m) => m.name);
-  }
   return outcome;
 }
 
@@ -959,8 +946,9 @@ export async function publishAffectedMenusForProducts(
  *  it, including menus never put live before. The caller must have
  *  disclosed that scope first (publishing a menu puts its other
  *  waiting changes live too) — this is never a silent side effect of
- *  an ordinary save. A menu already live with nothing waiting counts
- *  as live without a redundant publish. */
+ *  an ordinary save. Live menus are republished too: customers see
+ *  the snapshot, and no stale flag is not proof it carries the edit
+ *  just saved. */
 export async function publishAllMenusForProduct(productId: string): Promise<PublishOutcome> {
   let menus: MenuDto[];
   try {
@@ -970,10 +958,9 @@ export async function publishAllMenusForProduct(productId: string): Promise<Publ
   }
   const outcome: PublishOutcome = { published: [], failed: [], notLive: [], warnings: [] };
   for (const menu of menus.filter((m) => !isArchivedMenu(m.status))) {
-    if (menu.isPublished && !menu.hasUnpublishedChanges) {
-      outcome.published.push(menu.name);
-      continue;
-    }
+    // Publish live menus too, even with no stale flag: the snapshot
+    // is what customers see, and the flag is not proof it already
+    // carries the edit just saved (updated-photo report 2026-12-30).
     try {
       const publishedMenu = await catalogApi.publishMenu(menu.id);
       outcome.published.push(menu.name);

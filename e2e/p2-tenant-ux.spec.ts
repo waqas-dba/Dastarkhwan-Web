@@ -35,11 +35,15 @@ async function overflow(page: Page) {
   );
 }
 
-/** Open a Settings section however this width presents it. */
+/** Open a Settings section however this width presents it. Decide
+ *  by width, not by an isVisible race before Settings renders
+ *  (below md the responsive Tabs show a section selector). */
 async function openSettingsSection(page: Page, value: string, label: string) {
-  const selector = page.getByRole("combobox", { name: "Settings sections" });
-  if (await selector.isVisible().catch(() => false)) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    const selector = page.getByRole("combobox", { name: "Settings sections" });
+    await expect(selector).toBeVisible();
     await selector.selectOption(value);
+    await expect(selector).toHaveValue(value);
   } else {
     await page.getByRole("tab", { name: label }).click();
   }
@@ -150,10 +154,11 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/app/team");
   await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
-  const teamSelector = page.getByRole("combobox", { name: "Team sections" });
-  if (await teamSelector.isVisible().catch(() => false)) {
-    await expect(teamSelector.locator("option")).toHaveText(["Employees", "Roles & access", "Activity"]);
-  }
+  // Team's three short labels stay a visible segmented tab row on
+  // phones (responsive Tabs: selector only for long/many labels).
+  for (const section of ["Employees", "Roles & access", "Activity"])
+    await expect(page.getByRole("tab", { name: section })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Team sections" })).toHaveCount(0);
   await shot(page, "team");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.goto("/app");
