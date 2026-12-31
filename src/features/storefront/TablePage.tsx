@@ -64,7 +64,7 @@ import {
 } from "./cart";
 import { ShopLogo, telHref } from "./shopInfo";
 import { loadGuestDetails, saveGuestDetails } from "./guestDetails";
-import { CartDrawer, ItemCard, ItemSheet } from "./components";
+import { CartDrawer, ItemCard, ItemSheet, MENU_GROUP_GRID_GAP_CLASS, MENU_GROUP_SECTION_CLASS, MenuGroupHeader } from "./components";
 import { dealComponentsLine, receiptPriceHistory } from "./cart";
 import { formatClock, isValidPkMobile, unavailableLines } from "./orderType";
 import type { PublicMenuItem, TableBill } from "./types";
@@ -2206,16 +2206,9 @@ export default function TablePage() {
               </nav>
             ) : null}
             {sections.map((section, idx) => (
-            <section key={`${section.name ?? "menu"}-${idx}`} id={`table-section-${idx}`} className="scroll-mt-16 pt-6 first:pt-2">
-              <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2">
-                <h2 className="text-2xl font-extrabold tracking-tight text-ink">
-                  {section.name ?? "Menu"}
-                </h2>
-                <span className="shrink-0 text-sm font-bold text-muted">
-                  {section.items.length} {section.items.length === 1 ? "item" : "items"}
-                </span>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2 [&>*]:h-full">
+            <section key={`${section.name ?? "menu"}-${idx}`} id={`table-section-${idx}`} className={`${MENU_GROUP_SECTION_CLASS} scroll-mt-16`}>
+              <MenuGroupHeader headingLevel={2} name={section.name ?? "Menu"} count={section.items.length} />
+              <div className={`grid ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-2 [&>*]:h-full`}>
                 {section.items.map((item) => (
                   <ItemCard
                     key={item.orderCode}

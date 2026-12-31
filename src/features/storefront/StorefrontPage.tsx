@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { firstPaintRetry, getMenu, getProfile } from "./api";
 import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, lineDisplayPrice, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
 import { money } from "@/lib/format";
-import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, itemNeedsChoices } from "./components";
+import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, MENU_GROUP_GRID_GAP_CLASS, MENU_GROUP_SECTION_CLASS, MenuGroupHeader, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import {
@@ -806,16 +806,10 @@ function StorefrontInner({
                   </div>
 
                   {menuWindow.visible.map(({ section, idx }) => (
-                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]">
-                      <div className="mb-4 mt-8 flex items-center gap-2.5">
-                        <span aria-hidden className="h-4 w-1 rounded-control bg-accent" />
-                        <h3 className="sf-section-title font-serif text-caption font-bold uppercase leading-tight tracking-[0.18em] text-brand-deep">
-                          {section.name ?? "Menu"}
-                        </h3>
-                        <span aria-hidden className="h-px flex-1 bg-line" />
-                      </div>
+                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className={`${MENU_GROUP_SECTION_CLASS} scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]`}>
+                      <MenuGroupHeader name={section.name ?? "Menu"} count={section.items.length} />
                       {viewMode === "compact" ? (
-                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : `grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-2`}>
                           {section.items.map((item) => (
                             // E-17: the card is NOT one big button wrapping
                             // the Add button (nested interactives break
@@ -886,7 +880,7 @@ function StorefrontInner({
                           ))}
                         </div>
                       ) : viewMode === "list" ? (
-                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3" : "sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"}>
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : "sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"}>
                           {section.items.map((item) => (
                             // E-17: same single-interactive rule as compact.
                             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- tap-anywhere convenience; keyboard/SR use the food-name button inside
@@ -971,7 +965,7 @@ function StorefrontInner({
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
                                 report 2026-12-15). */}
-                            <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? "grid grid-cols-2 gap-2 min-[600px]:gap-3 md:grid-cols-3 lg:grid-cols-3" : "grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 min-[600px]:gap-3 md:grid-cols-3 xl:grid-cols-4"}>
+                            <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-3 lg:grid-cols-3` : `grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} min-[430px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4`}>
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}

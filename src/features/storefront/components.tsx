@@ -26,6 +26,28 @@ import {
 import type { PublicDealComponent, PublicMenuItem } from "./types";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
+/** Moderate group spacing (owner M, 2026-12-31): before group
+ *  34 phone / 36 tablet / 40 desktop (first 16 / 20 desktop),
+ *  title->foods 11 / 12, card gap 12 / 13 / 14, title 19 / 20
+ *  desktop, as written, 600, saffron marker, quiet count. One
+ *  shared header for storefront menu + table-QR menu. */
+export const MENU_GROUP_SECTION_CLASS = "mt-[34px] first:mt-4 sm:mt-9 lg:mt-10 lg:first:mt-5";
+export const MENU_GROUP_GRID_GAP_CLASS = "gap-3 sm:gap-[13px] lg:gap-3.5";
+export function MenuGroupHeader({ name, count, headingLevel = 3 }: { name: string; count: number; headingLevel?: 2 | 3 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
+  return (
+    <div className="mb-[11px] flex items-center gap-2.5 sm:mb-3">
+      <span aria-hidden className="h-[17px] w-1 shrink-0 rounded-control bg-accent" />
+      <Heading className="sf-section-title min-w-0 break-words text-[19px] font-semibold leading-tight text-brand-deep lg:text-[20px]">
+        {name}
+      </Heading>
+      <span className="shrink-0 text-xs text-muted">
+        {count} {count === 1 ? "item" : "items"}
+      </span>
+    </div>
+  );
+}
+
 function QtyStepper({
   quantity,
   onChange,
