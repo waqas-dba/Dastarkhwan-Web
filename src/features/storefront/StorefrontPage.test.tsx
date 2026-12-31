@@ -273,7 +273,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
-    expect(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*tap to change branch/ }).length).toBeGreaterThan(0);
   });
 
   it("remembered valid location loads directly with no popup", async () => {
@@ -287,7 +287,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*tap to change branch/ }).length).toBeGreaterThan(0);
   });
 
   it("stale saved branch reopens the popup with a plain explanation", async () => {
@@ -309,7 +309,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*tap to change branch/ })[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Pickup" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
     await waitFor(() =>
@@ -330,7 +330,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(screen.queryByRole("button", { name: "Pickup — You come and take it" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeNull();
     // Method/branch change still reachable from the top bar.
-    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
   });
 
@@ -645,7 +645,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
@@ -670,7 +670,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
@@ -686,7 +686,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     // provider re-keying to West in the same tap.
     expect(storedCartLines("shop", "main")).toHaveLength(0);
     // Switch back to Main: still empty, no resurrection.
-    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · West.*Change/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · West.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));

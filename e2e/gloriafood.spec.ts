@@ -36,7 +36,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
     page.getByRole("button", { name: "Delivery — We bring it to your home" }),
   ).toHaveCount(0);
   const location = page
-    .getByRole("button", { name: /Delivery · Main.*Change/ })
+    .getByRole("button", { name: /Delivery · Main.*tap to change branch/ })
     .first();
   await expect(location).toBeVisible();
   const box = await location.boundingBox();
@@ -47,7 +47,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
   await page.getByRole("button", { name: /Pickup/ }).click();
   await page.getByRole("button", { name: /Open Store|Continue/ }).click();
   await expect(
-    page.getByRole("button", { name: /Pickup · Main.*Change/ }).first(),
+    page.getByRole("button", { name: /Pickup · Main.*tap to change branch/ }).first(),
   ).toBeVisible();
 });
 
