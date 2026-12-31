@@ -251,7 +251,7 @@ export default function StoreWorkspacePage() {
     ? branchCtx.branches.find((b) => b.branchId === editingBranchId)?.name
     : undefined;
   const scope =
-    activeTab && !activeTab.wholeShop && editingBranchName && activeTab.key !== "branches"
+    activeTab && !activeTab.wholeShop && editingBranchName
       ? `Editing branch: ${editingBranchName}`
       : (activeTab?.scope ?? "Whole shop");
 
@@ -290,13 +290,14 @@ export default function StoreWorkspacePage() {
 
   return (
     <div>
-      {active !== "branches" ? (
-        <PageHeader
-          title={headerTitle}
-          subtitle={headerSubtitle}
-          scope={scope}
-        />
-      ) : null}
+      {/* Every section, Branches included, gets the same heading
+          above the tabs: title + scope chip ("Editing branch:
+          Main Branch" on branch sections, owner 2026-12-31). */}
+      <PageHeader
+        title={headerTitle}
+        subtitle={headerSubtitle}
+        scope={scope}
+      />
       {shopTabs.length > 1 ? (
         <Tabs
           idPrefix="store"

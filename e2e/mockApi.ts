@@ -1454,20 +1454,20 @@ function b11Handle(
     if (!w.menu) return fail(404, "catalog.not_found", "No menu yet.");
     return done({
       id: "menu1", name: "Main", description: null, displayOrder: 0, isDefault: true,
-      status: 1, isPublished: w.menu.isPublished, publishedVersion: 1, hasUnpublishedChanges: false,
+      status: 0, isPublished: w.menu.isPublished, publishedVersion: 1, hasUnpublishedChanges: false,
     });
   }
   if (path.startsWith("/catalog/menus") && method === "GET" && !path.includes("/menus/")) {
     return done(pageOf([{
       id: "menu1", name: "Main", description: null, displayOrder: 0, isDefault: true,
-      status: 1, isPublished: w.menu?.isPublished ?? false, publishedVersion: 1,
+      status: 0, isPublished: w.menu?.isPublished ?? false, publishedVersion: 1,
       hasUnpublishedChanges: false,
     }]));
   }
   if (path === "/catalog/menus/menu1" && method === "GET") {
     return done({
       menu: {
-        id: "menu1", name: "Main", displayOrder: 0, isDefault: true, status: 1,
+        id: "menu1", name: "Main", displayOrder: 0, isDefault: true, status: 0,
         isPublished: w.menu?.isPublished ?? false, publishedVersion: 1, hasUnpublishedChanges: false,
       },
       sections: w.menu?.sections ?? [], items: w.menu?.items ?? [], branchIds: ["b1"],
@@ -1514,7 +1514,7 @@ function b11Handle(
   if (path === "/catalog/menus/menu1/publish") {
     record();
     if (w.menu) w.menu.isPublished = true;
-    return done({ id: "menu1", name: "Main", isPublished: true, status: 1 });
+    return done({ id: "menu1", name: "Main", isPublished: true, status: 0 });
   }
   if (path === "/catalog/first-food" && method === "POST") {
     // OB-08 composite (onboarding Step 8): ensure group by name, create

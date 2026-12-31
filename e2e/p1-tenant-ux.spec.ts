@@ -120,7 +120,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
   await expect(more.getByRole("link")).toHaveText([
-    /Shop.*Shop profile, branches and opening setup/,
+    /Shop.*Branches, delivery, tables and shop setup/,
     /Reports & customers.*Sales reports and your customer book/,
     /Team.*Employees, roles and who may do what/,
     /Plan & bills.*Your plan, bills and payments/,
@@ -137,11 +137,11 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await shot(page, "branch");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-  // Shop setup progress is real; Team Roles & access deep link.
+  // Shop opens on Branches (no Overview); finished setup = no strip.
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app/store");
-  await expect(page.getByText(/Shop setup: \d+ of \d+ checked done/)).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "Shop setup progress" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Branches", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Shop setup")).toHaveCount(0);
   await shot(page, "shop");
   await page.goto("/app/team?tab=jobs");
   await expect(page.getByRole("heading", { name: /Roles & access/ })).toBeVisible();

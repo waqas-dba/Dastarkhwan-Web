@@ -163,7 +163,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
   await expect(more.getByRole("link")).toHaveText([
-    /Shop.*Shop profile, branches and opening setup/,
+    /Shop.*Branches, delivery, tables and shop setup/,
     /Reports & customers.*Sales reports and your customer book/,
     /Team.*Employees, roles and who may do what/,
     /Plan & bills.*Your plan, bills and payments/,

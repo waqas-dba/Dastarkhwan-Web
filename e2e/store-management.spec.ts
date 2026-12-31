@@ -56,12 +56,17 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   await expect(page.getByRole("option", { name: /Shop link & sharing/ })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Landing task hub: four groups, every destination one tap away.
+  // No Overview: Shop opens on Branches, frequent-first folder tabs,
+  // heading + Editing branch chip like every other Shop section.
   await page.goto("/app/store");
-  for (const group of ["Shop details", "Branches", "Selling online", "Delivery, tables and money"])
-    await expect(page.getByRole("heading", { name: group })).toBeVisible();
-  for (const row of ["Shop profile", "Business account", "Shop link & sharing", "Look & colours", "Own web address", "Customer policies", "Delivery settings", "Tables & QR codes", "Building area", "Tax & charges"])
-    await expect(page.getByRole("link", { name: new RegExp(row.replace(/[&]/g, "\\&")) }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Branches", level: 1 })).toBeVisible();
+  await expect(page.getByText(/Editing branch:/)).toBeVisible();
+  const shopTabs = page.getByRole("tablist", { name: "Shop sections" });
+  await expect(shopTabs.getByRole("tab")).toHaveText([
+    /Branch/, /Delivery/, /Tables/, /Details/, /Online/, /Look/,
+    /Policy/, /Tax/, /Area/, /Domain/, /Business/,
+  ]);
+  await expect(shopTabs.getByRole("tab", { name: /Overview/ })).toHaveCount(0);
   await shot(page, "wave1-landing-mock-1280");
 
   // Branches list with readiness word.
@@ -110,7 +115,10 @@ test("mobile: flat More homes, landing, branch sections (mock)", async ({ page }
   await shot(page, "p0-nav-mock-360");
 
   await page.goto("/app/store");
-  await expect(page.getByRole("heading", { name: "Shop details" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Branches", level: 1 })).toBeVisible();
+  await expect(page.getByText(/Editing branch:/)).toBeVisible();
+  // Phone: frequent four + labelled More, no tab scroll.
+  await expect(page.getByRole("button", { name: /More — All shop sections/ })).toBeVisible();
   await shot(page, "wave1-landing-mock-360");
 
   // 320px branch: exactly three sections, all reachable as app

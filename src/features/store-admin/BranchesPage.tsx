@@ -233,7 +233,11 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
       <div>
-        <PageHeader embedded={embedded} title="Branches" subtitle="Open a branch to view its details and staff." scope={embedded ? undefined : "Branches you can see — open one to edit it"} />
+        {/* Embedded in Shop, the workspace header above the tabs
+            already says "Branches" + editing branch — no duplicate. */}
+        {embedded ? null : (
+          <PageHeader title="Branches" subtitle="Open a branch to view its details and staff." scope="Branches you can see — open one to edit it" />
+        )}
           <ul className="space-y-2">
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
@@ -388,37 +392,49 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     }
   });
 
+  const branchCountChip = data.isUnlimited
+    ? `${data.branchCount} branch${data.branchCount === 1 ? "" : "es"} — no limit on your plan`
+    : `${data.branchCount} of ${data.branchLimit ?? 0} branch${data.branchLimit === 1 ? "" : "es"} on your plan`;
+  const addBranchAction = canManage ? (
+    atLimit ? (
+      // J-06: at-limit is tappable-to-explain, never a dead control.
+      <Button
+        variant="outline"
+        aria-expanded={showLimitNote}
+        onClick={() => setShowLimitNote((v) => !v)}
+      >
+        <Plus className="h-5 w-5" aria-hidden /> Add a branch
+      </Button>
+    ) : (
+      <Button onClick={() => setOpen(true)}>
+        <Plus className="h-5 w-5" aria-hidden /> Add a branch
+      </Button>
+    )
+  ) : undefined;
+
   return (
     <div>
-      <PageHeader
-        inline={embedded}
-        scope={embedded ? undefined : "Whole shop — every branch"}
-        title="Branches"
-        chip={
-          data.isUnlimited
-            ? `${data.branchCount} branch${data.branchCount === 1 ? "" : "es"} — no limit on your plan`
-            : `${data.branchCount} of ${data.branchLimit ?? 0} branch${data.branchLimit === 1 ? "" : "es"} on your plan`
-        }
-        action={
-          canManage ? (
-            atLimit ? (
-              // J-06: at-limit is tappable-to-explain, never a dead control.
-              <Button
-                variant="outline"
-                aria-expanded={showLimitNote}
-                onClick={() => setShowLimitNote((v) => !v)}
-              >
-                <Plus className="h-5 w-5" aria-hidden /> Add a branch
-              </Button>
-            ) : (
-              <Button onClick={() => setOpen(true)}>
-                <Plus className="h-5 w-5" aria-hidden /> Add a branch
-              </Button>
-            )
-          ) : undefined
-        }
-      />
-      <p className="-mt-2 mb-3 text-sm text-muted">Each branch has its own address, hours, contacts and order settings.</p>
+      {embedded ? (
+        // The workspace header above the tabs carries the "Branches"
+        // heading + "Editing branch: …" chip, like every other
+        // section; the panel keeps only count + Add a branch.
+        <div className="mb-2 flex min-h-[48px] flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className="inline-flex flex-wrap items-center gap-1.5 rounded-control border border-line bg-brand-soft px-2 py-0.5 text-label font-semibold leading-5 text-brand-deep">
+            {branchCountChip}
+          </span>
+          {addBranchAction ? (
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-1 max-lg:basis-full">{addBranchAction}</div>
+          ) : null}
+        </div>
+      ) : (
+        <PageHeader
+          scope="Whole shop — every branch"
+          title="Branches"
+          chip={branchCountChip}
+          action={addBranchAction}
+        />
+      )}
+      <p className="mb-3 text-sm text-muted">Each branch has its own address, hours, contacts and order settings.</p>
       {canManage && restoredDraft && !createdBranch ? (
         <div className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm text-ink" role="note">
           <p className="font-medium">

@@ -251,7 +251,7 @@ export function HomeSubNav({
         <div className="flex w-full flex-wrap items-center gap-1 lg:ms-auto lg:w-auto lg:shrink-0">
           <TabToolsSlot />
           {actions.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1 max-lg:hidden" role="group" aria-label={`${homeLabel} actions`}>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`${homeLabel} actions`}>
               {actions.map((item) => {
                 const active = pathname === item.to;
                 return (

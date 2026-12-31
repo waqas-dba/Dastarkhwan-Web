@@ -131,14 +131,14 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     const router = renderWorkspace();
     for (const tab of STORE_TABS) {
       await act(async () => { await router.navigate(`/app/store?tab=${tab.key}`); });
-      // UX-SM-01 one name per destination: header is the tab's own label.
-      if (tab.key !== "branches") {
-        // Lazy tab chunks under full-suite load outrun findBy's 1s
-        // default (CI flake 2026-12-30); wait like the other suites.
-        expect(
-          await screen.findByRole("heading", { name: tab.label }, { timeout: 8000 }),
-        ).toBeTruthy();
-      }
+      // UX-SM-01 one name per destination: header is the tab's own
+      // label — Branches included (owner 2026-12-31: its heading
+      // was missing while Delivery settings showed one).
+      // Lazy tab chunks under full-suite load outrun findBy's 1s
+      // default (CI flake 2026-12-30); wait like the other suites.
+      expect(
+        await screen.findByRole("heading", { name: tab.label }, { timeout: 8000 }),
+      ).toBeTruthy();
     }
     // Test budget must exceed the 8s findBy waits above (CI timeout
     // flake 2026-12-31: 5s default killed a passing walk).

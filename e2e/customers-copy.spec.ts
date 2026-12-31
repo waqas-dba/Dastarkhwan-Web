@@ -14,7 +14,11 @@ test("customers shows a short description and searchable list", async ({ page })
   await page.goto("/login?returnTo=%2Fapp%2Fcustomers");
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
+  // Compact header: explanation behind the (i), not a stacked subtitle.
+  await expect(page.getByText("People who have ordered from your shop.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Help: Customers" }).click();
   await expect(page.getByText("People who have ordered from your shop.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();
   await page.getByLabel("Search customers").fill("Nobody");
   await expect(page.getByText("No customer matches")).toBeVisible();
