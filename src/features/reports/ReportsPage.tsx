@@ -330,7 +330,7 @@ export default function ReportsPage() {
       {summary.isError ? <ErrorState message={problemMessage(summary.error)} onRetry={() => void summary.refetch()} /> : null}
       {s ? (
         <>
-          <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="dk-grid-stats mb-3">
             <Stat label="Orders" value={String(s.totalOrders ?? 0)} hint="Includes cancelled & refused" />
             <Stat label="Sales" value={pkr(Number(s.salesTotal ?? 0))} hint="Finished orders only" />
             <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} hint="Orders placed in this period" />

@@ -408,7 +408,7 @@ export default function PlatformShell() {
 
       <div className="platform-main min-w-0 flex-1">
         <header className="platform-topbar sticky top-0 z-30">
-          <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+          <div className="mx-auto flex min-h-[68px] max-w-[1400px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
@@ -607,7 +607,7 @@ export default function PlatformShell() {
           )}
         </Dialog>
 
-        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 sm:pb-6 lg:py-8">
+        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-[1400px] flex-1 px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 sm:pb-6 lg:py-8">
           {access.isLoading ? (
             <div className="space-y-3" role="status" aria-label="Loading your access">
               <Skeleton className="h-10 w-64" />

@@ -173,9 +173,9 @@ export function NavList({
  *  (absent, never disabled, when not included). Preview and Import
  *  & export sit beside the Menu tabs as visible actions, not tabs.
  *  New order never appears here: the shell header (tablet/desktop)
- *  or phone centre owns exactly one. The Menu workflow line names the building
- *  order in-page — group → food (price & photo) → extra choices →
- *  deals → preview → put live — guidance, not second destinations. */
+ *  or phone centre owns exactly one. No permanent workflow sentence
+ *  under the tabs (necessary-text rule, 2026-12-31): the tab order
+ *  itself is the guidance. */
 export function HomeSubNav({
   homeLabel,
   items,
@@ -193,30 +193,8 @@ export function HomeSubNav({
   counts?: Record<string, number>;
 }) {
   if (items.length < 2 && actions.length === 0) return null;
-  const has = (to: string) => items.some((i) => i.to === to) || actions.some((i) => i.to === to);
-  const menuSteps: { label: string; current: boolean }[] =
-    homeLabel === "Menu"
-      ? [
-          ...(has("/app/menu/builder")
-            ? [{ label: "Groups", current: pathname === "/app/menu/builder" }]
-            : []),
-          ...(has("/app/menu/products")
-            ? [{ label: "Foods — price & photo", current: pathname.startsWith("/app/menu/products") }]
-            : []),
-          ...(has("/app/menu/addons")
-            ? [{ label: "Extra choices", current: pathname === "/app/menu/addons" }]
-            : []),
-          ...(has("/app/menu/deals")
-            ? [{ label: "Deals", current: pathname === "/app/menu/deals" }]
-            : []),
-          ...(has("/app/menu/preview")
-            ? [{ label: "Preview", current: pathname === "/app/menu/preview" }]
-            : []),
-          ...(has("/app/menu/builder") ? [{ label: "Put live", current: false }] : []),
-        ]
-      : [];
   return (
-    <div className="sticky top-14 z-20 -mx-1 mb-4 bg-warm px-1 pb-1 pt-1">
+    <div className="sticky top-14 z-20 -mx-1 mb-3 bg-warm px-1 pb-1 pt-1">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full lg:w-auto lg:flex-1">
           <ul
@@ -291,22 +269,6 @@ export function HomeSubNav({
           </div>
         ) : null}
       </div>
-      {menuSteps.length > 1 ? (
-        <p className="mt-2 text-sm text-muted" aria-label="How your menu is built">
-          <span className="font-semibold text-ink">How your menu is built:</span>{" "}
-          {menuSteps.map((step, i) => (
-            <span key={step.label}>
-              {i > 0 ? <span aria-hidden> → </span> : null}
-              <span className={step.current ? "font-bold text-brand-deep" : undefined} aria-current={step.current ? "step" : undefined}>
-                {i + 1}. {step.label}
-              </span>
-            </span>
-          ))}
-          {has("/app/menu/branch-prices") ? (
-            <span> · Prices only where one branch is different.</span>
-          ) : null}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -676,7 +638,7 @@ function TenantShellInner() {
       <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchable} attemptItems={attempt} />
       <aside
         className={cn(
-          "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface md:flex",
+          "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface sm:flex",
           collapsed ? "lg:w-[72px]" : "lg:w-64",
         )}
         aria-label={t("shell.mainMenu")}
@@ -776,10 +738,10 @@ function TenantShellInner() {
         </button>
       </aside>
 
-      {/* Tablet drawer (768–1023): full labels over the rail; closes on
+      {/* Tablet drawer (640–1023): full labels over the rail; closes on
           navigate, backdrop, or Escape (§16 modal behaviour). */}
       {drawerOpen ? (
-        <div className="fixed inset-0 z-40 hidden md:block lg:hidden">
+        <div className="fixed inset-0 z-40 hidden sm:block lg:hidden">
           <button type="button" aria-label={t("shell.closeMenu")} tabIndex={-1} onClick={() => setDrawerOpen(false)} className="absolute inset-0 cursor-default bg-ink/40" />
           <nav
             ref={drawerRef}
@@ -814,8 +776,8 @@ function TenantShellInner() {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
-          <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
+        <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface sm:block">
+          <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-3 px-4 lg:px-6">
             <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
             <button
               type="button"
@@ -846,7 +808,7 @@ function TenantShellInner() {
             ) : null}
           </div>
         </header>
-        <header className="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
+        <header className="sticky top-0 z-30 border-b border-line bg-surface sm:hidden">
           <div className="flex h-14 items-center justify-between gap-1 px-3">
             <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
               <StoreIcon className="h-5 w-5 shrink-0" aria-hidden />
@@ -877,7 +839,7 @@ function TenantShellInner() {
             </div>
           ) : null}
         </header>
-        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-4 md:pb-6 md:pt-4 lg:px-6">
+        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-[1400px] flex-1 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-4 sm:pb-6 sm:pt-4 lg:px-6">
           {bootstrapExhausted && !location.pathname.startsWith("/app/settings") ? (
             <ErrorState
               message={`We could not open your business. ${problemMessage(bootstrapFailure?.error)}`}
@@ -945,7 +907,7 @@ function TenantShellInner() {
                 </p>
               ) : null}
               {breadcrumbFor(location.pathname)?.parent ? (
-                <div className="md:hidden">
+                <div className="sm:hidden">
                   <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
                 </div>
               ) : null}
@@ -984,7 +946,7 @@ function TenantShellInner() {
             Settings…) plus Sign out. It sits below the bottom bar (z-40 vs
             z-50) so the More button stays tappable to close it. */}
         {menuOpen ? (
-          <div className="fixed inset-0 z-40 flex flex-col justify-end md:hidden">
+          <div className="fixed inset-0 z-40 flex flex-col justify-end sm:hidden">
             <button
               type="button"
               aria-label={t("shell.closeMenu")}
@@ -1052,7 +1014,7 @@ function TenantShellInner() {
 
         <nav
           data-keep-active
-          className="workspace-mobile-bar fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+          className="workspace-mobile-bar fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] sm:hidden"
           aria-label={t("shell.quickMenu")}
         >
           <div className="grid" style={{ gridTemplateColumns: `repeat(${barItems.length + 1}, 1fr)` }}>

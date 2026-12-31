@@ -605,19 +605,24 @@ export function PageHeader({
   embedded?: boolean;
 }) {
   const Heading = embedded ? "h2" : "h1";
+  // Necessary-text (2026-12-31): one header line — title + scope chip
+  // + help + primary action share the row; the subtitle (consequence
+  // only, by contract) sits inline after the title on wide screens
+  // and wraps to one muted line under it only when space runs out.
+  // No stacked title/subtitle/scope block eating ~100px per screen.
   return (
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-      <div className="min-w-0">
-        <div className="flex items-center gap-1">
+    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="flex items-center gap-1">
           <Heading className="text-title text-ink">{title}</Heading>
           {help ? <HelpPopover label={title} text={help} showWord={helpWord} className="-my-2 lg:-my-1" /> : null}
-        </div>
-        {subtitle ? <p className="mt-0.5 text-body text-muted">{subtitle}</p> : null}
+        </span>
         {scope ? (
-          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-body font-semibold text-brand-deep" role="note" data-scope-line>
+          <p className="inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2 py-0.5 text-label font-semibold text-brand-deep" role="note" data-scope-line>
             {scope}
           </p>
         ) : null}
+        {subtitle ? <p className="min-w-0 text-body text-muted">{subtitle}</p> : null}
       </div>
       {action}
     </div>
@@ -680,7 +685,7 @@ export function SectionCard({
       hidden={hidden}
       role={role}
       className={cn(
-        "rounded-card border p-card sm:p-page",
+        "rounded-card border p-3",
         // Only a bottom-margin class replaces the default mb-3; a
         // top margin (mt-*) stacks with it, never cancels it. Grid /
         // space-y parents pass mb-0 so gaps never double.
@@ -804,7 +809,7 @@ export function TableShell({
   minWidthClassName?: string;
 }) {
   return (
-    <div className={cn("overflow-x-auto rounded-card border border-line bg-surface", maxHeightClassName, className)}>
+    <div className={cn("dk-list-container overflow-x-auto rounded-card border border-line bg-surface", maxHeightClassName, className)}>
       <table className={cn("w-full border-collapse", minWidthClassName)}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         {children}
@@ -884,7 +889,7 @@ export function FilterBar({
       role="group"
       aria-label={label}
       className={cn(
-        "mb-3 flex flex-wrap items-end gap-2 rounded-card border border-line bg-surface p-3",
+        "mb-2.5 flex flex-wrap items-end gap-2",
         className,
       )}
     >

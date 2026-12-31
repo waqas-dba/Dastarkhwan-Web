@@ -278,6 +278,28 @@ img { max-width: 100%; }
   :is(.workspace-main, .platform-content, .platform-shell) .app-btn { min-height: 48px; }
 }
 .workspace-main tr + tr td, .platform-content tr + tr td { border-top: 1px solid rgb(var(--color-line)); }
+/* Responsive/adaptive system (owner 2026-12-31): shell by window
+   size class (phone <640 bottom nav, tablet 640–1023 rail, desktop
+   >=1024 sidebar + folder tabs); COMPONENTS by container, not
+   viewport — a card/table in a split pane adapts to the pane.
+   Page region and list region are named containers; intrinsic
+   grids need no breakpoint classes. Density comes from removing
+   text/padding, never from shrinking touch targets. */
+.workspace-main, .platform-content { container-type: inline-size; container-name: app; }
+.dk-list-container { container-type: inline-size; container-name: list; }
+.dk-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.dk-grid-stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+.dk-grid > *, .dk-grid-stats > * { margin-bottom: 0; }
+/* Form + preview side-by-side only when the form container has room. */
+.dk-form-split { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@container app (min-width: 900px) {
+  .dk-form-split { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+/* Split list/detail: stack below 700px container (G7 squeeze). */
+.dk-split { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@container app (min-width: 700px) {
+  .dk-split { grid-template-columns: 300px minmax(0, 1fr); }
+}
 .appearance-panel { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-card); background: rgb(var(--color-surface)); box-shadow: var(--shadow-card); }
 .appearance-panel h2 { margin: .25rem 0; font-size: 1rem; font-weight: 750; }
 .appearance-options { display: flex; gap: .35rem; padding: .25rem; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-menu); background: rgb(var(--color-bg)); }

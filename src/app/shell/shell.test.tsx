@@ -218,7 +218,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
     expect(screen.queryByRole("link", { name: "New order" })).toBeNull();
   });
-  it("Menu tabs plus Preview/Import actions and the workflow line, no duplicates", () => {
+  it("Menu tabs plus Preview/Import actions, no workflow line, no duplicates", () => {
     const children = homeChildren(() => true, () => true, undefined, "menu");
     const actions = homeActions(() => true, () => true, undefined, "menu");
     render(
@@ -231,14 +231,8 @@ describe("HomeSubNav in-home tabs (P1)", () => {
       "Menu", "Foods", "Extras — Extra choices", "Deals", "Prices", "Preview", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
-    const guide = screen.getByLabelText("How your menu is built");
-    expect(guide.textContent).toContain("Groups");
-    expect(guide.textContent).toContain("Foods — price & photo");
-    expect(guide.textContent).toContain("Extra choices");
-    expect(guide.textContent).toContain("Deals");
-    expect(guide.textContent).toContain("Preview");
-    expect(guide.textContent).toContain("Put live");
-    expect(guide.textContent).toContain("Prices only where one branch is different");
+    // Necessary-text: no permanent workflow sentence under tabs.
+    expect(screen.queryByLabelText("How your menu is built")).toBeNull();
   });
 });
 

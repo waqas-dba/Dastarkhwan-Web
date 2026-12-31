@@ -107,10 +107,9 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
     await expect(page.getByText(/Your plan does not include deals/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Deals", exact: true })).toHaveCount(0);
     const actions = page.getByLabel("Menu actions");
+    // Necessary-text: no permanent workflow sentence under tabs.
+    await expect(page.getByLabel("How your menu is built")).toHaveCount(0);
     await expect(actions.getByRole("link")).toHaveText(["Preview", "Import & export"]);
-    await expect(page.getByLabel("How your menu is built")).toContainText("Groups");
-    await expect(page.getByLabel("How your menu is built")).toContainText("Foods — price & photo");
-    await expect(page.getByLabel("How your menu is built")).toContainText("Put live");
     await shot(page, "menu");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   }

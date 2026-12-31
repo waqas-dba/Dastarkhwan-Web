@@ -135,7 +135,9 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
         ).toBeTruthy();
       }
     }
-  });
+    // Test budget must exceed the 8s findBy waits above (CI timeout
+    // flake 2026-12-31: 5s default killed a passing walk).
+  }, 20_000);
 
   it("tables manager (no whole-business store.manage) can open only Tables & QR codes and Branches", async () => {
     fx.can = (p) => ["tables.manage", "store.view"].includes(p);
