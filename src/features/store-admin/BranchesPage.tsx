@@ -391,7 +391,6 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   return (
     <div>
       <PageHeader
-        back={canManage ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
         inline={embedded}
         scope={embedded ? undefined : "Whole shop — every branch"}
         title="Branches"

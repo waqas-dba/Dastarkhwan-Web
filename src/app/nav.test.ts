@@ -36,18 +36,19 @@ describe("permission-true task navigation", () => {
       "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
     // Capability matrix: every pre-P0 sidebar destination (22) plus the
-    // inner Shop/Settings/Advanced destinations (14) has exactly one
+    // inner Shop/Settings/Advanced destinations (13) has exactly one
     // home, and every home child is reachable in-home or by search.
     const children = childNav(() => true);
-    expect(children).toHaveLength(36);
+    expect(children).toHaveLength(35);
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
     expect(byHome("today")).toEqual(["Today"]);
     expect(byHome("orders")).toEqual(["Orders", "New order", "Kitchen", "Delivery", "Tables", "Alerts"]);
     expect(byHome("menu")).toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export"]);
+    // Final Shop order, frequent first, no Overview (owner 2026-12-31).
     expect(byHome("shop")).toEqual([
-      "Shop overview", "Shop profile", "Shop link & sharing", "Look & colours", "Own web address",
-      "Branches", "Delivery settings", "Tables & QR codes", "Building area", "Tax & charges",
-      "Customer policies", "Business account",
+      "Branches", "Delivery settings", "Tables & QR codes", "Shop profile",
+      "Shop link & sharing", "Look & colours", "Customer policies", "Tax & charges",
+      "Building area", "Own web address", "Business account",
     ]);
     expect(byHome("reports")).toEqual(["Reports", "Advanced reports", "Customers"]);
     expect(byHome("team")).toEqual(["Team"]);

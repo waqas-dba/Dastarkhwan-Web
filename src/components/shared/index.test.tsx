@@ -124,11 +124,11 @@ describe("P0 header/scope + card contract", () => {
     expect(screen.queryByRole("link", { name: /Back/ })).toBeNull();
     rerender(
       <MemoryRouter>
-        <PageHeader title="Shop profile" back={{ to: "/app/store?tab=overview", label: "Back to Shop" }} />
+        <PageHeader title="Shop profile" back={{ to: "/app/store?tab=branches", label: "Back to Shop" }} />
       </MemoryRouter>,
     );
     const back = screen.getByRole("link", { name: "Back to Shop" });
-    expect(back).toHaveAttribute("href", "/app/store?tab=overview");
+    expect(back).toHaveAttribute("href", "/app/store?tab=branches");
     expect(back.textContent).toContain("Shop");
     rerender(<PageHeader embedded title="Branches" />);
     expect(screen.getByRole("heading", { level: 2, name: "Branches" })).toBeInTheDocument();

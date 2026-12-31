@@ -234,3 +234,65 @@ describe("Tabs useful app variant (device-adaptive)", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Tabs overflow More sheet (owner 2026-12-31 Shop sections)", () => {
+  const many = [
+    "Branches", "Delivery", "Tables", "Details", "Online", "Look",
+    "Policies", "Tax", "Area", "Domain", "Business",
+  ].map((label) => ({
+    value: label.toLowerCase(),
+    label,
+    shortLabel: label,
+    icon: Users,
+    fact: `${label} fact`,
+  }));
+  function ManyHarness({ initial = "branches" }: { initial?: string }) {
+    const [value, setValue] = useState(initial);
+    return (
+      <Tabs
+        idPrefix="shop"
+        label="Shop sections"
+        variant="app"
+        overflowSheetTitle="All shop sections"
+        value={value}
+        onChange={setValue}
+        items={many}
+      />
+    );
+  }
+  const setWidth = (w: number) => {
+    Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+    fireEvent(window, new Event("resize"));
+  };
+
+  it("phone: first 4 + More, sheet lists all 11, tap opens section", () => {
+    setWidth(390);
+    render(<ManyHarness />);
+    const strip = screen.getByRole("tablist", { name: "Shop sections" });
+    expect(strip.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(screen.getByRole("tab", { name: "Branches" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Business" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More — All shop sections" }));
+    expect(screen.getByRole("dialog", { name: "All shop sections" })).toBeTruthy();
+    expect(screen.getByText("Business fact")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Business/ }));
+    // Current section promoted into the row, sheet closed.
+    expect(screen.queryByRole("dialog", { name: "All shop sections" })).toBeNull();
+    const promoted = screen.getByRole("tab", { name: "Business" });
+    expect(promoted.getAttribute("aria-selected")).toBe("true");
+    expect(strip.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    setWidth(1024);
+  });
+
+  it("tablet: first 6 + More; desktop: all folder tabs, no More", () => {
+    setWidth(834);
+    const { rerender } = render(<ManyHarness />);
+    expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(6);
+    expect(screen.getByRole("button", { name: "More — All shop sections" })).toBeTruthy();
+    setWidth(1280);
+    rerender(<ManyHarness />);
+    expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(11);
+    expect(screen.queryByRole("button", { name: "More — All shop sections" })).toBeNull();
+    setWidth(1024);
+  });
+});

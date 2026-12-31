@@ -333,30 +333,22 @@ export const NAV: NavItem[] = [
   { to: "/app/reports?advanced=1", home: "reports", label: "Advanced reports", icon: ChartColumn, childOnly: true, secondary: true, entitlement: "reports.advanced", requirement: REPORTS, synonyms: ["advanced reports", "detailed reports", "best selling", "sales each day"] },
   { to: "/app/customers", label: "Customers", icon: UserRound, home: "reports", requirement: CUSTOMERS, synonyms: ["customer book", "phone book", "insights", "reports & customers"] },
 
-  {
-    to: "/app/store",
-    label: "Shop overview",
-    icon: StoreIcon,
-    home: "shop",
-    // Shop overview lights for every Shop-workspace tab reached from
-    // the landing hub (Wave 2: those tabs have no sidebar row of their
-    // own). Branch detail lights Branches, not Shop overview.
-    activeTabs: ["overview", "details", "online", "look", "domain", "policies", "delivery", "tables-qr", "boundary", "tax"],
-    requirement: {
-      tenantAnyOf: [PERM.storeManage],
-    },
-    synonyms: ["shop overview", "my shop", "shop status", "before you open"],
-  },
+  // Shop sections in final frequent-first order (owner 2026-12-31,
+  // no Overview): Branches, Delivery, Tables & QR, Details, Online,
+  // Look, Policies, Tax, Building area, Domain, Business. Search
+  // words for the retired overview land on Branches (setup strip)
+  // and Business (pause/close) — never a dead destination.
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, home: "shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket", "my shop", "shop status", "before you open", "finish setup", "start shop"] },
+  { to: "/app/store?tab=delivery", home: "shop", label: "Delivery settings", icon: Bike, entitlement: "ordering.delivery", childOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
+  { to: "/app/store?tab=tables-qr", home: "shop", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", childOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
   { to: "/app/store?tab=details", home: "shop", label: "Shop profile", icon: PencilLine, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
   { to: "/app/store?tab=online", home: "shop", label: "Shop link & sharing", icon: Globe, childOnly: true, entitlement: "store.digital_menu", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "link & sharing", "shop link", "share shop", "share", "website address", "address name", "slug", "look", "colours", "theme", "custom domain"] },
   { to: "/app/store?tab=look", home: "shop", label: "Look & colours", icon: Palette, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
-  { to: "/app/store?tab=domain", home: "shop", label: "Own web address", icon: Link2, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
-  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, home: "shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket"] },
-  { to: "/app/store?tab=delivery", home: "shop", label: "Delivery settings", icon: Bike, entitlement: "ordering.delivery", childOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
-  { to: "/app/store?tab=tables-qr", home: "shop", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", childOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=boundary", home: "shop", label: "Building area", icon: SquareDashed, childOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
-  { to: "/app/store?tab=tax", home: "shop", label: "Tax & charges", icon: Percent, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
   { to: "/app/store?tab=policies", home: "shop", label: "Customer policies", icon: ShieldCheck, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
+  { to: "/app/store?tab=tax", home: "shop", label: "Tax & charges", icon: Percent, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
+  { to: "/app/store?tab=boundary", home: "shop", label: "Building area", icon: SquareDashed, childOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
+  { to: "/app/store?tab=domain", home: "shop", label: "Own web address", icon: Link2, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
+  { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity", "pause shop", "close shop", "re-open shop"] },
 
   {
     to: "/app/team",
@@ -366,7 +358,6 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
     synonyms: ["manage employees", "staff", "employees", "jobs", "roles", "roles & access", "access"],
   },
-  { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
   { to: "/app/subscription", label: "Plan & bills", icon: Wallet, home: "plan", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
   // P2 Settings sections: every essential section is a visible tab
@@ -388,8 +379,8 @@ export interface NavHome {
   icon: LucideIcon;
   /** Landing destinations in priority order: the first one this
    *  person may ordinarily open is where the home row goes (Menu
-   *  builder for managers, Foods for view-only staff; Shop overview
-   *  for owners, Branches for branch staff). */
+   *  builder for managers, Foods for view-only staff; Branches
+   *  for Shop, Delivery/Tables for branch-only jobs). */
   landings: string[];
 }
 
@@ -398,7 +389,7 @@ export const NAV_HOMES: NavHome[] = [
   { key: "today", label: "Today", description: "Shop status, new orders and today's money", icon: CalendarCheck, landings: ["/app"] },
   { key: "orders", label: "Orders", description: "Take orders — kitchen, delivery and tables", icon: ReceiptText, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
   { key: "menu", label: "Menu", description: "Foods, extra choices, deals and your live menu", icon: BookOpen, landings: ["/app/menu/products", "/app/menu/builder"] },
-  { key: "shop", label: "Shop", description: "Shop profile, branches and opening setup", icon: StoreIcon, landings: ["/app/store", "/app/store?tab=branches", "/app/store?tab=tables-qr", "/app/store?tab=delivery"] },
+  { key: "shop", label: "Shop", description: "Branches, delivery, tables and shop setup", icon: StoreIcon, landings: ["/app/store?tab=branches", "/app/store?tab=delivery", "/app/store?tab=tables-qr"] },
   { key: "reports", label: "Reports & customers", description: "Sales reports and your customer book", icon: ChartColumn, landings: ["/app/reports", "/app/customers"] },
   { key: "team", label: "Team", description: "Employees, roles and who may do what", icon: Users, landings: ["/app/team"] },
   { key: "plan", label: "Plan & bills", description: "Your plan, bills and payments", icon: Wallet, landings: ["/app/subscription"] },
@@ -624,8 +615,8 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
 
 /** Route match strength for one destination: longest matching route
  *  wins, so /app/orders/new matches New order over Orders and a
- *  branch detail matches Branches. Today and Shop overview match
- *  exactly (Shop overview also owns its workspace tabs). */
+ *  branch detail matches Branches. Bare /app/store and the retired
+ *  ?tab=overview match Branches, the Shop landing. */
 function navMatchLength(candidate: NavItem, pathname: string, search: string): number {
   const [path, query] = candidate.to.split("?");
   // A tab/section deep link lights only on its own tab/section (or
@@ -633,6 +624,10 @@ function navMatchLength(candidate: NavItem, pathname: string, search: string): n
   if (query) {
     if (query === "tab=branches" && pathname.startsWith("/app/store/branches/"))
       return candidate.to.length + 10;
+    if (query === "tab=branches" && pathname === path) {
+      const tab = new URLSearchParams(search).get("tab");
+      if (!tab || tab === "overview") return candidate.to.length + 9;
+    }
     if (pathname !== path) return -1;
     const wanted = new URLSearchParams(query);
     const current = new URLSearchParams(search);
@@ -644,15 +639,6 @@ function navMatchLength(candidate: NavItem, pathname: string, search: string): n
     return -1;
   }
   if (path === "/app") return pathname === path ? path.length : -1;
-  if (path === "/app/store") {
-    if (pathname !== path)
-      return candidate.activePrefixes?.some((prefix) => pathname.startsWith(prefix))
-        ? candidate.to.length + 10
-        : -1;
-    const currentTab = new URLSearchParams(search).get("tab");
-    if (!currentTab || currentTab === "overview") return path.length;
-    return candidate.activeTabs?.includes(currentTab) ? candidate.to.length + 9 : -1;
-  }
   return pathname === path || pathname.startsWith(`${path}/`) ? path!.length : -1;
 }
 

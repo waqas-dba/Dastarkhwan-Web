@@ -37,6 +37,7 @@ export function Sheet({
   dismissible = true,
   initialFocusContainer = false,
   closeOnBack = true,
+  portalTarget,
 }: {
   open: boolean;
   onClose: () => void;
@@ -53,6 +54,8 @@ export function Sheet({
    *  leave this off and focus the first field. */
   initialFocusContainer?: boolean;
   closeOnBack?: boolean;
+  /** Render outside clipping/stacking ancestors (sticky tab strip). */
+  portalTarget?: HTMLElement | null;
 }) {
   return (
     <Dialog
@@ -65,6 +68,7 @@ export function Sheet({
       dismissible={dismissible}
       initialFocusContainer={initialFocusContainer}
       closeOnBack={closeOnBack}
+      portalTarget={portalTarget}
     >
       {children}
     </Dialog>

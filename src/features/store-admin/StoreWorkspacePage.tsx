@@ -19,30 +19,38 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
-import { Bike, Building2, Globe, LayoutDashboard, Link2, MapPin, Palette, PencilLine, Percent, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
+import { Bike, Building2, Globe, Link2, MapPin, Palette, PencilLine, Percent, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
 
 const STORE_TAB_ICONS: Record<StoreTabKey, typeof Globe> = {
-  overview: LayoutDashboard, details: PencilLine, branches: MapPin, online: Globe,
-  look: Palette, domain: Link2, policies: ShieldCheck, delivery: Bike,
-  "tables-qr": QrCode, boundary: SquareDashed, tax: Percent, business: Building2,
+  branches: MapPin, delivery: Bike, "tables-qr": QrCode, details: PencilLine,
+  online: Globe, look: Palette, policies: ShieldCheck, tax: Percent,
+  boundary: SquareDashed, domain: Link2, business: Building2,
 };
+/** Short phone word (icon over word, one row with More). */
 const STORE_TAB_SHORT: Record<StoreTabKey, string> = {
-  overview: "Overview", details: "Details", branches: "Branches", online: "Online",
-  look: "Look", domain: "Domain", policies: "Policies", delivery: "Delivery",
-  "tables-qr": "Tables", boundary: "Area", tax: "Tax", business: "Business",
+  branches: "Branch", delivery: "Delivery", "tables-qr": "Tables",
+  details: "Details", online: "Online", look: "Look", policies: "Policy",
+  tax: "Tax", boundary: "Area", domain: "Domain", business: "Business",
 };
-/** Logical Shop sequence (owner 2026-12-31, approved compact
- *  prototype): overview, shop details, branches, selling online,
- *  delivery/tables, money, business. One folder/app tab strip. */
-const SHOP_TAB_SEQUENCE: StoreTabKey[] = [
-  "overview", "details", "branches", "online", "look", "domain",
-  "policies", "delivery", "tables-qr", "boundary", "tax", "business",
-];
+/** One plain fact per section for the More sheet cards — what the
+ *  section is for, never invented state. */
+const STORE_TAB_FACT: Record<StoreTabKey, string> = {
+  branches: "Open, hours, team",
+  delivery: "On or off, fee, areas",
+  "tables-qr": "Tables and QR codes",
+  details: "Name, phone, pictures",
+  online: "Shop link and sharing",
+  look: "Logo, cover, colour",
+  policies: "Customer policies",
+  tax: "Tax and service charge",
+  boundary: "Where table ordering is allowed",
+  domain: "Your own web address",
+  business: "Account, downloads, activity",
+};
 import { storeApi } from "./api";
 import { BoundaryEditor } from "./BoundaryEditor";
 import { BusinessSettings } from "./BusinessSettings";
 import {
-  groupedStoreTabs,
   STORE_TABS,
   TAX_SETTINGS_URL,
   storeTab,
@@ -53,7 +61,12 @@ import {
 // Tab pages stay in their own files/chunks (snapshot pushes cannot
 // delete files, and lazy tabs keep the workspace first paint light).
 // Each is the same component its old route rendered, embedded.
-const StoreOverviewPage = lazy(() => import("./StoreOverviewPage"));
+const ShopSetupStrip = lazy(() =>
+  import("./StoreOverviewPage").then((m) => ({ default: m.ShopSetupStrip })),
+);
+const ShopLifecycle = lazy(() =>
+  import("./StoreOverviewPage").then((m) => ({ default: m.ShopLifecycle })),
+);
 const StorePage = lazy(() => import("./StorePage"));
 const OnlineShopPage = lazy(() => import("./OnlineShopPage"));
 const StorefrontThemePage = lazy(() => import("@/features/storefront-theme/StorefrontThemePage"));
@@ -70,12 +83,16 @@ const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
 
 /**
  * Store setup workspace: one compact Shop tab strip (owner
- * 2026-12-31, approved prototype) — folder tabs on desktop, app tabs
- * on tablet/phone, logical sequence Overview · Details · Branches ·
- * Online · Look · Domain · Policies · Delivery · Tables · Area ·
- * Tax · Business, contextual absence by permission/plan. Header
- * title is the active destination's one name; Back C to Shop
- * overview inside sections.
+ * 2026-12-31 final order, frequent first, NO Overview tab) —
+ * Branches · Delivery · Tables & QR · Details · Online · Look ·
+ * Policies · Tax · Area · Domain · Business. Folder tabs on
+ * desktop (all), app tabs + More sheet on tablet/phone (6/4 +
+ * More, current section promoted). Shop opens on Branches (first
+ * tab this person may ordinarily open). No Back inside Shop —
+ * tabs are always visible; detail screens keep their own Back.
+ * Setup strip on the Branches landing while unfinished; shop
+ * lifecycle (pause/close) in Business account. Contextual absence
+ * by permission/plan, order never changes.
  *
  * Unsaved edits: visited tabs stay mounted (hidden), so edits survive a
  * tab switch; switching away from a dirty tab warns first and keeps the
@@ -86,7 +103,7 @@ export default function StoreWorkspacePage() {
   const { can, canTenant } = usePermissions();
   const branchCtx = useBranch();
   const [params, setParams] = useSearchParams();
-  const visibleTabs = groupedStoreTabs(STORE_TABS.filter((t) => requirementMet(can, canTenant, t.requirement)));
+  const visibleTabs = STORE_TABS.filter((t) => requirementMet(can, canTenant, t.requirement));
   // Contextual visibility: a tab the plan does not include leaves the
   // ordinary tab strip (grandfathered domain keeps its home); a
   // deep-linked / typed-search attempt still lands and explains below.
@@ -104,8 +121,13 @@ export default function StoreWorkspacePage() {
     navItemInOrdinaryNav({ to: "", label: t.label, icon: undefined as never, home: "shop", ...tabEntitlement[t.key] }, navVisibility),
   );
   const requested = storeTab(params.get("tab"));
+  // Landing: Branches for owners, else the first tab in final
+  // order this person may ordinarily open (tables-only -> Tables,
+  // delivery-only -> Delivery). Not-in-plan tabs never land.
+  const landingTab =
+    ordinaryTabs[0] ?? visibleTabs[0] ?? null;
   const active: StoreTabKey | null =
-    requested?.key ?? (visibleTabs[0]?.key ?? null);
+    requested?.key ?? (landingTab?.key ?? null);
   const activeVisible = !!active && visibleTabs.some((t) => t.key === active);
 
   const [visited, setVisited] = useState<StoreTabKey[]>(() => (active ? [active] : []));
@@ -165,11 +187,12 @@ export default function StoreWorkspacePage() {
   if (params.get("tab") === "orders-payments")
     return <Navigate to={TAX_SETTINGS_URL} replace />;
   if (visibleTabs.length === 0) return <AccessDeniedState />;
-  // Unknown ?tab= deep link: land on the first tab this person may open,
+  // Bare /app/store, unknown ?tab=, and the retired ?tab=overview
+  // deep link all land on the landing tab (Branches for owners),
   // keeping other params (branchId) — never a dead end.
-  if (params.get("tab") && !requested) {
+  if (!requested && landingTab) {
     const next = new URLSearchParams(params);
-    next.set("tab", visibleTabs[0]!.key);
+    next.set("tab", landingTab.key);
     return <Navigate to={`/app/store?${next.toString()}`} replace />;
   }
 
@@ -190,8 +213,6 @@ export default function StoreWorkspacePage() {
       onDirtyChange: (dirty) => reportDirty(key, dirty),
     };
     switch (key) {
-      case "overview":
-        return <StoreOverviewPage {...props} />;
       case "details":
         return <StorePage {...props} />;
       case "online":
@@ -238,10 +259,10 @@ export default function StoreWorkspacePage() {
   // desktop, app tabs on tablet/phone, logical sequence, contextual
   // absence (not-in-plan/permission tabs absent; a deep-linked
   // attempt tab stays visible so its explanation has a home).
-  const shopTabs = visibleTabs
-    .filter((t) => ordinaryTabs.some((o) => o.key === t.key) || t.key === active)
-    .sort((a, b) => SHOP_TAB_SEQUENCE.indexOf(a.key) - SHOP_TAB_SEQUENCE.indexOf(b.key));
-  const headerTitle = activeTab?.label ?? "Shop overview";
+  const shopTabs = visibleTabs.filter(
+    (t) => ordinaryTabs.some((o) => o.key === t.key) || t.key === active,
+  );
+  const headerTitle = activeTab?.label ?? "Shop";
   const headerSubtitle =
     active === "online"
       ? "Your shop link and sharing it with customers."
@@ -265,13 +286,12 @@ export default function StoreWorkspacePage() {
                         ? "One building area for every branch, where table ordering is allowed."
                         : active === "branches"
                           ? "Open a branch to edit its details and team."
-                          : "See whether customers can order right now and finish anything missing.";
+                          : "Branches, delivery, tables and shop setup.";
 
   return (
     <div>
-      {active !== "branches" && active !== "overview" ? (
+      {active !== "branches" ? (
         <PageHeader
-          back={visibleTabs.some((t) => t.key === "overview") ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
           title={headerTitle}
           subtitle={headerSubtitle}
           scope={scope}
@@ -282,11 +302,13 @@ export default function StoreWorkspacePage() {
           idPrefix="store"
           label="Shop sections"
           variant="app"
+          overflowSheetTitle="All shop sections"
           className="mb-2"
           items={shopTabs.map((tab) => ({
             value: tab.key,
             icon: STORE_TAB_ICONS[tab.key],
             shortLabel: STORE_TAB_SHORT[tab.key],
+            fact: STORE_TAB_FACT[tab.key],
             dirty: !!dirtyTabs[tab.key],
             textLabel: tab.label,
             ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
@@ -304,6 +326,11 @@ export default function StoreWorkspacePage() {
         />
       ) : null}
 
+      {activeVisible && (active === "branches" || !visibleTabs.some((t) => t.key === "branches")) ? (
+        <Suspense fallback={null}>
+          <ShopSetupStrip />
+        </Suspense>
+      ) : null}
       {activeVisible && active && (active === "online" || active === "tables-qr" || active === "boundary") &&
       !ordinaryTabs.some((t) => t.key === active) ? (
         <NotInPlanExplain
@@ -392,6 +419,15 @@ function BoundaryTab({ onDirtyChange }: StoreTabPageProps) {
  *  status, out of the old Advanced fold, with downloads and activity. */
 function BusinessTab({ onDirtyChange }: StoreTabPageProps) {
   return (
-    <BusinessSettings onDirtyChange={onDirtyChange} />
+    <>
+      <BusinessSettings onDirtyChange={onDirtyChange} />
+      {/* Shop lifecycle's home without an Overview tab (owner
+          2026-12-31): status, pause and close live with the
+          business account; Start/Re-open also sits on the setup
+          strip so activation is never stranded here. */}
+      <Suspense fallback={<SkeletonPage />}>
+        <ShopLifecycle />
+      </Suspense>
+    </>
   );
 }

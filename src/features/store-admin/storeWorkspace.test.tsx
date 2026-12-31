@@ -60,7 +60,12 @@ function stub(label: string) {
     );
   };
 }
-vi.mock("./StoreOverviewPage", () => ({ default: stub("Overview") }));
+vi.mock("./StoreOverviewPage", () => ({
+  default: stub("Lifecycle"),
+  ShopSetupStrip: () => <p>Setup strip stub</p>,
+  ShopLifecycle: stub("Lifecycle"),
+}));
+vi.mock("./BranchesPage", () => ({ default: stub("Branches") }));
 vi.mock("./StorePage", () => ({ default: stub("Details") }));
 vi.mock("./OnlineShopPage", () => ({ default: stub("Online") }));
 vi.mock("./OrdersPaymentsPage", () => ({ default: stub("OrdersPayments") }));
@@ -144,7 +149,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     fx.canTenant = () => false;
     renderWorkspace("/app/store?tab=tables-qr");
     expect(await screen.findByRole("heading", { name: /Tables & QR/ })).toBeTruthy();
-    expect(screen.queryByLabelText(/Overview note/)).toBeNull();
+    expect(screen.queryByLabelText(/Details note/)).toBeNull();
     expect(screen.queryByLabelText(/Business note/)).toBeNull();
     expect(await screen.findByText("TablesQr tab content")).toBeTruthy();
     // Guard: same person refused every other tab, allowed tables-qr.
@@ -170,30 +175,41 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     }
   });
 
-  it("unknown tab deep link lands on a real tab, keeping branchId", async () => {
+  it("unknown tab deep link lands on Branches, keeping branchId", async () => {
     const router = renderWorkspace("/app/store?tab=nope&branchId=b9");
-    expect(await screen.findByText("Overview tab content")).toBeTruthy();
-    expect(router.state.location.search).toContain("tab=overview");
+    expect(await screen.findByText("Branches tab content")).toBeTruthy();
+    expect(router.state.location.search).toContain("tab=branches");
     expect(router.state.location.search).toContain("branchId=b9");
+  });
+
+  it("bare Shop and retired overview link land on Branches, no Overview tab", async () => {
+    const router = renderWorkspace("/app/store?tab=overview");
+    expect(await screen.findByText("Branches tab content")).toBeTruthy();
+    expect(router.state.location.search).toContain("tab=branches");
+    expect(screen.queryByRole("tab", { name: /overview/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /back to shop/i })).toBeNull();
   });
 });
 
 describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
-  it("one Shop sections strip in logical sequence", async () => {
-    renderWorkspace("/app/store?tab=overview");
-    await screen.findByText("Overview tab content");
+  it("one Shop sections strip in final frequent-first sequence, no Overview", async () => {
+    renderWorkspace("/app/store?tab=branches");
+    await screen.findByText("Branches tab content");
     const strip = screen.getByRole("tablist", { name: "Shop sections" });
     const names = [...strip.querySelectorAll('[role="tab"]')].map(
       (t) => t.getAttribute("aria-label") ?? t.textContent ?? "",
     );
-    const order = ["Overview", "Details", "Branches", "Online", "Look", "Domain", "Policies", "Delivery", "Tables", "Area", "Tax", "Business"];
+    const order = ["Branches", "Delivery settings", "Tables & QR codes", "Shop profile", "Shop link", "Look", "Customer policies", "Tax", "Building area", "Own web address", "Business"];
     // Contextual absence: not-in-plan tabs are absent in this mock;
-    // the tabs that show must follow the logical sequence.
+    // the tabs that show must follow the final sequence.
     const positions = order
       .map((word) => names.findIndex((n) => n.includes(word)))
       .filter((p) => p >= 0);
     expect(positions.length).toBeGreaterThanOrEqual(5);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(names.join(" ")).not.toMatch(/overview/i);
+    // Setup strip sits on the Branches landing.
+    expect(screen.getByText("Setup strip stub")).toBeTruthy();
   });
 });
 

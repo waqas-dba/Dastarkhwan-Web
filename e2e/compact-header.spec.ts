@@ -4,8 +4,9 @@ import * as fs from "fs";
 
 /** Exact simple compact pattern (owner 2026-12-31, mock API):
  *  Row 1 title + chip + (i) + quiet + ONE primary, Row 2 tabs +
- *  picker/tools same row, no verbose stack, Back C only in Shop
- *  sections. SHOT_DIR captures labelled mock screenshots. */
+ *  picker/tools same row, no verbose stack. Shop: final frequent-
+ *  first tab order, no Overview, no Back, More sheet phone/tablet.
+ *  SHOT_DIR captures labelled mock screenshots. */
 const OUT = process.env.SHOT_DIR || "";
 const PERMS = [
   "orders.view", "orders.create", "orders.update", "catalog.view", "catalog.manage",
@@ -107,14 +108,51 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     }
   }
 
-  // Back C only inside Shop sections, returns to Shop home.
+  // Shop final order, no Overview, no Back (owner 2026-12-31).
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/app/store?tab=details");
-  const back = page.getByRole("link", { name: "Back to Shop" });
-  await expect(back).toBeVisible();
-  await shot(page, "shop-details");
-  await back.click();
-  await expect.poll(() => page.url()).toContain("tab=overview");
+  await page.goto("/app/store");
+  await expect.poll(() => page.url()).toContain("tab=branches");
+  const shopStrip = page.getByRole("tablist", { name: "Shop sections" });
+  await expect(shopStrip).toBeVisible();
+  const shopNames = await shopStrip.getByRole("tab").allInnerTexts();
+  const cleanedShop = shopNames.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  expect(cleanedShop.join(" ")).not.toMatch(/overview/i);
+  expect(cleanedShop[0]).toContain("Branch");
+  const finalOrder = ["Branch", "Delivery", "Tables", "Details", "Online", "Look", "Policy", "Tax", "Area", "Domain", "Business"];
+  const shopPositions = finalOrder
+    .map((word) => cleanedShop.findIndex((t) => t.includes(word)))
+    .filter((n) => n >= 0);
+  expect(shopPositions.length).toBeGreaterThanOrEqual(5);
+  expect(shopPositions).toEqual([...shopPositions].sort((a, b) => a - b));
   await expect(page.getByRole("link", { name: "Back to Shop" })).toHaveCount(0);
-  await shot(page, "shop-home");
+  await shot(page, "shop-branches");
+
+  await page.goto("/app/store?tab=details");
+  await expect(page.getByRole("link", { name: "Back to Shop" })).toHaveCount(0);
+  await shot(page, "shop-details");
+
+  // Phone: first 4 tabs + More sheet with every section.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.goto("/app/store?tab=branches");
+  await expect(page.getByRole("tablist", { name: "Shop sections" }).getByRole("tab")).toHaveCount(4);
+  await page.getByRole("button", { name: "More — All shop sections" }).click();
+  await expect(page.getByRole("dialog", { name: "All shop sections" })).toBeVisible();
+  await shot(page, "shop-more-sheet");
+  await page.getByRole("button", { name: /Business account/ }).click();
+  await expect.poll(() => page.url()).toContain("tab=business");
+  // Current section promoted into the phone row.
+  await expect(page.getByRole("tab", { name: /Business/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist", { name: "Shop sections" }).getByRole("tab")).toHaveCount(4);
+  const phoneOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(phoneOverflow).toBeLessThanOrEqual(0);
+  await shot(page, "shop-business-phone");
+
+  // Tablet: first 6 + More.
+  await page.setViewportSize({ width: 834, height: 900 });
+  await page.goto("/app/store?tab=branches");
+  await expect(page.getByRole("tablist", { name: "Shop sections" }).getByRole("tab")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "More — All shop sections" })).toBeVisible();
+  await shot(page, "shop-tablet");
 });

@@ -64,7 +64,7 @@ export function GeoConcepts({
       to: "/app/store?tab=boundary",
       linkLabel: "Open building area",
       canOpen: canOpenBoundary,
-      closedWords: "The shop owner or a shop manager sets it in Shop overview → Building area.",
+      closedWords: "The shop owner or a shop manager sets it in Shop → Building area.",
     },
     {
       key: "delivery",

@@ -13,7 +13,7 @@ import { checklistComplete, type ChecklistItem } from "./completeness";
  * branch readiness and onboarding finish cannot disagree. Unreadable
  * facts stay "unknown" (Could not check) — never claimed missing, never
  * silently ready. Callers retire it once the shop/branch is open
- * (D2c): StoreOverviewPage shows it only while Draft/Suspended.
+ * (D2c): The Shop setup strip shows it only while Draft/Suspended.
  */
 export function BeforeYouOpen({
   items,

@@ -15,7 +15,7 @@ describe("role matrix", () => {
     expect(visibleNav(can(OWNER)).map((i) => i.label)).toEqual([
       "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
-    expect(childNav(can(OWNER)).length).toBe(36);
+    expect(childNav(can(OWNER)).length).toBe(35); // no Shop overview destination (owner 2026-12-31)
   });
   it("manager: menu+orders+team, no shop settings, no plan & bills", () => {
     const labels = visibleNav(can(MANAGER)).map((i) => i.label);
@@ -25,7 +25,7 @@ describe("role matrix", () => {
     const children = childNav(can(MANAGER)).map((i) => i.label);
     expect(children).toContain("Menu");
     expect(children).toContain("Delivery");
-    expect(children).not.toContain("Shop overview"); // whole-business only
+    expect(children).not.toContain("Shop profile"); // whole-business only
     expect(children).toContain("Tables & QR codes"); // inside Shop home
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=details") ?? undefined)).toBe(false);

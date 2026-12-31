@@ -6,7 +6,7 @@ import type { PermissionRequirement } from "@/app/nav";
 export { storeTabRedirect, TAX_SETTINGS_URL } from "./storeTabRedirect";
 
 /**
- * Store workspace (B2, UX-011/025/027/030 partial): the seven old store
+ * Store workspace (B2, UX-011/025/027/030 partial): the old store
  * routes live as tabs of one workspace at /app/store?tab=…. This module is
  * the single source for tab identity, tab requirements and old-route
  * redirects, so nav, the direct-URL guard, the router and the workspace
@@ -19,17 +19,16 @@ export { storeTabRedirect, TAX_SETTINGS_URL } from "./storeTabRedirect";
  * sees no other tab. Branches keep their shipped routes (store.view).
  */
 export type StoreTabKey =
-  | "overview"
-  | "details"
   | "branches"
-  | "online"
   | "delivery"
   | "tables-qr"
-  | "domain"
-  | "policies"
+  | "details"
+  | "online"
   | "look"
-  | "boundary"
+  | "policies"
   | "tax"
+  | "boundary"
+  | "domain"
   | "business";
 
 export interface StoreTab {
@@ -39,8 +38,6 @@ export interface StoreTab {
   /** Whole-shop scope applies (branch tabs name their editing branch
    *  inside the tab instead). */
   wholeShop: boolean;
-  /** Visible semantic group: Overview / Storefront / Branches / Fulfilment / Billing / Business. */
-  group: "Overview" | "Storefront" | "Branches" | "Fulfilment" | "Billing" | "Business";
   /** The ONE scope line the workspace header shows for this tab. */
   scope: string;
 }
@@ -50,21 +47,20 @@ const WHOLE_SHOP_MANAGE: PermissionRequirement = {
   tenantOnly: true,
 };
 
+/** Final Shop order (owner 2026-12-31, frequent first, no Overview
+ *  tab): daily operations, weekly work, customer-face setup, then
+ *  money/admin and once-only technical last. This array order IS
+ *  the tab order on every device; contextual absence (permission /
+ *  plan) removes a tab, never reorders the rest. Shop opens on
+ *  Branches — the first tab this person may ordinarily open. */
 export const STORE_TABS: StoreTab[] = [
-  { key: "overview", label: "Shop overview", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Overview", scope: "Whole shop" },
-  { key: "details", label: "Shop profile", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Overview", scope: "Whole shop" },
   {
     key: "branches",
     label: "Branches",
     requirement: { allOf: [PERM.storeView] },
     wholeShop: false,
-    group: "Branches",
     scope: "Branches you can see — open one to edit it",
   },
-  { key: "online", label: "Shop link & sharing", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
-  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
-  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
-  { key: "policies", label: "Customer policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   {
     // One home for delivery on/off, fee, and delivery areas per branch.
     // Branch managers keep access via branches.manage.
@@ -72,7 +68,6 @@ export const STORE_TABS: StoreTab[] = [
     label: "Delivery settings",
     requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] },
     wholeShop: false,
-    group: "Fulfilment",
     scope: "Editing branch: one branch at a time",
   },
   {
@@ -80,19 +75,17 @@ export const STORE_TABS: StoreTab[] = [
     label: "Tables & QR codes",
     requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] },
     wholeShop: false,
-    group: "Fulfilment",
     scope: "Editing branch: one branch at a time",
   },
-  { key: "boundary", label: "Building area", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Fulfilment", scope: "Whole shop — one building area for every branch" },
-  { key: "tax", label: "Tax & charges", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Billing", scope: "Whole shop — applies to new orders only" },
-  { key: "business", label: "Business account", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Business", scope: "Whole business" },
+  { key: "details", label: "Shop profile", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
+  { key: "online", label: "Shop link & sharing", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
+  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
+  { key: "policies", label: "Customer policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
+  { key: "tax", label: "Tax & charges", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop — applies to new orders only" },
+  { key: "boundary", label: "Building area", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop — one building area for every branch" },
+  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
+  { key: "business", label: "Business account", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole business" },
 ];
-
-const GROUP_ORDER = ["Overview", "Storefront", "Branches", "Fulfilment", "Billing", "Business"] as const;
-/** Tabs in visible group order (stable within a group). */
-export function groupedStoreTabs(tabs: StoreTab[]): StoreTab[] {
-  return [...tabs].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
-}
 
 export function storeTab(key: string | null | undefined): StoreTab | null {
   return STORE_TABS.find((t) => t.key === key) ?? null;

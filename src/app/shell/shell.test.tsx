@@ -293,7 +293,7 @@ describe("Deep review visual levels", () => {
       "TodayShop status, new orders and today's money",
       "OrdersTake orders — kitchen, delivery and tables",
       "MenuFoods, extra choices, deals and your live menu",
-      "ShopShop profile, branches and opening setup",
+      "ShopBranches, delivery, tables and shop setup",
       "Reports & customersSales reports and your customer book",
       "TeamEmployees, roles and who may do what",
       "Plan & billsYour plan, bills and payments",
