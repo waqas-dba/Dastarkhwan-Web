@@ -600,6 +600,7 @@ export function PageHeader({
   chip,
   fact,
   action,
+  below,
   back,
   embedded = false,
   inline = false,
@@ -618,6 +619,11 @@ export function PageHeader({
   fact?: ReactNode;
   /** Quiet actions + ONE primary, right end of Row 1. */
   action?: ReactNode;
+  /** Left-aligned row directly under the title (owner 2026-12-31:
+   *  menu/branch dropdowns under "Your menu" — first choose where,
+   *  then the tabs/tools row below). Contextual: pass only when a
+   *  real choice exists (more than one menu/branch). */
+  below?: ReactNode;
   back?: { to?: string; label: string; state?: unknown; onClick?: () => void };
   embedded?: boolean;
   /** Render in place (h1) instead of the shell slot — visited-but-
@@ -684,8 +690,18 @@ export function PageHeader({
       ) : null}
     </div>
   );
-  if (!embedded && !inline && slots?.headerEl) return createPortal(row, slots.headerEl);
-  return row;
+  const block = below ? (
+    <div>
+      {row}
+      <div className="mb-1 flex flex-wrap items-center gap-2" data-header-below>
+        {below}
+      </div>
+    </div>
+  ) : (
+    row
+  );
+  if (!embedded && !inline && slots?.headerEl) return createPortal(block, slots.headerEl);
+  return block;
 }
 
 /** P0 card contract: the one business card. Variants carry meaning,

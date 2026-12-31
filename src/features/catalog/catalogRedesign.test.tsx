@@ -426,7 +426,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
 });
 
 describe("exact compact header (owner 2026-12-31)", () => {
-  it("Your menu + Live chip, Add food primary, group/deal quiet tools in logical order, no Add existing food, no verbose stack", async () => {
+  it("Your menu + Live chip, branch dropdown under title, Add food primary with Add group in logical order, no Add existing food, no verbose stack", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
@@ -445,10 +445,22 @@ describe("exact compact header (owner 2026-12-31)", () => {
       expect(b.className).toContain("min-h-touch");
     }
     expect(screen.queryByRole("button", { name: "Add existing food" })).toBeNull();
-    // Logical tool order: group before deal.
+    // Dropdowns left under the title: branch choice (2 branches in
+    // mock) present, menu choice absent with one menu (contextual).
+    const branchPick = screen.getByLabelText("Which branch is this menu for?");
+    expect(branchPick).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "All branches" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which menu are you changing?")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Your menu" }).compareDocumentPosition(branchPick) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Logical tool order: Add group, then Add food with it, then deal.
     const groupBtn = screen.getByRole("button", { name: "Add group" });
+    const foodBtn = screen.getByRole("button", { name: "Add food" });
     const dealBtn = screen.getByRole("button", { name: "Add deal" });
-    expect(groupBtn.compareDocumentPosition(dealBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(groupBtn.compareDocumentPosition(foodBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(foodBtn.compareDocumentPosition(dealBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // One primary only: Add food filled, tools quiet ghost.
     expect(screen.getByRole("button", { name: "Add food" }).className).toContain("bg-brand");
     expect(screen.getByRole("button", { name: "Add group" }).className).not.toContain("bg-brand ");

@@ -178,6 +178,25 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
   });
 });
 
+describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
+  it("one Shop sections strip in logical sequence", async () => {
+    renderWorkspace("/app/store?tab=overview");
+    await screen.findByText("Overview tab content");
+    const strip = screen.getByRole("tablist", { name: "Shop sections" });
+    const names = [...strip.querySelectorAll('[role="tab"]')].map(
+      (t) => t.getAttribute("aria-label") ?? t.textContent ?? "",
+    );
+    const order = ["Overview", "Details", "Branches", "Online", "Look", "Domain", "Policies", "Delivery", "Tables", "Area", "Tax", "Business"];
+    // Contextual absence: not-in-plan tabs are absent in this mock;
+    // the tabs that show must follow the logical sequence.
+    const positions = order
+      .map((word) => names.findIndex((n) => n.includes(word)))
+      .filter((p) => p >= 0);
+    expect(positions.length).toBeGreaterThanOrEqual(5);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+});
+
 describe("dirty guard: edits survive a tab switch, with a warning", () => {
   it("warns, keeps the edit mounted, and marks the tab unsaved", async () => {
     renderWorkspace("/app/store?tab=online");

@@ -19,10 +19,25 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
-import { Globe, Link2, Palette, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
+import { Bike, Building2, Globe, LayoutDashboard, Link2, MapPin, Palette, PencilLine, Percent, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
 
-const STORE_TAB_ICONS: Partial<Record<StoreTabKey, typeof Globe>> = { online: Globe, look: Palette, domain: Link2, policies: ShieldCheck, "tables-qr": QrCode, boundary: SquareDashed };
-const STORE_TAB_SHORT: Partial<Record<StoreTabKey, string>> = { online: "Online", look: "Look", domain: "Domain", policies: "Policies", "tables-qr": "Tables", boundary: "Area" };
+const STORE_TAB_ICONS: Record<StoreTabKey, typeof Globe> = {
+  overview: LayoutDashboard, details: PencilLine, branches: MapPin, online: Globe,
+  look: Palette, domain: Link2, policies: ShieldCheck, delivery: Bike,
+  "tables-qr": QrCode, boundary: SquareDashed, tax: Percent, business: Building2,
+};
+const STORE_TAB_SHORT: Record<StoreTabKey, string> = {
+  overview: "Overview", details: "Details", branches: "Branches", online: "Online",
+  look: "Look", domain: "Domain", policies: "Policies", delivery: "Delivery",
+  "tables-qr": "Tables", boundary: "Area", tax: "Tax", business: "Business",
+};
+/** Logical Shop sequence (owner 2026-12-31, approved compact
+ *  prototype): overview, shop details, branches, selling online,
+ *  delivery/tables, money, business. One folder/app tab strip. */
+const SHOP_TAB_SEQUENCE: StoreTabKey[] = [
+  "overview", "details", "branches", "online", "look", "domain",
+  "policies", "delivery", "tables-qr", "boundary", "tax", "business",
+];
 import { storeApi } from "./api";
 import { BoundaryEditor } from "./BoundaryEditor";
 import { BusinessSettings } from "./BusinessSettings";
@@ -51,16 +66,16 @@ const TablesQrPage = lazy(() => import("./TablesQrPage"));
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
 const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
 
-const STOREFRONT_GROUP: StoreTabKey[] = ["online", "look", "domain", "policies"];
-const TABLES_GROUP: StoreTabKey[] = ["tables-qr", "boundary"];
+
 
 /**
- * Store setup workspace (2026-12-19 IA overhaul): each sidebar item opens
- * its own focused screen directly instead of crowding 10 unrelated tabs
- * into one horizontal strip. Only genuinely cohesive sub-screens share
- * inner tabs: Selling online (Shop link & sharing · Look & colours ·
- * Own web address · Customer policies) and Tables (Tables & QR codes ·
- * Building area). Header title is the active destination's one name.
+ * Store setup workspace: one compact Shop tab strip (owner
+ * 2026-12-31, approved prototype) — folder tabs on desktop, app tabs
+ * on tablet/phone, logical sequence Overview · Details · Branches ·
+ * Online · Look · Domain · Policies · Delivery · Tables · Area ·
+ * Tax · Business, contextual absence by permission/plan. Header
+ * title is the active destination's one name; Back C to Shop
+ * overview inside sections.
  *
  * Unsaved edits: visited tabs stay mounted (hidden), so edits survive a
  * tab switch; switching away from a dirty tab warns first and keeps the
@@ -219,20 +234,13 @@ export default function StoreWorkspacePage() {
       ? `Editing branch: ${editingBranchName}`
       : (activeTab?.scope ?? "Whole shop");
 
-  // Focused sub-tabs ONLY for cohesive multi-view sections (never a 10-tab megastrip).
-  const subTabKeys: StoreTabKey[] | null =
-    active && STOREFRONT_GROUP.includes(active)
-      ? STOREFRONT_GROUP
-      : active && TABLES_GROUP.includes(active)
-        ? TABLES_GROUP
-        : null;
-  const subTabs = subTabKeys
-    ? visibleTabs.filter(
-        (t) =>
-          subTabKeys.includes(t.key) &&
-          (ordinaryTabs.some((o) => o.key === t.key) || t.key === active),
-      )
-    : [];
+  // One compact Shop tab strip (owner 2026-12-31): folder tabs on
+  // desktop, app tabs on tablet/phone, logical sequence, contextual
+  // absence (not-in-plan/permission tabs absent; a deep-linked
+  // attempt tab stays visible so its explanation has a home).
+  const shopTabs = visibleTabs
+    .filter((t) => ordinaryTabs.some((o) => o.key === t.key) || t.key === active)
+    .sort((a, b) => SHOP_TAB_SEQUENCE.indexOf(a.key) - SHOP_TAB_SEQUENCE.indexOf(b.key));
   const headerTitle = activeTab?.label ?? "Shop overview";
   const headerSubtitle =
     active === "online"
@@ -269,13 +277,13 @@ export default function StoreWorkspacePage() {
           scope={scope}
         />
       ) : null}
-      {subTabs.length > 1 ? (
+      {shopTabs.length > 1 ? (
         <Tabs
           idPrefix="store"
-          label={`${headerTitle} sections`}
+          label="Shop sections"
           variant="app"
           className="mb-2"
-          items={subTabs.map((tab) => ({
+          items={shopTabs.map((tab) => ({
             value: tab.key,
             icon: STORE_TAB_ICONS[tab.key],
             shortLabel: STORE_TAB_SHORT[tab.key],
@@ -291,7 +299,7 @@ export default function StoreWorkspacePage() {
               </>
             ),
           }))}
-          value={active ?? subTabs[0]!.key}
+          value={active ?? shopTabs[0]!.key}
           onChange={requestTab}
         />
       ) : null}
@@ -315,9 +323,9 @@ export default function StoreWorkspacePage() {
           .map((key) => (
             <div
               key={key}
-              role={subTabs.length > 1 ? "tabpanel" : undefined}
-              id={subTabs.length > 1 ? `store-panel-${key}` : undefined}
-              aria-labelledby={subTabs.length > 1 ? `store-tab-${key}` : undefined}
+              role={shopTabs.length > 1 ? "tabpanel" : undefined}
+              id={shopTabs.length > 1 ? `store-panel-${key}` : undefined}
+              aria-labelledby={shopTabs.length > 1 ? `store-tab-${key}` : undefined}
               hidden={key !== active}
             >
               <Suspense fallback={<SkeletonPage />}>{renderTab(key)}</Suspense>

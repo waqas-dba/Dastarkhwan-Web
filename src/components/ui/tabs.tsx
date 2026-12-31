@@ -193,7 +193,12 @@ export function Tabs<T extends string>({
 
   const textOf = (item: TabItem<T>) =>
     item.textLabel ?? (typeof item.label === "string" ? item.label : item.ariaLabel ?? item.value);
-  const app = variant === "app" && items.length >= 1 && items.length <= 5;
+  const app = variant === "app" && items.length >= 1;
+  // More than five app tabs (Shop sections) cannot fit one phone row
+  // without shrinking targets: one scrollable app-tab row instead
+  // (icon over short word, active tab scrolled into view, More cue),
+  // folder tabs scrolling on desktop. Five or fewer keep the grid.
+  const appScroll = app && items.length > 5;
   const segmented =
     !app &&
     responsive &&
@@ -232,10 +237,10 @@ export function Tabs<T extends string>({
       </div>
     ) : null}
     {cue.left ? (
-      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", (responsive || app) && "max-lg:hidden")} />
+      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", (responsive || (app && !appScroll)) && "max-lg:hidden")} />
     ) : null}
     {cue.right ? (
-      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", (responsive || app) && "max-lg:hidden")}>
+      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", (responsive || (app && !appScroll)) && "max-lg:hidden")}>
         More ›
       </span>
     ) : null}
@@ -257,7 +262,9 @@ export function Tabs<T extends string>({
         // app tabs top, icon over word, one row; desktop (>=1024) =
         // folder tabs — active tab joined to the panel below with a
         // saffron top edge, counts inside, actions right.
-        app && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0 lg:items-end lg:gap-1 lg:overflow-x-auto lg:border-b lg:border-line lg:pb-0",
+        app && !appScroll && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
+        app && "lg:items-end lg:gap-1 lg:overflow-x-auto lg:border-b lg:border-line lg:pb-0",
+        appScroll && "max-lg:gap-0 max-lg:overflow-x-auto max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
         app && actions && "min-w-0 flex-1 max-lg:basis-full",
         app && items.length === 1 && "max-lg:grid-cols-1",
         app && items.length === 2 && "max-lg:grid-cols-2",
@@ -318,6 +325,7 @@ export function Tabs<T extends string>({
                     ? "border border-brand bg-brand text-on-brand"
                     : "border-2 border-brand bg-brand-soft text-brand-deep"
                   : "border border-line bg-surface text-ink",
+              appScroll && "max-lg:min-w-[72px] max-lg:px-2",
               segmented &&
                 "max-md:mb-0 max-md:min-w-0 max-md:justify-center max-md:whitespace-normal max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
               segmented && active && "max-md:border-brand max-md:bg-brand-soft max-md:text-brand-deep",
