@@ -1850,6 +1850,32 @@ function b11Handle(
     });
   }
   if (/^\/access\/branches\/[^/]+\/roles$/.test(path)) return done(B11_ROLES);
+  // --- media (canonical stored shape; usageBytes, never usedBytes) --
+  if (path === "/media/usage" && method === "GET")
+    return done({ usageBytes: 1048576, quotaBytes: 524288000 });
+  if (path === "/media/list" && method === "GET")
+    return done({
+      usageBytes: 1048576, quotaBytes: 524288000,
+      items: [{
+        url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
+        fileName: `${"b".repeat(32)}.jpg`, purpose: "menu-item",
+        sizeBytes: 1048576, contentType: "image/jpeg",
+        uploadedAtUtc: "2026-01-01T00:00:00Z", usedWhere: [],
+      }],
+    });
+  if ((path === "/media/upload" || path === "/media/import-url") && method === "POST") {
+    record();
+    return done({
+      url: `/media/files/${"a".repeat(32)}/${"c".repeat(32)}.jpg`,
+      fileName: `${"c".repeat(32)}.jpg`, contentType: "image/jpeg",
+      sizeBytes: 1234, usageBytes: 1049810, quotaBytes: 524288000,
+    });
+  }
+  if (/^\/media\/files\/[0-9a-f]{32}\//.test(path) && method === "DELETE") {
+    record();
+    return done(null, 204);
+  }
+
   if (path === "/access/roles") return done(B11_ROLES);
   if (path === "/access/permissions") return done([]);
   if (/^\/access\/branches\/[^/]+\/staff$/.test(path)) return done([]);

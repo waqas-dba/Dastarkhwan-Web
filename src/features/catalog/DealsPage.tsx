@@ -19,7 +19,7 @@ import { componentUnitPrice, dealSavingsPreview, discountDraftOf } from "./menuL
 import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
 /**
  * Deals (2026-12-16): every deal in one findable list. A deal is foods
@@ -198,7 +198,7 @@ export default function DealsPage() {
             <ListCard key={deal.id} as="li" divide={false} className={`border-t-[3px] border-t-accent p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 {deal.imageUrl ? (
-                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} srcSet={mediaSrcSet(deal.imageUrl)} sizes="56px" alt="" className="h-14 w-14 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
                 ) : (
                   <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-control bg-brand-soft text-xl font-bold text-brand-deep">
                     {deal.name.trim().charAt(0).toUpperCase() || "?"}

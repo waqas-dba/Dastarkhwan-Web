@@ -13,7 +13,16 @@ import { storeApi } from "./api";
  * look, and is not plan-gated. Pictures are sent back unchanged —
  * only showCover moves.
  */
-export function CoverVisibility({ canManage }: { canManage: boolean }) {
+export function CoverVisibility({ canManage, showCover: controlledShowCover, hasCover, onToggle }: {
+  canManage: boolean;
+  /** Controlled mode (StorePage): the switch rides the same
+   *  serialized branding queue as logo/cover saves, so toggling
+   *  during a picture save can never revert the new picture (or be
+   *  reverted by it). Standalone mode keeps the direct save. */
+  showCover?: boolean;
+  hasCover?: boolean;
+  onToggle?: (next: boolean) => Promise<void>;
+}) {
   const queryClient = useQueryClient();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const [busy, setBusy] = useState(false);
@@ -21,13 +30,13 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
 
-  if (store.isLoading)
+  if (!onToggle && store.isLoading)
     return (
       <p className="mt-3 text-sm text-muted" role="status">
         Checking whether the cover picture shows…
       </p>
     );
-  if (store.isError || !store.data)
+  if (!onToggle && (store.isError || !store.data))
     return (
       <p className="mt-3 text-sm text-muted" role="note">
         We could not check whether the cover picture shows on your shop page. Your cover
@@ -36,7 +45,8 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
     );
 
   const s = store.data;
-  const showCover = optimistic ?? s.showCover !== false;
+  const showCover = optimistic ?? controlledShowCover ?? (s ? s.showCover !== false : true);
+  const coverPresent = hasCover ?? !!s?.coverUrl;
 
   const toggle = (next: boolean) => {
     void (async () => {
@@ -45,17 +55,22 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
       setMsg(null);
       setOptimistic(next);
       try {
-        await storeApi.updateBranding({
-          logoUrl: s.logoUrl ?? null,
-          coverUrl: s.coverUrl ?? null,
-          showCover: next,
-        });
+        if (onToggle) {
+          await onToggle(next);
+        } else {
+          await storeApi.updateBranding({
+            logoUrl: s?.logoUrl ?? null,
+            coverUrl: s?.coverUrl ?? null,
+            showCover: next,
+          });
+        }
         setMsg(
           next
             ? "Cover picture will show at the top of your shop page."
             : "Cover picture is hidden on your shop page. The picture itself is still saved here.",
         );
         await queryClient.invalidateQueries({ queryKey: qk.store });
+        setOptimistic(null);
       } catch (e) {
         setOptimistic(null);
         setErr(`The cover switch was not saved: ${problemMessage(e)}`);
@@ -77,7 +92,7 @@ export function CoverVisibility({ canManage }: { canManage: boolean }) {
       />
       <p className="mt-1 text-sm text-muted">
         {showCover
-          ? s.coverUrl
+          ? coverPresent
             ? "Customers see the cover picture above at the top of your shop page."
             : "No cover picture is saved yet — add one above and it will show."
           : "Customers do not see a cover picture, even though one is saved above."}{" "}

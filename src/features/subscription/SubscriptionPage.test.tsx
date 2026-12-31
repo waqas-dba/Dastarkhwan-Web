@@ -53,6 +53,7 @@ const state = vi.hoisted(() => ({
   planChangeWarnings: null as string[] | null,
   commissionStatements: [] as Record<string, unknown>[],
   retryResult: null as Record<string, unknown> | null,
+  proofGate: null as Promise<void> | null,
   calls: [] as { path: string; method: string; body?: unknown }[],
 }));
 
@@ -153,6 +154,16 @@ vi.mock("@/lib/api/client", () => ({
       return { ...(state.current ?? {}), planChangeWarnings: state.planChangeWarnings };
     if (path === "/subscription/renewals" || path === "/subscription/cancellation")
       return state.current ?? {};
+    if (path === "/media/usage") return { usageBytes: 0, quotaBytes: 524288000 };
+    if (path === "/media/list") return { items: [], usageBytes: 0, quotaBytes: 524288000 };
+    if (path === "/media/upload" && method === "POST") {
+      if (state.proofGate) await state.proofGate;
+      return {
+        url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.png`,
+        fileName: `${"b".repeat(32)}.png`, contentType: "image/png",
+        sizeBytes: 1234, usageBytes: 1234, quotaBytes: 524288000,
+      };
+    }
     throw new Error(`unexpected ${method} ${path}`);
   }),
 }));
@@ -214,6 +225,7 @@ beforeEach(() => {
   state.planChangeWarnings = null;
   state.commissionStatements = [];
   state.retryResult = null;
+  state.proofGate = null;
   state.calls = [];
 });
 
@@ -1394,5 +1406,38 @@ describe("Pay Bill sender + compact page (owner 2026-12-30)", () => {
     const strip = await screen.findByLabelText("Plan and amount summary");
     expect(await within(strip).findByText(/Amount to pay/)).toBeInTheDocument();
     expect(within(strip).getByText(/payment waiting for checking/)).toBeInTheDocument();
+  });
+});
+
+describe("media lifecycle: proof upload locks the bill (wrong-bill race)", () => {
+  it("bill cannot change while its receipt uploads; proof lands on the same bill", async () => {
+    const bill = (id: string, number: string) => ({
+      id, number, issuedAtUtc: iso(-2), dueAtUtc: iso(12),
+      periodStartUtc: iso(-2), periodEndUtc: iso(28), currency: "PKR",
+      subtotal: 1500, total: 1500, paid: 0, outstanding: 1500, status: "Issued",
+      purpose: "Initial", lines: [],
+    });
+    state.current = activeSub({ status: "Pending", agreedPrice: 1500 });
+    state.invoices = page([bill("inv1", "INV-1"), bill("inv2", "INV-2")]);
+    let release!: () => void;
+    state.proofGate = new Promise<void>((res) => { release = res; });
+    const { container } = renderPage();
+    const billSelect = await screen.findByLabelText("Which bill?");
+    await waitFor(() => expect(billSelect).toHaveValue("inv1"));
+
+    const input = container.querySelector("#payProof") as HTMLInputElement;
+    expect(input).not.toBeNull();
+    fireEvent.change(input, {
+      target: { files: [new File(["x"], "receipt.png", { type: "image/png" })] },
+    });
+    // While the receipt is in flight the bill is locked.
+    await waitFor(() => expect(screen.getByLabelText("Which bill?")).toBeDisabled());
+    fireEvent.change(screen.getByLabelText("Which bill?"), { target: { value: "inv2" } });
+    expect(screen.getByLabelText("Which bill?")).toHaveValue("inv1");
+
+    release();
+    expect(await screen.findByText(/Receipt attached/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Which bill?")).not.toBeDisabled());
+    expect(screen.getByLabelText("Which bill?")).toHaveValue("inv1");
   });
 });

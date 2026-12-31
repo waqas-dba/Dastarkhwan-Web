@@ -75,3 +75,30 @@ describe("media usage cache identity (P2-1)", () => {
     expect(apiRequest).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("malformed upload success is refused (never clears branding)", () => {
+  it("rejects empty/invented urls and mismatched file names", async () => {
+    const { api } = await freshModules();
+    for (const bad of [
+      {},
+      { url: "", fileName: "", contentType: "image/jpeg", sizeBytes: 10 },
+      { url: "/media/files/logo.jpg", fileName: "logo.jpg", contentType: "image/jpeg", sizeBytes: 10 },
+      { url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`, fileName: "other.jpg", contentType: "image/jpeg", sizeBytes: 10 },
+      { url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`, fileName: `${"b".repeat(32)}.jpg`, contentType: "text/html", sizeBytes: 10 },
+    ]) {
+      apiRequest.mockResolvedValueOnce(bad);
+      await expect(api.uploadMedia(new File(["x"], "x.jpg", { type: "image/jpeg" }), "store-logo"))
+        .rejects.toThrow(/not saved properly/);
+    }
+  });
+  it("accepts a canonical stored result", async () => {
+    const { api } = await freshModules();
+    apiRequest.mockResolvedValueOnce({
+      url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
+      fileName: `${"b".repeat(32)}.jpg`, contentType: "image/jpeg", sizeBytes: 10,
+      usageBytes: 10, quotaBytes: 100,
+    });
+    await expect(api.uploadMedia(new File(["x"], "x.jpg", { type: "image/jpeg" }), "store-logo"))
+      .resolves.toMatchObject({ sizeBytes: 10 });
+  });
+});

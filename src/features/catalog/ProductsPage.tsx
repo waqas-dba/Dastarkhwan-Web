@@ -17,7 +17,7 @@ import { PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMen
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { extraChoiceNamesByProduct } from "./extraChoices";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
 
 /** Sizes/add-ons summary from the list read + direct link into the
@@ -412,7 +412,7 @@ export default function ProductsPage() {
           {(products.data?.items ?? []).map((p) => (
             <li key={p.id} className={`overflow-hidden rounded-card border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
               {p.imageUrl ? (
-                <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async"  referrerPolicy="no-referrer"/>
+                <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="320px" alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async"  referrerPolicy="no-referrer"/>
               ) : (
                 <span aria-hidden className="flex aspect-[4/3] w-full items-center justify-center bg-brand-soft text-3xl font-bold text-brand-deep">
                   {p.name.trim().charAt(0).toUpperCase() || "?"}
@@ -481,7 +481,7 @@ export default function ProductsPage() {
                   <td className={tdCls}>
                     <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
                       {p.imageUrl ? (
-                        <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-control object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
+                        <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="320px" alt="" className="h-10 w-10 rounded-control object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
                       ) : null}
                       {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                     </Link>
@@ -515,7 +515,7 @@ export default function ProductsPage() {
         {(products.data?.items ?? []).map((p) => (
           <li key={p.id} className={`flex gap-3 rounded-card border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
             {p.imageUrl ? (
-              <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-16 w-16 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={64} height={64}  referrerPolicy="no-referrer"/>
+              <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="320px" alt="" className="h-16 w-16 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={64} height={64}  referrerPolicy="no-referrer"/>
             ) : (
               <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
                 {p.name.trim().charAt(0).toUpperCase() || "?"}

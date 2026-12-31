@@ -84,6 +84,16 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [picturesSaved, setPicturesSaved] = useState(false);
+  const [showCover, setShowCover] = useState(true);
+  // Branding saves are SERIALIZED through one queue with the latest
+  // logo+cover+showCover state: logo and cover uploads finishing
+  // together (or the cover switch during a picture save) previously
+  // raced full-replace PUTs built from stale form/query values, and
+  // the slower save reverted the newer picture/switch.
+  const brandingLatest = useRef<{ logoUrl: string; coverUrl: string; showCover: boolean }>(
+    { logoUrl: "", coverUrl: "", showCover: true });
+  const brandingQueue = useRef<Promise<void>>(Promise.resolve());
+  const brandingSeq = useRef(0);
   const initializedFor = useRef<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
@@ -123,6 +133,11 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     };
     const type = s.businessType == null ? "" : enumName(s.businessType, BUSINESS_TYPES);
     setForm(next);
+    setShowCover(s.showCover !== false);
+    brandingLatest.current = {
+      logoUrl: next.logoUrl ?? "", coverUrl: next.coverUrl ?? "",
+      showCover: s.showCover !== false,
+    };
     setAnnouncementEnabled(!!s.announcementEnabled);
     setIsPublic(!!s.isPublic);
     setBusinessType(type);
@@ -161,32 +176,58 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   // chosen/removed/linked (owner report 2026-12-15: a separate Save step
   // was easy to miss). No Save button — only a labelled retry appears
   // if an auto-save fails and the change is still unsaved.
-  const savePictures = (logoUrl: string, coverUrl: string) => {
-    if (!canManage) return;
+  const enqueueBranding = (patch: Partial<{ logoUrl: string; coverUrl: string; showCover: boolean }>) => {
+    const before = brandingLatest.current;
+    brandingLatest.current = { ...before, ...patch };
+    const { logoUrl, coverUrl } = brandingLatest.current;
     if (brandingUrlWillBeRefused(logoUrl) || brandingUrlWillBeRefused(coverUrl)) {
       setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
-      return;
+      return Promise.reject(new Error("branding refused"));
     }
-    void guard(async () => {
+    const seq = ++brandingSeq.current;
+    const job = brandingQueue.current.then(async () => {
+      // Send the LATEST state at run time, not the state when this
+      // change was queued: a queued older save can then never revert
+      // a newer logo/cover/switch that landed while it waited.
+      const latest = brandingLatest.current;
       setErr(null);
       setMsg(null);
-      try {
-        await storeApi.updateBranding({
-          logoUrl: brandingUrlToSave(logoUrl),
-          coverUrl: brandingUrlToSave(coverUrl),
-        });
-        setPictureBaseline(pictureSnapshot({ logoUrl, coverUrl }));
+      await storeApi.updateBranding({
+        logoUrl: brandingUrlToSave(latest.logoUrl),
+        coverUrl: brandingUrlToSave(latest.coverUrl),
+        showCover: latest.showCover,
+      });
+      if (seq === brandingSeq.current) {
+        setPictureBaseline(pictureSnapshot({ logoUrl: latest.logoUrl, coverUrl: latest.coverUrl }));
         setPicturesSaved(true);
         setMsg(
           s.isPublic && (s.status === 1 || s.status === "Active")
             ? "Pictures saved. Your logo shows on your shop page now; the cover shows if its switch below is on."
-            : "Pictures saved. Customers will see them when your shop is open and set to “Customers can see my shop online”.",
+            : "Pictures saved. Customers will see them when your shop is open and set to \u201cCustomers can see my shop online\u201d.",
         );
-        await queryClient.invalidateQueries({ queryKey: qk.store });
-      } catch (e) {
-        setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
       }
+      await queryClient.invalidateQueries({ queryKey: qk.store });
     });
+    // The queue itself never rejects (one failed save must not block
+    // the next); the caller still sees its own job's outcome. A failed
+    // cover toggle rolls back BEFORE the next queued job runs, so a
+    // later picture save cannot silently persist a switch the owner
+    // was told did not save (unless a newer toggle superseded it).
+    brandingQueue.current = job.catch(() => {
+      if (patch.showCover !== undefined
+        && brandingLatest.current.showCover === patch.showCover)
+        brandingLatest.current = { ...brandingLatest.current, showCover: before.showCover };
+    });
+    return job.catch((e: unknown) => {
+      if (seq === brandingSeq.current)
+        setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
+      throw e;
+    });
+  };
+
+  const savePictures = (logoUrl: string, coverUrl: string) => {
+    if (!canManage) return;
+    void enqueueBranding({ logoUrl, coverUrl }).catch(() => undefined);
   };
 
   const validateProfile = (): boolean => {
@@ -508,7 +549,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
               onChange={(url) => {
                 const next = url ?? "";
                 setForm((f) => ({ ...f, logoUrl: next }));
-                savePictures(next, form.coverUrl ?? "");
+                savePictures(next, brandingLatest.current.coverUrl);
               }}
               disabled={!canManage}
               hidePasteLink
@@ -528,15 +569,30 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
               onChange={(url) => {
                 const next = url ?? "";
                 setForm((f) => ({ ...f, coverUrl: next }));
-                savePictures(form.logoUrl ?? "", next);
+                savePictures(brandingLatest.current.logoUrl, next);
               }}
               disabled={!canManage}
               hidePasteLink
+              showPhotoSpace={false}
               previewClassName="aspect-[3/1] w-full rounded-card object-cover"
             />
           </div>
         </div>
-        <CoverVisibility canManage={canManage} />
+        <CoverVisibility
+          canManage={canManage}
+          showCover={showCover}
+          hasCover={!!form.coverUrl}
+          onToggle={async (next) => {
+            setShowCover(next);
+            try {
+              await enqueueBranding({ showCover: next });
+            } catch (e) {
+              // The queue already rolled brandingLatest back; mirror it.
+              setShowCover(brandingLatest.current.showCover);
+              throw e;
+            }
+          }}
+        />
         {canManage && pictureDirty && !busy ? (
           <div className="mt-4">
             <p className="mb-2 text-sm font-medium text-warning" role="alert">
@@ -550,15 +606,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                 setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
                 return;
               }
-              void run(
-                () =>
-                  storeApi.updateBranding({
-                    logoUrl: brandingUrlToSave(form.logoUrl),
-                    coverUrl: brandingUrlToSave(form.coverUrl),
-                  }),
-                "Pictures saved.",
-                "pictures",
-              );
+              savePictures(form.logoUrl ?? "", form.coverUrl ?? "");
             }}
           >
             {busy ? "Saving…" : "Try saving pictures again"}

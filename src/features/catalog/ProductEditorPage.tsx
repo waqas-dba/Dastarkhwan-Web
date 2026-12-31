@@ -10,7 +10,7 @@ import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus, SectionCard, Alert, ErrorSummary, HelpPopover } from "@/components/shared";
 import { Checklist, StickyActionBar, type ChecklistItem } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "@/features/store-admin/api";
@@ -1386,7 +1386,7 @@ function ProductEditorInner() {
       ) : null}
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         {form.imageUrl ? (
-          <img src={resolveMediaUrl(form.imageUrl) ?? undefined} alt="" className="h-36 w-full object-cover" />
+          <img src={resolveMediaUrl(form.imageUrl) ?? undefined} srcSet={mediaSrcSet(form.imageUrl)} sizes="640px" alt="" className="h-36 w-full object-cover" />
         ) : (
           <p className="flex h-28 items-center justify-center bg-brand-soft/50 text-sm text-muted">No photo yet</p>
         )}

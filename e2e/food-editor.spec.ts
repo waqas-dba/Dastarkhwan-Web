@@ -51,13 +51,13 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
     if (path === "/media/import-url")
       return route.fulfill({
         status: 200, contentType: "application/json",
-        body: JSON.stringify({ url: "/media/files/t1/copied-1.png", fileName: "copied-1.png" }),
+        body: JSON.stringify({ url: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png", fileName: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png", contentType: "image/png", sizeBytes: 1234, usageBytes: 1234, quotaBytes: 524288000 }),
       });
     if (path.startsWith("/media/files/"))
       return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
     return route.fulfill({
       status: 200, contentType: "application/json",
-      body: JSON.stringify({ usedBytes: 0, quotaBytes: 524288000 }),
+      body: JSON.stringify({ usageBytes: 0, quotaBytes: 524288000 }),
     });
   });
   await page.route("**/catalog/**", async (route) => {
@@ -77,7 +77,7 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
     if (path === "/catalog/products" && req.method() === "POST") {
       const body = req.postDataJSON() as { imageUrl?: string };
       // The saved photo is the shop's own copy, never the pasted hotlink.
-      expect(body.imageUrl).toBe("/media/files/t1/copied-1.png");
+      expect(body.imageUrl).toBe("/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png");
       created = true;
       return json({ id: "p9", name: "Zinger Burger", basePrice: 450, currency: "PKR", isActive: true, concurrencyStamp: "x" });
     }
@@ -88,7 +88,7 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
     if (path === "/catalog/menus/m1/publish") return json({ ...menuDto, warnings: [] });
     if (path === "/catalog/products/p9/detail")
       return json({
-        product: { id: "p9", name: "Zinger Burger", description: null, imageUrl: "/media/files/t1/copied-1.png", basePrice: 450, currency: "PKR", isActive: true, prepNotes: null, concurrencyStamp: "x" },
+        product: { id: "p9", name: "Zinger Burger", description: null, imageUrl: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png", basePrice: 450, currency: "PKR", isActive: true, prepNotes: null, concurrencyStamp: "x" },
         variants: [], modifierGroups: [],
       });
     return json({});
@@ -395,7 +395,7 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   const state: MockState = { permissions: OWNER, placedOrders: [] };
   await mockApi(page, state);
   const calls: string[] = [];
-  let imageUrl = "/media/files/t1/old-1.png";
+  let imageUrl = "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/dddddddddddddddddddddddddddddddd.png";
   const menuDto = {
     id: "m1", name: "Menu", displayOrder: 0, isDefault: true, status: 0,
     isPublished: true, publishedVersion: 1, hasUnpublishedChanges: false,
@@ -425,13 +425,13 @@ test("existing food photo update: unapplied link blocked, save republishes clean
     if (path === "/media/import-url")
       return route.fulfill({
         status: 200, contentType: "application/json",
-        body: JSON.stringify({ url: "/media/files/t1/copied-2.png", fileName: "copied-2.png" }),
+        body: JSON.stringify({ url: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccccccccc.png", fileName: "cccccccccccccccccccccccccccccccc.png", contentType: "image/png", sizeBytes: 1234, usageBytes: 1234, quotaBytes: 524288000 }),
       });
     if (path.startsWith("/media/files/"))
       return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
     return route.fulfill({
       status: 200, contentType: "application/json",
-      body: JSON.stringify({ usedBytes: 0, quotaBytes: 524288000 }),
+      body: JSON.stringify({ usageBytes: 0, quotaBytes: 524288000 }),
     });
   });
   await page.route("**/catalog/**", async (route) => {
@@ -457,7 +457,7 @@ test("existing food photo update: unapplied link blocked, save republishes clean
     if (path === "/catalog/products/p1/menus") return json([menuDto]);
     if (path === "/catalog/products/p1" && req.method() === "PUT") {
       const body = req.postDataJSON() as { imageUrl?: string };
-      expect(body.imageUrl).toBe("/media/files/t1/copied-2.png");
+      expect(body.imageUrl).toBe("/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cccccccccccccccccccccccccccccccc.png");
       imageUrl = body.imageUrl as string;
       return json({ id: "p1", name: "Burger", imageUrl, basePrice: 450, currency: "PKR", isActive: true, concurrencyStamp: "y" });
     }
@@ -471,7 +471,7 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   await signIn(page);
   await page.goto("/app/menu/products/p1");
   await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();
-  await expect(page.locator('img[src*="old-1.png"]').first()).toBeVisible();
+  await expect(page.locator('img[src*="dddddddddddddddddddddddddddddddd.png"]').first()).toBeVisible();
 
   // Paste a link but save without using it: blocked, nothing saved.
   await page.locator("label", { hasText: "Image link" }).click();

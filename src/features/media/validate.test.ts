@@ -16,7 +16,7 @@ describe("upload validation", () => {
   });
 
   it("refuses other kinds with a plain message", () => {
-    expect(validateUploadFile(file("anim.gif", "image/gif"), "store-logo")).toMatch(/JPG, PNG or WebP/);
+    expect(validateUploadFile(file("anim.gif", "image/gif"), "store-logo")).toMatch(/JPG, PNG, WebP/);
     expect(validateUploadFile(file("notes.txt", "text/plain"), "payment-proof")).toMatch(/PDF/);
   });
 
@@ -46,7 +46,7 @@ describe("extension and type must agree", () => {
 describe("validatePastedUrl", () => {
   it("accepts web addresses and our own uploaded files", () => {
     expect(validatePastedUrl("https://example.com/dish", "menu-item")).toBeNull();
-    expect(validatePastedUrl("/media/files/abc", "menu-item")).toBeNull();
+    expect(validatePastedUrl("/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg", "menu-item")).toBeNull();
     expect(validatePastedUrl("", "menu-item")).toBeNull();
   });
   it("refuses nonsense, other schemes and over-long addresses", () => {
@@ -54,5 +54,22 @@ describe("validatePastedUrl", () => {
     expect(validatePastedUrl("javascript:alert(1)", "menu-item")).not.toBeNull();
     expect(validatePastedUrl("http://example.com/dish.jpg", "store-cover")).toContain("https");
     expect(validatePastedUrl(`https://example.com/${"a".repeat(500)}`, "menu-item")).not.toBeNull();
+  });
+});
+
+describe("media lifecycle guards", () => {
+  it("refuses loose /media pastes that are not a stored file", () => {
+    expect(validatePastedUrl("/media/files/abc", "menu-item")).not.toBeNull();
+    expect(validatePastedUrl("/media/anything.jpg", "menu-item")).not.toBeNull();
+    expect(validatePastedUrl(`/media/files/${"a".repeat(32)}/${"b".repeat(32)}-320.webp`, "menu-item")).not.toBeNull();
+  });
+  it("accepts HEIC pictures for conversion, never as proof", () => {
+    expect(validateUploadFile(file("IMG_1.HEIC", "image/heic"), "menu-item")).toBeNull();
+    expect(validateUploadFile(file("IMG_1.HEIC", "image/heic"), "payment-proof")).not.toBeNull();
+  });
+  it("oversize photo passes only when downscaling first; proof never", () => {
+    const big = file("big.jpg", "image/jpeg", MAX_UPLOAD_BYTES + 1);
+    expect(validateUploadFile(big, "menu-item", { downscaleFirst: true })).toBeNull();
+    expect(validateUploadFile(big, "payment-proof", { downscaleFirst: true })).toMatch(/too big/);
   });
 });

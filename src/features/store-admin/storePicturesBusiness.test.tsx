@@ -14,6 +14,8 @@ const fx = vi.hoisted(() => ({
   calls: [] as { path: string; method?: string; body?: unknown }[],
   config: { draft: null as unknown, published: null as unknown },
   tenantStatus: "Suspended",
+  brandingGate: null as Promise<void> | null,
+  store: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -31,7 +33,7 @@ vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, opts?: { method?: string; body?: unknown }) => {
     fx.calls.push({ path, method: opts?.method, body: opts?.body });
     if (path === "/store")
-      return {
+      return fx.store ?? {
         id: "s1",
         name: "My Shop",
         slug: "my-shop",
@@ -45,7 +47,25 @@ vi.mock("@/lib/api/client", () => ({
         taxRatePercent: 0,
         serviceChargeRatePercent: 0,
       };
-    if (path === "/store/branding") return {};
+    if (path === "/store/branding") {
+      if (fx.brandingGate) await fx.brandingGate;
+      const body = opts?.body as { logoUrl: string | null; coverUrl: string | null; showCover?: boolean };
+      fx.store = {
+        id: "s1", name: "My Shop", slug: "my-shop", isPublic: true, status: "Active",
+        logoUrl: body.logoUrl, coverUrl: body.coverUrl, showCover: body.showCover ?? true,
+        defaultCurrency: "PKR", defaultLocale: "en-PK",
+        taxRatePercent: 0, serviceChargeRatePercent: 0,
+      };
+      return {};
+    }
+    if (path === "/media/usage") return { usageBytes: 0, quotaBytes: 524288000 };
+    if (path === "/media/list") return { items: [], usageBytes: 0, quotaBytes: 524288000 };
+    if (path === "/media/upload")
+      return {
+        url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
+        fileName: `${"b".repeat(32)}.jpg`, contentType: "image/jpeg",
+        sizeBytes: 1234, usageBytes: 1234, quotaBytes: 524288000,
+      };
     if (path === "/store/storefront-config") return fx.config;
     if (path === "/tenants/t1")
       return { id: "t1", name: "My Business Ltd", status: fx.tenantStatus, statusReason: "Paperwork check" };
@@ -77,6 +97,8 @@ beforeEach(() => {
   fx.calls = [];
   fx.config = { draft: null, published: { ...LIVE } };
   fx.tenantStatus = "Suspended";
+  fx.brandingGate = null;
+  fx.store = null;
 });
 
 describe("one picture save model (UX-027)", () => {
@@ -132,5 +154,49 @@ describe("business identity (UX-011)", () => {
     expect(businessStatusWords("Pending")).toMatch(/Waiting/);
     expect(businessStatusWords("Suspended")).toMatch(/Suspended by Dastarkhwan/);
     expect(businessStatusWords("Archived")).toBe("Closed");
+  });
+});
+
+describe("media lifecycle: branding saves are serialized (logo/cover/toggle race)", () => {
+  it("cover toggle during a logo save queues behind it and neither reverts the other", async () => {
+    let release!: () => void;
+    fx.brandingGate = new Promise<void>((res) => { release = res; });
+    const { container } = wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+
+    // Logo upload completes -> branding save starts and hangs on the gate.
+    const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
+    fireEvent.change(logoInput, {
+      target: { files: [new File(["x"], "logo.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1),
+    );
+
+    // Toggle cover visibility while that save is in flight: it must
+    // queue, not race a parallel full-replace PUT from stale values.
+    const coverSwitch = await screen.findByRole("switch", {
+      name: /Show cover picture at the top/,
+    });
+    fireEvent.click(coverSwitch);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1);
+
+    fx.brandingGate = null;
+    release();
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(2),
+    );
+    const bodies = fx.calls
+      .filter((c) => c.path === "/store/branding")
+      .map((c) => c.body as { logoUrl: string | null; coverUrl: string | null; showCover?: boolean });
+    const logoUrl = `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`;
+    // Final save carries BOTH the new logo and the toggled switch.
+    expect(bodies[1]).toEqual({
+      logoUrl,
+      coverUrl: "https://example.com/cover.jpg",
+      showCover: false,
+    });
+    expect(await screen.findByText(/Cover picture is hidden/)).toBeTruthy();
   });
 });

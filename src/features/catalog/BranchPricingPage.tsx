@@ -38,7 +38,7 @@ import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { BranchSizePriceRows } from "./BranchSizePrices";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, useZeroPriceConfirm } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
 /**
  * Branch prices (2026-12-16): one branch at a time, plain words. Every
@@ -550,7 +550,7 @@ function BranchFoodRow({
     <ListCard as="li" divide={false} className={`px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} srcSet={mediaSrcSet(product.imageUrl)} sizes="48px" alt="" className="h-12 w-12 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
         ) : (
           <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-brand-soft text-base font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}

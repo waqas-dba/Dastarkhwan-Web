@@ -64,7 +64,8 @@ describe("validateProductFields (shared Menu Builder / product editor)", () => {
     expect(
       validateProductFields({ ...base, imageUrl: "http://example.com/a.jpg" }).errors.imageUrl,
     ).toMatch(/https/);
-    expect(validateProductFields({ ...base, imageUrl: "/media/files/abc" }).errors).toEqual({});
+    expect(validateProductFields({ ...base, imageUrl: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg" }).errors).toEqual({});
+    expect(validateProductFields({ ...base, imageUrl: "/media/files/abc" }).errors.imageUrl).toBeTruthy();
     expect(
       validateProductFields({ ...base, imageUrl: "https://example.com/a.jpg" }).errors,
     ).toEqual({});

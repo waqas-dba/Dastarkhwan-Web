@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Check, FileText, ImageOff, Link2, Trash2, Upload } from "lucide-react";
+import { Camera, Check, FileText, ImageOff, Images, Link2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HelpPopover, problemMessage } from "@/components/shared";
 import { getMediaUsage, importMediaFromUrl, photoSpaceLine, uploadMedia, type UploadResult } from "./api";
-import { acceptAttribute, isImageUpload, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
+import { MAX_UPLOAD_BYTES, acceptAttribute, isHeicFile, isImageUpload, isOwnMediaUrl, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
+import { MediaLibrary } from "./MediaLibrary";
 import { ProofLink } from "./ProofLink";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
 /** Downscale big phone photos before upload (G-14): owners on slow
  *  uplinks should not send a 5 MB original for a menu thumbnail. Falls
@@ -16,25 +17,46 @@ async function downscaleImage(file: File, purpose: UploadPurpose): Promise<File>
   // Q-15a (L10-05): dimension decides, not bytes — a 590 KB 4000px
   // photo previously shipped as-is to a 360px thumbnail. The server
   // also generates 320/640/1200 WebP variants at upload.
-  if (purpose === "payment-proof" || !file.type.startsWith("image/")) return file;
+  // HEIC (iPhone) always converts, even when small: the server stores
+  // JPG/PNG/WebP only. createImageBitmap decodes HEIC where the
+  // browser supports it (Apple devices); elsewhere pick() refuses
+  // with plain words instead of uploading bytes the server rejects.
+  if (purpose === "payment-proof") return file;
+  if (!file.type.startsWith("image/") && !isHeicFile(file)) return file;
   try {
     const bitmap = await createImageBitmap(file);
-    const max = 1600;
-    if (Math.max(bitmap.width, bitmap.height) <= max) return file;
-    const scale = max / Math.max(bitmap.width, bitmap.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    // WebP where the browser encodes it; JPEG fallback otherwise
-    // (an unsupported type silently yields PNG, so check blob.type).
-    const webp = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", 0.85));
-    if (webp && webp.type === "image/webp")
-      return new File([webp], file.name.replace(/\.[^.]+$/, ".webp"), { type: "image/webp" });
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file;
+    try {
+      const max = 1600;
+      if (!isHeicFile(file) && file.size <= MAX_UPLOAD_BYTES
+        && Math.max(bitmap.width, bitmap.height) <= max) return file;
+      // Never upscale: an oversize-but-small-dimension photo (a noisy
+      // 800px PNG over 5 MB) shrinks by re-encode/quality, not by
+      // growing the canvas. If the first encode is still over the
+      // ceiling, step width/quality down before giving up.
+      for (const [cap, quality] of [[1600, 0.85], [1200, 0.8], [800, 0.72]] as const) {
+        const scale = Math.min(1, cap / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return file;
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        // WebP where the browser encodes it; JPEG fallback otherwise
+        // (an unsupported type silently yields PNG, so check blob.type).
+        const webp = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", quality));
+        const prepared = webp && webp.type === "image/webp"
+          ? new File([webp], file.name.replace(/\.[^.]+$/, ".webp"), { type: "image/webp" })
+          : await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality))
+              .then((blob) => blob
+                ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" })
+                : null);
+        if (!prepared) return file;
+        if (prepared.size <= MAX_UPLOAD_BYTES || cap === 800) return prepared;
+      }
+      return file;
+    } finally {
+      bitmap.close();
+    }
   } catch {
     return file;
   }
@@ -64,6 +86,7 @@ export function ImageUpload({
   previewClassName,
   collapsible,
   hidePasteLink,
+  showPhotoSpace = true,
 }: {
   id: string;
   purpose: UploadPurpose;
@@ -82,6 +105,9 @@ export function ImageUpload({
    *  external links); a legacy external picture still previews and
    *  can be removed/replaced. */
   hidePasteLink?: boolean;
+  /** The photo-space line shows once per surface: a page with logo +
+   *  cover widgets passes false on all but the first. */
+  showPhotoSpace?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -93,6 +119,7 @@ export function ImageUpload({
   const [imgBroken, setImgBroken] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [photoSpace, setPhotoSpace] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const isProof = purpose === "payment-proof";
   const showLinkSource = !hidePasteLink && !isProof;
   // Removing/replacing NEVER deletes the uploaded file (M1): this
@@ -105,29 +132,44 @@ export function ImageUpload({
   useEffect(() => {
     onUploadingChange?.(busy);
   }, [busy, onUploadingChange]);
-  const pendingLink = showLinkSource && source === "link" && linkDraft.trim() !== "";
+  // A typed-but-not-applied link blocks save whichever source tab is
+  // showing: switching to Upload must not quietly drop the guard and
+  // save the old photo while the pasted link looks applied.
+  const pendingLink = showLinkSource && linkDraft.trim() !== "";
   useEffect(() => {
     onPendingLinkChange?.(pendingLink);
   }, [pendingLink, onPendingLinkChange]);
   useEffect(() => {
+    if (!showPhotoSpace) return;
     let live = true;
     getMediaUsage()
       .then((u) => { if (live) setPhotoSpace((prev) => prev ?? photoSpaceLine(u.usageBytes, u.quotaBytes)); })
       .catch(() => { /* line stays absent */ });
     return () => { live = false; };
-  }, []);
+  }, [showPhotoSpace]);
 
   const pick = async (file: File | undefined) => {
     if (!file || busy || disabled) return;
     setError(null);
-    const problem = validateUploadFile(file, purpose);
+    // Downscale FIRST: a big phone photo is shrunk in the browser, so
+    // the 5 MB ceiling applies to what is sent, not to the original.
+    const problem = validateUploadFile(file, purpose, { downscaleFirst: true });
     if (problem) {
       setError(problem);
       return;
     }
     setBusy(true);
     try {
-      const result = await uploadMedia(await downscaleImage(file, purpose), purpose);
+      const prepared = await downscaleImage(file, purpose);
+      if (isHeicFile(prepared)) {
+        setError("This iPhone photo (HEIC) could not be prepared on this device. Please choose a JPG or PNG copy of it, or open it on your iPhone and upload from there.");
+        return;
+      }
+      if (prepared.size > MAX_UPLOAD_BYTES) {
+        setError("That photo is still too big after shrinking it. Please choose a smaller photo (under 5 MB).");
+        return;
+      }
+      const result = await uploadMedia(prepared, purpose);
       setLinkDraft("");
       setFileName(result.fileName);
       setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
@@ -149,7 +191,19 @@ export function ImageUpload({
       return;
     }
     if (draft.startsWith("/media/")) {
+      // Our own stored picture pasted back: reuse it as-is (no copy
+      // loop through import-url), but only in the exact stored shape
+      // and never as a no-op "change" to the picture already in use.
+      if (!isOwnMediaUrl(draft)) {
+        setError("That is not a complete picture address from your shop. Please choose the picture from your saved photos instead.");
+        return;
+      }
+      if (draft === value) {
+        setError("That is the picture already in use here.");
+        return;
+      }
       setError(null);
+      setLinkDraft("");
       onChange(draft);
       return;
     }
@@ -217,6 +271,8 @@ export function ImageUpload({
           <span className="relative block w-full max-w-full sm:w-[148px]">
             <img
               src={resolveMediaUrl(value) ?? undefined}
+              srcSet={mediaSrcSet(value)}
+              sizes="148px"
               alt=""
               width={148}
               height={118}
@@ -264,6 +320,25 @@ export function ImageUpload({
         ) : null}
         {fileName && value ? <p className="mt-1 break-all text-sm text-muted">{fileName}</p> : null}
       </div>
+
+      <p className="mb-2">
+        <Button
+          type="button"
+          size="compact"
+          variant="outline"
+          disabled={disabled || busy}
+          onClick={() => setLibraryOpen(true)}
+        >
+          <Images className="h-4 w-4" aria-hidden /> {isProof ? "Saved receipts" : "Use a saved photo"}
+        </Button>
+      </p>
+      <MediaLibrary
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        purpose={purpose}
+        currentValue={value}
+        onPick={(url) => { setError(null); setLinkDraft(""); onChange(url); }}
+      />
 
       <input
         ref={fileRef}
@@ -387,8 +462,8 @@ export function ImageUpload({
         </p>
       ) : null}
       <p className="mt-1 flex items-center gap-1 text-sm text-muted">
-        {isProof ? "JPG, PNG, WebP or PDF, up to 5 MB." : "JPG, PNG or WebP, up to 5 MB."}
-        {photoSpace ? ` ${photoSpace}` : ""}
+        {isProof ? "JPG, PNG, WebP or PDF, up to 5 MB." : "JPG, PNG, WebP or iPhone (HEIC) picture. Big photos are shrunk before sending."}
+        {showPhotoSpace && photoSpace ? ` ${photoSpace}` : ""}
       </p>
     </div>
   );

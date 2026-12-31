@@ -425,6 +425,10 @@ export default function SubscriptionPage() {
     if (inv) setPayForm((f) => ({ ...f, amount: String(inv.outstanding) }));
   }, [restoredPayDraft, payForm.invoiceId, payForm.amount, invoices.data]);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
+  // While a receipt uploads, the bill is LOCKED: changing bill clears
+  // proofUrl, but the in-flight upload would then attach its receipt
+  // to the NEW bill — proof for the wrong payment.
+  const [proofUploading, setProofUploading] = useState(false);
   /** Facts of the payment just sent, shown as sent-not-confirmed. */
   const [lastSubmitted, setLastSubmitted] = useState<{
     billNumber: string; amount: string; method: string; reference: string; paidDate: string;
@@ -441,7 +445,7 @@ export default function SubscriptionPage() {
   // a choice the merchant made themselves.
   const autoSelectedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (restoredPayDraft) return;
+    if (restoredPayDraft || proofUploading) return;
     if (!invoices.data || !payments.data) return;
     const pending = pendingReviewInvoiceIds(payments.data);
     const currentId = payForm.invoiceId;
@@ -465,8 +469,7 @@ export default function SubscriptionPage() {
       );
       setProofUrl(null);
     }
-  }, [invoices.data, payments.data, payForm.invoiceId, restoredPayDraft]);
-  const [proofUploading, setProofUploading] = useState(false);
+  }, [invoices.data, payments.data, payForm.invoiceId, restoredPayDraft, proofUploading]);
   // The billing cycle is locked to the shop's own cycle: the backend
   // refuses a cycle change with a plan change, so no toggle is offered
   // and every price/direction below is that cycle only.
@@ -604,6 +607,7 @@ export default function SubscriptionPage() {
    *  (when still payable) with amount refilled; reference, remarks
    *  and proof never carry over. */
   const onResubmit = (invoiceId: string) => {
+    if (proofUploading) return;
     const inv = unpaidInvoices.find((i) => i.id === invoiceId);
     if (inv && !pendingInvoices.has(inv.id)) {
       setPayForm((f) => ({
@@ -634,6 +638,7 @@ export default function SubscriptionPage() {
   // not loaded yet) clears any earlier selection instead of silently
   // keeping a stale bill the user did not just choose.
   const onPayBill = (invoiceId: string | null) => {
+    if (proofUploading) return;
     const inv = invoiceId ? unpaidInvoices.find((i) => i.id === invoiceId) : null;
     if (inv)
       setPayForm((f) => ({
@@ -1388,7 +1393,7 @@ export default function SubscriptionPage() {
           </p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
           <Field label="Which bill?" htmlFor="payInvoice" helper="Pick the bill this payment is for.">
-            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "", reference: "", remarks: "" })); setProofUrl(null); }}>
+            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null || proofUploading} onChange={(e) => { if (proofUploading) return; const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "", reference: "", remarks: "" })); setProofUrl(null); }}>
               <option value="">Choose a bill…</option>
               {unpaidInvoices.map((i) => {
                 const waiting = pendingInvoices.has(i.id);

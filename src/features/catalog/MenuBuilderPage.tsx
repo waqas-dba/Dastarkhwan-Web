@@ -65,7 +65,7 @@ import {
   sortByDisplayOrder,
   type BulkPriceBatch,
 } from "./menuLogic";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { extraChoiceNamesByProduct } from "./extraChoices";
 
@@ -2153,7 +2153,7 @@ function ItemRow({
           </label>
         ) : null}
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-card object-cover sm:h-14 sm:w-14" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} srcSet={mediaSrcSet(product.imageUrl)} sizes="56px" alt="" className="h-11 w-11 shrink-0 rounded-card object-cover sm:h-14 sm:w-14" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
         ) : (
           <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-brand-soft text-base font-bold text-brand-deep sm:h-14 sm:w-14">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}

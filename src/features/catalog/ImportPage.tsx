@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage, SectionCard, JourneyBar, TableShell, thCls, tdCls, Pager, ListCard } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type ImportConfirmResult, type ImportSessionDetail } from "./api";
+import { isOwnMediaUrl, validatePastedUrl } from "@/features/media/validate";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { ExportMenuButton } from "./catalogUi";
 import { isArchivedMenu, normalizeResolution } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
@@ -1072,6 +1074,23 @@ export default function ImportPage() {
                   />
                   </label>
                   <label className="block"><span className="mb-1 block text-label text-ink">Picture web address</span>
+                  <span className="flex items-start gap-2">
+                  {(draft.imageUrl ?? r.imageUrl) && !validatePastedUrl(draft.imageUrl ?? r.imageUrl ?? "", "menu-item") ? (
+                    <img
+                      src={resolveMediaUrl((draft.imageUrl ?? r.imageUrl ?? "").trim()) ?? undefined}
+                      srcSet={mediaSrcSet((draft.imageUrl ?? r.imageUrl ?? "").trim())}
+                      sizes="56px"
+                      alt=""
+                      width={56}
+                      height={56}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                      className="h-14 w-14 shrink-0 rounded-control object-cover"
+                    />
+                  ) : null}
+                  <span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Picture web address"
@@ -1081,9 +1100,27 @@ export default function ImportPage() {
                     onChange={(e) => setDraft({ imageUrl: e.target.value })}
                     onBlur={(e) => {
                       const v = e.target.value.trim() || null;
-                      if (v !== (r.imageUrl ?? null)) void updateRow(r.id, { imageUrl: v }, r);
+                      if (v === (r.imageUrl ?? null)) return;
+                      // Validate before staging: a broken/http/non-picture
+                      // address must not silently become the food photo.
+                      const problem = v ? validatePastedUrl(v, "menu-item") : null;
+                      if (problem) {
+                        setErr(`Picture for ${r.productName || "that row"}: ${problem}`);
+                        setDraft({ imageUrl: r.imageUrl ?? "" });
+                        return;
+                      }
+                      void updateRow(r.id, { imageUrl: v }, r);
                     }}
                   />
+                  {(draft.imageUrl ?? r.imageUrl) ? (
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {isOwnMediaUrl((draft.imageUrl ?? r.imageUrl ?? "").trim())
+                        ? "Your saved photo"
+                        : "Linked from another website — check the preview is the right picture"}
+                    </span>
+                  ) : null}
+                  </span>
+                  </span>
                   </label>
                   <label className="block"><span className="mb-1 block text-label text-ink">Kitchen note</span>
                   <Input

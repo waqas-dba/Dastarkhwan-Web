@@ -30,7 +30,7 @@ import {
 } from "./menuLogic";
 import { PlanMenuNote } from "./PlanMenuNote";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
 /**
  * Preview (2026-12-16): the DRAFT menu as a customer would see it,
@@ -425,7 +425,7 @@ function PreviewCard({
         className={`flex w-full items-center gap-3 rounded-card border border-line bg-surface px-3 py-3 text-start ${soldOut || !soldHere ? "opacity-75" : ""}`}
       >
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} srcSet={mediaSrcSet(product.imageUrl)} sizes="56px" alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
         ) : (
           <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
@@ -545,7 +545,7 @@ function PreviewFoodDialog({
         Preview Mode — ordering is off here. This only shows what a customer would pay.
       </p>
       {product?.imageUrl ? (
-        <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="mb-3 max-h-52 w-full rounded-card object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        <img src={resolveMediaUrl(product.imageUrl) ?? undefined} srcSet={mediaSrcSet(product.imageUrl)} sizes="640px" alt="" className="mb-3 max-h-52 w-full rounded-card object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       ) : null}
       <p className="mb-1">
         <DealBadge product={product} /> <DiscountBadge product={product} />{" "}
