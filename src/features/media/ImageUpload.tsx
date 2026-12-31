@@ -113,10 +113,10 @@ export function ImageUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [fileName, setFileName] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState("");
   const [source, setSource] = useState<"upload" | "link">("upload");
   const [imgBroken, setImgBroken] = useState(false);
+  const [srcSetFailed, setSrcSetFailed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [photoSpace, setPhotoSpace] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -128,6 +128,7 @@ export function ImageUpload({
   // could break a saved logo/photo/proof if the form is abandoned.
   useEffect(() => {
     setImgBroken(false);
+    setSrcSetFailed(false);
   }, [value]);
   useEffect(() => {
     onUploadingChange?.(busy);
@@ -171,7 +172,6 @@ export function ImageUpload({
       }
       const result = await uploadMedia(prepared, purpose);
       setLinkDraft("");
-      setFileName(result.fileName);
       setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
       onChange(result.url, result);
     } catch (e) {
@@ -211,7 +211,6 @@ export function ImageUpload({
     setBusy(true);
     try {
       const result = await importMediaFromUrl(draft, purpose);
-      setFileName(result.fileName);
       setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
       setLinkDraft("");
       onChange(result.url, result);
@@ -271,14 +270,20 @@ export function ImageUpload({
           <span className="relative block w-full max-w-full sm:w-[148px]">
             <img
               src={resolveMediaUrl(value) ?? undefined}
-              srcSet={mediaSrcSet(value)}
+              srcSet={srcSetFailed ? undefined : mediaSrcSet(value)}
               sizes="148px"
               alt=""
               width={148}
               height={118}
               loading="lazy"
               decoding="async"
-              onError={() => setImgBroken(true)}
+              onError={() => {
+                // A variant candidate failing must not declare the
+                // picture broken when the original itself serves:
+                // retry once with the plain original src.
+                if (!srcSetFailed && mediaSrcSet(value)) setSrcSetFailed(true);
+                else setImgBroken(true);
+              }}
               className={previewClassName ?? "h-[122px] w-full rounded-control object-cover sm:h-[118px] sm:w-[148px]"}
             />
             <span className="absolute start-1.5 top-1.5 rounded-control bg-brand px-1.5 py-0.5 text-xs font-bold text-white">
@@ -294,7 +299,7 @@ export function ImageUpload({
         ) : value ? (
           <p className="flex flex-wrap items-center gap-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
             <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
-            <span className="break-all">{fileName ?? "File added"}</span>
+            <span className="break-all">File added</span>
             <ProofLink proofUrl={value} auth="tenant" label="Open receipt" />
           </p>
         ) : (
@@ -318,7 +323,6 @@ export function ImageUpload({
             so customers still see it if that website removes it.
           </p>
         ) : null}
-        {fileName && value ? <p className="mt-1 break-all text-sm text-muted">{fileName}</p> : null}
       </div>
 
       <p className="mb-2">
@@ -400,7 +404,6 @@ export function ImageUpload({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
-                  setFileName(null);
                   onChange(null);
                 }}
               >
@@ -441,7 +444,6 @@ export function ImageUpload({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
-                  setFileName(null);
                   onChange(null);
                 }}
               >

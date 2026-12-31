@@ -1853,9 +1853,9 @@ function b11Handle(
   // --- media (canonical stored shape; usageBytes, never usedBytes) --
   if (path === "/media/usage" && method === "GET")
     return done({ usageBytes: 1048576, quotaBytes: 524288000 });
-  if (path === "/media/list" && method === "GET")
+  if (path.startsWith("/media/list") && method === "GET")
     return done({
-      usageBytes: 1048576, quotaBytes: 524288000,
+      usageBytes: 1048576, quotaBytes: 524288000, totalCount: 1,
       items: [{
         url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
         fileName: `${"b".repeat(32)}.jpg`, purpose: "menu-item",

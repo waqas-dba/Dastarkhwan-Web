@@ -31,6 +31,9 @@ export interface MediaLibraryItem {
 
 export interface MediaLibrary {
   items: MediaLibraryItem[];
+  /** Full visible count on the server; > items.length only when
+   *  the library is larger than the paging cap below. */
+  totalCount: number;
   usageBytes: number;
   quotaBytes: number;
 }
@@ -163,21 +166,89 @@ export function importMediaFromUrl(url: string, purpose: UploadPurpose): Promise
 
 /** GET /media/list — every stored file of this shop with where it is
  *  used, so unused pictures are discoverable and deletable instead of
- *  orphaning against the quota forever. Malformed rows are dropped,
- *  never rendered as deletable guesses. */
-export function listMedia(): Promise<MediaLibrary> {
-  return apiRequest<unknown>("/media/list").then((raw) => {
-    const body = raw as Partial<MediaLibrary> | null;
-    const usage = validUsage(body?.usageBytes, body?.quotaBytes);
+ *  orphaning against the quota forever. The server pages (take
+ *  capped at 200); this walks pages up to a hard cap and reports
+ *  totalCount so a larger library is stated, never silently cut.
+ *
+ *  Malformed rows are dropped whole, never rendered as deletable
+ *  guesses (media review): a row missing contentType used to crash
+ *  the library render, and a non-string usedWhere / unknown purpose
+ *  / mismatched fileName could present a file as unused or pickable
+ *  on invented facts. Every field the library acts on is checked,
+ *  including purpose/content-type coherence (a PDF is only ever a
+ *  payment proof; a public purpose is only ever an image). */
+const LIBRARY_PURPOSES = ["store-logo", "store-cover", "menu-item", "payment-proof"];
+const LIBRARY_PAGE_TAKE = 200;
+const LIBRARY_MAX_PAGES = 10;
+
+function validLibraryItem(raw: unknown): MediaLibraryItem | null {
+  const item = raw as Partial<MediaLibraryItem> | null;
+  if (!item || typeof item !== "object") return null;
+  if (typeof item.url !== "string"
+    || !(isOwnMediaUrl(item.url) || isOwnMediaVariantUrl(item.url))) return null;
+  const fileName = item.url.split("/").pop();
+  if (typeof item.fileName !== "string" || item.fileName !== fileName) return null;
+  if (item.purpose !== null && !LIBRARY_PURPOSES.includes(item.purpose as string)) return null;
+  if (typeof item.sizeBytes !== "number" || !Number.isInteger(item.sizeBytes)
+    || item.sizeBytes < 0) return null;
+  if (typeof item.contentType !== "string"
+    || !UPLOAD_CONTENT_TYPES.includes(item.contentType)) return null;
+  const isPdf = item.url.endsWith(".pdf");
+  if (isPdf !== (item.contentType === "application/pdf")) return null;
+  if (isPdf && item.purpose !== "payment-proof") return null;
+  if (item.purpose !== null && item.purpose !== "payment-proof" && isPdf) return null;
+  if (item.uploadedAtUtc !== null
+    && (typeof item.uploadedAtUtc !== "string"
+      || Number.isNaN(Date.parse(item.uploadedAtUtc)))) return null;
+  if (!Array.isArray(item.usedWhere)
+    || item.usedWhere.some((w) => typeof w !== "string" || w.trim() === "")) return null;
+  return {
+    url: item.url,
+    fileName: item.fileName,
+    purpose: item.purpose ?? null,
+    sizeBytes: item.sizeBytes,
+    contentType: item.contentType,
+    uploadedAtUtc: item.uploadedAtUtc ?? null,
+    usedWhere: [...new Set(item.usedWhere)],
+  };
+}
+
+export async function listMedia(): Promise<MediaLibrary> {
+  const items: MediaLibraryItem[] = [];
+  const seen = new Set<string>();
+  let usage: MediaUsage | null = null;
+  let totalCount: number | null = null;
+  let fetchedRaw = 0;
+  for (let page = 0; page < LIBRARY_MAX_PAGES; page++) {
+    const raw = await apiRequest<unknown>(
+      `/media/list?skip=${page * LIBRARY_PAGE_TAKE}&take=${LIBRARY_PAGE_TAKE}`);
+    const body = raw as (Partial<MediaLibrary> & { totalCount?: unknown }) | null;
+    usage = validUsage(body?.usageBytes, body?.quotaBytes);
     if (!body || !Array.isArray(body.items) || !usage)
       throw new Error("Your saved photos could not be loaded just now. Please try again in a moment.");
-    const items = body.items.filter((item): item is MediaLibraryItem =>
-      !!item && typeof item === "object"
-      && typeof item.url === "string" && (isOwnMediaUrl(item.url) || isOwnMediaVariantUrl(item.url))
-      && typeof item.sizeBytes === "number" && Number.isFinite(item.sizeBytes) && item.sizeBytes >= 0
-      && Array.isArray(item.usedWhere));
-    return { items, usageBytes: usage.usageBytes, quotaBytes: usage.quotaBytes };
-  });
+    if (body.totalCount !== undefined
+      && (typeof body.totalCount !== "number" || !Number.isInteger(body.totalCount)
+        || body.totalCount < 0))
+      throw new Error("Your saved photos could not be loaded just now. Please try again in a moment.");
+    // Older API without totalCount: the first page is the whole list.
+    totalCount = typeof body.totalCount === "number" ? body.totalCount : body.items.length;
+    for (const rawItem of body.items) {
+      const item = validLibraryItem(rawItem);
+      if (item && !seen.has(item.url)) {
+        seen.add(item.url);
+        items.push(item);
+      }
+    }
+    fetchedRaw += body.items.length;
+    if (body.items.length === 0 || fetchedRaw >= totalCount) break;
+    if (typeof body.totalCount !== "number") break;
+  }
+  return {
+    items,
+    totalCount: totalCount ?? items.length,
+    usageBytes: usage!.usageBytes,
+    quotaBytes: usage!.quotaBytes,
+  };
 }
 
 /** DELETE /media/files/{scope}/{file} — the server refuses (409, plain

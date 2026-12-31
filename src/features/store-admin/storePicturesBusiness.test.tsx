@@ -15,6 +15,7 @@ const fx = vi.hoisted(() => ({
   config: { draft: null as unknown, published: null as unknown },
   tenantStatus: "Suspended",
   brandingGate: null as Promise<void> | null,
+  brandingFailures: 0,
   store: null as Record<string, unknown> | null,
 }));
 
@@ -49,6 +50,10 @@ vi.mock("@/lib/api/client", () => ({
       };
     if (path === "/store/branding") {
       if (fx.brandingGate) await fx.brandingGate;
+      if (fx.brandingFailures > 0) {
+        fx.brandingFailures--;
+        throw new Error("branding save failed");
+      }
       const body = opts?.body as { logoUrl: string | null; coverUrl: string | null; showCover?: boolean };
       fx.store = {
         id: "s1", name: "My Shop", slug: "my-shop", isPublic: true, status: "Active",
@@ -59,7 +64,7 @@ vi.mock("@/lib/api/client", () => ({
       return {};
     }
     if (path === "/media/usage") return { usageBytes: 0, quotaBytes: 524288000 };
-    if (path === "/media/list") return { items: [], usageBytes: 0, quotaBytes: 524288000 };
+    if (path.startsWith("/media/list")) return { items: [], totalCount: 0, usageBytes: 0, quotaBytes: 524288000 };
     if (path === "/media/upload")
       return {
         url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
@@ -98,6 +103,7 @@ beforeEach(() => {
   fx.config = { draft: null, published: { ...LIVE } };
   fx.tenantStatus = "Suspended";
   fx.brandingGate = null;
+  fx.brandingFailures = 0;
   fx.store = null;
 });
 
@@ -198,5 +204,67 @@ describe("media lifecycle: branding saves are serialized (logo/cover/toggle race
       showCover: false,
     });
     expect(await screen.findByText(/Cover picture is hidden/)).toBeTruthy();
+  });
+});
+
+describe("media review: branding queue rollback and busy", () => {
+  it("a failed logo save is not carried by the next cover toggle; retry still sends it", async () => {
+    fx.brandingFailures = 1;
+    const { container } = wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
+    fireEvent.change(logoInput, {
+      target: { files: [new File(["x"], "logo.jpg", { type: "image/jpeg" })] },
+    });
+    // Failed auto-save: retry appears (queue idle, picture dirty).
+    expect(await screen.findByRole("button", { name: /Try saving pictures again/ }))
+      .toBeInTheDocument();
+
+    const coverSwitch = await screen.findByRole("switch", {
+      name: /Show cover picture at the top/,
+    });
+    fireEvent.click(coverSwitch);
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(2),
+    );
+    const bodies = fx.calls
+      .filter((c) => c.path === "/store/branding")
+      .map((c) => c.body as { logoUrl: string | null; coverUrl: string | null; showCover?: boolean });
+    // Toggle save carries the SAVED logo (none), not the failed one.
+    expect(bodies[1]).toEqual({
+      logoUrl: null,
+      coverUrl: "https://example.com/cover.jpg",
+      showCover: false,
+    });
+    expect(await screen.findByText(/Cover picture is hidden/)).toBeTruthy();
+
+    // The form still shows the failed logo; explicit retry sends it.
+    fireEvent.click(screen.getByRole("button", { name: /Try saving pictures again/ }));
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(3),
+    );
+    const retry = fx.calls.filter((c) => c.path === "/store/branding")[2]!
+      .body as { logoUrl: string | null; showCover?: boolean };
+    expect(retry.logoUrl).toBe(`/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`);
+    expect(retry.showCover).toBe(false);
+  });
+
+  it("while a picture save is in flight there is no retry button, only Saving", async () => {
+    let release!: () => void;
+    fx.brandingGate = new Promise<void>((res) => { release = res; });
+    const { container } = wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
+    fireEvent.change(logoInput, {
+      target: { files: [new File(["x"], "logo.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1),
+    );
+    expect(screen.queryByRole("button", { name: /Try saving pictures again/ })).toBeNull();
+    expect(screen.getByText(/Saving/)).toBeTruthy();
+    fx.brandingGate = null;
+    release();
+    expect(await screen.findByText(/Pictures saved/)).toBeTruthy();
   });
 });

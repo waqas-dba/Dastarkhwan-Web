@@ -42,6 +42,7 @@ export function MediaLibrary({
   onPick: (url: string) => void;
 }) {
   const [items, setItems] = useState<MediaLibraryItem[] | null>(null);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [usage, setUsage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyUrl, setBusyUrl] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export function MediaLibrary({
       .then((library) => {
         if (!live) return;
         setItems(library.items);
+        setTotalCount(library.totalCount);
         setUsage(photoSpaceLine(library.usageBytes, library.quotaBytes));
       })
       .catch((e: unknown) => {
@@ -74,14 +76,30 @@ export function MediaLibrary({
       setConfirmUrl(null);
     } catch (e) {
       setError(problemMessage(e));
+      // A refused delete (e.g. the picture was just put to use
+      // elsewhere) means our where-used facts are stale: refresh
+      // them instead of leaving a Delete button the server will
+      // keep refusing. Best effort — the error above already told
+      // the owner the truth.
+      try {
+        const library = await listMedia();
+        setItems(library.items);
+        setTotalCount(library.totalCount);
+        setUsage(photoSpaceLine(library.usageBytes, library.quotaBytes));
+      } catch { /* keep the list we have */ }
     } finally {
       setBusyUrl(null);
     }
   };
 
+  // Only a known PUBLIC purpose may be picked as a picture: the
+  // server refuses to save a legacy unknown-purpose file as a new
+  // logo/food photo (it stays private), so offering the pick would
+  // only fail at save time. Legacy files are delete-or-re-upload.
   const pickable = (item: MediaLibraryItem) =>
     purpose !== "payment-proof"
-    && item.purpose !== "payment-proof"
+    && (item.purpose === "store-logo" || item.purpose === "store-cover"
+      || item.purpose === "menu-item")
     && isOwnMediaUrl(item.url)
     && item.contentType.startsWith("image/");
   const isProof = purpose === "payment-proof";
@@ -94,6 +112,12 @@ export function MediaLibrary({
           : "Pictures you uploaded before. Use one again, or delete pictures that are not used anywhere to free photo space."}
       </p>
       {usage ? <p className="mb-3 text-sm font-medium text-ink">{usage}</p> : null}
+      {items !== null && totalCount !== null && totalCount > items.length ? (
+        <p className="mb-3 text-sm text-muted" role="note">
+          Showing {items.length} of {totalCount} saved files. Delete pictures
+          you no longer use to make room in this list.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mb-3 text-sm font-medium text-danger">{error}</p>
       ) : null}
@@ -108,7 +132,9 @@ export function MediaLibrary({
             const isCurrent = item.url === currentValue;
             return (
               <li key={item.url} className="rounded-control border border-line p-2">
-                {item.contentType.startsWith("image/") && item.purpose !== "payment-proof" ? (
+                {item.contentType.startsWith("image/")
+                  && (item.purpose === "store-logo" || item.purpose === "store-cover"
+                    || item.purpose === "menu-item") ? (
                   <img
                     src={resolveMediaUrl(item.url) ?? undefined}
                     srcSet={mediaSrcSet(item.url)}
@@ -126,7 +152,7 @@ export function MediaLibrary({
                   </p>
                 )}
                 <p className="text-sm font-semibold text-ink">
-                  {PURPOSE_LABELS[item.purpose ?? ""] ?? "Saved picture"}
+                  {PURPOSE_LABELS[item.purpose ?? ""] ?? "Old picture"}
                   <span className="font-normal text-muted"> · {sizeLabel(item.sizeBytes)}</span>
                 </p>
                 <p className="mb-1.5 text-sm text-muted">
@@ -181,6 +207,13 @@ export function MediaLibrary({
                 {used ? (
                   <p className="mt-1 text-sm text-muted">
                     To delete it, first remove it from where it is used.
+                  </p>
+                ) : null}
+                {item.purpose === null && !used ? (
+                  <p className="mt-1 text-sm text-muted">
+                    This is an old picture from before saved photos. To use it
+                    again, upload it again; or delete it here if you do not
+                    need it.
                   </p>
                 ) : null}
               </li>

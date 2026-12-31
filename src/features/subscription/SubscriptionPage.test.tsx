@@ -155,7 +155,7 @@ vi.mock("@/lib/api/client", () => ({
     if (path === "/subscription/renewals" || path === "/subscription/cancellation")
       return state.current ?? {};
     if (path === "/media/usage") return { usageBytes: 0, quotaBytes: 524288000 };
-    if (path === "/media/list") return { items: [], usageBytes: 0, quotaBytes: 524288000 };
+    if (path.startsWith("/media/list")) return { items: [], totalCount: 0, usageBytes: 0, quotaBytes: 524288000 };
     if (path === "/media/upload" && method === "POST") {
       if (state.proofGate) await state.proofGate;
       return {

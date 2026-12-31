@@ -92,8 +92,20 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   // the slower save reverted the newer picture/switch.
   const brandingLatest = useRef<{ logoUrl: string; coverUrl: string; showCover: boolean }>(
     { logoUrl: "", coverUrl: "", showCover: true });
+  // Last state the server CONFIRMED. A failed save rolls its fields
+  // back to this (never to an unsaved predecessor), so a later
+  // toggle/picture save cannot silently carry a change the owner
+  // was told did not save. The form keeps the failed picture, so
+  // the retry button re-sends exactly what the owner sees.
+  const brandingSaved = useRef<{ logoUrl: string; coverUrl: string; showCover: boolean }>(
+    { logoUrl: "", coverUrl: "", showCover: true });
+  // Which enqueue last touched each field: rollback only reverts a
+  // field no newer change has superseded.
+  const brandingFieldSeq = useRef<Record<string, number>>({});
   const brandingQueue = useRef<Promise<void>>(Promise.resolve());
   const brandingSeq = useRef(0);
+  const [brandingBusyCount, setBrandingBusyCount] = useState(0);
+  const brandingBusy = brandingBusyCount > 0;
   const initializedFor = useRef<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
@@ -103,7 +115,10 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const profileDirty = profileBaseline !== "" && profileSnapshot(form, isPublic, businessType) !== profileBaseline;
   const pictureDirty = pictureBaseline !== "" && pictureSnapshot(form) !== pictureBaseline;
   const dirty = profileDirty || pictureDirty;
-  const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
+  // A picture auto-save in flight is not an unsaved edit to warn
+  // about; a failed one (dirty again, queue idle) still warns.
+  const unsavedDialog = useUnsavedGuard(
+    (profileDirty || (pictureDirty && !brandingBusy)) && !busy, !embedded);
   useEffect(() => {
     onDirtyChange?.(dirty);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
@@ -138,6 +153,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
       logoUrl: next.logoUrl ?? "", coverUrl: next.coverUrl ?? "",
       showCover: s.showCover !== false,
     };
+    brandingSaved.current = { ...brandingLatest.current };
     setAnnouncementEnabled(!!s.announcementEnabled);
     setIsPublic(!!s.isPublic);
     setBusinessType(type);
@@ -177,14 +193,23 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   // was easy to miss). No Save button — only a labelled retry appears
   // if an auto-save fails and the change is still unsaved.
   const enqueueBranding = (patch: Partial<{ logoUrl: string; coverUrl: string; showCover: boolean }>) => {
-    const before = brandingLatest.current;
-    brandingLatest.current = { ...before, ...patch };
-    const { logoUrl, coverUrl } = brandingLatest.current;
-    if (brandingUrlWillBeRefused(logoUrl) || brandingUrlWillBeRefused(coverUrl)) {
+    const candidate = { ...brandingLatest.current, ...patch };
+    // A NEW refused picture never enters the queue state: it used
+    // to poison brandingLatest, so every later toggle save failed
+    // on the same refused logo. An unchanged already-saved value
+    // (legacy link) is grandfathered by the server and must not
+    // block the cover switch either.
+    if ((brandingUrlWillBeRefused(candidate.logoUrl)
+        && candidate.logoUrl !== brandingSaved.current.logoUrl)
+      || (brandingUrlWillBeRefused(candidate.coverUrl)
+        && candidate.coverUrl !== brandingSaved.current.coverUrl)) {
       setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
       return Promise.reject(new Error("branding refused"));
     }
+    brandingLatest.current = candidate;
     const seq = ++brandingSeq.current;
+    for (const field of Object.keys(patch)) brandingFieldSeq.current[field] = seq;
+    setBrandingBusyCount((n) => n + 1);
     const job = brandingQueue.current.then(async () => {
       // Send the LATEST state at run time, not the state when this
       // change was queued: a queued older save can then never revert
@@ -197,6 +222,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         coverUrl: brandingUrlToSave(latest.coverUrl),
         showCover: latest.showCover,
       });
+      brandingSaved.current = { ...latest };
       if (seq === brandingSeq.current) {
         setPictureBaseline(pictureSnapshot({ logoUrl: latest.logoUrl, coverUrl: latest.coverUrl }));
         setPicturesSaved(true);
@@ -209,15 +235,25 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
       await queryClient.invalidateQueries({ queryKey: qk.store });
     });
     // The queue itself never rejects (one failed save must not block
-    // the next); the caller still sees its own job's outcome. A failed
-    // cover toggle rolls back BEFORE the next queued job runs, so a
-    // later picture save cannot silently persist a switch the owner
-    // was told did not save (unless a newer toggle superseded it).
+    // the next); the caller still sees its own job's outcome. A
+    // failed save rolls back EVERY field it introduced (logo, cover
+    // and switch alike) to the last server-confirmed state BEFORE
+    // the next queued job runs, unless a newer change superseded
+    // that field — so a later save can never silently persist a
+    // picture/switch the owner was told did not save.
     brandingQueue.current = job.catch(() => {
-      if (patch.showCover !== undefined
-        && brandingLatest.current.showCover === patch.showCover)
-        brandingLatest.current = { ...brandingLatest.current, showCover: before.showCover };
+      const rolled = { ...brandingLatest.current };
+      let changed = false;
+      for (const field of Object.keys(patch) as (keyof typeof patch)[]) {
+        if (brandingFieldSeq.current[field] === seq) {
+          (rolled as Record<string, unknown>)[field] = brandingSaved.current[field];
+          changed = true;
+        }
+      }
+      if (changed) brandingLatest.current = rolled;
     });
+    void job.catch(() => undefined).finally(() =>
+      setBrandingBusyCount((n) => Math.max(0, n - 1)));
     return job.catch((e: unknown) => {
       if (seq === brandingSeq.current)
         setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
@@ -534,7 +570,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         <p className="mb-2 text-sm text-muted">
           Pictures save by themselves — no Save button needed.
         </p>
-        {picturesSaved && !pictureDirty ? (
+        {brandingBusy ? (
+          <div className="mb-3"><SaveStatus state="saving" what="Pictures" /></div>
+        ) : picturesSaved && !pictureDirty ? (
           <div className="mb-3"><SaveStatus state="saved" what="Pictures" /></div>
         ) : null}
         <div className="mb-5">
@@ -593,7 +631,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             }
           }}
         />
-        {canManage && pictureDirty && !busy ? (
+        {canManage && pictureDirty && !busy && !brandingBusy ? (
           <div className="mt-4">
             <p className="mb-2 text-sm font-medium text-warning" role="alert">
               The last picture change did not finish saving.

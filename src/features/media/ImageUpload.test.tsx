@@ -20,7 +20,7 @@ const uploadMedia = vi.fn(async () => ({
 }));
 const deleteMedia = vi.fn(async () => null);
 const listMedia = vi.fn(async () => ({
-  usageBytes: 12 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024,
+  usageBytes: 12 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024, totalCount: 2,
   items: [
     { url: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/dddddddddddddddddddddddddddddddd.jpg", fileName: "dddddddddddddddddddddddddddddddd.jpg", purpose: "menu-item",
       sizeBytes: 2048, contentType: "image/jpeg", uploadedAtUtc: null, usedWhere: [] },
@@ -177,5 +177,46 @@ describe("media lifecycle: pending link, own-media paste, library", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Yes, delete/ }));
     await waitFor(() => expect(deleteMedia).toHaveBeenCalledWith(
       "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/dddddddddddddddddddddddddddddddd.jpg"));
+  });
+  it("legacy unknown-purpose picture is not pickable, only delete-or-re-upload", async () => {
+    listMedia.mockResolvedValueOnce({
+      usageBytes: 1024, quotaBytes: 500 * 1024 * 1024, totalCount: 1,
+      items: [
+        { url: "/media/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/99999999999999999999999999999999.jpg",
+          fileName: "99999999999999999999999999999999.jpg", purpose: null,
+          sizeBytes: 1024, contentType: "image/jpeg", uploadedAtUtc: null, usedWhere: [] },
+      ],
+    } as never);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /Use a saved photo/ }));
+    expect(await screen.findByText(/Old picture/)).toBeInTheDocument();
+    expect(screen.getByText(/upload it again/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Use this photo/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Delete/ })).toBeInTheDocument();
+  });
+});
+
+describe("owner live: imported picture preview", () => {
+  it("shows the picture, never the stored guid file name", async () => {
+    const { container } = render(<Harness />);
+    await uploadLogo(container);
+    expect(screen.queryByText("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg")).toBeNull();
+    expect(screen.getByText(/Photo ready/)).toBeInTheDocument();
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toContain("/media/files/");
+  });
+
+  it("a failing srcSet variant retries the original before declaring broken", async () => {
+    const { container } = render(<Harness />);
+    await uploadLogo(container);
+    const img = container.querySelector("img") as HTMLImageElement;
+    expect(img.getAttribute("srcset")).toContain("-320.webp");
+    fireEvent.error(img);
+    const retried = container.querySelector("img") as HTMLImageElement;
+    expect(retried).toBeTruthy();
+    expect(retried.getAttribute("srcset")).toBeNull();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    fireEvent.error(retried);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
   });
 });
