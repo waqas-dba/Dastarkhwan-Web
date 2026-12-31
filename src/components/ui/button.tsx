@@ -48,7 +48,7 @@ export function buttonClasses({
   className?: string;
 } = {}): string {
   return cn(
-    "inline-flex items-center justify-center rounded-control font-semibold transition active:scale-[.985]",
+    "app-btn inline-flex items-center justify-center rounded-control font-semibold transition active:scale-[.985]",
     "disabled:pointer-events-none disabled:opacity-50",
     variants[variant],
     sizes[size],

@@ -19,9 +19,9 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
-import { Globe, Link2, Palette, Receipt, SquareDashed, LayoutGrid } from "lucide-react";
+import { Globe, Link2, Palette, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
 
-const STORE_TAB_ICONS: Partial<Record<StoreTabKey, typeof Globe>> = { online: Globe, look: Palette, domain: Link2, policies: Receipt, "tables-qr": LayoutGrid, boundary: SquareDashed };
+const STORE_TAB_ICONS: Partial<Record<StoreTabKey, typeof Globe>> = { online: Globe, look: Palette, domain: Link2, policies: ShieldCheck, "tables-qr": QrCode, boundary: SquareDashed };
 const STORE_TAB_SHORT: Partial<Record<StoreTabKey, string>> = { online: "Online", look: "Look", domain: "Domain", policies: "Policies", "tables-qr": "Tables", boundary: "Area" };
 import { storeApi } from "./api";
 import { BoundaryEditor } from "./BoundaryEditor";
@@ -277,7 +277,8 @@ export default function StoreWorkspacePage() {
           items={subTabs.map((tab) => ({
             value: tab.key,
             icon: STORE_TAB_ICONS[tab.key],
-            shortLabel: STORE_TAB_SHORT[tab.key] ? `${STORE_TAB_SHORT[tab.key]}${dirtyTabs[tab.key] ? " •" : ""}` : undefined,
+            shortLabel: STORE_TAB_SHORT[tab.key],
+            dirty: !!dirtyTabs[tab.key],
             textLabel: tab.label,
             ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
             label: (

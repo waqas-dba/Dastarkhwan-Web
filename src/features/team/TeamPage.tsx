@@ -4,7 +4,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { resolveBranchIdParam } from "@/lib/branch/branchScope";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Plus, ShieldCheck, Users } from "lucide-react";
+import { History, KeyRound, Plus, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -115,7 +115,7 @@ export default function TeamPage() {
     .reduce((n, r) => n + (r.memberCount ?? 0), 0);
   const teamTabs = [
     { value: "employees", label: "Employees", shortLabel: "Staff", icon: Users },
-    ...(canReadRoles ? [{ value: "jobs", label: "Roles & access", shortLabel: "Roles", icon: ShieldCheck }] : []),
+    ...(canReadRoles ? [{ value: "jobs", label: "Roles & access", shortLabel: "Roles", icon: KeyRound }] : []),
     ...(canSeeActivity ? [{ value: "activity", label: "Activity", icon: History }] : []),
   ];
   const requestedTab = searchParams.get("tab");

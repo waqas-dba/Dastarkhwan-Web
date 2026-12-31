@@ -263,6 +263,20 @@ img { max-width: 100%; }
 .workspace-main table, .platform-content table { border-collapse: separate; border-spacing: 0; overflow: hidden; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-table); }
 .workspace-main thead, .platform-content thead { background: rgb(var(--color-bg)); }
 .workspace-main tbody tr:hover, .platform-content tbody tr:hover { background: rgb(var(--color-brand-soft) / .48); }
+/* Device-adaptive management (owner 2026-12-30), store + platform:
+   phone forms are app-sized (56px inputs, 16px text so iOS never
+   auto-zooms, 48px buttons), tablet 54px inputs, desktop stays
+   compact via the lg: utilities. Customer storefront excluded.
+   Light roundness stays: 6px controls, 8px dialogs, no pills. */
+@media (max-width: 639.98px) {
+  :is(.workspace-main, .platform-content, .platform-shell) .app-input { min-height: 56px; font-size: 16px; }
+  :is(.workspace-main, .platform-content, .platform-shell) textarea.app-input { min-height: 76px; }
+  :is(.workspace-main, .platform-content, .platform-shell) .app-btn { min-height: 48px; }
+}
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  :is(.workspace-main, .platform-content, .platform-shell) .app-input { min-height: 54px; font-size: 16px; }
+  :is(.workspace-main, .platform-content, .platform-shell) .app-btn { min-height: 48px; }
+}
 .workspace-main tr + tr td, .platform-content tr + tr td { border-top: 1px solid rgb(var(--color-line)); }
 .appearance-panel { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-card); background: rgb(var(--color-surface)); box-shadow: var(--shadow-card); }
 .appearance-panel h2 { margin: .25rem 0; font-size: 1rem; font-weight: 750; }

@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, TableShell, tdCls, thCls } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Flag, Search } from "lucide-react";
+import { Search, ToggleLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -877,7 +877,7 @@ function OverridesDialog({
       ) : null}
       <form onSubmit={submit} noValidate className="mt-4 border-t border-line pt-3">
         <h3 className="mb-2 flex items-center gap-2 text-section text-ink">
-          <Flag className="h-4 w-4" aria-hidden /> Set one business
+          <ToggleLeft className="h-4 w-4" aria-hidden /> Set one business
         </h3>
         {retired ? (
           <p className="mb-2 text-sm text-muted">

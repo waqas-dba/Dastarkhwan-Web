@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ClipboardList, Download, LocateFixed, Map as MapIcon, MapPin, QrCode, Users } from "lucide-react";
+import { ArrowLeft, Download, LocateFixed, Map as MapIcon, MapPin, QrCode, ReceiptText, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
@@ -429,8 +429,9 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         className="mb-4"
         items={stripSections.map((sec) => ({
           value: sec.key,
-          icon: sec.key === "details" ? MapPin : sec.key === "ordering" ? ClipboardList : Users,
-          shortLabel: `${sec.key === "team-equipment" ? "Team" : sec.label}${sectionDirty(sec.key) ? " •" : ""}`,
+          icon: sec.key === "details" ? MapPin : sec.key === "ordering" ? ReceiptText : Users,
+          shortLabel: sec.key === "team-equipment" ? "Team" : sec.label,
+          dirty: sectionDirty(sec.key),
           textLabel: sec.label,
           ariaLabel: sectionDirty(sec.key) ? `${sec.label} (unsaved changes)` : sec.label,
           label: (

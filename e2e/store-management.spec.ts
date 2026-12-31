@@ -113,24 +113,20 @@ test("mobile: flat More homes, landing, branch sections (mock)", async ({ page }
   await expect(page.getByRole("heading", { name: "Shop details" })).toBeVisible();
   await shot(page, "wave1-landing-mock-360");
 
-  // 320px branch: exactly three sections, all reachable. Below md
-  // the approved responsive Tabs render a visible section selector
-  // instead of the tab strip (deep review: never hide sections in a
-  // sideways scroll), so assert the selector, not tabs.
+  // 320px branch: exactly three sections, all reachable as app
+  // tabs top (owner 2026-12-30) — one row, no selector, nothing
+  // hidden in a sideways scroll.
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/app/store/branches/b1/basics");
   await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/details/);
-  const sections = page.getByRole("combobox", { name: "Branch settings" });
-  await expect(sections).toBeVisible();
-  await expect(sections.locator("option")).toHaveText([
-    "Details", "Ordering", "Team & equipment",
-  ]);
-  await expect(sections).toHaveValue("details");
-  await expect(page.getByRole("tab")).toHaveCount(0);
-  // Every section reachable from the selector, and back.
-  await sections.selectOption("ordering");
+  await expect(page.getByRole("combobox", { name: "Branch settings" })).toHaveCount(0);
+  for (const name of ["Details", "Ordering", "Team & equipment"])
+    await expect(page.getByRole("tab", { name })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+  // Every section reachable from the tabs, and back.
+  await page.getByRole("tab", { name: "Ordering" }).click();
   await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/ordering/);
-  await sections.selectOption("details");
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(page).toHaveURL(/\/app\/store\/branches\/b1\/details/);
   await shot(page, "p0-branch-sections-mock-320");
 });

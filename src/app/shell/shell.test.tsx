@@ -242,7 +242,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
 });
 
 describe("Deep review visual levels", () => {
-  it("Orders workspace: app tabs icon+word one row, no selector, desktop underline", () => {
+  it("Orders workspace: app tabs icon+word one row, no selector, desktop folder", () => {
     const children = homeChildren(() => true, () => true, undefined, "orders");
     render(
       <MemoryRouter>
@@ -252,8 +252,8 @@ describe("Deep review visual levels", () => {
     expect(screen.queryByLabelText("Orders section")).toBeNull();
     const kitchen = screen.getByRole("link", { name: "Kitchen" });
     expect(kitchen.querySelector("svg")).toBeTruthy();
-    expect(kitchen.className).toContain("max-md:flex-col");
-    expect(kitchen.className).toContain("border-b-2");
+    expect(kitchen.className).toContain("max-lg:flex-col");
+    expect(kitchen.className).toContain("lg:rounded-t-control");
     expect(screen.getByRole("link", { name: "Orders, 3 needing attention" })).toBeTruthy();
   });
 

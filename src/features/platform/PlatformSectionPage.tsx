@@ -3,6 +3,22 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import { ScopeLabel } from "@/components/shared";
 import { SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { Banknote, Building2, Globe, History, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ShieldAlert, ToggleLeft, Users, Wallet, type LucideIcon } from "lucide-react";
+
+/** Approved icons (owner 2026-12-30), one meaning one icon. */
+const VIEW_ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard, operations: History, tenants: Building2,
+  domains: Globe, plans: Layers, features: ListChecks,
+  payments: Banknote, dues: Receipt, subscriptions: Wallet,
+  commission: Percent, members: Users, users: Users, activity: History,
+  instructions: Wallet, "feature-flags": ToggleLeft, erasure: ShieldAlert,
+};
+const VIEW_SHORT: Record<string, string> = {
+  overview: "Needs you", operations: "Health", tenants: "Tenants",
+  payments: "Payments", dues: "Dues", subscriptions: "Plans",
+  members: "Staff", instructions: "Pay ways", "feature-flags": "Flags",
+  erasure: "Danger",
+};
 import {
   platformSectionFor,
   platformViewUrl,
@@ -72,9 +88,9 @@ export default function PlatformSectionPage() {
         <Tabs
           idPrefix={`platform-${section.key}`}
           label={`${section.label} views`}
-          variant="filled"
+          variant="app"
           className="mb-4"
-          items={views.map((v) => ({ value: v.key, label: v.label }))}
+          items={views.map((v) => ({ value: v.key, label: v.label, icon: VIEW_ICONS[v.key], shortLabel: VIEW_SHORT[v.key] }))}
           value={active.key}
           onChange={goTo}
         />

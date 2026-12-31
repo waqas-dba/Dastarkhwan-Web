@@ -6,6 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Tabs } from "@/components/ui/tabs";
+import { ListChecks, Percent, Receipt, Wallet, type LucideIcon } from "lucide-react";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel, paymentStatusLabel, submissionReference } from "@/features/subscription/model";
 import {
@@ -62,6 +63,10 @@ export const SUBSCRIPTION_SECTION_LABEL: Record<SubscriptionSection, string> = {
   billing: "Billing",
   commission: "Commission",
   features: "Features",
+};
+
+const SECTION_ICONS: Record<SubscriptionSection, LucideIcon> = {
+  plan: Wallet, billing: Receipt, commission: Percent, features: ListChecks,
 };
 
 const SECTION_LABEL_KEY: Record<SubscriptionSection, PlatformKey> = {
@@ -780,8 +785,8 @@ export default function TenantDetailBilling({
       <Tabs
         idPrefix="td-sub"
         label={t("section.subscriptionSections")}
-        variant="soft"
-        items={sections.map((s) => ({ value: s, label: t(SECTION_LABEL_KEY[s]) }))}
+        variant="app"
+        items={sections.map((s) => ({ value: s, label: t(SECTION_LABEL_KEY[s]), icon: SECTION_ICONS[s] }))}
         value={section}
         onChange={selectSection}
       />

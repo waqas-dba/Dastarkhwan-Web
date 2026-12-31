@@ -2,16 +2,17 @@ import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } fro
 import { SectionCard } from "@/components/shared";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  BookOpen,
+  Banknote,
   Building2,
-  Gauge,
+  Ellipsis,
   KeyRound,
+  Layers,
+  LayoutDashboard,
   LogOut,
   Menu,
-  ScrollText,
+  Settings as SettingsIcon,
   ShieldAlert,
   Users,
-  Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -53,18 +54,21 @@ const PhoneAlertsSection = lazy(() =>
   })),
 );
 
+// Approved icon set (owner 2026-12-30): one meaning, one icon,
+// icon + plain word always. Money is banknote (manual transfer —
+// never a card: no online payment), Plans is layers, Settings cog.
 const ICONS: Record<string, LucideIcon> = {
-  "/platform": Gauge,
+  "/platform": LayoutDashboard,
   "/platform/tenants": Building2,
-  "/platform/plans": BookOpen,
-  "/platform/money": Wallet,
+  "/platform/plans": Layers,
+  "/platform/money": Banknote,
   "/platform/access": KeyRound,
-  "/platform/settings": ScrollText,
+  "/platform/settings": SettingsIcon,
 };
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch lg:min-h-control text-sm font-medium",
+    "platform-nav-link relative flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch text-sm font-medium max-lg:min-h-[58px] max-lg:flex-col max-lg:justify-center max-lg:gap-0.5 max-lg:px-1 max-lg:text-center max-lg:text-[11px] lg:min-h-control",
     isActive ? "is-active" : "",
   );
 }
@@ -205,7 +209,7 @@ export default function PlatformShell() {
     }
     return parts;
   };
-  const badgeEl = (to: string, label: string) => {
+  const badgeEl = (to: string, label: string, className = "ms-auto", decorative = false) => {
     if (to !== "/platform/money") return null;
     const parts = badgeParts();
     const n = parts.reduce((sum, part) => sum + part.n, 0);
@@ -251,10 +255,10 @@ export default function PlatformShell() {
       <CountBadge
         count={n}
         tone="danger"
-        className="ms-auto"
-        title={detail}
+        className={className}
+        title={decorative ? undefined : detail}
         display={unknownOnly ? "?" : incomplete.length > 0 ? `${n}+` : undefined}
-        ariaLabel={
+        ariaLabel={decorative ? undefined :
           unknownOnly
             ? `Waiting count on ${label} is not complete (${detail})`
             : incomplete.length > 0
@@ -364,26 +368,30 @@ export default function PlatformShell() {
     access.isSuccess && platformRouteAllowed(location.pathname, access.can, location.search);
 
   return (
-    <div className="platform-shell min-h-screen bg-page lg:flex">
+    <div className="platform-shell min-h-screen bg-page sm:flex">
       <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">{t("platform.skip")}</a>
-      <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label={t("platform.administration")}>
-        <Link to="/platform" className="platform-brand flex items-center gap-3 px-5 py-5">
+      <aside className="platform-sidebar sticky top-0 hidden h-screen w-20 shrink-0 flex-col sm:flex lg:w-64" aria-label={t("platform.administration")}>
+        <Link to="/platform" className="platform-brand flex items-center justify-center gap-3 px-2 py-5 lg:justify-start lg:px-5">
           <span className="platform-mark"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
-          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-caption font-semibold uppercase tracking-[0.14em]">{t("platform.word")}</span></span>
+          <span className="hidden lg:block"><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-caption font-semibold uppercase tracking-[0.14em]">{t("platform.word")}</span></span>
         </Link>
-        <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-card px-3 py-2.5">
+        <div className="platform-rail-note mx-4 mb-4 hidden items-center gap-2 rounded-card px-3 py-2.5 lg:flex">
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
           <span><strong className="block text-xs">{t("platform.staffWorkspace")}</strong><span className="block text-caption font-normal">{t("platform.privilegedLogged")}</span></span>
         </div>
         <nav className="platform-rail-nav flex-1 overflow-y-auto px-3 pb-4" aria-label={t("platform.sections")}>
           <div className="flex flex-col gap-1">
             {navItems.map((item) => {
-              const Icon = ICONS[item.to] ?? Gauge;
-              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
+              const Icon = ICONS[item.to] ?? LayoutDashboard;
+              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-5 w-5 shrink-0 lg:h-4 lg:w-4" aria-hidden /><span className="max-lg:leading-tight">{item.label}</span>{badgeEl(item.to, item.label, "ms-auto max-lg:absolute max-lg:end-1 max-lg:top-1 max-lg:ms-0")}</NavLink>;
             })}
           </div>
         </nav>
-        <div className="platform-rail-footer px-5 py-4 text-xs">
+        <button type="button" onClick={() => { setProfileSaved(false); setProfileName(null); setProfileOpen(true); }} className="platform-nav-link m-2 flex min-h-[58px] flex-col items-center justify-center gap-0.5 rounded-card px-1 text-[11px] font-medium lg:hidden">
+          <Users className="h-5 w-5 shrink-0" aria-hidden />
+          {t("platform.myProfile")}
+        </button>
+        <div className="platform-rail-footer hidden px-5 py-4 text-xs lg:block">
           <button
             type="button"
             className="flex min-h-touch lg:min-h-control items-center font-semibold underline"
@@ -404,7 +412,7 @@ export default function PlatformShell() {
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
-                className="min-h-touch shrink-0 px-2.5 sm:px-3 lg:min-h-control lg:hidden"
+                className="min-h-touch shrink-0 px-2.5 sm:hidden"
                 aria-haspopup="dialog"
                 aria-expanded={menuOpen}
                 aria-controls="platform-mobile-drawer"
@@ -416,8 +424,8 @@ export default function PlatformShell() {
               <div className="min-w-0">
                 <p className="hidden text-caption font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
                 <p className="truncate text-sm font-semibold">
-                  <span className="lg:hidden">{currentLabel}</span>
-                  <span className="hidden lg:inline">{t("platform.internalAdministration")}</span>
+                  <span className="sm:hidden">{currentLabel}</span>
+                  <span className="hidden sm:inline">{t("platform.internalAdministration")}</span>
                 </p>
               </div>
             </div>
@@ -432,7 +440,7 @@ export default function PlatformShell() {
           </div>
         </header>
         {menuOpen ? (
-          <div className="fixed inset-0 z-[60] lg:hidden">
+          <div className="fixed inset-0 z-[60] sm:hidden">
             <button
               type="button"
               aria-label={t("platform.closeMenu")}
@@ -473,7 +481,7 @@ export default function PlatformShell() {
               </div>
               <div className="flex flex-1 flex-col gap-1 px-3 pb-4">
                 {navItems.map((item) => {
-                  const Icon = ICONS[item.to] ?? Gauge;
+                  const Icon = ICONS[item.to] ?? LayoutDashboard;
                   return (
                     <NavLink
                       key={item.to}
@@ -599,7 +607,7 @@ export default function PlatformShell() {
           )}
         </Dialog>
 
-        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-8">
+        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 sm:pb-6 lg:py-8">
           {access.isLoading ? (
             <div className="space-y-3" role="status" aria-label="Loading your access">
               <Skeleton className="h-10 w-64" />
@@ -638,6 +646,34 @@ export default function PlatformShell() {
           )}
         </main>
       </div>
+      {/* Phone (<640): mobile-app bottom navigation — first four
+          sections + More (drawer holds the rest, profile, sign out).
+          Tablet (640–1023) uses the touch rail above; desktop the
+          full sidebar. Same labels, order and counts. */}
+      <nav aria-label={t("platform.sections")} className="platform-mobile-nav fixed inset-x-0 bottom-0 z-50 border-t border-white/10 pb-[env(safe-area-inset-bottom,0px)] sm:hidden">
+        <ul className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(navItems.length, 4) + (navItems.length > 4 ? 1 : 0)}, minmax(0,1fr))` }}>
+          {navItems.slice(0, 4).map((item) => {
+            const Icon = ICONS[item.to] ?? LayoutDashboard;
+            return (
+              <li key={item.to} className="min-w-0">
+                <NavLink to={item.to} end={item.end} className={({ isActive }) => cn("platform-mobile-link relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium", isActive ? "is-active" : "")}>
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                  <span className="max-w-full truncate">{item.label}</span>
+                  <span aria-hidden>{badgeEl(item.to, item.label, "absolute end-1 top-1", true)}</span>
+                </NavLink>
+              </li>
+            );
+          })}
+          {navItems.length > 4 ? (
+            <li className="min-w-0">
+              <button type="button" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="platform-mobile-drawer" onClick={() => setMenuOpen(true)} className="platform-mobile-link flex min-h-[58px] w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium">
+                <Ellipsis className="h-5 w-5 shrink-0" aria-hidden />
+                More
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      </nav>
       <OrderAlertToasts
         toasts={platformAlerts.toasts}
         dismiss={platformAlerts.dismiss}

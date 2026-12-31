@@ -35,18 +35,14 @@ async function overflow(page: Page) {
   );
 }
 
-/** Open a Settings section however this width presents it. Decide
- *  by width, not by an isVisible race before Settings renders
- *  (below md the responsive Tabs show a section selector). */
-async function openSettingsSection(page: Page, value: string, label: string) {
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    const selector = page.getByRole("combobox", { name: "Settings sections" });
-    await expect(selector).toBeVisible();
-    await selector.selectOption(value);
-    await expect(selector).toHaveValue(value);
-  } else {
-    await page.getByRole("tab", { name: label }).click();
-  }
+/** App tabs top (owner 2026-12-30): the same tab at every width —
+ *  icon + short word on phone, full word on desktop; the accessible
+ *  name is always the full label. No section selector any more. */
+async function openSettingsSection(page: Page, _value: string, label: string) {
+  const tab = page.getByRole("tab", { name: label });
+  await expect(tab).toBeVisible();
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
 test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
@@ -63,13 +59,15 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
     // Discoverable without search; Phone alerts absent (not configured
     // / born-dark in this world), Printing present (flag on + perm).
     if (width < 768) {
-      const selector = page.getByRole("combobox", { name: "Settings sections" });
-      await expect(selector).toBeVisible();
-      await expect(selector.locator("option")).toHaveText([
-        "My account", "Preferences", "Printing on this device",
-      ]);
-      const box = await selector.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      // App tabs: one row, all sections visible, no selector.
+      await expect(page.getByRole("combobox", { name: "Settings sections" })).toHaveCount(0);
+      for (const name of ["My account", "Preferences", "Printing on this device"]) {
+        const tab = page.getByRole("tab", { name });
+        await expect(tab).toBeVisible();
+        const box = await tab.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.getByRole("tab", { name: "Phone alerts" })).toHaveCount(0);
     } else {
       await expect(page.getByRole("tab", { name: "My account" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Preferences" })).toBeVisible();

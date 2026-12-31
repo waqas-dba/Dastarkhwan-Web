@@ -150,7 +150,7 @@ export function NavList({
             </span>
             {badge ? (
               iconOnly ? (
-                <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
+                <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-badge bg-danger" />
               ) : (
                 <CountBadge count={unreadCount} className="ms-auto" />
               )
@@ -215,17 +215,17 @@ export function HomeSubNav({
         ]
       : [];
   return (
-    <div className="mb-4">
+    <div className="sticky top-14 z-20 -mx-1 mb-4 bg-warm px-1 pb-1 pt-1">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full md:w-auto md:flex-1">
+        <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full lg:w-auto lg:flex-1">
           <ul
             className={cn(
-              "flex gap-1 border-b border-line",
-              "max-md:grid max-md:gap-0 max-md:rounded-control max-md:border max-md:border-line max-md:bg-surface",
-              items.length === 2 && "max-md:grid-cols-2",
-              items.length === 3 && "max-md:grid-cols-3",
-              items.length === 4 && "max-md:grid-cols-4",
-              items.length >= 5 && "max-md:grid-cols-5",
+              "flex items-end gap-1 border-b border-line",
+              "max-lg:grid max-lg:gap-0 max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface",
+              items.length === 2 && "max-lg:grid-cols-2",
+              items.length === 3 && "max-lg:grid-cols-3",
+              items.length === 4 && "max-lg:grid-cols-4",
+              items.length >= 5 && "max-lg:grid-cols-5",
             )}
           >
             {items.map((item) => {
@@ -233,24 +233,30 @@ export function HomeSubNav({
               const count = counts[item.to] ?? 0;
               const short = item.label === "Extra choices" ? "Extras" : item.label;
               return (
-                <li key={item.to} className="shrink-0 max-md:min-w-0">
+                <li key={item.to} className="shrink-0 max-lg:min-w-0">
                   <Link
                     to={item.to}
                     aria-current={active ? "page" : undefined}
                     aria-label={count > 0 ? `${item.label}, ${count} needing attention` : item.label}
                     className={cn(
-                      "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button",
-                      "max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs",
+                      "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm",
+                      "max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-xs lg:min-h-[46px] lg:rounded-t-control lg:px-4",
                       active
-                        ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft"
-                        : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent",
+                        ? "font-bold text-brand-deep max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft lg:-mb-px lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface"
+                        : "font-medium text-muted hover:text-ink max-lg:border-t-[3px] max-lg:border-t-transparent lg:-mb-px lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:hover:bg-brand-soft",
                     )}
                   >
                     <item.icon className="h-5 w-5 shrink-0" aria-hidden />
-                    <span className="max-md:hidden">{item.label}</span>
-                    <span className="md:hidden">{short}</span>
+                    {short === item.label ? (
+                      <span>{item.label}</span>
+                    ) : (
+                      <>
+                        <span className="max-lg:hidden" aria-hidden>{item.label}</span>
+                        <span className="lg:hidden" aria-hidden>{short}</span>
+                      </>
+                    )}
                     {count > 0 ? (
-                      <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">
+                      <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white lg:static lg:ms-1">
                         {count}
                       </span>
                     ) : null}
@@ -261,7 +267,7 @@ export function HomeSubNav({
           </ul>
         </nav>
         {actions.length > 0 ? (
-          <div className="flex w-full flex-wrap gap-1.5 md:ms-auto md:w-auto md:shrink-0" role="group" aria-label={`${homeLabel} actions`}>
+          <div className="flex w-full flex-wrap gap-1.5 lg:ms-auto lg:w-auto lg:shrink-0" role="group" aria-label={`${homeLabel} actions`}>
             {actions.map((item) => {
               const active = pathname === item.to;
               return (
@@ -270,7 +276,7 @@ export function HomeSubNav({
                   to={item.to}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control border px-3 text-sm font-semibold md:flex-none lg:min-h-button",
+                    "flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control border px-3 text-sm font-semibold lg:flex-none lg:min-h-button",
                     active
                       ? "border-brand bg-brand-soft text-brand-deep"
                       : "border-strong bg-surface text-brand hover:bg-brand-soft/60",

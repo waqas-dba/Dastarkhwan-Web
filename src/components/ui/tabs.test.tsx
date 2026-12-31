@@ -202,7 +202,33 @@ describe("Tabs app variant (owner app-tabs-top)", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
     const tab = screen.getByRole("tab", { name: "Extra choices, 2 needing attention" });
     expect(tab.textContent).toContain("Extras");
-    expect(tab.className).toContain("max-md:flex-col");
+    expect(tab.className).toContain("max-lg:flex-col");
+    expect(tab.className).toContain("lg:border-t-accent");
+    expect(tab.className).toContain("lg:bg-surface");
     expect(tab.getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Tabs useful app variant (device-adaptive)", () => {
+  it("Alt+number jumps, dirty/status/count words in name + title, actions slot", () => {
+    const onChange = vi.fn();
+    render(
+      <Tabs idPrefix="useful" label="Settings sections" variant="app" value="account"
+        onChange={onChange} actions={<button type="button">Add food</button>}
+        items={[
+          { value: "account", label: "My account", shortLabel: "Account", icon: Users, dirty: true },
+          { value: "prefs", label: "Preferences", shortLabel: "Look", icon: Users, status: "setup", statusLabel: "needs a check" },
+          { value: "bills", label: "Bills", icon: Users, count: 2, countTone: "action", countLabel: "bills to pay" },
+        ]} />,
+    );
+    expect(screen.getByRole("tab", { name: "My account, unsaved changes" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Preferences, needs a check" })).toBeTruthy();
+    const bills = screen.getByRole("tab", { name: "Bills, 2 bills to pay" });
+    expect(bills.getAttribute("title")).toContain("Alt+3");
+    expect(screen.getByRole("button", { name: "Add food" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "3", altKey: true });
+    expect(onChange).toHaveBeenCalledWith("bills");
+    fireEvent.keyDown(window, { key: "9", altKey: true });
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

@@ -2473,7 +2473,7 @@ describe("BILL-12 P2 fixes (mock API)", () => {
     wrap(<CommissionPage />);
     expect(await screen.findByText(/1 Jan 2027 – 31 Jan 2027/)).toBeTruthy();
     expect(screen.getByText(/due 15 Feb 2027/)).toBeTruthy();
-    expect(screen.queryByText(/31 Dec 2026/)).toBeNull();
+    expect(screen.queryByText(/31 Dec 2026 –/)).toBeNull(); // period start in Karachi, not UTC (scoped: page also shows today)
   });
 
   it("P2-5b: shop-level 0% carries the branch special-rate hedge", async () => {

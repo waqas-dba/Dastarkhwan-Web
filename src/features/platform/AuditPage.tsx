@@ -2,6 +2,7 @@ import { useState } from "react";
 import { EmptyState, ErrorState, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { useQuery } from "@tanstack/react-query";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
+import { CircleUserRound, KeyRound, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -85,13 +86,13 @@ export default function AuditPage() {
       <Tabs
         idPrefix="audit"
         label="Audit type"
-        variant="filled"
-        className="flex-wrap gap-2"
+        variant="app"
+        className="mb-2"
         items={
           [
-            canSubs ? { value: "subscriptions", label: "Subscription audit" } : null,
-            canAccess ? { value: "access", label: "Access audit" } : null,
-            canIdentity ? { value: "identity", label: "Sign-in & account audit" } : null,
+            canSubs ? { value: "subscriptions", label: "Subscription audit", shortLabel: "Plans", icon: Wallet } : null,
+            canAccess ? { value: "access", label: "Access audit", shortLabel: "Access", icon: KeyRound } : null,
+            canIdentity ? { value: "identity", label: "Sign-in & account audit", shortLabel: "Sign-in", icon: CircleUserRound } : null,
           ].filter(Boolean) as TabItem<Tab>[]
         }
         value={tab}

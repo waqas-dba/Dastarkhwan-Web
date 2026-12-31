@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, Alert } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Building2, History, LayoutDashboard, ReceiptText, Wallet, type LucideIcon } from "lucide-react";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -68,6 +68,11 @@ const TAB_LABEL_KEY: Record<TabId, PlatformKey> = {
   billing: "tab.subscription",
   orders: "tab.ordersSupport",
   activity: "tab.activityAudit",
+};
+
+const TAB_ICONS: Record<TabId, LucideIcon> = {
+  overview: LayoutDashboard, business: Building2, billing: Wallet,
+  orders: ReceiptText, activity: History,
 };
 
 const LIFECYCLE_LABEL: Record<string, string> = {
@@ -575,18 +580,17 @@ export default function TenantDetailPage() {
       <Tabs
         idPrefix="td"
         label={t("tab.tenantDetail")}
-        variant="filled"
+        variant="app"
         items={tabs.map((tabId) => {
           const count = badgeCount(tabId);
           return {
             value: tabId,
             ariaLabel: count > 0 ? t("tab.itemsNeedAttention", { label: t(TAB_LABEL_KEY[tabId]), count }) : t(TAB_LABEL_KEY[tabId]),
-            label: (
-              <>
-                {t(TAB_LABEL_KEY[tabId])}
-                {count > 0 ? <Badge tone="warning" className="ms-1.5">{count}</Badge> : null}
-              </>
-            ),
+            label: t(TAB_LABEL_KEY[tabId]),
+            icon: TAB_ICONS[tabId],
+            count: count > 0 ? count : undefined,
+            countTone: "action" as const,
+            countLabel: "needing attention",
           };
         })}
         value={tab}

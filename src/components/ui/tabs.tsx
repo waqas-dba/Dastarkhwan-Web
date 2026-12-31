@@ -32,6 +32,15 @@ export interface TabItem<T extends string = string> {
   /** Real count badge; red only when action is needed. Never fake. */
   count?: number;
   countTone?: "action" | "neutral";
+  /** What the count means, in words ("new orders", "bills to pay").
+   *  Shown in the tooltip + accessible name, never colour alone. */
+  countLabel?: string;
+  /** Real state only: ok = live/all good, setup = needs setup or a
+   *  check, action = needs action now. Dot + words, never invented. */
+  status?: "ok" | "setup" | "action";
+  statusLabel?: string;
+  /** Unsaved work on this tab: amber dot + words in the name. */
+  dirty?: boolean;
 }
 
 export const tabId = (idPrefix: string, value: string) => `${idPrefix}-tab-${value}`;
@@ -47,6 +56,7 @@ export function Tabs<T extends string>({
   tabClassName,
   variant = "soft",
   responsive = false,
+  actions,
 }: {
   idPrefix: string;
   label: string;
@@ -65,6 +75,10 @@ export function Tabs<T extends string>({
    *  2–3 short labels become a visible segmented row; 3 long or 4–5
    *  labels become a visible section selector. Desktop keeps tabs. */
   responsive?: boolean;
+  /** One primary action for the active tab, pinned right of the bar
+   *  on tablet/desktop (e.g. + Add food on Foods). Phone keeps the
+   *  page's own action row — the tab row stays one row of tabs. */
+  actions?: ReactNode;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   // UX-SM-01 SM-09C: edge fade + "more tabs" cue when the strip
@@ -137,6 +151,26 @@ export function Tabs<T extends string>({
   // Roving tabindex anchor: the selected tab, or the first enabled tab
   // when the selected one is disabled/absent (never strand keyboard
   // users with no tab in the Tab order).
+  // Useful desktop tabs (owner 2026-12-30): Alt+1…9 jumps to a tab
+  // from anywhere on the page. App variant only, so two tab bars on
+  // one screen never fight over the same keys.
+  const appVariant = variant === "app";
+  useEffect(() => {
+    if (!appVariant) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const n = Number(e.key);
+      if (!Number.isInteger(n) || n < 1 || n > 9) return;
+      const item = items[n - 1];
+      if (!item || item.disabled) return;
+      e.preventDefault();
+      onChange(item.value);
+      focusTab(n - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [appVariant, items, onChange]);
+
   const anchor =
     items.find((i) => i.value === value && !i.disabled)?.value ??
     items.find((i) => !i.disabled)?.value;
@@ -154,7 +188,7 @@ export function Tabs<T extends string>({
   const selector = !app && responsive && items.length >= 2 && !segmented;
 
   return (
-    <div className="relative">
+    <div className={cn("relative", app && "sticky top-14 z-20 -mx-1 bg-warm px-1 pb-1 pt-1 md:top-14")}>
     {selector ? (
       <div className="mb-1 md:hidden">
         <label htmlFor={`${idPrefix}-section-select`} className="mb-1 block text-sm font-semibold text-ink">
@@ -182,10 +216,10 @@ export function Tabs<T extends string>({
       </div>
     ) : null}
     {cue.left ? (
-      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", (responsive || app) && "max-md:hidden")} />
+      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", (responsive || app) && "max-lg:hidden")} />
     ) : null}
     {cue.right ? (
-      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", (responsive || app) && "max-md:hidden")}>
+      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", (responsive || app) && "max-lg:hidden")}>
         More ›
       </span>
     ) : null}
@@ -202,12 +236,16 @@ export function Tabs<T extends string>({
       className={cn(
         "flex gap-1.5 overflow-x-auto pb-1",
         (variant === "underline" || app) && "gap-1 border-b border-line pb-0",
-        app && "max-md:grid max-md:gap-0 max-md:overflow-visible max-md:rounded-control max-md:border max-md:border-line max-md:bg-surface max-md:pb-0",
-        app && items.length === 1 && "max-md:grid-cols-1",
-        app && items.length === 2 && "max-md:grid-cols-2",
-        app && items.length === 3 && "max-md:grid-cols-3",
-        app && items.length === 4 && "max-md:grid-cols-4",
-        app && items.length === 5 && "max-md:grid-cols-5",
+        // Device rule (owner 2026-12-30): phone + tablet (<1024) =
+        // app tabs top, icon over word, one row; desktop (>=1024) =
+        // folder tabs — active tab joined to the panel below with a
+        // saffron top edge, counts inside, actions right.
+        app && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0 lg:items-end lg:gap-1 lg:overflow-x-auto lg:border-b lg:border-line lg:pb-0",
+        app && items.length === 1 && "max-lg:grid-cols-1",
+        app && items.length === 2 && "max-lg:grid-cols-2",
+        app && items.length === 3 && "max-lg:grid-cols-3",
+        app && items.length === 4 && "max-lg:grid-cols-4",
+        app && items.length === 5 && "max-lg:grid-cols-5",
         selector && "max-md:hidden",
         segmented && "max-md:grid max-md:overflow-visible max-md:border-b-0",
         segmented && items.length === 2 && "max-md:grid-cols-2",
@@ -231,7 +269,8 @@ export function Tabs<T extends string>({
             id={tabId(idPrefix, item.value)}
             aria-selected={active}
             aria-controls={tabPanelId(idPrefix, item.value)}
-            aria-label={item.ariaLabel ?? (app && (item.shortLabel || (item.count ?? 0) > 0) ? `${textOf(item)}${(item.count ?? 0) > 0 ? `, ${item.count} needing attention` : ""}` : undefined)}
+            aria-label={item.ariaLabel ?? (app && (item.shortLabel || (item.count ?? 0) > 0 || item.dirty || item.status) ? `${textOf(item)}${(item.count ?? 0) > 0 ? `, ${item.count} ${item.countLabel ?? "needing attention"}` : ""}${item.dirty ? ", unsaved changes" : ""}${item.statusLabel ? `, ${item.statusLabel}` : ""}` : undefined)}
+            title={app ? [item.count && item.count > 0 ? `${item.count} ${item.countLabel ?? "needing attention"}` : null, item.dirty ? "Unsaved changes" : null, item.statusLabel ?? null, `Alt+${index + 1}`].filter(Boolean).join(" · ") : undefined}
             disabled={item.disabled}
             tabIndex={item.value === anchor ? 0 : -1}
             onClick={() => onChange(item.value)}
@@ -239,8 +278,8 @@ export function Tabs<T extends string>({
               "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               app
                 ? active
-                  ? "relative -mb-px justify-center gap-1.5 rounded-none border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft max-md:px-1 max-md:text-xs"
-                  : "relative -mb-px justify-center gap-1.5 rounded-none border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent max-md:px-1 max-md:text-xs"
+                  ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[46px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
+                  : "relative justify-center gap-1.5 font-medium text-muted hover:text-ink max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[46px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-4 lg:hover:bg-brand-soft"
                 : variant === "underline"
                 ? active
                   ? "-mb-px rounded-none border-b-2 border-brand font-semibold text-brand-deep"
@@ -261,19 +300,28 @@ export function Tabs<T extends string>({
             {app && item.icon ? <item.icon className="h-5 w-5 shrink-0" aria-hidden /> : null}
             {app && item.shortLabel ? (
               <>
-                <span className="max-md:hidden">{item.label}</span>
-                <span className="md:hidden">{item.shortLabel}</span>
+                <span className="max-lg:hidden" aria-hidden>{item.label}</span>
+                <span className="lg:hidden" aria-hidden>{item.shortLabel}</span>
               </>
             ) : (
               item.label
             )}
+            {app && item.dirty ? (
+              <span
+                aria-hidden
+                data-tab-status="dirty"
+                className={cn(
+                  "absolute start-1 top-1 h-2 w-2 rounded-badge bg-accent lg:static lg:ms-1",
+                )}
+              />
+            ) : null}
             {app && item.count != null && item.count > 0 ? (
               <span
                 aria-hidden
                 className={cn(
-                  "absolute end-1 top-1 min-w-5 rounded-full px-1 text-center text-[11px] font-bold leading-5",
+                  "absolute end-1 top-1 min-w-5 rounded-badge px-1 text-center text-[11px] font-bold leading-5",
                   item.countTone === "action" ? "bg-danger text-white" : "bg-brand-soft text-brand-deep",
-                  "md:static md:ms-1",
+                  "lg:static lg:ms-1",
                 )}
               >
                 {item.count}
@@ -284,6 +332,9 @@ export function Tabs<T extends string>({
         );
       })}
     </div>
+    {app && actions ? (
+      <div className="mt-2 hidden items-center justify-end gap-2 lg:flex">{actions}</div>
+    ) : null}
     </div>
   );
 }

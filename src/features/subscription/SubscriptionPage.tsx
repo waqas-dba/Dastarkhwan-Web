@@ -1716,10 +1716,9 @@ export default function SubscriptionPage() {
                 className={`relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs ${secondaryTab === value ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft" : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent"}`}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                <span className="max-md:hidden">{label}</span>
-                <span className="md:hidden">{short}</span>
+                {short === label ? <span>{label}</span> : (<><span className="max-md:hidden" aria-hidden>{label}</span><span className="md:hidden" aria-hidden>{short}</span></>)}
                 {value === "bills" && unpaidInvoices.length > 0 ? (
-                  <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">{unpaidInvoices.length}</span>
+                  <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">{unpaidInvoices.length}</span>
                 ) : null}
               </button>
               </li>

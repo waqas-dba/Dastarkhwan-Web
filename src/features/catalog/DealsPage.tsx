@@ -184,7 +184,7 @@ export default function DealsPage() {
         <p className="text-sm text-muted">No deal with that name.</p>
       ) : null}
 
-      <ul className="space-y-3">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((deal) => {
           const preview = dealSavingsPreview(
             (deal.dealComponents ?? []).map((c) => ({
@@ -195,12 +195,12 @@ export default function DealsPage() {
             discountDraftOf(deal),
           );
           return (
-            <ListCard key={deal.id} as="li" divide={false} className={`p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
+            <ListCard key={deal.id} as="li" divide={false} className={`border-t-[3px] border-t-accent p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 {deal.imageUrl ? (
-                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
                 ) : (
-                  <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
+                  <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-control bg-brand-soft text-xl font-bold text-brand-deep">
                     {deal.name.trim().charAt(0).toUpperCase() || "?"}
                   </span>
                 )}
@@ -232,7 +232,7 @@ export default function DealsPage() {
                 </span>
               </div>
               {canManage ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5 max-sm:[&>*]:flex-1">
                   <Link to={`/app/menu/products/${deal.id}`} className={buttonClasses({ variant: "outline", size: "compact", className: "whitespace-nowrap" })}>
                     <Pencil className="h-4 w-4 shrink-0" aria-hidden /> Change
                   </Link>

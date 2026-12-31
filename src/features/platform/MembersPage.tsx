@@ -3,6 +3,7 @@ import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, TableShell, t
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Tabs } from "@/components/ui/tabs";
+import { KeyRound, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -340,10 +341,10 @@ export default function MembersPage() {
         <Tabs
           idPrefix="members"
           label="Staff and roles"
-          variant="filled"
+          variant="app"
           items={[
-            { value: "staff", label: "Staff" },
-            { value: "roles", label: "Roles — what can each role do?" },
+            { value: "staff", label: "Staff", icon: Users },
+            { value: "roles", label: "Roles — what can each role do?", shortLabel: "Roles", icon: KeyRound },
           ]}
           value={membersTab}
           onChange={setMembersTab}

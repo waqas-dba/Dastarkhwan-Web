@@ -166,17 +166,9 @@ test("device settings: 58mm choice persists and test print uses it", async ({ pa
   await mockApi(page, { permissions: OWNER_PERMS, placedOrders: [], b11: world });
   await loginTo(page, "/app/settings");
 
-  // P2: Printing is a Settings tab (selector on phone widths).
-  // Decide by width, not by an isVisible race before Settings renders.
+  // App tabs top: Printing is a Settings tab at every width.
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    const selector = page.getByRole("combobox", { name: "Settings sections" });
-    await expect(selector).toBeVisible();
-    await selector.selectOption("printing");
-    await expect(selector).toHaveValue("printing");
-  } else {
-    await page.getByRole("tab", { name: "Printing on this device" }).click();
-  }
+  await page.getByRole("tab", { name: "Printing on this device" }).click();
   await expect(
     page.getByRole("heading", { name: /Printing on this device/ }),
   ).toBeVisible();
