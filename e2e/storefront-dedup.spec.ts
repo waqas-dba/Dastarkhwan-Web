@@ -62,7 +62,7 @@ test("focused menu, no About in menu, Hours page, compact footer", async ({ page
   await expect(page.locator('[data-shop-section="contact"]')).toHaveCount(0);
   await page.screenshot({ path: `${SHOT_DIR}/storefront-menu-${page.viewportSize()?.width}.png`, fullPage: true });
   // Hours is a separate page (footer/nav link), not a hero popup.
-  await page.getByRole("link", { name: "Hours", exact: true }).first().click();
+  await page.getByRole("link", { name: "Open time", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Hours", exact: true })).toBeVisible();
   await expect(page.getByText(/Today \(/)).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/hours-page-${page.viewportSize()?.width}.png` });

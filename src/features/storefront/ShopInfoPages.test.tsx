@@ -283,7 +283,7 @@ describe("ShopBranchesPage (search + map)", () => {
 });
 
 describe("ShopNavbar info links", () => {
-  it("shows Menu, Contact us and Branches — Hours/About absent when unconfigured", () => {
+  it("shows Food menu, Find us and Contact us — Open time absent when hours unconfigured", () => {
     const profile = {
       slug: "shop",
       name: "Shop",
@@ -304,10 +304,10 @@ describe("ShopNavbar info links", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.queryByRole("link", { name: /Opening hours|Hours/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open time" })).toBeNull();
     expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toBe("/s/shop/contact");
-    expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/s/shop/branches");
-    const menuLinks = screen.getAllByRole("link", { name: "Menu" });
+    expect(screen.getByRole("link", { name: "Find us" }).getAttribute("href")).toBe("/s/shop/branches");
+    const menuLinks = screen.getAllByRole("link", { name: "Food menu" });
     expect(menuLinks.some((a) => a.getAttribute("href") === "/s/shop#menu")).toBe(true);
   });
 });
@@ -506,7 +506,7 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
     expect(loadBranchSwitchCartNotice("shop", "west")).toBeNull();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /change location/i })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /tap to change branch/i })[0]!);
     fireEvent.focus(await screen.findByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Dadyal/ }));
     fireEvent.focus(screen.getByLabelText("Branch"));

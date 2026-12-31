@@ -1,43 +1,32 @@
-import { useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Clock, Info, MapPin, Menu as MenuIcon, MessageCircle, Phone, ShoppingBag, UtensilsCrossed, X } from "lucide-react";
+import { useState } from "react";
+import { Clock, MapPin, MessageCircle, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
-import { OpenDot, ShopLogo, telHref } from "./shopInfo";
+import { OpenDot, ShopLogo } from "./shopInfo";
 import { money } from "@/lib/format";
-import { aboutConfigured, hoursConfigured, shopLookRootProps } from "./shopLook";
+import { hoursConfigured } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
-import { useModalBehaviour } from "@/components/ui/dialog";
 import { useT } from "@/lib/messages/messages";
-import { workflowMessages, type WorkflowKey } from "@/lib/messages/workflows";
+import { workflowMessages } from "@/lib/messages/workflows";
 
 export type InfoPageKey = "contact" | "branches" | "policy" | "hours" | "about";
 
-const NAV: { key: InfoPageKey | "menu"; labelKey?: WorkflowKey; label?: string; shortLabelKey?: WorkflowKey; icon: typeof Clock; path: (slug: string) => string; when?: "hours" | "about" }[] = [
-  { key: "menu", labelKey: "shop.menu", shortLabelKey: "shop.menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
-  { key: "contact", labelKey: "shop.contactUs", shortLabelKey: "shop.contact", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
-  { key: "branches", labelKey: "shop.branches", shortLabelKey: "shop.branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
-  // v6: Hours and Branches are separate pages; About is its own page
-  // (never a menu section). Each link exists only when configured.
-  { key: "hours", label: "Hours", icon: Clock, path: (slug) => `/s/${slug}/hours`, when: "hours" },
-  { key: "about", label: "About", icon: Info, path: (slug) => `/s/${slug}/about`, when: "about" },
+// Approved top nav (owner 2026-12-31): exactly these words, visible
+// at every width — Food menu / Open time / Find us / Contact us.
+// Open time exists only when hours are configured (truth); About
+// lives in the footer, not the top nav.
+const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path: (slug: string) => string; when?: "hours" }[] = [
+  { key: "menu", label: "Food menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
+  { key: "hours", label: "Open time", icon: Clock, path: (slug) => `/s/${slug}/hours`, when: "hours" },
+  { key: "branches", label: "Find us", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
+  { key: "contact", label: "Contact us", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
 ];
 
-const NAV_DESCRIPTIONS: Record<string, string> = {
-  menu: "See food and order",
-  contact: "Call or message the shop",
-  branches: "Find a branch near you",
-  hours: "Opening times",
-  about: "About this shop",
-};
-
-function navItems(showHours: boolean, showAbout: boolean) {
-  return NAV.filter((item) =>
-    item.when === "hours" ? showHours : item.when === "about" ? showAbout : true,
-  );
+function navItems(showHours: boolean) {
+  return NAV.filter((item) => (item.when === "hours" ? showHours : true));
 }
 
 /** Shop page links. Layouts: "inline" sits inside the header bar
@@ -51,21 +40,19 @@ export function ShopInfoNav({
   layout = "row",
   onNavigate,
   showHours = false,
-  showAbout = false,
 }: {
   slug: string;
   active?: InfoPageKey | "menu";
   layout?: "row" | "inline" | "menu";
   onNavigate?: () => void;
   showHours?: boolean;
-  showAbout?: boolean;
 }) {
   const t = useT(workflowMessages);
-  const items = navItems(showHours, showAbout);
+  const items = navItems(showHours);
   if (layout === "menu") {
     return (
       <nav aria-label={t("shop.pages")} className="flex flex-col gap-1 p-2">
-        {items.map(({ key, labelKey, label, icon: Icon, path }) => {
+        {items.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
@@ -79,7 +66,7 @@ export function ShopInfoNav({
               )}
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden />
-              {label ?? (labelKey ? t(labelKey) : "")}
+              {label}
             </Link>
           );
         })}
@@ -88,27 +75,26 @@ export function ShopInfoNav({
   }
   if (layout === "inline") {
     return (
-      <nav aria-label={t("shop.pages")} className="flex flex-nowrap items-center justify-center gap-1 xl:gap-2">
-        {items.map(({ key, labelKey, label, shortLabelKey, icon: Icon, path }) => {
+      <nav aria-label={t("shop.pages")} className="flex flex-nowrap items-center justify-between gap-0.5 min-[768px]:justify-center min-[768px]:gap-1 xl:gap-2">
+        {items.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
-              aria-label={label ?? (labelKey ? t(labelKey) : "")}
+              aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "relative inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1 whitespace-nowrap px-1.5 align-middle text-sm font-medium leading-none transition active:scale-95 min-[1180px]:px-2.5 min-[1180px]:text-[15px]",
+                "relative inline-flex min-h-[48px] shrink items-center justify-center gap-1 whitespace-nowrap px-1 align-middle text-[13px] font-medium leading-none transition active:scale-95 min-[480px]:text-sm min-[768px]:shrink-0 min-[768px]:px-1.5 min-[1180px]:px-2.5 min-[1180px]:text-[15px]",
                 isActive
                   ? "font-semibold text-brand-deep after:absolute after:inset-x-2.5 after:bottom-1 after:h-[3px] after:rounded-full after:bg-accent"
                   : "text-ink hover:text-brand-deep",
               )}
             >
               <Icon className="hidden" aria-hidden />
-              <span className="sm:hidden">{label ?? (shortLabelKey ? t(shortLabelKey) : "")}</span>
-              <span className="hidden sm:inline">{label ?? (labelKey ? t(labelKey) : "")}</span>
+              <span>{label}</span>
             </Link>
           );
         })}
@@ -118,13 +104,13 @@ export function ShopInfoNav({
   return (
     <nav aria-label={t("shop.pages")} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
-        {items.map(({ key, labelKey, label, icon: Icon, path }) => {
+        {items.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
-              aria-label={label ?? (labelKey ? t(labelKey) : "")}
+              aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
@@ -136,7 +122,7 @@ export function ShopInfoNav({
               )}
             >
               <Icon className="h-5 w-5" aria-hidden />
-              {label ?? (labelKey ? t(labelKey) : "")}
+              {label}
             </Link>
           );
         })}
@@ -145,137 +131,18 @@ export function ShopInfoNav({
   );
 }
 
-/** All shop pages in the header nav, centered (owner ruling
- *  2026-12-15): links always visible in the header — centered between
- *  shop name and location/cart; on too-small screens a hamburger in
- *  the header opens the same links (owner ruling 2026-12-15). */
-export function ShopHeaderNav({ slug, active, showHours, showAbout }: { slug: string; active?: InfoPageKey | "menu"; showHours?: boolean; showAbout?: boolean }) {
-  return (
-    <span className="hidden min-[768px]:block">
-      <ShopInfoNav slug={slug} active={active} layout="inline" showHours={showHours} showAbout={showAbout} />
-    </span>
-  );
+/** Approved links always visible in the header (owner 2026-12-31):
+ *  centered on desktop, own row on phone — never behind a menu. */
+export function ShopHeaderNav({ slug, active, showHours }: { slug: string; active?: InfoPageKey | "menu"; showHours?: boolean }) {
+  return <ShopInfoNav slug={slug} active={active} layout="inline" showHours={showHours} />;
 }
 
-/** Too-small screens (owner ruling 2026-12-15): hamburger at the END
- *  of the header opens the page links as a WHOLE-SCREEN menu with a
- *  close icon at the end. */
-export function ShopMobileMenu({
-  slug,
-  active,
-  shopName,
-  logoUrl,
-  profile,
-}: {
-  slug: string;
-  active?: InfoPageKey | "menu";
-  shopName: string;
-  logoUrl?: string | null;
-  /** The portal renders on document.body, OUTSIDE the page's .sf-root,
-   *  so the shop's published colours do not inherit — they must be
-   *  spread on the portal root itself or the menu falls back to the
-   *  default Dastarkhwan green on a coloured shop. */
-  profile?: StoreProfile | null;
-}) {
-  const t = useT(workflowMessages);
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
-  useModalBehaviour(open, () => setOpen(false), menuRef, true);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-expanded={open}
-        // Label-in-name (WCAG 2.5.3, axe serious): the accessible
-        // name starts with the visible word "More".
-        aria-label={`More — ${t("shop.openPagesMenu")}`}
-        className="flex min-h-[48px] items-center gap-1.5 rounded-control border border-[#d8cdb0] bg-[#f6f1e7] px-2.5 text-sm font-semibold text-ink transition active:scale-95 min-[768px]:hidden"
-      >
-        <MenuIcon className="h-5 w-5 max-[359px]:hidden" aria-hidden />
-        More
-      </button>
-      {open
-        ? createPortal(
-            <div ref={menuRef} tabIndex={-1} className="sf-root fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-[#fffdf8] min-[768px]:hidden" role="dialog" aria-modal="true" aria-label={t("shop.pages")} {...shopLookRootProps(profile)}>
-          <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
-            <span className="flex min-w-0 items-center gap-2.5">
-              <ShopLogo
-                logoUrl={logoUrl}
-                name={shopName}
-                className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"
-                fallbackClassName="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand"
-              />
-              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
-            </span>
-            <button
-              type="button"
-              data-dialog-close
-              onClick={() => setOpen(false)}
-              aria-label={t("public.closeMenu")}
-              className="flex min-h-touch min-w-touch shrink-0 items-center justify-center text-ink transition active:scale-95"
-            >
-              <X className="h-7 w-7" aria-hidden />
-            </button>
-          </div>
-          <nav aria-label={t("shop.pages")} className="flex flex-1 flex-col px-6 pb-4 pt-4">
-            {navItems(hoursConfigured(profile), aboutConfigured(profile)).map(({ key, labelKey, label, icon: Icon, path }) => {
-              const isActive = active === key;
-              return (
-                <Link
-                  key={key}
-                  to={path(slug)}
-                  onClick={() => setOpen(false)}
-                  aria-current={isActive ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-[52px] items-center gap-4 border-b border-line px-1 text-lg font-extrabold transition active:scale-[0.99]",
-                    isActive
-                      ? "text-brand-deep after:absolute after:inset-y-3 after:start-0 after:w-[4px] after:rounded-full after:bg-accent"
-                      : "text-ink",
-                  )}
-                >
-                  <Icon className="ms-3 h-6 w-6 shrink-0" aria-hidden />
-                  <span>
-                    <span className="block">{label ?? (labelKey ? t(labelKey) : "")}</span>
-                    <span className="block text-sm font-normal text-muted">{NAV_DESCRIPTIONS[key]}</span>
-                  </span>
-                </Link>
-              );
-            })}
-            {telHref(profile?.phone) ? (
-              <a
-                href={telHref(profile?.phone) ?? undefined}
-                aria-label={`Call ${profile?.phone}`}
-                className="relative flex min-h-[52px] items-center gap-4 border-b border-line px-1 text-lg font-semibold text-ink transition active:scale-[0.99]"
-              >
-                <Phone className="ms-3 h-6 w-6 shrink-0" aria-hidden />
-                <span>
-                  <span className="block">Call</span>
-                  <span className="block text-sm font-normal text-muted">{profile?.phone}</span>
-                </span>
-              </a>
-            ) : null}
-          </nav>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
-  );
-}
-
-/** Top nav Option B refined + Cart 4 saffron ticket (owner
- *  2026-12-30): warm ivory bar, 3px saffron top rule, deep-green
- *  serif identity with open/branch sub-line, page links with saffron
- *  active underline, bordered location button with visible Change,
- *  outlined Call (configured phone only), filled saffron ticket cart
- *  (bag tile + green count badge + Cart word + food total; quiet
- *  ivory "Empty" when empty). Words Cart/Call/More/Change stay
- *  visible at 320px. Tablet 768-1179: links row 1, location+Call
- *  row 2. Desktop >=1180 one row. Static — never a sticky cart bar.
- *  (Outline ticket variant 5 exists in the prototype as an
- *  alternative; owner chose the filled ticket.) */
+/** Approved top nav (owner 2026-12-31): Food menu / Open time /
+ *  Find us / Contact us visible at every width (phone: second row,
+ *  no More menu); branch location is a simple pin + branch words
+ *  tap target — no "Change" word, no background, no outline; no
+ *  Call button; cart has no outer box (bag tile + badge + Cart +
+ *  total only). Static — never a sticky cart bar. */
 export function ShopNavbar({
   profile,
   cartCount,
@@ -304,7 +171,6 @@ export function ShopNavbar({
 }) {
   const t = useT(workflowMessages);
   const smallLabel = method === "pickup" ? "Picking up from" : method === "dinein" ? "Eating at" : "Delivering to";
-  const callHref = telHref(profile.phone);
   const cartEmpty = cartCount === 0;
   // Label-in-name (WCAG 2.5.3, axe serious): no aria-label and no
   // aria-hidden on the ticket text — the accessible name IS the
@@ -324,11 +190,11 @@ export function ShopNavbar({
       onClick={onChangeLocation}
       aria-label={
         locationLabel
-          ? `${smallLabel} ${locationLabel} — change location`
+          ? `${smallLabel} ${locationLabel} — tap to change branch`
           : `${smallLabel} Select location — choose delivery or pickup and your branch`
       }
       title={locationLabel ?? undefined}
-      className="flex min-h-[48px] min-w-0 cursor-pointer items-center gap-2 rounded-control border border-[#d8cdb0] bg-[#f6f1e7] px-2.5 py-1 text-start transition hover:border-brand active:scale-[0.99]"
+      className="flex min-h-[48px] min-w-0 cursor-pointer items-center gap-1.5 px-1 py-1 text-start transition active:scale-[0.99]"
     >
       <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
       <span className="min-w-0">
@@ -339,21 +205,8 @@ export function ShopNavbar({
           {locationLabel ?? "Select location"}
         </span>
       </span>
-      <span className="shrink-0 text-[13px] font-semibold text-brand-deep underline underline-offset-[3px]">
-        {t("shop.change")}
-      </span>
     </button>
   );
-  const callButton = callHref ? (
-    <a
-      href={callHref}
-      aria-label={`Call the shop ${profile.phone}`}
-      className="flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-control border border-brand px-3.5 text-[15px] font-semibold text-brand-deep transition hover:bg-brand-soft active:scale-95"
-    >
-      <Phone className="h-5 w-5 max-[359px]:hidden" aria-hidden />
-      Call
-    </a>
-  ) : null;
   return (
     <header className="relative z-10 border-b border-[#e0d6bd] bg-[#fffdf8]">
       <div
@@ -361,7 +214,7 @@ export function ShopNavbar({
         aria-hidden
         style={{ background: "var(--sf-accent, #D99A2B)" }}
       />
-      <div className="mx-auto flex min-h-[64px] max-w-7xl flex-nowrap items-center gap-1.5 px-2.5 py-2 min-[640px]:gap-3 sm:px-5 min-[1180px]:min-h-[72px]">
+      <div className="mx-auto flex min-h-[64px] max-w-7xl flex-wrap items-center gap-x-1.5 gap-y-0 px-2.5 py-2 min-[640px]:gap-x-3 sm:px-5 min-[1180px]:min-h-[72px] min-[1180px]:flex-nowrap">
         <a
           href={homeHref}
           className="order-1 flex min-h-[48px] min-w-0 flex-1 items-center gap-2 min-[768px]:max-w-[230px] min-[768px]:shrink"
@@ -381,21 +234,18 @@ export function ShopNavbar({
             ) : null}
           </span>
         </a>
-        <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[768px]:flex">
-          <ShopHeaderNav slug={profile.slug} active={active} showHours={hoursConfigured(profile)} showAbout={aboutConfigured(profile)} />
+        <div className="order-3 flex w-full min-w-0 justify-center px-0 min-[768px]:order-2 min-[768px]:w-auto min-[768px]:flex-1 min-[768px]:px-1">
+          <ShopHeaderNav slug={profile.slug} active={active} showHours={hoursConfigured(profile)} />
         </div>
-        <div className="order-3 flex shrink-0 items-center justify-end gap-1.5 min-[640px]:gap-2.5">
+        <div className="order-2 flex shrink-0 items-center justify-end gap-1.5 min-[640px]:gap-2.5 min-[768px]:order-3">
           <div className="hidden min-w-0 shrink items-center min-[1180px]:flex">{locationButton}</div>
-          <div className="hidden min-[1180px]:block">{callButton}</div>
           <nav className="flex shrink-0 items-center" aria-label={t("shop.primary")}>
             <button
               type="button"
               onClick={onCart}
               data-cart-ticket
               className={
-                cartEmpty
-                  ? "flex min-h-[48px] items-center gap-[7px] rounded-control border border-[#d8cdb0] bg-[#f6f1e7] py-[5px] pe-[11px] ps-[6px] text-ink transition hover:border-[#a97e24] active:scale-[0.98]"
-                  : "flex min-h-[48px] items-center gap-[7px] rounded-control border border-[#c39a3f] bg-[#fbf0d7] py-[5px] pe-[11px] ps-[6px] text-[#17211c] transition hover:border-[#a97e24] hover:bg-[#fdf6e3] active:scale-[0.98]"
+                "flex min-h-[48px] items-center gap-[7px] py-[5px] pe-1 ps-[2px] text-ink transition active:scale-[0.98]"
               }
             >
               <span
@@ -428,38 +278,27 @@ export function ShopNavbar({
               </span>
             </button>
           </nav>
-          <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} profile={profile} />
         </div>
       </div>
-      {/* Below desktop: location row + Call at the end (tablet and
-          phone). Same change-location sheet; words stay visible. */}
-      <div className="flex items-stretch border-t border-[#00000014] bg-[#f6f1e7] min-[1180px]:hidden">
+      {/* Below desktop: simple branch location line — pin + words,
+          tap to change. No Change word, no background, no outline,
+          no Call. */}
+      <div className="mx-auto flex max-w-7xl items-center px-2.5 min-[1180px]:hidden sm:px-5">
         <button
           type="button"
           onClick={onChangeLocation}
           aria-label={
             locationLabel
-              ? `${locationLabel} Change — change location`
-              : "Select delivery or pickup Change — choose your branch"
+              ? `${locationLabel} — tap to change branch`
+              : "Select delivery or pickup — choose your branch"
           }
-          className="flex min-h-[48px] min-w-0 flex-1 items-center gap-2 px-3 text-start transition active:scale-[0.99] sm:px-4"
+          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 text-start transition active:scale-[0.99]"
         >
           <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
             {locationLabel ?? "Select delivery or pickup"}
-          </span>{" "}
-          <span className="shrink-0 text-sm font-semibold text-brand-deep underline underline-offset-[3px]">{t("shop.change")}</span>
+          </span>
         </button>
-        {callHref ? (
-          <a
-            href={callHref}
-            aria-label={`Call the shop ${profile.phone}`}
-            className="flex min-h-[48px] shrink-0 items-center gap-1.5 border-s border-[#00000014] px-3.5 text-[15px] font-semibold text-brand-deep transition hover:bg-brand-soft active:scale-95"
-          >
-            <Phone className="h-5 w-5 max-[359px]:hidden" aria-hidden />
-            Call
-          </a>
-        ) : null}
       </div>
     </header>
   );

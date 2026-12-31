@@ -259,7 +259,7 @@ describe("published shop-look on the public shop", () => {
     expect(branchNoPhone.code).toBe("main");
   });
 
-  it("phone menu (portal on body) carries the shop colour, not default green", () => {
+  it("approved links visible, no More menu (phone row, not a portal)", () => {
     const maroon: StoreProfile = {
       ...profile,
       theme: cfg({ primaryColor: "maroon", accentColor: "teal" }),
@@ -278,13 +278,9 @@ describe("published shop-look on the public shop", () => {
         </main>
       </MemoryRouter>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "More — Open shop pages menu" }));
-    const dialog = screen.getByRole("dialog", { name: "Shop pages" });
-    // Portal root is outside the page .sf-root: vars must be on it directly.
-    expect(dialog.parentElement).toBe(document.body);
-    expect((dialog as HTMLElement).style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
-    expect((dialog as HTMLElement).style.getPropertyValue("--sf-accent")).toBe("#0F766E");
-    expect(dialog.getAttribute("data-template")).toBe("modern");
+    expect(screen.queryByRole("button", { name: /More/ })).toBeNull();
+    for (const name of ["Food menu", "Find us", "Contact us"])
+      expect(screen.getByRole("link", { name })).toBeTruthy();
   });
 });
 
@@ -452,8 +448,8 @@ describe("announcementOf expiry boundary", () => {
 });
 
 
-describe("top nav Option B refined + Cart 4 saffron ticket", () => {
-  it("filled ticket: Cart word, count badge, food total, aria count+total; Call + Change words", () => {
+describe("approved top nav (2026-12-31)", () => {
+  it("cart no outer box: Cart word, count badge, food total; no Call, no Change", () => {
     const { container } = render(
       <MemoryRouter>
         <ShopNavbar
@@ -474,10 +470,15 @@ describe("top nav Option B refined + Cart 4 saffron ticket", () => {
     expect(cart.textContent).toContain("Cart");
     expect(cart.textContent).toContain("2,899");
     expect(cart.textContent).toContain("2");
-    // Filled saffron ticket (owner Cart 4), not outline variant 5.
-    expect(cart.className).toContain("bg-[#fbf0d7]");
-    expect(screen.getAllByRole("link", { name: /Call the shop \+923001234567/ }).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Change").length).toBeGreaterThan(0);
+    // No outer box around the cart.
+    expect(cart.className).not.toContain("border");
+    expect(cart.className).not.toContain("bg-[#fbf0d7]");
+    // No Call button, no Change word anywhere in the top nav.
+    expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(screen.queryByText("Change")).toBeNull();
+    // Approved links visible with exact words.
+    for (const name of ["Food menu", "Find us", "Contact us"])
+      expect(screen.getByRole("link", { name })).toBeTruthy();
     expect(screen.getByText("Open now")).toBeTruthy();
     expect(container.querySelector("header")?.className).toContain("bg-[#fffdf8]");
   });
@@ -491,7 +492,7 @@ describe("top nav Option B refined + Cart 4 saffron ticket", () => {
     const empty = screen.getByRole("button", { name: "Cart Empty" });
     expect(empty.textContent).toContain("Empty");
     expect(empty.textContent).not.toContain("Rs");
-    expect(empty.className).toContain("bg-[#f6f1e7]");
+    expect(empty.className).not.toContain("border");
     rerender(
       <MemoryRouter>
         <ShopNavbar profile={profile} cartCount={12} cartTotal={12450} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
@@ -502,7 +503,7 @@ describe("top nav Option B refined + Cart 4 saffron ticket", () => {
     expect(large.textContent).toContain("12,450");
   });
 
-  it("no phone configured: no Call anywhere in nav", () => {
+  it("phone configured or not: no Call anywhere in nav", () => {
     render(
       <MemoryRouter>
         <ShopNavbar profile={{ ...profile, phone: null }} cartCount={0} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
