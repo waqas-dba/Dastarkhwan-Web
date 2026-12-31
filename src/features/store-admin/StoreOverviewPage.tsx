@@ -157,20 +157,19 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
   return (
     <div>
       <PageHeader
-        embedded={embedded}
+        inline={embedded}
         scope={embedded ? undefined : "Whole shop"}
         title={s.name}
-        subtitle={
-          statusWords.key === "closed-forever"
-            ? statusWords.helper
-            : shopLive && (statusWords.key === "open-now" || statusWords.key === "open-hours-unknown")
-              ? `Customers see your shop at /s/${s.slug}`
-              : `${statusWords.helper}${s.isPublic && statusName === "Active" ? ` Customers see your shop at /s/${s.slug}.` : ""}`
+        chip={statusWords.label}
+        fact={
+          shopLive && (statusWords.key === "open-now" || statusWords.key === "open-hours-unknown")
+            ? `Customers see your shop at /s/${s.slug}`
+            : statusWords.helper
         }
         action={
           shopLive ? (
-            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline" })}>
-              <ExternalLink className="h-5 w-5" aria-hidden /> See my shop as customers see it
+            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+              <ExternalLink className="h-4 w-4" aria-hidden /> See as customer
             </a>
           ) : undefined
         }

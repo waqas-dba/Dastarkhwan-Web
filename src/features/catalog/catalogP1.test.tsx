@@ -954,7 +954,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     ]);
     state.addItem.mockResolvedValue({ id: "i7" });
     renderPage(<MenuBuilderPage />);
-    fireEvent.click(await screen.findByText("Already added a food? Put it on this menu"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add existing food" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add Fries to Burgers" }));
     await waitFor(() =>
       expect(state.addItem).toHaveBeenCalledWith(

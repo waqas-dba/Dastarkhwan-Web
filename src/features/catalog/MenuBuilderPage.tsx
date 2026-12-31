@@ -4,11 +4,11 @@ import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Chip, SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, InlineField, PageHeader, SuccessNote, ConfirmDialog, problemMessage, SectionCard, ListCard, Alert } from "@/components/shared";
+import { ErrorState, InlineField, PageHeader, SuccessNote, ConfirmDialog, TabTools, problemMessage, SectionCard, ListCard, Alert } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { Checklist, stickyActionBarContentClass, type ChecklistItem as GuidanceItem } from "@/components/shared/guidance";
 import { money } from "@/lib/format";
@@ -86,6 +86,7 @@ import { DealBadge, DealComponentsLine, DiscountBadge, type DeleteProductResult 
  */
 export default function MenuBuilderPage() {
   const t = useT(workflowMessages);
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isLoading: accessLoading, canTenant } = usePermissions();
   // D-146F: without the plan's online-menu feature every catalog write is
@@ -300,45 +301,74 @@ export default function MenuBuilderPage() {
       <PageHeader
         title={t("catalog.menuTitle")}
         scope={t("catalog.scope")}
-        subtitle={
-          detail.data?.menu.isPublished
-            ? t("catalog.liveForCustomers")
-            : t("catalog.notLiveYet")
+        chip={
+          !detail.data ? undefined : archived ? (
+            "Closed menu"
+          ) : detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
+            <>
+              <span aria-hidden className="h-2 w-2 rounded-full bg-success" />
+              {isPrimaryMenu ? "Live" : "Published"}
+            </>
+          ) : detail.data.menu.isPublished ? (
+            "Changes not live yet"
+          ) : (
+            "Not live yet"
+          )
         }
         action={
           detail.data ? (
-            archived ? (
-              <Badge tone="neutral">Closed menu</Badge>
-            ) : detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
-              <span className="flex items-center gap-2">
-                {isPrimaryMenu ? (
-                  <Badge tone="success">
-                    <CheckCircle2 className="h-4 w-4" aria-hidden /> Live for customers
-                  </Badge>
-                ) : (
-                  <Badge tone="info">Published — customers mainly see the main menu</Badge>
-                )}
-                {canManage && menuId ? (
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setUnpublishConfirm(true)}>
-                    Take offline
+            <>
+              <SeeAsCustomerLink />
+              {canManage && menuId && !archived && detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
+                <Button size="compact" variant="ghost" className="text-danger hover:bg-danger/10" disabled={busy} onClick={() => setUnpublishConfirm(true)}>
+                  Take offline
+                </Button>
+              ) : null}
+              {canManage && menuId && !archived ? (
+                detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
+                  <Button
+                    size="compact"
+                    onClick={() => {
+                      const group = sortByDisplayOrder(detail.data.sections).find((sec) => sec.isActive)?.id;
+                      const params = new URLSearchParams({ return: "builder", menuId });
+                      if (group) params.set("group", group);
+                      navigate(`/app/menu/products/new?${params.toString()}`);
+                    }}
+                  >
+                    <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add food
                   </Button>
-                ) : null}
-              </span>
-            ) : (
-              <span className="flex items-center gap-2">
-                <Badge tone="warning">
-                  {detail.data.menu.isPublished ? "Changes not live yet" : "Not live yet"}
-                </Badge>
-                {canManage && menuId ? (
-                  <Button size="sm" disabled={busy} onClick={openPublishCheck}>
+                ) : (
+                  <Button size="compact" disabled={busy} onClick={openPublishCheck}>
                     Put live now
                   </Button>
-                ) : null}
-              </span>
-            )
+                )
+              ) : null}
+            </>
           ) : undefined
         }
       />
+      {menuList.length > 1 ? (
+        <TabTools>
+          <Select
+            id="menuPick"
+            aria-label="Which menu are you changing?"
+            value={menuId ?? ""}
+            onChange={(e) => {
+              if (builderDirty && e.target.value !== menuId) setPendingMenuId(e.target.value);
+              else setSelectedId(e.target.value);
+            }}
+            className="min-h-touch max-w-56 lg:min-h-button"
+          >
+            {menuList.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.isDefault ? " (main menu)" : ""}
+                {isArchivedMenu(m.status) ? " (closed)" : ""}
+              </option>
+            ))}
+          </Select>
+        </TabTools>
+      ) : null}
       <PlanMenuNote />
       {(() => {
         const age = detail.data
@@ -350,35 +380,6 @@ export default function MenuBuilderPage() {
           </p>
         ) : null;
       })()}
-      {/* P1: Preview / Import & export are shell actions beside the
-          Menu tabs; Extra choices / Deals / Prices are tabs. No
-          duplicate screen links on the page. */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        <SeeAsCustomerLink />
-      </div>
-      {menuList.length > 1 ? (
-        <div className="mb-2 max-w-xs">
-          <label htmlFor="menuPick" className="mb-1 block text-sm font-medium">
-            Which menu are you changing?
-          </label>
-          <Select
-            id="menuPick"
-            value={menuId ?? ""}
-            onChange={(e) => {
-              if (builderDirty && e.target.value !== menuId) setPendingMenuId(e.target.value);
-              else setSelectedId(e.target.value);
-            }}
-          >
-            {menuList.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-                {m.isDefault ? " (main menu)" : ""}
-                {isArchivedMenu(m.status) ? " (closed)" : ""}
-              </option>
-            ))}
-          </Select>
-        </div>
-      ) : null}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -732,6 +733,7 @@ function Builder({
     navigate(`/app/menu/products/new?${params.toString()}`);
   };
   const [addGroupOpen, setAddGroupOpen] = useState(false);
+  const [existingOpen, setExistingOpen] = useState(false);
   const [branchEditOpen, setBranchEditOpen] = useState(false);
   const [branchViewId, setBranchViewId] = useState<string | null>(null); // null = shared menu
   const [search, setSearch] = useState("");
@@ -1170,19 +1172,26 @@ function Builder({
         />
       ) : null}
       {branchViewId === null && canManage ? (
-        <div className="mb-4 flex flex-nowrap gap-2 sm:mb-5 sm:gap-3" data-menu-actions>
-          <Button size="compact" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
-            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add food
-          </Button>
+        <TabTools>
+          {detail.menu.isPublished && !detail.menu.hasUnpublishedChanges ? null : (
+            <Button size="sm" variant="ghost" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add food
+            </Button>
+          )}
           {!dealsNotEntitled ? (
-          <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
-            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add deal
-          </Button>
+            <Button size="sm" variant="ghost" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add deal
+            </Button>
           ) : null}
-          <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
-            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
+          <Button size="sm" variant="ghost" aria-expanded={addGroupOpen} onClick={() => setAddGroupOpen((v) => !v)}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add group
           </Button>
-        </div>
+          {(products.data?.length ?? 0) > 0 ? (
+            <Button size="sm" variant="ghost" aria-expanded={existingOpen} onClick={() => setExistingOpen((v) => !v)}>
+              Add existing food
+            </Button>
+          ) : null}
+        </TabTools>
       ) : null}
 
       {branchViewId === null && canManage && addGroupOpen ? (
@@ -1198,7 +1207,7 @@ function Builder({
         />
       ) : null}
 
-      {branchViewId === null && canManage && (products.data?.length ?? 0) > 0 ? (
+      {branchViewId === null && canManage && existingOpen && (products.data?.length ?? 0) > 0 ? (
         <AlreadyAddedPanel
           detail={detail}
           menuId={menuId}
@@ -1706,11 +1715,11 @@ function AlreadyAddedPanel({
     .filter((prod) => prod.name.toLowerCase().includes(search.trim().toLowerCase()))
     .slice(0, 50);
   return (
-    <details className="mb-4 rounded-card border border-line bg-surface px-4 py-2">
-      <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold lg:min-h-button">
-        Already added a food? Put it on this menu
-      </summary>
-      <div className="pb-3">
+    <section aria-label="Add existing food" className="mb-3 rounded-card border border-line bg-surface px-3 py-2">
+      <h2 className="flex min-h-touch items-center text-sm font-semibold lg:min-h-button">
+        Add existing food
+      </h2>
+      <div className="pb-2">
         {activeSections.length === 0 ? (
           <p className="text-sm text-muted">Add a group first, then put a food you already added into it.</p>
         ) : (
@@ -1788,7 +1797,7 @@ function AlreadyAddedPanel({
           </>
         )}
       </div>
-    </details>
+    </section>
   );
 }
 

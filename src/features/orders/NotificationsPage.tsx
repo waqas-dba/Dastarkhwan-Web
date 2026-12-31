@@ -76,7 +76,7 @@ export default function NotificationsPage() {
         subtitle="New, cancelled, rejected and ready orders, rider and cash alerts."
         scope={`Working branch: ${selectedBranch?.name ?? (branches?.length === 1 ? branches[0]!.name : "All branches")}`}
         action={
-          <Button variant="outline" className="min-h-touch lg:min-h-control" disabled={marking} onClick={() => void markAll()}>
+          <Button variant="ghost" size="sm" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }

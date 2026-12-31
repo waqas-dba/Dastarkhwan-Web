@@ -8,6 +8,8 @@ import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { cn } from "@/lib/utils";
 import { HelpPopover } from "./help";
+import { useHeaderSlots } from "./headerSlot";
+import { createPortal } from "react-dom";
 
 /** @internal Shared aria wiring for Field/InlineField: inject
  *  aria-describedby / aria-invalid / aria-required into the control
@@ -575,75 +577,115 @@ export function ConfirmDialog({
   );
 }
 
-/** P0 header/scope contract (business UI standardisation): ONE header
- *  per screen — title (text-title token), optional subtitle, ONE scope
- *  line directly under them, primary action at the end. Embedded tab
- *  content passes `embedded` so its heading is an h2, never a second
- *  h1 under the workspace h1. Scope words are the branch-scope model:
- *  "Working branch: …" (shell), "Show branch: …" (list filter),
- *  "Editing branch: …" (settings), or "Whole shop" / "Whole business"
- *  / "My account". Screens must not stack a second ScopeLabel/
- *  second scope line beside this one. */
+/** Exact simple compact header (owner 2026-12-31, from the approved
+ *  "Your menu" prototype — every store + platform section):
+ *    Row 1: [Back C] Title + status chip + (i) ... quiet + ONE primary
+ *    Row 2: folder/app tabs ............ picker + quiet tools (TabTools)
+ *  Nothing else. Explanatory subtitle/scope sentences move behind the
+ *  (i) — never a stacked subtitle/scope/status-box eating vertical
+ *  space. A short scope ("Show branch: Main", "Whole shop") stays as
+ *  the chip; a long scope sentence joins the (i) text. Data facts
+ *  (live state, phone, totals, counts) pass `chip`/`fact` and stay
+ *  visible — money, live/not-live and irreversible consequences are
+ *  never hidden behind the (i).
+ *  In a shell the row portals into the shell header slot ABOVE the
+ *  tabs; embedded tab content stays inline as an h2. Back is Shop/
+ *  Store sections only (chevron-in-box C + words, to Shop home). */
 export function PageHeader({
   title,
   subtitle,
   help,
   helpWord,
   scope,
+  chip,
+  fact,
   action,
   back,
   embedded = false,
+  inline = false,
 }: {
   title: string;
+  /** Explanation only — shown behind the (i), not as a subtitle line.
+   *  Pass data/consequence facts via `chip`/`fact` instead. */
   subtitle?: string;
-  /** Contextual explanation behind the shared info icon beside the
-   *  title — for guidance that used to be a long subtitle. */
   help?: string;
-  /** Show the visible "Help" word beside the icon. */
   helpWord?: boolean;
-  /** The one scope line for this screen (see contract above). */
+  /** Short scope = chip; long scope sentence = (i) text. */
   scope?: ReactNode;
+  /** Visible status chip beside the title (● Live, 3 new, count…). */
+  chip?: ReactNode;
+  /** Visible data fact beside the chip (phone, totals, meta). */
+  fact?: ReactNode;
+  /** Quiet actions + ONE primary, right end of Row 1. */
   action?: ReactNode;
-  /** Shop/Store sections only (owner 2026-12-31): chevron-in-box
-   *  Back to Shop home. Other sections pass nothing — no Back. */
-  back?: { to: string; label: string };
+  back?: { to?: string; label: string; state?: unknown; onClick?: () => void };
   embedded?: boolean;
+  /** Render in place (h1) instead of the shell slot — visited-but-
+   *  hidden tab panels (Shop overview/branches) must hide with their
+   *  panel, a portal would escape the hidden container. */
+  inline?: boolean;
 }) {
+  const slots = useHeaderSlots();
   const Heading = embedded ? "h2" : "h1";
-  // Necessary-text (2026-12-31): one header line — title + scope chip
-  // + help + primary action share the row; the subtitle (consequence
-  // only, by contract) sits inline after the title on wide screens
-  // and wraps to one muted line under it only when space runs out.
-  // No stacked title/subtitle/scope block eating ~100px per screen.
-  return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+  const scopeText = typeof scope === "string" ? scope : null;
+  const scopeIsChip = scope != null && (scopeText === null || scopeText.length <= 34);
+  const infoText = [subtitle, help, scopeText && !scopeIsChip ? scopeText : null]
+    .filter(Boolean)
+    .join(" ");
+  const chipNode = chip ?? (scopeIsChip ? scope : null);
+  const row = (
+    <div className="mb-1 flex min-h-[48px] flex-wrap items-center gap-x-2.5 gap-y-1" data-compact-header>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         {back ? (
-          <Link
-            to={back.to}
-            aria-label={back.label}
-            className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand lg:min-h-control"
-          >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-control border border-line bg-surface lg:h-8 lg:w-8">
-              <ChevronLeft className="h-5 w-5" aria-hidden />
-            </span>
-            Back
-          </Link>
+          back.onClick ? (
+            <button
+              type="button"
+              onClick={back.onClick}
+              aria-label={back.label}
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand-deep lg:min-h-control"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-line bg-brand-soft">
+                <ChevronLeft className="h-5 w-5" aria-hidden />
+              </span>
+              {back.label.replace(/^Back to /, "")}
+            </button>
+          ) : (
+            <Link
+              to={back.to ?? "#"}
+              state={back.state}
+              aria-label={back.label}
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand-deep lg:min-h-control"
+            >
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-line bg-brand-soft">
+                <ChevronLeft className="h-5 w-5" aria-hidden />
+              </span>
+              {back.label.replace(/^Back to /, "")}
+            </Link>
+          )
         ) : null}
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-0.5">
           <Heading className="text-title leading-tight text-ink">{title}</Heading>
-          {help ? <HelpPopover label={title} text={help} showWord={helpWord} className="-my-2 lg:-my-1" /> : null}
+          {infoText ? (
+            <HelpPopover label={title} text={infoText} showWord={helpWord} className="-my-2 lg:-my-1" />
+          ) : null}
         </span>
-        {scope ? (
-          <p className="inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-1.5 py-0 text-label leading-5 font-semibold text-brand-deep" role="note" data-scope-line>
-            {scope}
-          </p>
+        {chipNode ? (
+          <span
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-control border border-line bg-brand-soft px-2 py-0.5 text-label font-semibold leading-5 text-brand-deep"
+            data-header-chip
+          >
+            {chipNode}
+          </span>
         ) : null}
-        {subtitle ? <p className="min-w-0 text-[13px] leading-snug text-muted">{subtitle}</p> : null}
+        {fact ? <span className="min-w-0 text-[13px] leading-snug text-muted">{fact}</span> : null}
       </div>
-      {action}
+      {action ? (
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 max-lg:basis-full">{action}</div>
+      ) : null}
     </div>
   );
+  if (!embedded && !inline && slots?.headerEl) return createPortal(row, slots.headerEl);
+  return row;
 }
 
 /** P0 card contract: the one business card. Variants carry meaning,
@@ -1097,3 +1139,4 @@ export function SaveStatus({
 }
 
 export { HelpPopover } from "./help";
+export { HeaderSlotProvider, PageHeaderSlot, TabTools, TabToolsSlot } from "./headerSlot";

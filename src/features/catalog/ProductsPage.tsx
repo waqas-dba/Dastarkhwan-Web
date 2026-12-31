@@ -14,6 +14,7 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
+import { TabTools } from "@/components/shared";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { extraChoiceNamesByProduct } from "./extraChoices";
@@ -222,38 +223,41 @@ export default function ProductsPage() {
         scope={t("catalog.scope")}
         subtitle={t("catalog.foodsSubtitle")}
         action={
-          <div className="flex flex-wrap gap-2">
+          <>
+            <SeeAsCustomerLink />
             {canManage ? (
-              <Link to="/app/menu/import" className={buttonClasses({ variant: "outline" })}>
-                <Upload className="h-5 w-5" aria-hidden /> {t("catalog.bringList")}
-              </Link>
-            ) : null}
-            {canExport ? (
-              <>
-                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-48">
-                  <option value="">Main menu</option>
-                  {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </Select>
-                <Button variant="outline" disabled={busy} onClick={() => void exportCsv()}>
-                  <Download className="h-5 w-5" aria-hidden /> {t("catalog.saveMenuCopy")}
-                </Button>
-              </>
-            ) : null}
-            {canManage && !dealsNotEntitled ? (
-              <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ variant: "outline" })}>
-                <Plus className="h-5 w-5" aria-hidden /> {t("catalog.addDeal")}
-              </Link>
-            ) : null}
-            {canManage ? (
-              <Link to="/app/menu/products/new" className={buttonClasses()}>
+              <Link to="/app/menu/products/new" className={buttonClasses({ size: "sm" })}>
                 <Plus className="h-5 w-5" aria-hidden /> Add food
               </Link>
             ) : null}
-          </div>
+          </>
         }
       />
+      <TabTools>
+        {canManage ? (
+          <Link to="/app/menu/import" className={buttonClasses({ variant: "ghost", size: "compact" })}>
+            <Upload className="h-4 w-4" aria-hidden /> {t("catalog.bringList")}
+          </Link>
+        ) : null}
+        {canExport ? (
+          <>
+            <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="min-h-touch max-w-36 lg:min-h-button">
+              <option value="">Main menu</option>
+              {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </Select>
+            <Button variant="ghost" size="compact" disabled={busy} onClick={() => void exportCsv()}>
+              <Download className="h-4 w-4" aria-hidden /> {t("catalog.saveMenuCopy")}
+            </Button>
+          </>
+        ) : null}
+        {canManage && !dealsNotEntitled ? (
+          <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ variant: "ghost", size: "compact" })}>
+            <Plus className="h-4 w-4" aria-hidden /> {t("catalog.addDeal")}
+          </Link>
+        ) : null}
+      </TabTools>
       <PlanMenuNote />
       {!canExport ? (
         <p className="mb-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
@@ -261,7 +265,6 @@ export default function ProductsPage() {
           menu. Ask the shop owner if you need a copy.
         </p>
       ) : null}
-      <div className="mb-2"><SeeAsCustomerLink /></div>
       <FilterBar label="Find foods">
         <FilterField label="Find a food" htmlFor="productsSearch" className="relative min-w-0 flex-1 basis-52">
         <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />

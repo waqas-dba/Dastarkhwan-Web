@@ -190,7 +190,7 @@ export default function StoreWorkspacePage() {
       case "boundary":
         return <BoundaryTab {...props} />;
       case "branches":
-        return <BranchesPage />;
+        return <BranchesPage embedded />;
       case "delivery":
         return (
           <DeliverySettings
@@ -261,9 +261,9 @@ export default function StoreWorkspacePage() {
 
   return (
     <div>
-      {active !== "branches" ? (
+      {active !== "branches" && active !== "overview" ? (
         <PageHeader
-          back={active !== "overview" && visibleTabs.some((t) => t.key === "overview") ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
+          back={visibleTabs.some((t) => t.key === "overview") ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
           title={headerTitle}
           subtitle={headerSubtitle}
           scope={scope}
@@ -274,7 +274,7 @@ export default function StoreWorkspacePage() {
           idPrefix="store"
           label={`${headerTitle} sections`}
           variant="app"
-          className="mb-4"
+          className="mb-2"
           items={subTabs.map((tab) => ({
             value: tab.key,
             icon: STORE_TAB_ICONS[tab.key],

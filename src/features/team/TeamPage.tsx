@@ -145,19 +145,19 @@ export default function TeamPage() {
               : "Whole business — every branch"
         }
       />
-      {fixedBranchId && !onlyBranch ? (
-        <p className="mb-3 text-sm text-muted">
-          Showing one branch.{" "}
-          <Link className="font-semibold text-brand underline" to="/app/team">
-            Show the whole team
-          </Link>
-        </p>
-      ) : null}
+
       <Tabs
         idPrefix="team"
         label="Team sections"
         variant="app"
-        className="mb-4"
+        className="mb-2"
+        actions={
+          fixedBranchId && !onlyBranch ? (
+            <Link className="inline-flex min-h-touch items-center rounded-control px-2.5 text-sm font-semibold text-brand hover:bg-brand-soft lg:min-h-button" to="/app/team">
+              Show the whole team
+            </Link>
+          ) : undefined
+        }
         items={teamTabs}
         value={teamTab}
         onChange={setTeamTab}

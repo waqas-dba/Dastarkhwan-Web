@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SectionCard } from "@/components/shared";
+import { HeaderSlotProvider, PageHeaderSlot, SectionCard } from "@/components/shared";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Banknote,
@@ -607,7 +607,9 @@ export default function PlatformShell() {
           )}
         </Dialog>
 
-        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-[1400px] flex-1 px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 sm:pb-6 lg:py-8">
+        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-[1400px] flex-1 px-4 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 sm:pb-6 lg:py-5">
+          <HeaderSlotProvider>
+          <PageHeaderSlot />
           {access.isLoading ? (
             <div className="space-y-3" role="status" aria-label="Loading your access">
               <Skeleton className="h-10 w-64" />
@@ -644,6 +646,7 @@ export default function PlatformShell() {
           ) : (
             <Outlet />
           )}
+          </HeaderSlotProvider>
         </main>
       </div>
       {/* Phone (<640): mobile-app bottom navigation — first four

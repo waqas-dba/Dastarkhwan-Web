@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ScopeLabel } from "@/components/shared";
+import { TabToolsSlot } from "@/components/shared";
 import { SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Banknote, Building2, Globe, History, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ShieldAlert, ToggleLeft, Users, Wallet, type LucideIcon } from "lucide-react";
@@ -83,23 +83,17 @@ export default function PlatformSectionPage() {
   };
   return (
     <div>
-      <ScopeLabel>Platform · all businesses</ScopeLabel>
       {views.length > 1 ? (
         <Tabs
           idPrefix={`platform-${section.key}`}
           label={`${section.label} views`}
           variant="app"
-          className="mb-4"
+          className="mb-2"
           items={views.map((v) => ({ value: v.key, label: v.label, icon: VIEW_ICONS[v.key], shortLabel: VIEW_SHORT[v.key] }))}
           value={active.key}
           onChange={goTo}
+          actions={<TabToolsSlot />}
         />
-      ) : null}
-      {section.key === "money" ? (
-        <p className="mb-4 text-sm text-muted" role="note">
-          Verify or reject submitted transfers in Payment verification; fix orders waiting for a commission rate in Commission. To assign a plan, record cash,
-          or make money corrections for one business, open that business&apos;s Subscription tab.
-        </p>
       ) : null}
       <TabPanel idPrefix={`platform-${section.key}`} value={active.key}>
         <Suspense fallback={<SkeletonPage />}>

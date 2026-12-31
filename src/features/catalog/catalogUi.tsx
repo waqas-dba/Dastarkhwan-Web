@@ -86,7 +86,7 @@ export function SeeAsCustomerLink({ className }: { className?: string }) {
   const slug = store.data?.slug?.trim();
   if (!slug) return null;
   return (
-    <a href={`/s/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", size: "sm", className })}>
+    <a href={`/s/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "ghost", size: "compact", className })}>
       <Eye className="h-4 w-4" aria-hidden /> See as customer
     </a>
   );

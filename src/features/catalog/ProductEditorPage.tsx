@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
@@ -1454,13 +1454,6 @@ function ProductEditorInner() {
 
   return (
     <div>
-      <button
-        type="button"
-        className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
-        onClick={() => (dirty ? setPendingLeave("back") : navigate(backTo))}
-      >
-        <ArrowLeft className="h-5 w-5" aria-hidden /> {backLabel}
-      </button>
       {unsavedDialog}
       {zeroDialog}
       <ConfirmDialog
@@ -1482,26 +1475,26 @@ function ProductEditorInner() {
         }}
       />
       <PageHeader
+        back={{ label: `Back to ${backLabel}`, onClick: () => (dirty ? setPendingLeave("back") : navigate(backTo)) }}
         title={isNew ? (isDeal ? "Add a deal" : "Add food") : isDeal ? "Edit deal" : "Edit food"}
+        chip={statusWords}
+        fact={
+          isNew && !savedNew
+            ? "Fill name, group and price, then choose Live now or For later below."
+            : dirty
+              ? "You have unsaved changes."
+              : isLive
+                ? "Customers can see this on your live menu."
+                : "Saved, but customers do not see it until you choose Live now and save."
+        }
         scope={isNew && targetMenuId ? `On ${targetMenuName} — branch prices can differ` : "Whole shop — one menu, branch prices can differ"}
         subtitle={
           isDeal
             ? "Foods sold together for one price."
             : "Name, group and price are enough to start. Everything else can be added later."
         }
+        action={<SeeAsCustomerLink />}
       />
-      <p className="mb-3 flex flex-wrap items-center gap-2" role="status">
-        <Badge tone={isLive && !hasWaiting ? "success" : "warning"}>{statusWords}</Badge>
-        <span className="text-sm text-muted">
-          {isNew && !savedNew
-            ? "Not live yet — fill name, group and price, then choose Live now or For later below."
-            : dirty
-              ? "You have unsaved changes."
-              : isLive
-                ? "Customers can see this on your live menu."
-                : "Saved, but customers do not see it until you choose Live now and save."}
-        </span>
-      </p>
       {!canManage ? (
         <Alert tone="info" className="mb-3">
           You can view this {isDeal ? "deal" : "food"}, but not change it. Ask the owner or a
@@ -1613,7 +1606,6 @@ function ProductEditorInner() {
       ) : draftNote ? (
         <p className="mb-4 text-sm font-medium text-warning" role="note">{draftNote}</p>
       ) : null}
-      <div className="mb-2"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? (
         <div className="mb-4">

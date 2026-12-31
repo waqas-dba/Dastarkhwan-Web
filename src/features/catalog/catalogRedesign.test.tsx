@@ -425,29 +425,28 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
   });
 });
 
-describe("compact phone actions (owner 2026-12-15)", () => {
-  it("Add food / Add deal / Add group: one nowrap row, compact 44px-phone buttons", async () => {
+describe("exact compact header (owner 2026-12-31)", () => {
+  it("Your menu + Live chip, Add food primary, deal/group/existing quiet tools, no verbose stack", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
-    const { container } = renderPage(<MenuBuilderPage />);
+    state.listAllProducts.mockResolvedValue([
+      { id: "p1", name: "Burger", basePrice: 450, currency: "PKR", isActive: true, isDeal: false },
+    ]);
+    renderPage(<MenuBuilderPage />);
     await screen.findByRole("switch", { name: /Burger: available/ });
-    const row = container.querySelector("[data-menu-actions]") as HTMLElement;
-    expect(row.className).toContain("flex-nowrap");
-    const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
-    expect(labels).toEqual(["Add food", "Add deal", "Add group"]);
-    for (const b of row.querySelectorAll("button")) {
-      // compact size: 44px touch target <=1023px, 34px at lg+ (UX-021), tight
-      // padding/text; flex-1 min-w-0 = fits 360px.
+    expect(screen.getByRole("heading", { level: 1, name: "Your menu" })).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.queryByText(/branch prices can differ/)).toBeNull();
+    expect(screen.queryByText("Live for customers.")).toBeNull();
+    expect(screen.queryByText(/Already added a food/)).toBeNull();
+    for (const name of ["Add food", "Add deal", "Add group", "Add existing food", "Take offline"]) {
+      const b = screen.getByRole("button", { name });
       expect(b.className).toContain("min-h-touch");
-      expect(b.className).toContain("lg:min-h-option");
-      expect(b.className).toContain("px-2.5");
-      expect(b.className).toContain("text-label");
-      expect(b.className).toContain("lg:min-h-option");
-      expect(b.className).toContain("min-w-0");
-      expect(b.className).toContain("whitespace-nowrap");
-      expect(b.className).not.toContain("min-h-touchxl");
     }
+    // One primary only: Add food filled, tools quiet ghost.
+    expect(screen.getByRole("button", { name: "Add food" }).className).toContain("bg-brand");
+    expect(screen.getByRole("button", { name: "Add group" }).className).not.toContain("bg-brand ");
     // Group header actions are compact too (Add / Rename / Hide / arrows).
     const rename = screen.getByRole("button", { name: "Rename group Burgers" });
     expect(rename.className).toContain("min-h-touch");

@@ -299,7 +299,7 @@ export default function OrdersPage() {
             {canDownloadOrdersCsv(can) && multiStatusGroup ? (
               <p className="self-center text-sm text-muted">To download, pick an exact status in Filters.</p>
             ) : canDownloadOrdersCsv(can) ? (
-              <Button variant="outline" className="min-h-touch lg:min-h-control" onClick={() => void exportCsv()}>
+              <Button variant="ghost" size="sm" onClick={() => void exportCsv()}>
                 <Download className="h-5 w-5" aria-hidden /> {t("orders.saveCopyCsv")}
               </Button>
             ) : null}

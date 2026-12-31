@@ -273,7 +273,7 @@ export default function SettingsPage() {
         idPrefix="settings"
         label="Settings sections"
         variant="app"
-        className="mb-4"
+        className="mb-2"
         items={settingsTabs}
         value={activeSection}
         onChange={setSection}

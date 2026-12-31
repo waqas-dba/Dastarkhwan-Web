@@ -245,7 +245,7 @@ export default function ReportsPage() {
         action={
           can(PERM.ordersView) && rangeValid ? (
             <Button
-              variant="outline"
+              variant="ghost" size="sm"
               onClick={() => {
                 setDownloadErr(null);
                 const params = new URLSearchParams({ fromUtc: from, toUtc: to });
@@ -266,10 +266,6 @@ export default function ReportsPage() {
         }
       />
       {downloadErr ? <div className="mb-4"><ErrorState message={downloadErr} /></div> : null}
-      <p className="mb-4 text-sm text-muted">
-        The download holds the orders in the time period and branch chosen below, as a spreadsheet file for Excel or
-        Google Sheets.
-      </p>
       <FilterBar label="Report filters">
         <div className="w-full min-w-0 sm:w-44">
           <Field label="Time period" htmlFor="preset">

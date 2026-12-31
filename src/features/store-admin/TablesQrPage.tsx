@@ -142,13 +142,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
 
   return (
     <div>
-      {embedded ? (
-        <p className="mb-3 text-sm text-muted">
-          {fixedBranchId
-            ? "Tables, QR codes and table checks for this branch only. Use Tables for open tables and bills."
-            : "Tables, QR codes and table checks, one branch at a time — plus the whole-shop QR code below. Use Tables for open tables and bills."}
-        </p>
-      ) : (
+      {embedded ? null : (
         <PageHeader
           title="Tables & QR codes"
           scope={`Editing branch: ${options.find((b) => b.id === branchId)?.name ?? "none found yet"}`}

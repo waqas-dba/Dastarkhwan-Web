@@ -562,14 +562,12 @@ export default function TenantDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> {t("action.allTenants")}
-      </Link>
       <PageHeader
+        back={{ to: backTo, label: `Back to ${t("action.allTenants")}` }}
         scope={t("scope.oneBusiness", { name: tenant.name })}
         title={tenant.name}
         help={PLATFORM_HELP.businessWorkspace}
-        action={<Badge tone="brand">{tenant.status}</Badge>}
+        chip={tenant.status}
       />
       <Alert tone="info">
         {canSubs || canLifecycle || canDeleteTenant

@@ -39,7 +39,7 @@ import {
 import { BranchProvider, BranchSelector, useBranch } from "@/lib/branch/BranchContext";
 import { shopStatusWords } from "@/lib/shopStatus";
 import { isClosedBranchStatus } from "@/lib/branch/branchState";
-import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
+import { AccessDeniedState, ErrorState, HeaderSlotProvider, PageHeaderSlot, TabToolsSlot, problemMessage } from "@/components/shared";
 import { Input, Select } from "@/components/ui/input";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
@@ -194,7 +194,7 @@ export function HomeSubNav({
 }) {
   if (items.length < 2 && actions.length === 0) return null;
   return (
-    <div className="sticky top-14 z-20 -mx-1 mb-3 bg-warm px-1 pb-1 pt-1">
+    <div className="sticky top-14 z-20 -mx-1 mb-2 bg-warm px-1 pb-1">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full lg:w-auto lg:flex-1">
           <ul
@@ -245,29 +245,33 @@ export function HomeSubNav({
             })}
           </ul>
         </nav>
-        {actions.length > 0 ? (
-          <div className="flex w-full flex-wrap gap-1.5 lg:ms-auto lg:w-auto lg:shrink-0" role="group" aria-label={`${homeLabel} actions`}>
-            {actions.map((item) => {
-              const active = pathname === item.to;
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control border px-3 text-sm font-semibold lg:flex-none lg:min-h-button",
-                    active
-                      ? "border-brand bg-brand-soft text-brand-deep"
-                      : "border-strong bg-surface text-brand hover:bg-brand-soft/60",
-                  )}
-                >
-                  <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
-        ) : null}
+        {/* Row 2 right end: page picker/tools (TabTools portal) then
+            quiet shell actions — same row as the tabs on desktop,
+            one picker/tools row under the app tabs on phone. */}
+        <div className="flex w-full flex-wrap items-center gap-1 lg:ms-auto lg:w-auto lg:shrink-0">
+          <TabToolsSlot />
+          {actions.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1 max-lg:hidden" role="group" aria-label={`${homeLabel} actions`}>
+              {actions.map((item) => {
+                const active = pathname === item.to;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex min-h-touch items-center gap-1.5 rounded-control px-2.5 text-sm font-semibold lg:min-h-button",
+                      active ? "bg-brand-soft text-brand-deep" : "text-brand hover:bg-brand-soft/60",
+                    )}
+                  >
+                    <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -278,7 +282,9 @@ export function HomeSubNav({
 export function TenantShell() {
   return (
     <BranchProvider>
-      <TenantShellInner />
+      <HeaderSlotProvider>
+        <TenantShellInner />
+      </HeaderSlotProvider>
     </BranchProvider>
   );
 }
@@ -912,6 +918,7 @@ function TenantShellInner() {
                 </div>
               ) : null}
               <PlanGateBanner />
+              <PageHeaderSlot />
               {currentHome && (subNavItems.length > 1 || subNavActions.length > 0) ? (
                 <HomeSubNav
                   homeLabel={navHomeLabel(currentHome)}

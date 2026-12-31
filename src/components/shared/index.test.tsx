@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ConfirmDialog, EmptyState, ErrorState, ErrorSummary, Field, FilterBar, FilterField, InlineField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { ConfirmDialog, EmptyState, ErrorState, ErrorSummary, Field, FilterBar, FilterField, HeaderSlotProvider, InlineField, JourneyBar, PageHeader, PageHeaderSlot, Pager, SaveStatus, SectionCard, TableShell, TabTools, TabToolsSlot, problemMessage, tdCls, thCls } from "./index";
 import { MemoryRouter } from "react-router-dom";
 import { noteNetworkFailure, resetServerDownCircuit } from "@/lib/api/circuit";
 import { CountBadge } from "@/components/ui/misc";
@@ -104,20 +104,55 @@ describe("problemMessage", () => {
 });
 
 describe("P0 header/scope + card contract", () => {
-  it("PageHeader: one h1, one scope line; embedded is h2", () => {
-    const { rerender } = render(<PageHeader title="Orders" scope="Show branch: Main" />);
-    expect(screen.getByRole("heading", { level: 1, name: "Orders" })).toBeInTheDocument();
-    expect(screen.getAllByText("Show branch: Main")).toHaveLength(1);
+  it("PageHeader exact compact pattern: title + chip + info, verbose behind info, Back C", () => {
+    const { rerender } = render(
+      <PageHeader
+        title="Your menu"
+        chip="Live"
+        scope="Whole shop — one menu, branch prices can differ"
+        subtitle="Live for customers."
+        action={<button type="button">Add food</button>}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Your menu" })).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    // Verbose scope/subtitle are NOT stacked lines; they sit behind (i).
+    expect(screen.queryByText(/branch prices can differ/)).toBeNull();
+    expect(screen.queryByText("Live for customers.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Your menu/ }));
+    expect(screen.getByText(/Live for customers\. Whole shop/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Back/ })).toBeNull();
     rerender(
       <MemoryRouter>
         <PageHeader title="Shop profile" back={{ to: "/app/store?tab=overview", label: "Back to Shop" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Back to Shop" })).toHaveAttribute("href", "/app/store?tab=overview");
+    const back = screen.getByRole("link", { name: "Back to Shop" });
+    expect(back).toHaveAttribute("href", "/app/store?tab=overview");
+    expect(back.textContent).toContain("Shop");
     rerender(<PageHeader embedded title="Branches" />);
     expect(screen.getByRole("heading", { level: 2, name: "Branches" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  });
+
+  it("PageHeader portals above tabs and TabTools into the tab row", () => {
+    render(
+      <HeaderSlotProvider>
+        <PageHeaderSlot />
+        <nav aria-label="Menu sections">
+          Menu Foods <TabToolsSlot />
+        </nav>
+        <PageHeader title="Your menu" chip="Live" />
+        <TabTools>
+          <button type="button">Add group</button>
+        </TabTools>
+      </HeaderSlotProvider>,
+    );
+    const heading = screen.getByRole("heading", { name: "Your menu" });
+    const nav = screen.getByRole("navigation", { name: "Menu sections" });
+    // Row 1 (title) before Row 2 (tabs); tools inside the tab row.
+    expect(heading.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav.contains(screen.getByRole("button", { name: "Add group" }))).toBe(true);
   });
 
   it("SectionCard variants share one shape; layout class keeps spacing", () => {

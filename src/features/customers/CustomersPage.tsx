@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -281,13 +281,11 @@ export function CustomerDetailPage() {
 
   return (
     <div>
-      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
-      </Link>
       <PageHeader
+        back={{ to: "/app/customers", label: "Back to Customers" }}
         title={c.displayName}
         scope={detailScope}
-        subtitle={`${c.normalizedPhone} · ${c.orderCount} orders · first order ${formatDate(c.firstOrderAtUtc)} · last order ${formatDate(c.lastOrderAtUtc)}`}
+        fact={`${c.normalizedPhone} · ${c.orderCount} orders · first order ${formatDate(c.firstOrderAtUtc)} · last order ${formatDate(c.lastOrderAtUtc)}`}
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}

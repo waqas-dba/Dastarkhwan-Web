@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { ErrorState, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, PageHeader, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -230,10 +230,9 @@ export default function KitchenPage() {
             : "Ask the owner — the kitchen screen is not in the shop's plan right now. Orders are not lost — cooking can still be done from the Orders screen."
           : "The kitchen board could not be opened just now. Orders are not lost — cooking can still be done from the Orders screen. If this keeps happening, ask the owner to check the plan in Plan & bills.";
     return (
-      <div className="-m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
-        <h1 className="mb-4 flex items-center gap-2 text-title">
-          <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
-        </h1>
+      <div>
+        <PageHeader title="Kitchen" />
+        <div className="rounded-card bg-brand-fixed p-4 text-white sm:p-6">
         <SectionCard className="mb-0 text-ink" role="note">
           <h2 className="mb-1 text-base font-semibold">{heading}</h2>
           <p className="text-sm text-muted">{body}</p>
@@ -253,6 +252,7 @@ export default function KitchenPage() {
             </Button>
           </div>
         </SectionCard>
+        </div>
       </div>
     );
   }
@@ -260,43 +260,40 @@ export default function KitchenPage() {
   return (
     // DS-05b declared island: kitchen is always-dark (brand-fixed
     // in both themes); white text/panels inside are island colours.
-    <div className="kitchen-root -m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-title">
-            <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
-          </h1>
-          <p className="mt-1 text-sm text-white/85">Oldest first: tap Start cooking, then Food is ready when it is done. This board updates by itself — no need to refresh.</p>
-          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
-            {activeBranchName
-              ? `Working branch: ${activeBranchName}`
-              : discovering
-                ? "Working branch: finding your branch…"
-                : "Working branch: none found yet"}
-          </p>
-        </div>
-        {showBranchSelector(Math.max(namedBranches.length, derivedBranchIds.length)) ? (
-          <div>
-            <label htmlFor="kitchenBranch" className="mb-1 block text-sm font-semibold text-white">Working branch</label>
-          <Select
-            id="kitchenBranch"
-            value={activeBranch}
-            onChange={(e) => chooseBranch(e.target.value)}
-            className="min-h-touch lg:min-h-10 max-w-60 border-white/40 bg-brand-fixed text-white"
-          >
-            {namedBranches.length > 0
-              ? namedBranches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))
-              : derivedBranchIds.map((id, i) => (
-                  <option key={id} value={id}>
-                    Branch {i + 1} (…{id.slice(-6)})
-                  </option>
-                ))}
-          </Select>
-          </div>
-        ) : null}
-      </div>
+    <div>
+      <PageHeader
+        title="Kitchen"
+        subtitle="Oldest first: tap Start cooking, then Food is ready when it is done. This board updates by itself — no need to refresh."
+        chip={
+          activeBranchName
+            ? `Working branch: ${activeBranchName}`
+            : discovering
+              ? "Working branch: finding your branch…"
+              : "Working branch: none found yet"
+        }
+        action={
+          showBranchSelector(Math.max(namedBranches.length, derivedBranchIds.length)) ? (
+            <Select
+              id="kitchenBranch"
+              aria-label="Working branch"
+              value={activeBranch}
+              onChange={(e) => chooseBranch(e.target.value)}
+              className="min-h-touch max-w-60 lg:min-h-button"
+            >
+              {namedBranches.length > 0
+                ? namedBranches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))
+                : derivedBranchIds.map((id, i) => (
+                    <option key={id} value={id}>
+                      Branch {i + 1} (…{id.slice(-6)})
+                    </option>
+                  ))}
+            </Select>
+          ) : undefined
+        }
+      />
+      <div className="kitchen-root min-h-[60vh] rounded-card bg-brand-fixed p-4 text-white sm:p-6">
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {msg ? <div className="mb-4" aria-live="polite"><SuccessNote>{msg}</SuccessNote></div> : null}
       {branches.isError ? (
@@ -450,6 +447,7 @@ export default function KitchenPage() {
           </div>
         );
       })()}
+      </div>
     </div>
   );
 }

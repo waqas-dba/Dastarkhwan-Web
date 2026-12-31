@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, LocateFixed, Map as MapIcon, MapPin, QrCode, ReceiptText, Users } from "lucide-react";
+import { Download, LocateFixed, Map as MapIcon, MapPin, QrCode, ReceiptText, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
@@ -388,13 +388,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
 
   return (
     <div>
-      <Link to="/app/store?tab=branches" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
-      </Link>
       <PageHeader
+        back={{ to: "/app/store?tab=branches", label: "Back to Branches" }}
         title={b.name}
-        subtitle={`Branch code: ${b.code}`}
-        scope={`Editing branch: ${b.name} only — other branches keep their own settings`}
+        fact={`Branch code: ${b.code}`}
+        scope={`Editing branch: ${b.name} only`}
+        subtitle="Other branches keep their own settings."
         action={
           <div className="flex items-center gap-2">
             <Badge tone={statusWords.tone}>{statusWords.label}</Badge>

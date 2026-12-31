@@ -165,15 +165,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
 
   return (
     <div>
-      {embedded ? (
-        <p className="mb-3 text-sm text-muted">
-          {mode === "tax"
-            ? "Tax, service charge and discount approval — whole shop. Payment ways are per branch, on each branch page."
-            : mode === "branch-payments"
-              ? "Tax & charges for the whole shop are in Shop overview → Tax & charges."
-              : "Tax & charges for the whole shop, and payment ways per branch."}
-        </p>
-      ) : (
+      {embedded ? null : (
         <PageHeader title="Orders & payments" scope="Whole shop tax; payment ways per branch" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
       )}
       {msg ? (

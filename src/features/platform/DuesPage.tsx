@@ -36,7 +36,8 @@ export default function DuesPage() {
     <div className="space-y-4">
       <PageHeader
         title="Dues to chase"
-        subtitle={items.length > 0 ? `${items.length} open due(s) — ${totals} outstanding in total. A due date is 14 days after the bill was sent; the shop's grace deadline can differ.` : "Who owes what, and since when."}
+        chip={items.length > 0 ? `${items.length} open · ${totals} outstanding` : undefined}
+        subtitle="A due date is 14 days after the bill was sent; the shop's grace deadline can differ."
       />
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1 basis-[200px]">

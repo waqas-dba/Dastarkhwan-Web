@@ -392,10 +392,10 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     <div>
       <PageHeader
         back={canManage ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
-        embedded={embedded}
+        inline={embedded}
         scope={embedded ? undefined : "Whole shop — every branch"}
         title="Branches"
-        subtitle={
+        chip={
           data.isUnlimited
             ? `${data.branchCount} branch${data.branchCount === 1 ? "" : "es"} — no limit on your plan`
             : `${data.branchCount} of ${data.branchLimit ?? 0} branch${data.branchLimit === 1 ? "" : "es"} on your plan`

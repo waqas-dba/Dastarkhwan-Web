@@ -91,9 +91,9 @@ export function Tabs<T extends string>({
    *  2–3 short labels become a visible segmented row; 3 long or 4–5
    *  labels become a visible section selector. Desktop keeps tabs. */
   responsive?: boolean;
-  /** One primary action for the active tab, pinned right of the bar
-   *  on tablet/desktop (e.g. + Add food on Foods). Phone keeps the
-   *  page's own action row — the tab row stays one row of tabs. */
+  /** Quiet tools pinned right of the SAME tab row (owner 2026-12-31
+   *  compact pattern: tabs left, picker/tools right; phone wraps the
+   *  tools to one row under the app tabs). */
   actions?: ReactNode;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -239,6 +239,7 @@ export function Tabs<T extends string>({
         More ›
       </span>
     ) : null}
+    <div className={cn(app && actions ? "flex flex-wrap items-end gap-x-3 gap-y-1" : undefined)}>
     {/* Keyboard handler lives on the tablist; focus itself is on the
         tabs (roving tabindex) — the APG pattern, so the tablist is
         deliberately not focusable. */}
@@ -257,6 +258,7 @@ export function Tabs<T extends string>({
         // folder tabs — active tab joined to the panel below with a
         // saffron top edge, counts inside, actions right.
         app && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0 lg:items-end lg:gap-1 lg:overflow-x-auto lg:border-b lg:border-line lg:pb-0",
+        app && actions && "min-w-0 flex-1 max-lg:basis-full",
         app && items.length === 1 && "max-lg:grid-cols-1",
         app && items.length === 2 && "max-lg:grid-cols-2",
         app && items.length === 3 && "max-lg:grid-cols-3",
@@ -360,8 +362,9 @@ export function Tabs<T extends string>({
       })}
     </div>
     {app && actions ? (
-      <div className="mt-2 hidden items-center justify-end gap-2 lg:flex">{actions}</div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 pb-1">{actions}</div>
     ) : null}
+    </div>
     </div>
   );
 }

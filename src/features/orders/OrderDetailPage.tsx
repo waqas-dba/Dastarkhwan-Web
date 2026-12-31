@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { originState, readOrigin, resolveBack } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, MessageCircle, Phone, Printer } from "lucide-react";
+import { Check, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
@@ -363,22 +363,18 @@ export default function OrderDetailPage() {
 
   return (
     <div>
-      {(() => {
-        const back = resolveBack(location.state, location.pathname, { to: "/app/orders", label: "Orders" });
-        return (
-          <Link to={back.to} state={back.state} className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-            <ArrowLeft className="h-5 w-5" aria-hidden /> Back to {back.label}
-          </Link>
-        );
-      })()}
       <PageHeader
+        back={(() => {
+          const back = resolveBack(location.state, location.pathname, { to: "/app/orders", label: "Orders" });
+          return { to: back.to, state: back.state, label: `Back to ${back.label}` };
+        })()}
         title={`Order ${o.orderNumber}`}
         scope={`Order branch: ${o.branchName ?? "this branch"}`}
-        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
+        fact={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
         action={
           <div className="flex flex-wrap items-start gap-2">
             <Link to={`/app/orders/${o.id}/receipt`} state={originState(`/app/orders/${o.id}`, "order", readOrigin(location.state))}>
-              <Button variant="outline" className="min-h-touch lg:min-h-control">
+              <Button variant="ghost" size="sm">
                 <Printer className="h-5 w-5" aria-hidden /> Bill / receipt
               </Button>
             </Link>

@@ -370,7 +370,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     // Leaving the branch while still dirty DOES block.
-    fireEvent.click(screen.getByRole("link", { name: /All branches/i }));
+    fireEvent.click(screen.getByRole("link", { name: /Back to Branches/i }));
     expect(await screen.findByText(/Leave without saving/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Yes, leave/i }));
     expect(await screen.findByText("All branches list")).toBeInTheDocument();
