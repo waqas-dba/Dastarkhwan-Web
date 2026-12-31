@@ -96,10 +96,13 @@ test("menu and top nav adapt from small mobile through wide desktop", async ({ p
     await page.setViewportSize({ width, height: 900 });
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth, `page overflow at ${width}px`).toBeLessThanOrEqual(width);
-    // Top nav B refined: Cart word + Empty ticket and Change word
-    // stay visible at every width; no hero hours button.
+    // Approved top nav (2026-12-31): Food menu/Find us/Contact us
+    // visible every width, plain branch (no Change word), Cart no box.
     await expect(page.getByRole("button", { name: "Cart Empty" })).toBeVisible();
-    await expect(page.getByText("Change", { exact: true }).locator("visible=true").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Food menu" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Find us" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Contact us" }).first()).toBeVisible();
+    await expect(page.getByText("Change", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Opening hours" })).toHaveCount(0);
     if ([320, 768, 1440].includes(width)) {
       await page.screenshot({ path: `${SHOT_DIR}/storefront-menu-${width}.png`, fullPage: true });
