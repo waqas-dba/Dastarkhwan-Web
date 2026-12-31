@@ -16,6 +16,7 @@ import { ordersApi } from "@/features/orders/api";
 import { qk } from "@/lib/api/queryKeys";
 import { clearAllCachedData, resetAllCachedData } from "../providers";
 import { CountBadge, SkeletonPage } from "@/components/ui/misc";
+import { labelInName } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
   breadcrumbFor,
@@ -237,7 +238,7 @@ export function HomeSubNav({
                   <Link
                     to={item.to}
                     aria-current={active ? "page" : undefined}
-                    aria-label={count > 0 ? `${item.label}, ${count} needing attention` : item.label}
+                    aria-label={labelInName(count > 0 ? `${item.label}, ${count} needing attention` : item.label, short)}
                     className={cn(
                       "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm",
                       "max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-xs lg:min-h-[46px] lg:rounded-t-control lg:px-4",

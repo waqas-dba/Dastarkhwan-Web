@@ -200,7 +200,8 @@ describe("Tabs app variant (owner app-tabs-top)", () => {
         ]} />,
     );
     expect(screen.queryByRole("combobox")).toBeNull();
-    const tab = screen.getByRole("tab", { name: "Extra choices, 2 needing attention" });
+    // Label-in-name: phone-visible "Extras" is inside the name too.
+    const tab = screen.getByRole("tab", { name: "Extras — Extra choices, 2 needing attention" });
     expect(tab.textContent).toContain("Extras");
     expect(tab.className).toContain("max-lg:flex-col");
     expect(tab.className).toContain("lg:border-t-accent");
@@ -222,7 +223,8 @@ describe("Tabs useful app variant (device-adaptive)", () => {
         ]} />,
     );
     expect(screen.getByRole("tab", { name: "My account, unsaved changes" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Preferences, needs a check" })).toBeTruthy();
+    // "Look" is the phone-visible word — it must be in the name.
+    expect(screen.getByRole("tab", { name: "Look — Preferences, needs a check" })).toBeTruthy();
     const bills = screen.getByRole("tab", { name: "Bills, 2 bills to pay" });
     expect(bills.getAttribute("title")).toContain("Alt+3");
     expect(screen.getByRole("button", { name: "Add food" })).toBeTruthy();

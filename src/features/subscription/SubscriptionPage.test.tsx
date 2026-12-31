@@ -173,7 +173,8 @@ function activeSub(over: Record<string, unknown> = {}) {
 async function openTab(name: string | RegExp) {
   const label = typeof name === "string" ? name : "Pay a bill";
   if (label === "Pay a bill") return;
-  const target = label === "Payments" ? "Payment history" : label === "My plan" ? "Plan details" : label;
+  // Label-in-name: phone word leads ("Payments — Payment history").
+  const target = label === "Payments" ? "Payments — Payment history" : label === "My plan" ? "Plan details" : label === "Commission" ? "Fees — Commission" : label;
   fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${target}`) }));
 }
 
@@ -809,7 +810,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
       paused: false, hasCommissionHistory: true,
     };
     renderPage();
-    expect(await screen.findByRole("button", { name: "Commission" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Fees — Commission" })).toBeInTheDocument();
   });
 
   it("dark with no history: no Commission section at all (CT-07 born-dark absent)", async () => {
@@ -818,7 +819,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await vi.waitFor(() =>
-      expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("tab", { name: "Fees — Commission" })).not.toBeInTheDocument(),
     );
   });
 
@@ -845,7 +846,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     expect(await screen.findByText("How commission works for your shop")).toBeInTheDocument();
     expect(screen.getByText(/Main branch pays 5%/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "I understand" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Commission" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fees — Commission" })).not.toBeInTheDocument();
   });
 
   it("branch manager (no subscription.view) gets no commission surface at all", async () => {
@@ -853,7 +854,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     state.current = activeSub();
     renderPage();
     expect(await screen.findByText(/Plan & bills is not part of your job/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Commission" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fees — Commission" })).not.toBeInTheDocument();
     expect(state.calls.some((c) => c.path.includes("/commission/"))).toBe(false);
     // No-view = no billing queries at all.
     expect(state.calls.some((c) => c.path.startsWith("/subscription/"))).toBe(false);

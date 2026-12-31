@@ -27,7 +27,8 @@ export interface TabItem<T extends string = string> {
   /** App-tabs (owner 2026-12-30): icon over word on phone. */
   icon?: LucideIcon;
   /** Short phone word when the full label will not fit one row
-   *  (Extra choices → Extras). Full label stays the accessible name. */
+   *  (Extra choices → Extras). Accessible name carries both words
+   *  (label-in-name). */
   shortLabel?: string;
   /** Real count badge; red only when action is needed. Never fake. */
   count?: number;
@@ -41,6 +42,21 @@ export interface TabItem<T extends string = string> {
   statusLabel?: string;
   /** Unsaved work on this tab: amber dot + words in the name. */
   dirty?: boolean;
+}
+
+/** Label-in-name (WCAG 2.5.3, axe label-content-name-mismatch):
+ *  the phone shows a short word (Plans) while desktop shows the full
+ *  label (Subscription audit) — the accessible name must contain
+ *  BOTH visible words or voice-control users cannot say what they
+ *  see. Lead with the short word when it is not already part of
+ *  the name (axe requires the visible text at the start of the
+ *  accessible name); the full label follows for desktop/screen
+ *  readers. Shared by every hand-rolled app-tab bar too. */
+export function labelInName(name: string, shortLabel?: string): string {
+  if (!shortLabel) return name;
+  return name.toLowerCase().includes(shortLabel.toLowerCase())
+    ? name
+    : `${shortLabel} — ${name}`;
 }
 
 export const tabId = (idPrefix: string, value: string) => `${idPrefix}-tab-${value}`;
@@ -256,6 +272,17 @@ export function Tabs<T extends string>({
       {items.map((item, index) => {
         const active = item.value === value;
         const showGroup = item.group && item.group !== items[index - 1]?.group;
+        const baseName =
+          item.ariaLabel ??
+          (app && ((item.count ?? 0) > 0 || item.dirty || item.status)
+            ? `${textOf(item)}${(item.count ?? 0) > 0 ? `, ${item.count} ${item.countLabel ?? "needing attention"}` : ""}${item.dirty ? ", unsaved changes" : ""}${item.statusLabel ? `, ${item.statusLabel}` : ""}`
+            : undefined);
+        // Short phone word must be inside the name even when the
+        // caller supplied ariaLabel (label-in-name, see labelInName).
+        const accessibleName =
+          app && item.shortLabel
+            ? labelInName(baseName ?? textOf(item), item.shortLabel)
+            : baseName;
         return (
           <Fragment key={item.value}>
           {showGroup ? (
@@ -269,7 +296,7 @@ export function Tabs<T extends string>({
             id={tabId(idPrefix, item.value)}
             aria-selected={active}
             aria-controls={tabPanelId(idPrefix, item.value)}
-            aria-label={item.ariaLabel ?? (app && (item.shortLabel || (item.count ?? 0) > 0 || item.dirty || item.status) ? `${textOf(item)}${(item.count ?? 0) > 0 ? `, ${item.count} ${item.countLabel ?? "needing attention"}` : ""}${item.dirty ? ", unsaved changes" : ""}${item.statusLabel ? `, ${item.statusLabel}` : ""}` : undefined)}
+            aria-label={accessibleName}
             title={app ? [item.count && item.count > 0 ? `${item.count} ${item.countLabel ?? "needing attention"}` : null, item.dirty ? "Unsaved changes" : null, item.statusLabel ?? null, `Alt+${index + 1}`].filter(Boolean).join(" · ") : undefined}
             disabled={item.disabled}
             tabIndex={item.value === anchor ? 0 : -1}

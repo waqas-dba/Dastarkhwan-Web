@@ -227,7 +227,8 @@ describe("HomeSubNav in-home tabs (P1)", () => {
       </MemoryRouter>,
     );
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([
-      "Menu", "Foods", "Extra choices", "Deals", "Prices", "Preview", "Import & export",
+      // Label-in-name: phone shows "Extras", so the name carries it.
+      "Menu", "Foods", "Extras — Extra choices", "Deals", "Prices", "Preview", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
     const guide = screen.getByLabelText("How your menu is built");

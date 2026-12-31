@@ -97,7 +97,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       // App tabs: icon+word one row — no selector, no hidden scroll.
       const menuNav = page.getByLabel("Menu sections");
       await expect(menuNav.getByRole("link")).toHaveCount(3);
-      await expect(menuNav.getByRole("link", { name: "Extra choices" })).toBeVisible();
+      await expect(menuNav.getByRole("link", { name: "Extras — Extra choices" })).toBeVisible();
       await expect(menuNav.getByText("Extras")).toBeVisible();
     } else {
       const menuNav = page.getByLabel("Menu sections");

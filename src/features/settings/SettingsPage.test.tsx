@@ -119,7 +119,7 @@ describe("SettingsPage order sound gate", () => {
   it("hides New order sound from a person without orders.view", async () => {
     state.permissions = ["kitchen.view", "catalog.view"];
     renderSettings("/app/settings?section=preferences");
-    expect(await screen.findByRole("tab", { name: "Preferences" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Look — Preferences" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /New order sound/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test sound/ })).not.toBeInTheDocument();
   });
@@ -187,12 +187,12 @@ describe("P2 Settings discoverable contextual tabs", () => {
     state.permissions = ["orders.view"];
     renderSettings();
     expect(await screen.findByRole("tab", { name: "My account" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Preferences" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Look — Preferences" })).toBeInTheDocument();
     expect(await screen.findByRole("tab", { name: "Printing on this device" })).toBeInTheDocument();
     // Gated-off phone alerts: no ordinary tab (born-dark/not in plan).
     expect(screen.queryByRole("tab", { name: "Phone alerts" })).not.toBeInTheDocument();
     // Tab switch reaches Preferences without search.
-    fireEvent.click(screen.getByRole("tab", { name: "Preferences" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Look — Preferences" }));
     expect(await screen.findByRole("heading", { name: /New order sound/ })).toBeInTheDocument();
   });
 

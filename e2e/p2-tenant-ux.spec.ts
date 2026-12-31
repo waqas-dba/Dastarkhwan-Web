@@ -37,7 +37,7 @@ async function overflow(page: Page) {
 
 /** App tabs top (owner 2026-12-30): the same tab at every width —
  *  icon + short word on phone, full word on desktop; the accessible
- *  name is always the full label. No section selector any more. */
+ *  name carries full + short words (label-in-name). No section selector any more. */
 async function openSettingsSection(page: Page, _value: string, label: string) {
   const tab = page.getByRole("tab", { name: label });
   await expect(tab).toBeVisible();
@@ -61,7 +61,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
     if (width < 768) {
       // App tabs: one row, all sections visible, no selector.
       await expect(page.getByRole("combobox", { name: "Settings sections" })).toHaveCount(0);
-      for (const name of ["My account", "Preferences", "Printing on this device"]) {
+      for (const name of ["My account", "Look — Preferences", "Printing on this device"]) {
         const tab = page.getByRole("tab", { name });
         await expect(tab).toBeVisible();
         const box = await tab.boundingBox();
@@ -70,14 +70,14 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
       await expect(page.getByRole("tab", { name: "Phone alerts" })).toHaveCount(0);
     } else {
       await expect(page.getByRole("tab", { name: "My account" })).toBeVisible();
-      await expect(page.getByRole("tab", { name: "Preferences" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Look — Preferences" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Printing on this device" })).toBeVisible();
       await expect(page.getByRole("tab", { name: "Phone alerts" })).toHaveCount(0);
     }
     await shot(page, "settings-account");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-    await openSettingsSection(page, "preferences", "Preferences");
+    await openSettingsSection(page, "preferences", "Look — Preferences");
     await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
     await shot(page, "settings-preferences");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -122,7 +122,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await page.goto("/app/settings");
   await page.getByRole("tab", { name: "My account" }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Preferences" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Look — Preferences" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
   await page.keyboard.press("End");
   await expect(page.getByRole("tab", { name: "Printing on this device" })).toHaveAttribute("aria-selected", "true");
@@ -138,7 +138,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await openSettingsSection(page, "account", "My account");
   await page.getByRole("button", { name: "Change name" }).click();
   await page.getByLabel("Your name").fill("Unsaved Owner Name");
-  await openSettingsSection(page, "preferences", "Preferences");
+  await openSettingsSection(page, "preferences", "Look — Preferences");
   await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Your name")).toHaveValue("Unsaved Owner Name");
@@ -154,7 +154,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
   // Team's three short labels stay a visible segmented tab row on
   // phones (responsive Tabs: selector only for long/many labels).
-  for (const section of ["Employees", "Roles & access", "Activity"])
+  for (const section of ["Staff — Employees", "Roles & access", "Activity"])
     await expect(page.getByRole("tab", { name: section })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Team sections" })).toHaveCount(0);
   await shot(page, "team");

@@ -153,7 +153,7 @@ test("platform shell + Audit tabs: sweep, keyboard, axe per shell (mock)", async
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Platform overview" })).toBeVisible();
   await page.goto("/platform/audit");
-  const subs = page.getByRole("tab", { name: "Subscription audit" });
+  const subs = page.getByRole("tab", { name: "Plans — Subscription audit" });
   await expect(subs).toBeVisible();
   await sweepWidths(page, async () => {
     await expect(subs).toBeVisible();

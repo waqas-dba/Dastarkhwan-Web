@@ -8,6 +8,7 @@ import { BellRing, Check, Copy, CreditCard, History, Percent, Receipt } from "lu
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
+import { labelInName } from "@/components/ui/tabs";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -1711,7 +1712,7 @@ export default function SubscriptionPage() {
                 type="button"
                 aria-current={secondaryTab === value ? "true" : undefined}
                 aria-expanded={secondaryTab === value}
-                aria-label={value === "bills" && unpaidInvoices.length > 0 ? `${label}, ${unpaidInvoices.length} to pay` : label}
+                aria-label={labelInName(value === "bills" && unpaidInvoices.length > 0 ? `${label}, ${unpaidInvoices.length} to pay` : label, short)}
                 onClick={() => goToSection(value)}
                 className={`relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs ${secondaryTab === value ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft" : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent"}`}
               >
