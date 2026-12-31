@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ConfirmDialog, EmptyState, ErrorState, ErrorSummary, Field, FilterBar, FilterField, InlineField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { MemoryRouter } from "react-router-dom";
 import { noteNetworkFailure, resetServerDownCircuit } from "@/lib/api/circuit";
 import { CountBadge } from "@/components/ui/misc";
 import { ApiProblem } from "@/lib/api/problem";
@@ -107,6 +108,13 @@ describe("P0 header/scope + card contract", () => {
     const { rerender } = render(<PageHeader title="Orders" scope="Show branch: Main" />);
     expect(screen.getByRole("heading", { level: 1, name: "Orders" })).toBeInTheDocument();
     expect(screen.getAllByText("Show branch: Main")).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /Back/ })).toBeNull();
+    rerender(
+      <MemoryRouter>
+        <PageHeader title="Shop profile" back={{ to: "/app/store?tab=overview", label: "Back to Shop" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Shop" })).toHaveAttribute("href", "/app/store?tab=overview");
     rerender(<PageHeader embedded title="Branches" />);
     expect(screen.getByRole("heading", { level: 2, name: "Branches" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();

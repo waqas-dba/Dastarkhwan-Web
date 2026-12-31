@@ -263,6 +263,7 @@ export default function StoreWorkspacePage() {
     <div>
       {active !== "branches" ? (
         <PageHeader
+          back={active !== "overview" && visibleTabs.some((t) => t.key === "overview") ? { to: "/app/store?tab=overview", label: "Back to Shop" } : undefined}
           title={headerTitle}
           subtitle={headerSubtitle}
           scope={scope}

@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Clock, Filter, Info, Lock, PencilLine, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronLeft, Clock, Filter, Info, Lock, PencilLine, ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
@@ -590,6 +591,7 @@ export function PageHeader({
   helpWord,
   scope,
   action,
+  back,
   embedded = false,
 }: {
   title: string;
@@ -602,6 +604,9 @@ export function PageHeader({
   /** The one scope line for this screen (see contract above). */
   scope?: ReactNode;
   action?: ReactNode;
+  /** Shop/Store sections only (owner 2026-12-31): chevron-in-box
+   *  Back to Shop home. Other sections pass nothing — no Back. */
+  back?: { to: string; label: string };
   embedded?: boolean;
 }) {
   const Heading = embedded ? "h2" : "h1";
@@ -611,18 +616,30 @@ export function PageHeader({
   // and wraps to one muted line under it only when space runs out.
   // No stacked title/subtitle/scope block eating ~100px per screen.
   return (
-    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {back ? (
+          <Link
+            to={back.to}
+            aria-label={back.label}
+            className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand lg:min-h-control"
+          >
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-control border border-line bg-surface lg:h-8 lg:w-8">
+              <ChevronLeft className="h-5 w-5" aria-hidden />
+            </span>
+            Back
+          </Link>
+        ) : null}
         <span className="flex items-center gap-1">
-          <Heading className="text-title text-ink">{title}</Heading>
+          <Heading className="text-title leading-tight text-ink">{title}</Heading>
           {help ? <HelpPopover label={title} text={help} showWord={helpWord} className="-my-2 lg:-my-1" /> : null}
         </span>
         {scope ? (
-          <p className="inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2 py-0.5 text-label font-semibold text-brand-deep" role="note" data-scope-line>
+          <p className="inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-1.5 py-0 text-label leading-5 font-semibold text-brand-deep" role="note" data-scope-line>
             {scope}
           </p>
         ) : null}
-        {subtitle ? <p className="min-w-0 text-body text-muted">{subtitle}</p> : null}
+        {subtitle ? <p className="min-w-0 text-[13px] leading-snug text-muted">{subtitle}</p> : null}
       </div>
       {action}
     </div>
