@@ -945,22 +945,17 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     );
   });
 
-  it("already-added food can be put on this menu from the builder", async () => {
+  it("no Add existing food in the builder (owner 2026-12-31)", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detailFor(menu(true), [section("s1", "m1", "Burgers")]));
     state.listAllProducts.mockResolvedValue([
       { id: "p7", name: "Fries", basePrice: 200, currency: "PKR", isActive: true, isDeal: false },
     ]);
-    state.addItem.mockResolvedValue({ id: "i7" });
     renderPage(<MenuBuilderPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add existing food" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Add Fries to Burgers" }));
-    await waitFor(() =>
-      expect(state.addItem).toHaveBeenCalledWith(
-        "m1", expect.objectContaining({ productId: "p7", sectionId: "s1" }),
-      ),
-    );
+    await screen.findByRole("button", { name: "Add group" });
+    expect(screen.queryByRole("button", { name: "Add existing food" })).toBeNull();
+    expect(screen.queryByText(/Already added a food/)).toBeNull();
   });
 
   it("builder bulk ticks are unsaved work: switching menus warns", async () => {

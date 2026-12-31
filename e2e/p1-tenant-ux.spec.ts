@@ -4,7 +4,7 @@ import * as fs from "fs";
 
 /**
  * P1 tenant UX + owner deep review (mock API — not live evidence):
- * Menu tabs Menu/Foods/Extra choices (+Deals/Prices only when
+ * Menu tabs Foods/Extra choices/Deals/Menu (+Deals/Prices only when
  * included/applicable), Preview+Import as actions, Orders tabs with
  * exactly one visible New order, Today attention-first with real
  * sales. Visual levels: main icon+text, workspace underline tabs,

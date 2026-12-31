@@ -369,10 +369,7 @@ test("already-added food put on this menu + per-menu wording (mock)", async ({ p
   await page.goto("/login");
   await signIn(page);
   await page.goto("/app/menu/builder");
-  await page.getByRole("button", { name: "Add existing food" }).click();
-  await page.getByRole("button", { name: "Add Fries to Burgers" }).click();
-  await expect.poll(() => calls).toContain("POST /catalog/menus/m1/items");
-  await page.screenshot({ path: `${SHOTS}/mock-already-added-${label}.png`, fullPage: true });
+  await expect(page.getByRole("button", { name: "Add existing food" })).toHaveCount(0);
 
   await page.goto("/app/menu/products/p1");
   await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();

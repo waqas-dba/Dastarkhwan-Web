@@ -733,7 +733,6 @@ function Builder({
     navigate(`/app/menu/products/new?${params.toString()}`);
   };
   const [addGroupOpen, setAddGroupOpen] = useState(false);
-  const [existingOpen, setExistingOpen] = useState(false);
   const [branchEditOpen, setBranchEditOpen] = useState(false);
   const [branchViewId, setBranchViewId] = useState<string | null>(null); // null = shared menu
   const [search, setSearch] = useState("");
@@ -1073,7 +1072,7 @@ function Builder({
       {products.isError ? (
         <div className="mb-4">
           <ErrorState
-            message="Your foods list could not be loaded, so some prices and the “already added” list may be missing. The menu below is still correct."
+            message="Your foods list could not be loaded, so some prices may be missing. The menu below is still correct."
             onRetry={() => void products.refetch()}
           />
         </div>
@@ -1173,6 +1172,12 @@ function Builder({
       ) : null}
       {branchViewId === null && canManage ? (
         <TabTools>
+          {/* Logical order (owner 2026-12-31): group first (a food
+              needs a group), then food, then deal (bundles foods).
+              No "Add existing food". Preview/Import follow in shell. */}
+          <Button size="sm" variant="ghost" aria-expanded={addGroupOpen} onClick={() => setAddGroupOpen((v) => !v)}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add group
+          </Button>
           {detail.menu.isPublished && !detail.menu.hasUnpublishedChanges ? null : (
             <Button size="sm" variant="ghost" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
               <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add food
@@ -1181,14 +1186,6 @@ function Builder({
           {!dealsNotEntitled ? (
             <Button size="sm" variant="ghost" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
               <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add deal
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" aria-expanded={addGroupOpen} onClick={() => setAddGroupOpen((v) => !v)}>
-            <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add group
-          </Button>
-          {(products.data?.length ?? 0) > 0 ? (
-            <Button size="sm" variant="ghost" aria-expanded={existingOpen} onClick={() => setExistingOpen((v) => !v)}>
-              Add existing food
             </Button>
           ) : null}
         </TabTools>
@@ -1207,16 +1204,6 @@ function Builder({
         />
       ) : null}
 
-      {branchViewId === null && canManage && existingOpen && (products.data?.length ?? 0) > 0 ? (
-        <AlreadyAddedPanel
-          detail={detail}
-          menuId={menuId}
-          sections={sectionsSorted}
-          products={products.data ?? []}
-          run={run}
-          busy={busy}
-        />
-      ) : null}
 
       {branchViewId === null && detail.items.length > 0 ? (
         <div className="mb-4">
@@ -1682,122 +1669,6 @@ function Builder({
       </div>
       ) : null}
     </div>
-  );
-}
-
-/** Restored journey (Concept A convergence removed it): a food/deal
- *  already in the shop can be put on THIS menu in a chosen group
- *  without remaking it. Same food in a different group is allowed;
- *  a repeat in the same group is not offered. */
-function AlreadyAddedPanel({
-  detail,
-  menuId,
-  sections,
-  products,
-  run,
-  busy,
-}: {
-  detail: MenuDetail;
-  menuId: string;
-  sections: MenuSectionDto[];
-  products: ProductDto[];
-  run: RunFn;
-  busy: boolean;
-}) {
-  const [search, setSearch] = useState("");
-  const [groupId, setGroupId] = useState<string>("");
-  const activeSections = sections.filter((sec) => sec.isActive);
-  const targetGroup = activeSections.find((sec) => sec.id === groupId) ?? activeSections[0];
-  const candidates = products
-    .filter((prod) => !detail.items.some(
-      (i) => i.productId === prod.id && (i.sectionId ?? null) === (targetGroup?.id ?? null),
-    ))
-    .filter((prod) => prod.name.toLowerCase().includes(search.trim().toLowerCase()))
-    .slice(0, 50);
-  return (
-    <section aria-label="Add existing food" className="mb-3 rounded-card border border-line bg-surface px-3 py-2">
-      <h2 className="flex min-h-touch items-center text-sm font-semibold lg:min-h-button">
-        Add existing food
-      </h2>
-      <div className="pb-2">
-        {activeSections.length === 0 ? (
-          <p className="text-sm text-muted">Add a group first, then put a food you already added into it.</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-end gap-2">
-              <span className="min-w-0">
-                <label htmlFor="already-added-group" className="mb-1 block text-sm font-semibold">Group on this menu</label>
-                <Select
-                  id="already-added-group"
-                  value={targetGroup?.id ?? ""}
-                  onChange={(e) => setGroupId(e.target.value)}
-                  className="max-w-60"
-                >
-                  {activeSections.map((sec) => (
-                    <option key={sec.id} value={sec.id}>{sec.name}</option>
-                  ))}
-                </Select>
-              </span>
-              <Input
-                aria-label="Find a food you already added"
-                placeholder="Find a food…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="max-w-72"
-              />
-            </div>
-            {candidates.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">No food matches, or everything matching is already in {targetGroup?.name}.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {candidates.map((prod) => (
-                  <li key={prod.id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
-                    <span className="min-w-0">
-                      {prod.name}{" "}
-                      <span className="text-sm text-muted">{prod.basePrice != null ? money(prod.basePrice, prod.currency) : ""}</span>
-                      {!prod.isActive ? <Badge tone="danger" className="ms-2">Not selling anywhere</Badge> : null}{" "}
-                      <DealBadge product={prod} /> <DiscountBadge product={prod} />
-                      <DealComponentsLine product={prod} />
-                      {prod.description ? <span className="line-clamp-2 break-words text-sm text-muted">{prod.description}</span> : null}
-                    </span>
-                    <Button
-                      size="sm"
-                      disabled={busy || !targetGroup}
-                      aria-label={`Add ${prod.name} to ${targetGroup?.name ?? "this menu"}`}
-                      onClick={() =>
-                        void run(
-                          () =>
-                            catalogApi.addItem(menuId, {
-                              productId: prod.id,
-                              sectionId: targetGroup?.id ?? null,
-                              price: null,
-                              description: null,
-                              displayOrder: nextDisplayOrder(
-                                detail.items.filter((i) => (i.sectionId ?? null) === (targetGroup?.id ?? null)),
-                              ),
-                              isAvailable: true,
-                              dineIn: true,
-                              takeaway: true,
-                              whatsAppOrdering: true,
-                              delivery: true,
-                            }),
-                          prod.isActive
-                            ? `${prod.name} added to ${targetGroup?.name} on this menu.`
-                            : `${prod.name} added, but customers will not see it yet — it is not selling anywhere. Turn it Available in its food page to show it.`,
-                          { noLiveClaim: !prod.isActive },
-                        )
-                      }
-                    >
-                      <Plus className="h-4 w-4" aria-hidden /> Add
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
-    </section>
   );
 }
 

@@ -168,7 +168,7 @@ export function NavList({
  *  level is app tabs on phone (owner 2026-12-30: icon over word,
  *  one row, active tint + saffron top mark, real red count only
  *  when action is needed) and underline tabs on desktop —
- *  Menu/Foods/Extra choices/Deals/Prices and
+ *  Foods/Extra choices/Deals/Menu/Prices and
  *  Orders/Kitchen/Delivery/Tables, each permission/entitlement-true
  *  (absent, never disabled, when not included). Preview and Import
  *  & export sit beside the Menu tabs as visible actions, not tabs.

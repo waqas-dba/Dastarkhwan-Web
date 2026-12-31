@@ -43,7 +43,7 @@ describe("permission-true task navigation", () => {
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
     expect(byHome("today")).toEqual(["Today"]);
     expect(byHome("orders")).toEqual(["Orders", "New order", "Kitchen", "Delivery", "Tables", "Alerts"]);
-    expect(byHome("menu")).toEqual(["Menu", "Foods", "Extra choices", "Deals", "Prices", "Preview", "Import & export"]);
+    expect(byHome("menu")).toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export"]);
     expect(byHome("shop")).toEqual([
       "Shop overview", "Shop profile", "Shop link & sharing", "Look & colours", "Own web address",
       "Branches", "Delivery settings", "Tables & QR codes", "Building area", "Tax & charges",
@@ -208,9 +208,9 @@ describe("navigation state and active location", () => {
 });
 
 describe("P1 Menu/Orders tabs and actions", () => {
-  it("Menu tabs are Menu/Foods/Extra choices/Deals/Prices; Preview+Import are actions", () => {
+  it("Menu tabs are Foods/Extra choices/Deals/Menu/Prices (make it, then put it live); Preview+Import are actions", () => {
     expect(homeChildren(() => true, () => true, undefined, "menu").map((i) => i.label))
-      .toEqual(["Menu", "Foods", "Extra choices", "Deals", "Prices"]);
+      .toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices"]);
     expect(homeActions(() => true, () => true, undefined, "menu").map((i) => i.label))
       .toEqual(["Preview", "Import & export"]);
     expect(homeActions(() => true, () => true, undefined, "orders")).toEqual([]);

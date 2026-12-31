@@ -265,15 +265,6 @@ export const NAV: NavItem[] = [
   },
 
   {
-    to: "/app/menu/builder",
-    entitlement: "store.digital_menu",
-    label: "Menu",
-    icon: BookOpen,
-    home: "menu",
-    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
-    synonyms: ["menu builder", "edit menu", "publish menu", "put live", "groups"],
-  },
-  {
     to: "/app/menu/products",
     label: "Foods",
     icon: Soup,
@@ -298,6 +289,15 @@ export const NAV: NavItem[] = [
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["offers", "bundles", "discount deals"],
+  },
+  {
+    to: "/app/menu/builder",
+    entitlement: "store.digital_menu",
+    label: "Menu",
+    icon: BookOpen,
+    home: "menu",
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["menu builder", "edit menu", "publish menu", "put live", "groups"],
   },
   {
     to: "/app/menu/branch-prices",
@@ -397,7 +397,7 @@ export interface NavHome {
 export const NAV_HOMES: NavHome[] = [
   { key: "today", label: "Today", description: "Shop status, new orders and today's money", icon: CalendarCheck, landings: ["/app"] },
   { key: "orders", label: "Orders", description: "Take orders — kitchen, delivery and tables", icon: ReceiptText, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
-  { key: "menu", label: "Menu", description: "Foods, prices, extra choices and deals", icon: BookOpen, landings: ["/app/menu/builder", "/app/menu/products"] },
+  { key: "menu", label: "Menu", description: "Foods, extra choices, deals and your live menu", icon: BookOpen, landings: ["/app/menu/products", "/app/menu/builder"] },
   { key: "shop", label: "Shop", description: "Shop profile, branches and opening setup", icon: StoreIcon, landings: ["/app/store", "/app/store?tab=branches", "/app/store?tab=tables-qr", "/app/store?tab=delivery"] },
   { key: "reports", label: "Reports & customers", description: "Sales reports and your customer book", icon: ChartColumn, landings: ["/app/reports", "/app/customers"] },
   { key: "team", label: "Team", description: "Employees, roles and who may do what", icon: Users, landings: ["/app/team"] },
@@ -422,8 +422,9 @@ export function childNav(
   );
 }
 
-/** Visible tab children of one home, in tab order (P1: Menu =
- *  Menu/Foods/Extra choices/Deals/Prices; Orders =
+/** Visible tab children of one home, in tab order (Menu =
+ *  Foods/Extra choices/Deals/Menu/Prices — make it, then put it
+ *  live, owner 2026-12-31; Orders =
  *  Orders/Kitchen/Delivery/Tables). Alerts is excluded (topbar bell)
  *  and actionOnly items are excluded (shell header / beside-tab
  *  actions, never tabs). Prices carries hideWhenSingleBranch, so it

@@ -426,7 +426,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
 });
 
 describe("exact compact header (owner 2026-12-31)", () => {
-  it("Your menu + Live chip, Add food primary, deal/group/existing quiet tools, no verbose stack", async () => {
+  it("Your menu + Live chip, Add food primary, group/deal quiet tools in logical order, no Add existing food, no verbose stack", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
@@ -440,10 +440,15 @@ describe("exact compact header (owner 2026-12-31)", () => {
     expect(screen.queryByText(/branch prices can differ/)).toBeNull();
     expect(screen.queryByText("Live for customers.")).toBeNull();
     expect(screen.queryByText(/Already added a food/)).toBeNull();
-    for (const name of ["Add food", "Add deal", "Add group", "Add existing food", "Take offline"]) {
+    for (const name of ["Add food", "Add deal", "Add group", "Take offline"]) {
       const b = screen.getByRole("button", { name });
       expect(b.className).toContain("min-h-touch");
     }
+    expect(screen.queryByRole("button", { name: "Add existing food" })).toBeNull();
+    // Logical tool order: group before deal.
+    const groupBtn = screen.getByRole("button", { name: "Add group" });
+    const dealBtn = screen.getByRole("button", { name: "Add deal" });
+    expect(groupBtn.compareDocumentPosition(dealBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // One primary only: Add food filled, tools quiet ghost.
     expect(screen.getByRole("button", { name: "Add food" }).className).toContain("bg-brand");
     expect(screen.getByRole("button", { name: "Add group" }).className).not.toContain("bg-brand ");

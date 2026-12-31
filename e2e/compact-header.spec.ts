@@ -70,6 +70,14 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     await expect(page.getByText("Live for customers.")).toHaveCount(0);
     await expect(page.getByText(/Already added a food/)).toHaveCount(0);
     await expect(page.getByText("Which menu are you changing?")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add existing food" })).toHaveCount(0);
+    // Logical tab sequence: Foods, Extras, Deals, Menu (Prices 2+ branches).
+    const tabLabels = await page.getByLabel("Menu sections").getByRole("link").allInnerTexts();
+    const cleaned = tabLabels.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const order = ["Foods", "Extra choices", "Extras", "Deals", "Menu", "Prices"];
+    const positions = cleaned.map((t) => order.indexOf(t)).filter((n) => n >= 0);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(cleaned[0]).toBe("Foods");
     // Row 1 above Row 2; header block is one compact row area.
     const hBox = await heading.boundingBox();
     const navBox = await page.getByLabel("Menu sections").boundingBox();

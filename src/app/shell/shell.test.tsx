@@ -228,7 +228,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     );
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([
       // Label-in-name: phone shows "Extras", so the name carries it.
-      "Menu", "Foods", "Extras — Extra choices", "Deals", "Prices", "Preview", "Import & export",
+      "Foods", "Extras — Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
     // Necessary-text: no permanent workflow sentence under tabs.
@@ -292,7 +292,7 @@ describe("Deep review visual levels", () => {
     expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
       "TodayShop status, new orders and today's money",
       "OrdersTake orders — kitchen, delivery and tables",
-      "MenuFoods, prices, extra choices and deals",
+      "MenuFoods, extra choices, deals and your live menu",
       "ShopShop profile, branches and opening setup",
       "Reports & customersSales reports and your customer book",
       "TeamEmployees, roles and who may do what",
