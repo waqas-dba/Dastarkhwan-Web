@@ -224,7 +224,7 @@ describe("dirty guard: edits survive a tab switch, with a warning", () => {
     expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
     expect(await screen.findByText("Look tab content")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Shop link & sharing/ }).textContent).toContain("unsaved");
+    expect(screen.getByRole("tab", { name: /Shop link & sharing/ }).getAttribute("aria-label")).toContain("unsaved");
 
     fireEvent.click(screen.getByRole("tab", { name: /Shop link & sharing/ }));
     const back = await screen.findByLabelText(/Online note/);

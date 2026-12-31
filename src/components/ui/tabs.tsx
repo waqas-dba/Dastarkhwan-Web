@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Select } from "./input";
 import { Sheet } from "./sheet";
@@ -100,12 +100,12 @@ export function Tabs<T extends string>({
    *  compact pattern: tabs left, picker/tools right; phone wraps the
    *  tools to one row under the app tabs). */
   actions?: ReactNode;
-  /** Many app tabs (owner 2026-12-31, Shop sections): instead of a
-   *  sideways scroll that hides sections, phone shows the first 4
-   *  tabs + a labelled More button, tablet the first 6 + More, and
-   *  More opens a sheet with every section as a card. The current
-   *  section is always promoted into the row. Desktop folder tabs
-   *  show all. Title names the sheet ("All shop sections"). */
+  /** Sheet title for many app tabs (owner 2026-12-31): tabs NEVER
+   *  scroll sideways on any device. Five or fewer fit one row;
+   *  more become phone first 4 + labelled More, tablet first 6 +
+   *  More, desktop folder tabs all fit. More opens a sheet with
+   *  every section as a card; the current section is always
+   *  promoted into the row. Defaults to the tablist label. */
   overflowSheetTitle?: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -122,54 +122,15 @@ export function Tabs<T extends string>({
   const [slots, setSlots] = useState<number>(slotsFor);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
-    if (!overflowSheetTitle) return;
+    if (variant !== "app") return;
     const onResize = () => setSlots(slotsFor());
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [overflowSheetTitle]);
-  // UX-SM-01 SM-09C: edge fade + "more tabs" cue when the strip
-  // overflows sideways (9-tab branch strip at 320px) — without it
-  // the off-screen tabs look like they do not exist.
-  const [cue, setCue] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
-  const measureCue = useCallback(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const left = list.scrollLeft > 4;
-    const right = list.scrollLeft + list.clientWidth < list.scrollWidth - 4;
-    setCue((c) => (c.left === left && c.right === right ? c : { left, right }));
-  }, []);
-  useEffect(() => {
-    measureCue();
-    const list = listRef.current;
-    if (!list) return;
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureCue) : null;
-    ro?.observe(list);
-    window.addEventListener("resize", measureCue);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", measureCue);
-    };
-  }, [measureCue, items.length]);
-
-  // P0 selected-tab visibility: on a phone the tab strip scrolls
-  // sideways and the selected tab (deep link, Back, tab switch) could
-  // sit off-screen. Adjust ONLY the strip's own scrollLeft —
-  // scrollIntoView would also scroll the page (and every ancestor)
-  // vertically to chase a tab below the fold.
-  useEffect(() => {
-    const list = listRef.current;
-    const selected = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (!list || !selected) return;
-    const listRect = list.getBoundingClientRect();
-    const tabRect = selected.getBoundingClientRect();
-    if (tabRect.left < listRect.left) list.scrollLeft += tabRect.left - listRect.left - 8;
-    else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right + 8;
-    measureCue();
-  }, [value, measureCue]);
-
+  }, [variant]);
+  const sheetTitle = overflowSheetTitle ?? label;
   const overflow =
-    variant === "app" && !!overflowSheetTitle && items.length > slots;
+    variant === "app" && items.length > 5 && items.length > slots;
   const visibleItems = (() => {
     if (!overflow) return items;
     const head = items.slice(0, slots);
@@ -243,12 +204,13 @@ export function Tabs<T extends string>({
   const textOf = (item: TabItem<T>) =>
     item.textLabel ?? (typeof item.label === "string" ? item.label : item.ariaLabel ?? item.value);
   const app = variant === "app" && items.length >= 1;
-  // More than five app tabs cannot fit one phone row without
-  // shrinking targets. With an overflow sheet title they become
-  // 4/6 + More (above); without one, a scrollable app-tab row
-  // (icon over short word, active tab scrolled into view, More
-  // cue), folder tabs scrolling on desktop. Five or fewer grid.
-  const appScroll = app && items.length > 5 && !overflow;
+  // Tabs NEVER scroll sideways on any device (owner 2026-12-31):
+  // app tabs fit one row (<=5 grid; more = 4/6 + More sheet on
+  // phone/tablet, all folder tabs fit on desktop with compact
+  // padding/icon + short word, tabs shrink and labels truncate);
+  // other variants wrap to the next row instead of scrolling.
+  // No scrollbar, no edge cue, nothing hidden off-screen.
+  const compactDesktop = app && items.length > 5;
   const renderCount = visibleItems.length;
   const segmented =
     !app &&
@@ -287,14 +249,6 @@ export function Tabs<T extends string>({
         </Select>
       </div>
     ) : null}
-    {cue.left && !overflow ? (
-      <span aria-hidden data-tab-cue="left" className={cn("pointer-events-none absolute inset-y-0 start-0 z-10 w-8 bg-gradient-to-r from-warm to-transparent", (responsive || (app && !appScroll)) && "max-lg:hidden")} />
-    ) : null}
-    {cue.right && !overflow ? (
-      <span aria-hidden data-tab-cue="right" className={cn("pointer-events-none absolute inset-y-0 end-0 z-10 flex w-20 items-center justify-end bg-gradient-to-l from-warm from-55% to-transparent pe-1 text-caption font-bold text-brand-deep", (responsive || (app && !appScroll)) && "max-lg:hidden")}>
-        More ›
-      </span>
-    ) : null}
     <div className={cn(app && (actions || overflow) ? "flex flex-wrap items-end gap-x-3 gap-y-1" : undefined, overflow && "max-lg:flex-nowrap max-lg:gap-x-0 max-lg:overflow-hidden max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface")}>
     {/* Keyboard handler lives on the tablist; focus itself is on the
         tabs (roving tabindex) — the APG pattern, so the tablist is
@@ -305,17 +259,15 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      onScroll={measureCue}
       className={cn(
-        "flex gap-1.5 overflow-x-auto pb-1",
+        "flex flex-wrap gap-1.5 overflow-visible pb-1",
         (variant === "underline" || app) && "gap-1 border-b border-line pb-0",
         // Device rule (owner 2026-12-30): phone + tablet (<1024) =
         // app tabs top, icon over word, one row; desktop (>=1024) =
         // folder tabs — active tab joined to the panel below with a
         // saffron top edge, counts inside, actions right.
-        app && !appScroll && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
-        app && "lg:items-end lg:gap-1 lg:overflow-x-auto lg:border-b lg:border-line lg:pb-0",
-        appScroll && "max-lg:gap-0 max-lg:overflow-x-auto max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
+        app && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
+        app && "lg:items-end lg:gap-1 lg:overflow-visible lg:border-b lg:border-line lg:pb-0",
         app && actions && "min-w-0 flex-1 max-lg:basis-full",
         overflow && "max-lg:min-w-0 max-lg:flex-1 max-lg:rounded-none max-lg:border-0",
         app && renderCount === 1 && "max-lg:grid-cols-1",
@@ -326,7 +278,7 @@ export function Tabs<T extends string>({
         app && renderCount === 6 && "max-lg:grid-cols-6",
         app && renderCount === 7 && "max-lg:grid-cols-7",
         selector && "max-md:hidden",
-        segmented && "max-md:grid max-md:overflow-visible max-md:border-b-0",
+        segmented && "max-md:grid max-md:border-b-0",
         segmented && items.length === 2 && "max-md:grid-cols-2",
         segmented && items.length === 3 && "max-md:grid-cols-3",
         className,
@@ -350,7 +302,7 @@ export function Tabs<T extends string>({
         return (
           <Fragment key={item.value}>
           {showGroup ? (
-            <span aria-hidden className="flex shrink-0 items-center ps-2 text-caption font-bold uppercase tracking-wide text-muted first:ps-0">
+            <span aria-hidden className="flex min-w-0 shrink items-center truncate ps-2 text-caption font-bold uppercase tracking-wide text-muted first:ps-0">
               {item.group}
             </span>
           ) : null}
@@ -367,7 +319,7 @@ export function Tabs<T extends string>({
             tabIndex={item.value === anchor ? 0 : -1}
             onClick={() => onChange(item.value)}
             className={cn(
-              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
+              "flex min-h-touch min-w-0 max-w-full shrink items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               app
                 ? active
                   ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[46px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
@@ -381,9 +333,8 @@ export function Tabs<T extends string>({
                     ? "border border-brand bg-brand text-on-brand"
                     : "border-2 border-brand bg-brand-soft text-brand-deep"
                   : "border border-line bg-surface text-ink",
-              appScroll && "max-lg:min-w-[72px] max-lg:px-2",
               // 11 folder tabs share the desktop row beside the sidebar.
-              app && overflowSheetTitle && "lg:min-w-0 lg:flex-1 lg:px-2 lg:text-sm",
+              compactDesktop && "lg:min-w-0 lg:flex-1 lg:px-2 lg:text-sm",
               segmented &&
                 "max-md:mb-0 max-md:min-w-0 max-md:justify-center max-md:whitespace-normal max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
               segmented && active && "max-md:border-brand max-md:bg-brand-soft max-md:text-brand-deep",
@@ -392,19 +343,21 @@ export function Tabs<T extends string>({
               tabClassName?.(active),
             )}
           >
-            {app && item.icon ? <item.icon className={cn("h-5 w-5 shrink-0", overflowSheetTitle && "lg:h-4 lg:w-4")} aria-hidden /> : null}
+            {app && item.icon ? <item.icon className={cn("h-5 w-5 shrink-0", compactDesktop && "lg:h-4 lg:w-4")} aria-hidden /> : null}
             {app && item.shortLabel ? (
-              overflowSheetTitle ? (
+              compactDesktop ? (
                 // Many sections: short word on folder tabs too, so
-                // all 11 fit one desktop row (full name in the
+                // every tab fits one desktop row (full name in the
                 // accessible name + More sheet card).
-                <span aria-hidden>{item.shortLabel}</span>
+                <span aria-hidden className="min-w-0 truncate">{item.shortLabel}</span>
               ) : (
                 <>
-                  <span className="max-lg:hidden" aria-hidden>{item.label}</span>
-                  <span className="lg:hidden" aria-hidden>{item.shortLabel}</span>
+                  <span className="min-w-0 truncate max-lg:hidden" aria-hidden>{item.label}</span>
+                  <span className="min-w-0 truncate lg:hidden" aria-hidden>{item.shortLabel}</span>
                 </>
               )
+            ) : app ? (
+              <span className="min-w-0 truncate">{item.label}</span>
             ) : (
               item.label
             )}
@@ -439,7 +392,7 @@ export function Tabs<T extends string>({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={moreOpen}
-        aria-label={`More — ${overflowSheetTitle}`}
+        aria-label={`More — ${sheetTitle}`}
         onClick={() => setMoreOpen(true)}
         style={{ flexBasis: `${100 / (renderCount + 1)}%` }}
         className="flex min-h-[58px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:hidden"
@@ -452,11 +405,11 @@ export function Tabs<T extends string>({
       <div className="flex shrink-0 flex-wrap items-center gap-1 pb-1">{actions}</div>
     ) : null}
     </div>
-    {overflowSheetTitle ? (
+    {app && items.length > 5 ? (
       <Sheet
         open={moreOpen}
         onClose={() => setMoreOpen(false)}
-        title={overflowSheetTitle}
+        title={sheetTitle}
         initialFocusContainer
         portalTarget={typeof document !== "undefined" ? document.body : null}
       >

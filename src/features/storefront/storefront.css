@@ -70,7 +70,7 @@
   scroll-padding-top: 4.5rem;
   scroll-padding-bottom: 13rem;
 }
-/* Category tabs sit in an overflow-x strip: inset ring cannot clip. */
+/* Category tabs fit/More, never scroll: inset ring cannot clip. */
 .sf-root .sf-category-tab:focus-visible {
   outline: 3px solid var(--sf-primary);
   outline-offset: -3px;

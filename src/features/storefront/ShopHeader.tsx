@@ -87,14 +87,14 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "relative inline-flex min-h-[48px] shrink items-center justify-center gap-1 whitespace-nowrap px-1 align-middle text-[13px] font-medium leading-none transition active:scale-95 min-[480px]:text-sm min-[768px]:shrink-0 min-[768px]:px-1.5 min-[1180px]:px-2.5 min-[1180px]:text-[15px]",
+                "relative inline-flex min-h-[48px] min-w-0 shrink items-center justify-center gap-1 whitespace-nowrap px-1 align-middle text-[13px] font-medium leading-none transition active:scale-95 min-[480px]:text-sm min-[768px]:shrink-0 min-[768px]:px-1.5 min-[1180px]:px-2.5 min-[1180px]:text-[15px]",
                 isActive
                   ? "font-semibold text-brand-deep after:absolute after:inset-x-2.5 after:bottom-1 after:h-[3px] after:rounded-full after:bg-accent"
                   : "text-ink hover:text-brand-deep",
               )}
             >
               <Icon className="hidden" aria-hidden />
-              <span>{label}</span>
+              <span className="min-w-0 truncate">{label}</span>
             </Link>
           );
         })}
@@ -102,8 +102,8 @@ export function ShopInfoNav({
     );
   }
   return (
-    <nav aria-label={t("shop.pages")} className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
+    <nav aria-label={t("shop.pages")}>
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-1.5 px-4 py-2 sm:px-6">
         {items.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
@@ -115,7 +115,7 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control px-4 text-sm font-bold transition active:scale-95",
+                "inline-flex min-h-touch min-w-0 shrink items-center gap-1.5 rounded-control px-3 text-sm font-bold transition active:scale-95 sm:px-4",
                 isActive
                   ? "bg-brand text-on-brand shadow-card"
                   : "bg-warm text-ink ring-1 ring-line hover:bg-brand-soft",

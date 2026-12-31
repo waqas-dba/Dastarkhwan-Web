@@ -392,9 +392,8 @@ img { max-width: 100%; }
   }
 }
 
-/* Tabs sit in overflow-x-auto tablists: an outset focus ring would be
-   clipped vertically, so draw it inside the tab (still 3px, still the
-   focus-ring token). */
+/* Inset tab focus ring (3px, focus-ring token): never clipped by
+   the sticky tab bar. Tabs fit/wrap/More — they never scroll. */
 [role="tab"]:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: -3px;

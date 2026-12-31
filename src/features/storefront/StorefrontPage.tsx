@@ -22,6 +22,7 @@ import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, l
 import { money } from "@/lib/format";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, MENU_GROUP_GRID_GAP_CLASS, MENU_GROUP_SECTION_CLASS, MenuGroupHeader, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
+import { GroupTabs } from "./GroupTabs";
 import { LocationGate } from "./LocationGate";
 import {
   branchGateEligible,
@@ -109,35 +110,6 @@ function StorefrontSkeleton() {
       </div>
       <SlowLoadingNote />
     </main>
-  );
-}
-
-/** One category tab in the sticky menu bar, styled like the reference
- *  storefront: plain text, the active one bold and dark. Tapping scrolls
- *  to that menu section. */
-function CategoryTab({
-  idx,
-  name,
-  active,
-  onSelect,
-}: {
-  idx: number;
-  name: string;
-  active: boolean;
-  onSelect: (idx: number) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(idx)}
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "sf-category-tab flex min-h-touch shrink-0 items-center whitespace-nowrap px-3 text-sm capitalize transition-colors",
-        active ? "font-extrabold text-brand-deep" : "font-semibold text-muted",
-      )}
-    >
-      {name}
-    </button>
   );
 }
 
@@ -642,17 +614,11 @@ function StorefrontInner({
           categories with no match offer no dead tab. */}
       {filteredSections.length > 1 ? (
         <div className="sticky top-0 z-40 border-b border-line bg-surface py-1">
-          <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {filteredSections.map(({ section, idx }) => (
-              <CategoryTab
-                key={idx}
-                idx={idx}
-                name={section.name ?? "Menu"}
-                active={selectedCategoryIdx === idx || activeSection === idx}
-                onSelect={scrollToSection}
-              />
-            ))}
-          </div>
+          <GroupTabs
+            groups={filteredSections.map(({ section, idx }) => ({ idx, name: section.name ?? "Menu" }))}
+            activeIdx={selectedCategoryIdx ?? activeSection ?? filteredSections[0]?.idx ?? 0}
+            onSelect={scrollToSection}
+          />
         </div>
       ) : null}
 

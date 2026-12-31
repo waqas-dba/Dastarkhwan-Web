@@ -72,7 +72,7 @@ describe("Tabs (UX-023 APG pattern)", () => {
     expect(one).toHaveAttribute("aria-selected", "true");
   });
 
-  it("selected tab scrolls the strip only, never the page; group labels render once", () => {
+  it("tabs never scroll; group labels render once", () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     render(
@@ -95,23 +95,15 @@ describe("Tabs (UX-023 APG pattern)", () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
-  it("off-screen selected tab adjusts only the strip scrollLeft", () => {
-    const items = [
-      { value: "one", label: "One" },
-      { value: "three", label: "Three" },
-    ];
-    const { container, rerender } = render(
-      <Tabs idPrefix="off" label="Off" value="one" onChange={() => {}} items={items} />,
+  it("no sideways scroll on any device: strip wraps/fits, no cue", () => {
+    const { container } = render(
+      <Tabs idPrefix="fit" label="Fit" value="one" onChange={() => {}}
+        items={[{ value: "one", label: "One" }, { value: "two", label: "Two" }]} />,
     );
     const list = container.querySelector('[role="tablist"]') as HTMLElement;
-    const three = screen.getByRole("tab", { name: "Three" });
-    const rect = (left: number, right: number) =>
-      ({ left, right, top: 0, bottom: 40, width: right - left, height: 40, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
-    list.getBoundingClientRect = () => rect(0, 200);
-    three.getBoundingClientRect = () => rect(260, 340);
-    rerender(<Tabs idPrefix="off" label="Off" value="three" onChange={() => {}} items={items} />);
-    // 340 - 200 + 8 padding, on the strip alone.
-    expect(list.scrollLeft).toBe(148);
+    expect(list.className).toContain("flex-wrap");
+    expect(list.className).not.toContain("overflow-x-auto");
+    expect(container.querySelector("[data-tab-cue]")).toBeNull();
   });
 
   it("responsive: 4-5/long labels get a visible mobile section selector, desktop tabs stay", () => {
@@ -284,6 +276,20 @@ describe("Tabs overflow More sheet (owner 2026-12-31 Shop sections)", () => {
     setWidth(1024);
   });
 
+  it("many app tabs without a sheet title still use More, never scroll", () => {
+    setWidth(390);
+    render(
+      <Tabs idPrefix="many" label="Branch sections" variant="app" value="a" onChange={() => {}}
+        items={["a", "b", "c", "d", "e", "f", "g"].map((v) => ({ value: v, label: v.toUpperCase(), icon: Users }))} />,
+    );
+    const strip = screen.getByRole("tablist", { name: "Branch sections" });
+    expect(strip.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(strip.className).not.toContain("overflow-x-auto");
+    fireEvent.click(screen.getByRole("button", { name: "More — Branch sections" }));
+    expect(screen.getByRole("dialog", { name: "Branch sections" })).toBeTruthy();
+    setWidth(1024);
+  });
+
   it("tablet: first 6 + More; desktop: all folder tabs, no More", () => {
     setWidth(834);
     const { rerender } = render(<ManyHarness />);
@@ -293,6 +299,13 @@ describe("Tabs overflow More sheet (owner 2026-12-31 Shop sections)", () => {
     rerender(<ManyHarness />);
     expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(11);
     expect(screen.queryByRole("button", { name: "More — All shop sections" })).toBeNull();
+    // Tabs never scroll on any device (owner 2026-12-31): no
+    // overflow-x-auto anywhere, tabs shrink/flex to fit.
+    const strip = screen.getByRole("tablist");
+    expect(strip.className).not.toContain("overflow-x-auto");
+    const tab = screen.getByRole("tab", { name: "Branches" });
+    expect(tab.className).toContain("lg:flex-1");
+    expect(tab.className).toContain("lg:min-w-0");
     setWidth(1024);
   });
 });

@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { SHOP_CARD_CLASS } from "./shopCard";
+import { GroupTabs } from "./GroupTabs";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { CountBadge, SkeletonPage } from "@/components/ui/misc";
@@ -2185,25 +2186,16 @@ export default function TablePage() {
             {/* L3-18 category jump tabs (E-14 ride-along): one tap to a
                 menu section; search/edit keep the guest's place. */}
             {sections.length > 1 ? (
-              <nav
-                aria-label="Menu groups"
-                className="sticky top-0 z-30 -mx-1 flex gap-1 overflow-x-auto border-b border-line bg-surface px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {sections.map((section, idx) => (
-                  <button
-                    key={`${section.name ?? "menu"}-${idx}`}
-                    type="button"
-                    onClick={() =>
-                      document
-                        .getElementById(`table-section-${idx}`)
-                        ?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })
-                    }
-                    className="flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold text-brand-deep transition hover:bg-brand-soft"
-                  >
-                    {section.name ?? "Menu"}
-                  </button>
-                ))}
-              </nav>
+              <GroupTabs
+                className="sticky top-0 z-30 -mx-1 gap-1 border-b border-line bg-surface px-1 py-1"
+                groups={sections.map((section, idx) => ({ idx, name: section.name ?? "Menu" }))}
+                activeIdx={-1}
+                onSelect={(idx) =>
+                  document
+                    .getElementById(`table-section-${idx}`)
+                    ?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })
+                }
+              />
             ) : null}
             {sections.map((section, idx) => (
             <section key={`${section.name ?? "menu"}-${idx}`} id={`table-section-${idx}`} className={`${MENU_GROUP_SECTION_CLASS} scroll-mt-16`}>

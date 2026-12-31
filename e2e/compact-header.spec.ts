@@ -127,6 +127,25 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Back to Shop" })).toHaveCount(0);
   await shot(page, "shop-branches");
 
+  // Desktop folder tabs never scroll (owner 2026-12-31): at the
+  // tightest desktop width every tab fits, no scrollbar/cue.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("/app/store?tab=branches");
+  await expect(shopStrip).toBeVisible();
+  const desktopFit = await shopStrip.evaluate((el) => ({
+    overflowX: getComputedStyle(el).overflowX,
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+    tabs: el.querySelectorAll('[role="tab"]').length,
+  }));
+  expect(desktopFit.overflowX).not.toBe("auto");
+  expect(desktopFit.overflowX).not.toBe("scroll");
+  expect(desktopFit.scrollWidth).toBeLessThanOrEqual(desktopFit.clientWidth + 1);
+  expect(desktopFit.tabs).toBeGreaterThanOrEqual(5);
+  await expect(page.locator("[data-tab-cue]")).toHaveCount(0);
+  await shot(page, "shop-desktop-fit-1024");
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   await page.goto("/app/store?tab=details");
   await expect(page.getByRole("link", { name: "Back to Shop" })).toHaveCount(0);
   await shot(page, "shop-details");
