@@ -204,7 +204,7 @@ describe("platform dues (money to chase)", () => {
       { tenantId: TENANT_ID, tenantName: "Blue Bakery", invoiceId: "i2", invoiceNumber: "INV-2", purpose: "Initial", issuedAtUtc: "2026-12-10", dueAtUtc: "2026-12-24", currency: "PKR", total: 1000, paid: 0, amountDue: 1000, isOverdue: false, daysOverdue: 0 },
     ]));
     wrap(<DuesPage />);
-    expect(await screen.findByText(/2 open due\(s\)/)).toBeTruthy();
+    expect(await screen.findByText(/2 open · Rs 2,500 outstanding/)).toBeTruthy();
     expect(screen.getByText(/2,500/)).toBeTruthy(); // 1500 + 1000 outstanding
     // Mobile cards + desktop table both render (CSS shows one), so
     // row assertions scope to the table.
