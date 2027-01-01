@@ -313,6 +313,17 @@ export default function SubscriptionPage() {
   // tapping History in the nav re-opens + scrolls even when the
   // URL already says tab=history.
   const [historyOpen, setHistoryOpen] = useState(rawTab === "history");
+  // Scroll timers must die with the page: an uncleaned timer firing
+  // after unmount (or test-environment teardown) touches a gone
+  // document and surfaces as an unhandled ReferenceError in CI.
+  const scrollTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => { scrollTimers.current.forEach(clearTimeout); }, []);
+  const scheduleScroll = (id: string, delay = 50) => {
+    const t = setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }, delay);
+    scrollTimers.current.push(t);
+  };
   const sectionIdForTab = (value: SubTab) =>
     value === "pay" ? "how-to-pay"
     : value === "plan" ? "your-plan"
@@ -334,10 +345,7 @@ export default function SubscriptionPage() {
     // Scroll here too, not only in the tab effect: tapping the
     // section already named in the URL changes nothing there, so
     // the effect would never run and the tap would look dead.
-    setTimeout(
-      () => document.getElementById(sectionIdForTab(next))?.scrollIntoView?.({ behavior: "smooth", block: "start" }),
-      50,
-    );
+    scheduleScroll(sectionIdForTab(next));
   };
   // One page: ?tab= values are aliases landing on their section of
   // the same page; navigation pushes so browser Back returns here.
@@ -666,19 +674,19 @@ export default function SubscriptionPage() {
       setProofUrl(null);
     }
     if (secondaryTab) setTab("home");
-    setTimeout(() => scrollTo("how-to-pay"), 50);
+    scheduleScroll("how-to-pay");
   };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
     else if (action === "retry-setup") void retrySetup();
-    else if (action === "view-plans") { if (secondaryTab !== "plan") goToSection("plan"); setTimeout(() => scrollTo("change-plan"), 80); }
+    else if (action === "view-plans") { if (secondaryTab !== "plan") goToSection("plan"); scheduleScroll("change-plan", 80); }
     else if (action === "how-to-pay") scrollTo("how-to-pay");
     else if (action === "tell-again") {
       const rejected = latestPaymentsByPurpose(paymentItems).plan;
       if (rejected) onResubmit(rejected.invoiceId);
       else scrollTo("how-to-pay");
     } else if (action === "see-payment") scrollTo("latest-payment");
-    else if (action === "view-plan") { if (secondaryTab !== "plan") goToSection("plan"); setTimeout(() => scrollTo("your-plan"), 80); }
+    else if (action === "view-plan") { if (secondaryTab !== "plan") goToSection("plan"); scheduleScroll("your-plan", 80); }
   };
 
   // Commission tab pay buttons reuse this page's Pay-a-bill flow:
@@ -696,7 +704,7 @@ export default function SubscriptionPage() {
     else if (invoiceId) setPayForm((f) => ({ ...f, invoiceId: "", amount: "" }));
     setProofUrl(null);
     if (secondaryTab) setTab("home");
-    setTimeout(() => scrollTo("how-to-pay"), 50);
+    scheduleScroll("how-to-pay");
   };
 
   const cycleLockedNote = (

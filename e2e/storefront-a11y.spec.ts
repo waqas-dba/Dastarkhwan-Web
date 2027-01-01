@@ -36,6 +36,10 @@ async function seedLocationAndCart(page: Page) {
 }
 
 async function expectNoSeriousAxe(page: Page, label: string) {
+  // Settle first: axe sampling a mid-fade/pulse frame reports
+  // contrast the settled page does not have (CI flake on checkout).
+  await page.waitForLoadState("networkidle").catch(() => undefined);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const results = await new AxeBuilder({ page }).analyze();
   const bad = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious",
@@ -51,6 +55,7 @@ for (const width of [360, 768]) {
     // Nine full axe scans in one journey: the 30s default is a
     // per-test budget for single-flow tests, not nine route scans.
     test.setTimeout(120_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 800 });
     await mockApi(page, state());
 
