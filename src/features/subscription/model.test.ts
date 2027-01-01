@@ -36,6 +36,11 @@ import {
   hasActiveCashInstruction,
   latestPaymentsByPurpose,
   paymentAmountConsequence,
+  downgradeImpactLines,
+  pendingUpgradeCalc,
+  periodDays,
+  upgradeConfirmCopy,
+  upgradeDifferenceAmount,
   wholeDaysUntil,
   type StatusPanelInput,
 } from "./model";
@@ -332,17 +337,45 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
     expect(planChangeDirection(null, 2999)).toBe("same");
   });
 
-  it("upgrade restricted panel: awaiting verification never implies active", () => {
+  it("pending upgrade panel: shop works normally, new plan not active yet", () => {
     const p = deriveStatusPanel({
       ...owner,
       sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2027-01-10T00:00:00Z" }),
-      hasPayableBill: true, upgradeRestricted: true, upgradeAwaitingVerification: true,
+      hasPayableBill: true,
+      pendingUpgrade: { awaitingVerification: true, balance: 1500, currency: "PKR" },
     });
-    expect(p.heading).toContain("payment waiting for checking");
-    expect(p.body).toContain("not the same as the payment being checked");
-    expect(p.body).toContain("Normal shop work is restricted");
-    expect(p.body).toContain("Plan & bills and paying stay open");
-    expect(p.body).toContain("renewal date stays");
+    expect(p.heading).toContain("payment under review");
+    expect(p.body).toContain("working normally");
+    expect(p.body).toContain("not active yet");
+    expect(p.body).toContain("not the same as us checking it");
+    expect(p.body).toContain("Renewal date stays");
+    expect(p.body).toContain("cancel the upgrade");
+    expect(p.body).not.toContain("restricted");
+  });
+
+  it("zero-due upgrade panel: waiting for acceptance, no pay CTA", () => {
+    const p = deriveStatusPanel({
+      ...owner,
+      sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: null, currentPeriodEndsAtUtc: "2027-01-10T00:00:00Z" }),
+      hasPayableBill: false,
+      pendingUpgrade: { awaitingAdminAcceptance: true, balance: 0, amountPaid: 0, currency: "PKR" },
+    });
+    expect(p.heading).toContain("waiting for Dastarkhwan to accept");
+    expect(p.body).toContain("working normally");
+    expect(p.body).toContain("Nothing is left to pay");
+    expect(p.body).toContain("not accepted by then");
+    expect(p.cta?.action).toBe("view-plan");
+  });
+
+  it("pending upgrade part-payment panel names balance left", () => {
+    const p = deriveStatusPanel({
+      ...owner,
+      sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2027-01-10T00:00:00Z" }),
+      hasPayableBill: true,
+      pendingUpgrade: { balance: 500, amountPaid: 1000, currency: "PKR" },
+    });
+    expect(p.body).toContain("still left to pay");
+    expect(p.body).toContain("working normally");
   });
 
   it("payment due outranks a scheduled cancellation", () => {
@@ -584,5 +617,138 @@ describe("Pay Bill sender + reference (owner 2026-12-30)", () => {
     expect(accountNumberLabel("BankTransfer")).toMatch(/IBAN/);
     expect(accountNumberLabel("JazzCash")).toMatch(/Wallet/);
     expect(accountNumberLabel("Easypaisa")).toMatch(/Wallet/);
+  });
+});
+
+describe("plan change 2027-01-01 helpers", () => {
+  it("difference for days left: Basic 2000 -> Premium 5000, 15 of 30 days = 1500", () => {
+    expect(upgradeDifferenceAmount(2000, 5000, 15, 30)).toBe(1500);
+    expect(upgradeDifferenceAmount(2000, 5000, 0, 30)).toBe(0);
+    expect(upgradeDifferenceAmount(5000, 2000, 15, 30)).toBe(0);
+    // rounded to nearest Rs. 10
+    expect(upgradeDifferenceAmount(2000, 5000, 7, 31)).toBe(680);
+    // clamped to the full difference, like the backend
+    expect(upgradeDifferenceAmount(2000, 2095, 30, 30)).toBe(95);
+    // tiny difference late in the cycle rounds to zero (admin accepts)
+    expect(upgradeDifferenceAmount(2000, 2100, 1, 30)).toBe(0);
+  });
+  it("periodDays counts left and period length", () => {
+    const d = periodDays("2027-01-28T00:00:00Z", 0, "2026-12-29T00:00:00Z", new Date("2027-01-13T00:00:00Z"));
+    expect(d).toEqual({ daysLeft: 15, daysInPeriod: 30 });
+  });
+  it("periodDays rounds days left UP like the backend (no floor off-by-one)", () => {
+    // 14.5 days remaining counts as 15, the last part-day as 1,
+    // on/after renewal as 0 — ProratedUpgradeAmount exactly.
+    const end = "2027-01-28T00:00:00Z";
+    expect(periodDays(end, 0, "2026-12-29T00:00:00Z", new Date("2027-01-13T12:00:00Z"))?.daysLeft).toBe(15);
+    expect(periodDays(end, 0, "2026-12-29T00:00:00Z", new Date("2027-01-27T12:00:00Z"))?.daysLeft).toBe(1);
+    expect(periodDays(end, 0, "2026-12-29T00:00:00Z", new Date("2027-01-28T00:00:00Z"))?.daysLeft).toBe(0);
+  });
+  it("confirm copy is plain, no prorated word", () => {
+    const copy = upgradeConfirmCopy({
+      currentPlanName: "Basic", newPlanName: "Premium", currentPrice: 2000,
+      newPrice: 5000, amountDue: 1500, daysLeft: 15,
+      renewalAtUtc: "2027-01-28T00:00:00Z", cycleWord: "month", currency: "PKR",
+    });
+    expect(copy).toContain("only the difference for the days left");
+    expect(copy).toContain("keeps working on Basic");
+    expect(copy).toContain("starts as soon as we confirm your payment");
+    expect(copy).toContain("Renewal date stays");
+    expect(copy).toContain("cancel this change before we confirm");
+    expect(copy.toLowerCase()).not.toContain("prorat");
+    expect(copy).not.toContain("restricted");
+  });
+  it("zero-due confirm copy: nothing to pay, admin acceptance starts it", () => {
+    const copy = upgradeConfirmCopy({
+      currentPlanName: "Basic", newPlanName: "Premium", currentPrice: 2000,
+      newPrice: 2100, amountDue: 0, daysLeft: 1,
+      renewalAtUtc: "2027-01-28T00:00:00Z", cycleWord: "month", currency: "PKR",
+    });
+    expect(copy).toContain("Nothing to pay");
+    expect(copy).toContain("no payment to confirm");
+    expect(copy).toContain("Dastarkhwan accepts your request");
+    expect(copy).toContain("has not accepted this request by then");
+    expect(copy).not.toContain("confirm your payment");
+  });
+  it("calc reads defensive aliases and bill fallback", () => {
+    const c = pendingUpgradeCalc(
+      { pendingChangeCalculation: { currentPlanPrice: 2000, targetPrice: 5000, daysRemaining: 15, totalDays: 30, differenceAmount: 1500, paidAmount: 1000 } },
+      { total: 1500, outstanding: 500, paid: 1000, currency: "PKR" },
+    );
+    expect(c).toMatchObject({ currentPrice: 2000, newPrice: 5000, daysLeft: 15, daysInPeriod: 30, amountDue: 1500, amountPaid: 1000, balance: 500 });
+    const flat = pendingUpgradeCalc({ pendingChangeAmountDue: 1500, pendingChangeBalance: 1500 }, null);
+    expect(flat.amountDue).toBe(1500);
+  });
+  it("calc reads the exact BE summary fields (38b808b), outstanding wins over alias", () => {
+    const c = pendingUpgradeCalc({
+      pendingChangeCurrentPrice: 2000, pendingChangeNewPrice: 5000,
+      pendingChangeDaysLeft: 15, pendingChangeDaysInPeriod: 30,
+      pendingChangeAmountDue: 1500, pendingChangeAmountPaid: 1000,
+      pendingChangeAmountOutstanding: 500, pendingChangeBalance: 9999,
+      pendingChangeAwaitingAdminAcceptance: false, currency: "PKR",
+    }, null);
+    expect(c).toMatchObject({
+      currentPrice: 2000, newPrice: 5000, daysLeft: 15, daysInPeriod: 30,
+      amountDue: 1500, amountPaid: 1000, balance: 500,
+      awaitingAdminAcceptance: false,
+    });
+    const zero = pendingUpgradeCalc({
+      pendingChangeAmountDue: 0, pendingChangeAmountPaid: 0,
+      pendingChangeAmountOutstanding: 0,
+      pendingChangeAwaitingAdminAcceptance: true,
+    }, null);
+    expect(zero.awaitingAdminAcceptance).toBe(true);
+    expect(zero.balance).toBe(0);
+  });
+  it("downgrade impact from exact server rows: excess stays, additions refused", () => {
+    const server = downgradeImpactLines({
+      newPlanName: "Basic", effectiveAtUtc: "2027-01-28T00:00:00Z",
+      serverImpact: [
+        { featureKey: "store.max_branches", label: "Branches", currentUsage: 3, newLimit: 1, unlimited: false, overLimit: true },
+        { featureKey: "store.max_employees_per_branch", label: "Employees per branch", currentUsage: 4, newLimit: null, unlimited: true, overLimit: false },
+        { featureKey: "delivery.max_zones_per_branch", label: "Delivery areas per branch", currentUsage: null, newLimit: 1, unlimited: false, overLimit: false },
+      ],
+    });
+    expect(server[0]).toContain("allows 1 branches");
+    expect(server[0]).toContain("You have 3");
+    // Grandfathered truth — never inactive/stopped promises.
+    expect(server[0]).toContain("Nothing is deleted: what you already have stays");
+    expect(server[0]).toContain("cannot add more until you are within the limit");
+    expect(server.join(" ")).not.toMatch(/stop taking orders|become inactive|stop working/);
+    expect(server[1]).toContain("unlimited employees per branch");
+    expect(server[1]).toContain("You have 4");
+    // Unknown usage is named, never a guessed zero.
+    expect(server[2]).toContain("allows 1 delivery areas per branch");
+    expect(server[2]).toContain("could not check");
+    expect(server[2]).not.toContain("You have 0");
+    // No-limit-set row renders honestly, not as 0 or unlimited.
+    const noValue = downgradeImpactLines({
+      newPlanName: "Basic", effectiveAtUtc: null,
+      serverImpact: [{ featureKey: "store.max_branches", label: "Branches", currentUsage: 2, newLimit: null, unlimited: false, overLimit: true }],
+    });
+    expect(noValue[0]).toContain("does not set a limit for branches");
+    expect(noValue[0]).toContain("cannot add more");
+    const compared = downgradeImpactLines({
+      newPlanName: "Basic", effectiveAtUtc: "2027-01-28T00:00:00Z",
+      currentEntitlements: [
+        { featureKey: "store.max_employees_per_branch", numericValue: 10 },
+        { featureKey: "delivery.max_zones_per_branch", numericValue: 5 },
+      ],
+      targetEntitlements: [
+        { featureKey: "store.max_employees_per_branch", numericValue: 5 },
+        { featureKey: "delivery.max_zones_per_branch", numericValue: 1 },
+      ],
+    });
+    expect(compared.join(" ")).toContain("employees per branch");
+    expect(compared.join(" ")).toContain("delivery areas per branch");
+    expect(compared.join(" ")).toContain("nothing is deleted");
+    expect(compared.join(" ")).toContain("cannot add more until you are within the limit");
+    expect(compared.join(" ")).not.toMatch(/stop taking orders|become inactive|stop working/);
+  });
+  it("part/extra consequence for plan-change bill", () => {
+    expect(paymentAmountConsequence(1000, 1500, "PKR", "PlanChange")).toContain("500");
+    expect(paymentAmountConsequence(1000, 1500, "PKR", "PlanChange")).toContain("keeps working normally");
+    expect(paymentAmountConsequence(2000, 1500, "PKR", "PlanChange")).toContain("credit");
+    expect(paymentAmountConsequence(1500, 1500, "PKR", "PlanChange")).toContain("full difference");
   });
 });

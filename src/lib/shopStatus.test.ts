@@ -32,7 +32,7 @@ describe("shopStatusWords (UX-010 one vocabulary)", () => {
     });
   });
 
-  it("D1: upgrade-restricted reads Upgrade waiting, never plan needed", () => {
+  it("pending upgrade reads Upgrade waiting and working normally, never plan needed", () => {
     const words = shopStatusWords({
       status: "Active",
       planPaused: true,
@@ -40,9 +40,10 @@ describe("shopStatusWords (UX-010 one vocabulary)", () => {
       subject: "branch",
     });
     expect(words).toMatchObject({ key: "upgrade-waiting", label: "Upgrade waiting" });
-    expect(words.helper).toMatch(/plan is on/);
+    expect(words.helper).toMatch(/working normally on your current plan/);
+    expect(words.helper).not.toMatch(/restricted/);
     expect(words.helper).not.toMatch(/Choose or pay for a plan/);
-    // Lifecycle still wins over the restriction axis.
+    // Lifecycle still wins over the upgrade axis.
     expect(
       shopStatusWords({ status: "Suspended", upgradeRestricted: true }).key,
     ).toBe("paused-by-you");

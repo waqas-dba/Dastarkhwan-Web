@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import {
   catalogApi,
   type BranchModifierOverrideDto,
+  type BranchVariantOverrideDto,
   type MenuItemDto,
   type ProductDto,
 } from "./api";
@@ -71,6 +72,41 @@ export default function PreviewPage() {
   const branch: BranchSummaryDto | undefined = (branches.data ?? []).find(
     (b) => b.id === effectiveBranchId,
   );
+  // Sized foods: each size can cost a different price at this
+  // branch — preview must show the branch size price, not the
+  // shared one (correctness fix, owner 2027-01-01).
+  const variantOverrides = useQuery({
+    queryKey: ["catalog", "branch-variant-overrides", effectiveBranchId],
+    queryFn: () => catalogApi.listBranchVariantOverrides(effectiveBranchId as string),
+    enabled: !!effectiveBranchId,
+  });
+  const sizedProductIds = [
+    ...new Set(
+      (detail.data?.items ?? [])
+        .filter((i) => builderHasVariants(i, i.variantFromPrice))
+        .map((i) => i.productId),
+    ),
+  ];
+  const sizedDetails = useQueries({
+    queries: sizedProductIds.map((productId) => ({
+      queryKey: ["catalog", "product-detail", productId],
+      queryFn: () => catalogApi.getProductDetail(productId),
+      enabled: !!effectiveBranchId,
+    })),
+  });
+  const branchVariantFromPrice = (item: MenuItemDto): number | null | undefined => {
+    if (!effectiveBranchId || !builderHasVariants(item, item.variantFromPrice)) return undefined;
+    const idx = sizedProductIds.indexOf(item.productId);
+    const variants = (sizedDetails[idx]?.data?.variants ?? []).filter((v) => v.isActive);
+    if (variants.length === 0) return undefined;
+    return Math.min(
+      ...variants.map(
+        (v) =>
+          (variantOverrides.data ?? []).find((o) => o.variantId === v.id && o.branchId === effectiveBranchId)
+            ?.price ?? v.price,
+      ),
+    );
+  };
   const choiceOverrides = useQuery({
     queryKey: ["catalog", "branch-modifier-overrides", effectiveBranchId],
     queryFn: () => catalogApi.listBranchModifierOverrides(effectiveBranchId as string),
@@ -336,6 +372,7 @@ export default function PreviewPage() {
                       branchPrice={overrideOf(item.id)?.price ?? null}
                       soldHere={overrideOf(item.id)?.isAvailable ?? true}
                       branchChoiceOverrideCount={choiceOverrides.data?.length}
+                      branchVariantFromPrice={branchVariantFromPrice(item)}
                       onOpen={() => setOpenItemId(item.id)}
                     />
                   ))}
@@ -376,6 +413,7 @@ export default function PreviewPage() {
           branchPrice={overrideOf(openItem.id)?.price ?? null}
           soldHere={overrideOf(openItem.id)?.isAvailable ?? true}
           choiceOverrides={choiceOverrides.data ?? []}
+          variantOverrides={variantOverrides.data ?? []}
           onClose={() => setOpenItemId(null)}
         />
       ) : null}
@@ -390,6 +428,7 @@ function PreviewCard({
   branchPrice,
   soldHere,
   branchChoiceOverrideCount,
+  branchVariantFromPrice,
   onOpen,
 }: {
   item: MenuItemDto;
@@ -398,6 +437,8 @@ function PreviewCard({
   branchPrice: number | null;
   soldHere: boolean;
   branchChoiceOverrideCount?: number;
+  /** Branch-adjusted cheapest size price, when a branch is picked. */
+  branchVariantFromPrice?: number | null;
   onOpen: () => void;
 }) {
   const legPrice = builderPriceLeg(item, product?.basePrice);
@@ -407,7 +448,7 @@ function PreviewCard({
   // prices differ and item data cannot derive the branch minimum).
   const card = previewCardPrice({
     legPrice,
-    variantFromPrice: item.variantFromPrice,
+    variantFromPrice: branchVariantFromPrice ?? item.variantFromPrice,
     sized,
     branchPrice,
     atBranch: !!branch,
@@ -480,6 +521,7 @@ function PreviewFoodDialog({
   branchPrice,
   soldHere,
   choiceOverrides,
+  variantOverrides,
   onClose,
 }: {
   item: MenuItemDto;
@@ -488,6 +530,7 @@ function PreviewFoodDialog({
   branchPrice: number | null;
   soldHere: boolean;
   choiceOverrides: BranchModifierOverrideDto[];
+  variantOverrides: BranchVariantOverrideDto[];
   onClose: () => void;
 }) {
   const detail = useQuery({
@@ -517,9 +560,13 @@ function PreviewFoodDialog({
       .filter((m) => m.isActive && (picked[g.id] ?? []).includes(m.id))
       .map((m) => choiceDelta(m.id, m.priceDelta)),
   );
+  const variantPrice = (v: { id: string; price: number }) =>
+    branch
+      ? (variantOverrides.find((o) => o.variantId === v.id && o.branchId === branch.id)?.price ?? v.price)
+      : v.price;
   const unitPrice = previewFoodPrice({
     basePrice,
-    variantPrice: chosenVariant?.price ?? null,
+    variantPrice: chosenVariant ? variantPrice(chosenVariant) : null,
     discount: discountDraftOf(product),
     choicePriceDeltas: pickedDeltas,
   });
@@ -582,7 +629,14 @@ function PreviewFoodDialog({
                     onChange={() => setVariantId(v.id)}
                   />
                   <span className="flex-1">{v.name}</span>
-                  <span className="font-semibold">{money(v.price, item.currency)}</span>
+                  <span className="font-semibold">
+                    {money(variantPrice(v), item.currency)}
+                    {branch && variantPrice(v) !== v.price ? (
+                      <span className="ms-1 text-sm font-normal text-muted">
+                        (usually {money(v.price, item.currency)})
+                      </span>
+                    ) : null}
+                  </span>
                 </label>
               </li>
             ))}

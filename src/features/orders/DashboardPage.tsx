@@ -372,7 +372,7 @@ export default function DashboardPage() {
   const setupResult =
     ownerSetup && (noTenantYet || canSeeShopCard)
       ? (readinessResumeStep(onboardingStatus.data?.readiness, ownerBusinessId, {
-          planLegSatisfied: setupGate.state === "restricted",
+          planLegSatisfied: setupPlanOn === true,
         }) ??
         deriveResumeStep({
           hasBusiness: myTenants.data.some((t) => t.isOwner),
@@ -407,7 +407,7 @@ export default function DashboardPage() {
       : ({ kind: "unknown" } as const);
   const setupStep = setupResult.kind === "step" ? setupResult.step : null;
   const readinessNextLabel = readinessNextRequirement(onboardingStatus.data?.readiness, {
-    planLegSatisfied: setupGate.state === "restricted",
+    planLegSatisfied: setupPlanOn === true,
   })?.label;
   const onboardingIncomplete = setupStep !== null;
   const menuNotLive =
@@ -460,7 +460,7 @@ export default function DashboardPage() {
           : null,
       mainBranchId: setupMainBranch?.id ?? null,
     },
-    { planLegSatisfied: setupGate.state === "restricted" },
+    { planLegSatisfied: setupPlanOn === true },
   );
   const setupChecklistDone = todaySetupComplete(setupTasks);
   // Unknown alone never nags: a ready shop whose reads are still
@@ -1155,9 +1155,12 @@ export default function DashboardPage() {
                     {planSummaryGate.state === "pending-payment"
                       ? "payment pending (being given the plan is not the same as paying for it)"
                       : planSummaryGate.state === "entitled"
-                        ? planSummaryGate.subscription.agreedPrice === 0
-                          ? "active, no payment due for this plan"
-                          : "active"
+                        ? planSummaryGate.subscription.pendingPlanChangeStatus &&
+                          (planSummaryGate.subscription.pendingChangeDirection ?? "").trim().toLowerCase() === "upgrade"
+                          ? "active — upgrade waiting"
+                          : planSummaryGate.subscription.agreedPrice === 0
+                            ? "active, no payment due for this plan"
+                            : "active"
                         : planSummaryGate.state === "restricted"
                           ? "active — upgrade waiting"
                           : planSummaryGate.state === "suspended"
@@ -1185,16 +1188,16 @@ export default function DashboardPage() {
                   ) : null}
                   {planSummaryGate.subscription.pendingPlanChangeStatus ? (
                     <p className="mt-1 text-sm font-medium" role="status">
-                      {/* Restriction is an upgrade fact only: the backend
-                          flag, or an upgrade-direction pending change. An
-                          open plan-change bill alone (a downgrade bill)
-                          must never read as a restriction. */}
-                      {planSummaryGate.subscription.operationsRestricted === true ||
-                      (planSummaryGate.subscription.pendingChangeDirection ?? "")
+                      {/* Pending upgrade (2027-01-01): current plan keeps
+                          working normally; new plan waits for confirmed
+                          payment. Downgrade starts at renewal. */}
+                      {(planSummaryGate.subscription.pendingChangeDirection ?? "")
                         .trim()
                         .toLowerCase() === "upgrade"
-                        ? `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Normal shop work is restricted until the upgrade bill is paid and we confirm it — telling us you paid is not the same as it being checked. Plan & bills and paying stay open, and you can cancel the pending change there.`
-                        : `Plan change waiting: ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} starts at renewal${planSummaryGate.subscription.currentPeriodEndsAtUtc ? ` on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}` : ""}. One plan change at a time — you can cancel it in Plan & bills.`}
+                        ? planSummaryGate.subscription.pendingChangeAwaitingAdminAcceptance
+                          ? `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${planSummaryGate.subscription.planName} — nothing is left to pay, and the new plan starts as soon as Dastarkhwan accepts your request. You can cancel the upgrade in Plan & bills before it is accepted.`
+                          : `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${planSummaryGate.subscription.planName} — the new plan starts as soon as we confirm the difference payment. You can cancel the upgrade in Plan & bills before we confirm.`
+                        : `Plan change waiting: ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} starts at renewal${planSummaryGate.subscription.currentPeriodEndsAtUtc ? ` on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}` : ""}. ${planSummaryGate.subscription.planName} keeps working normally until then. One plan change at a time — you can cancel it in Plan & bills.`}
                     </p>
                   ) : null}
                   <Link

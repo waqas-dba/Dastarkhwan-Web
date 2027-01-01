@@ -71,19 +71,18 @@ describe("planGateState (D-146F: no plan, no operations)", () => {
     expect(planGateState(sub(6), now)).toBe("ended");
   });
 
-  it("upgrade restriction folds into the gate: on-plan but restricted", () => {
-    // Backend operationsRestricted is true exactly while an upgrade
-    // bill is unpaid / awaiting verification; normal shop work is
-    // refused even though the current plan itself is on.
-    expect(planGateState(sub(2, { operationsRestricted: true }), now)).toBe("restricted");
-    expect(planGateState(sub("Active", { operationsRestricted: true }), now)).toBe("restricted");
-    expect(planGateState(sub(1, { operationsRestricted: true }), now)).toBe("restricted");
+  it("pending upgrade never restricts: current plan stays entitled (2027-01-01)", () => {
+    // Legacy operationsRestricted is ignored — the shop keeps
+    // working normally on the plan already paid for.
+    expect(planGateState(sub(2, { operationsRestricted: true }), now)).toBe("entitled");
+    expect(planGateState(sub("Active", { operationsRestricted: true }), now)).toBe("entitled");
+    expect(planGateState(sub(1, { operationsRestricted: true }), now)).toBe("entitled");
     expect(
       planGateState(
         sub(3, { graceEndsAtUtc: "2026-12-15T00:00:00Z", operationsRestricted: true }),
         now,
       ),
-    ).toBe("restricted");
+    ).toBe("entitled");
   });
 
   it("no restriction flag (downgrade waiting, older payload) stays entitled", () => {
@@ -124,8 +123,8 @@ describe("setupPlanSatisfied (D1: restricted is plan-on, not setup-needed)", () 
   });
 });
 
-describe("usePlanGate upgrade restriction", () => {
-  it("restricted state is not entitled, so controls pause up front", async () => {
+describe("usePlanGate pending upgrade", () => {
+  it("pending upgrade stays entitled so controls stay open", async () => {
     // Scoped token (tenant_id claim) so the gate query is enabled.
     const scopedToken = `x.${btoa(JSON.stringify({ tenant_id: "t1" }))}.y`;
     setTenantSession({ accessToken: scopedToken, user: { id: "u1", email: "a@b.c" } });
@@ -142,8 +141,8 @@ describe("usePlanGate upgrade restriction", () => {
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: qc }, children);
     const { result } = renderHook(() => usePlanGate(), { wrapper });
-    await waitFor(() => expect(result.current.state).toBe("restricted"));
-    expect(result.current.entitled).toBe(false);
+    await waitFor(() => expect(result.current.state).toBe("entitled"));
+    expect(result.current.entitled).toBe(true);
     expect(result.current.subscription?.planName).toBe("Basic");
   });
 });
@@ -156,12 +155,12 @@ describe("J-08 expiry vs suspension copy stays separated", () => {
     expect(PLAN_GATE_MESSAGE.suspended).toContain("not the same as your plan ending");
     expect(PLAN_GATE_MESSAGE.suspended).toContain("contact Dastarkhwan");
   });
-  it("restriction names the unpaid upgrade, not a plan ending", () => {
+  it("legacy restricted copy names working normally, not a restriction", () => {
     expect(PLAN_GATE_MESSAGE.restricted).toContain("upgrade is not active yet");
-    expect(PLAN_GATE_MESSAGE.restricted).toContain("paid and we confirm it");
+    expect(PLAN_GATE_MESSAGE.restricted).toContain("working normally on your current plan");
     expect(PLAN_GATE_MESSAGE.restricted).toContain("not the same as it being checked");
-    expect(PLAN_GATE_MESSAGE.restricted).toContain("Plan & bills and paying stay open");
-    expect(PLAN_GATE_MESSAGE.restricted).toContain("cancel the pending change");
+    expect(PLAN_GATE_MESSAGE.restricted).toContain("cancel the upgrade");
+    expect(PLAN_GATE_MESSAGE.restricted).not.toContain("restricted until");
   });
   it("expiry lets placed orders and cash finish", () => {
     expect(PLAN_GATE_MESSAGE.ended).toContain("plan has ended");

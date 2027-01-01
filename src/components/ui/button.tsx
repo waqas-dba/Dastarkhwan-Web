@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
  *  Brand/danger variants use the on-* tokens (auto black/white by contrast)
  *  so they stay readable in dark mode and with a light custom app colour. */
 type Variant = "primary" | "deep" | "accent" | "outline" | "ghost" | "destructive" | "outlineDanger" | "softDanger";
-type Size = "default" | "lg" | "sm" | "icon" | "compact";
+type Size = "default" | "lg" | "sm" | "icon" | "compact" | "tool";
 
 const variants: Record<Variant, string> = {
   primary: "bg-brand text-on-brand hover:bg-brand-deep hover:text-on-brand-deep",
@@ -36,6 +36,10 @@ const sizes: Record<Size, string> = {
   // 13px text so a row fits 360px, still a 44px touch target <=1023px;
   // 34px at lg+.
   compact: "min-h-touch gap-1 px-2.5 text-label font-normal lg:min-h-option lg:gap-1.5 lg:px-3 lg:text-body",
+  // Tab-row tool (owner 2026-12-31 compact menu bar): 44px touch
+  // below lg, 40px on desktop so tools sit level with the 42px
+  // folder tabs in the one bar.
+  tool: "min-h-touch gap-1 px-2.5 text-label lg:min-h-10 lg:gap-1.5 lg:px-2.5 lg:text-body",
 };
 
 export function buttonClasses({

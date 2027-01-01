@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   listBranchModifierOverrides: vi.fn(),
   listBranchSummaries: vi.fn(),
   setBranchOverride: vi.fn(),
+  clearBranchOverride: vi.fn(),
+  listBranchVariantOverrides: vi.fn(),
   setBranchModifierPrice: vi.fn(),
   setProductModifierGroups: vi.fn(),
   getProductDetail: vi.fn(),
@@ -44,6 +46,8 @@ vi.mock("./api", async (importOriginal) => {
       listMenuBranchOverrides: state.listMenuBranchOverrides,
       listBranchModifierOverrides: state.listBranchModifierOverrides,
       setBranchOverride: state.setBranchOverride,
+      clearBranchOverride: state.clearBranchOverride,
+      listBranchVariantOverrides: state.listBranchVariantOverrides,
       setBranchModifierPrice: state.setBranchModifierPrice,
       setProductModifierGroups: state.setProductModifierGroups,
       getProductDetail: state.getProductDetail,
@@ -149,6 +153,8 @@ beforeEach(() => {
     { id: "b2", name: "Second", code: "second", isMain: false, status: "Active" },
   ]);
   state.setBranchOverride.mockResolvedValue({});
+  state.clearBranchOverride.mockResolvedValue({});
+  state.listBranchVariantOverrides.mockResolvedValue([]);
   state.setBranchModifierPrice.mockResolvedValue({});
   state.setProductModifierGroups.mockResolvedValue({});
   state.copyProduct.mockResolvedValue({ product: { id: "d2" } });
@@ -209,6 +215,8 @@ describe("Branch prices publish scope (F-3)", () => {
       { target: { value: "80" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
+    // 80 vs the usual 50 is a large jump (>50%): plain confirm first.
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, use this price" }));
     await waitFor(() =>
       expect(state.publishAffectedMenusForProducts).toHaveBeenCalledWith(["p1"]),
     );
@@ -389,5 +397,72 @@ describe("Preview screen smoke (F-5/F-16)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Cheese/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Egg/ }));
     expect(screen.getByRole("checkbox", { name: /Sauce/ })).toBeDisabled();
+  });
+});
+
+describe("Prices matrix + undo (owner 2027-01-01)", () => {
+  it("matrix highlights differences and not-sold; tap cell opens that branch list; Differences only filters", async () => {
+    state.listMenuBranchOverrides.mockResolvedValue([
+      { id: "o1", menuItemId: "i1", branchId: "b2", price: 480, isAvailable: true },
+    ]);
+    renderPage(<BranchPricingPage />);
+    const cell = await screen.findByRole("button", { name: /Burger at Second:.*Change it/ });
+    expect(cell.textContent).toContain("480");
+    expect(cell.textContent).toContain("Different");
+    expect(screen.getByRole("button", { name: /Burger at Main:.*Change it/ })).toBeInTheDocument();
+    fireEvent.click(cell);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Foods at Second" })).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Differences only" }));
+    expect(screen.getByRole("button", { name: /Burger at Second:.*Change it/ })).toBeInTheDocument();
+  });
+
+  it("branch price save shows Customers see it now + Undo restores previous state", async () => {
+    state.listMenuBranchOverrides.mockResolvedValue([
+      { id: "o1", menuItemId: "i1", branchId: "b1", price: 480, isAvailable: true, concurrencyStamp: "c1" },
+    ]);
+    renderPage(<BranchPricingPage />);
+    const useMenu = await screen.findByRole("button", { name: "Use menu price" });
+    await waitFor(() => expect(useMenu).toBeEnabled());
+    fireEvent.click(useMenu);
+    expect(await screen.findByText(/Customers see it now/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(state.setBranchOverride).toHaveBeenCalledWith(
+        "menu1", "i1", "b1", expect.objectContaining({ price: 480, isAvailable: true }),
+      ),
+    );
+  });
+});
+
+describe("Preview sized branch prices (owner 2027-01-01)", () => {
+  it("card from-price and popup size price use the branch size price", async () => {
+    state.getMenu.mockResolvedValue({
+      menu,
+      sections: [{ id: "s1", menuId: "menu1", name: "Burgers", displayOrder: 0, isActive: true }],
+      branchIds: [],
+      items: [{ ...burgerItem, hasVariants: true, variantFromPrice: 400, displayPrice: 400 }],
+    });
+    state.getProductDetail.mockResolvedValue({
+      product: { ...burger, basePrice: null, discountEnabled: false },
+      variants: [
+        { id: "v1", productId: "p1", name: "Small", price: 400, displayOrder: 0, isActive: true },
+        { id: "v2", productId: "p1", name: "Large", price: 600, displayOrder: 1, isActive: true },
+      ],
+      modifierGroups: [],
+    });
+    state.listBranchVariantOverrides.mockResolvedValue([
+      { variantId: "v1", productId: "p1", branchId: "b2", price: 440 },
+    ]);
+    state.listAllProducts.mockResolvedValue([{ ...burger, basePrice: null, discountEnabled: false }]);
+    renderPage(<PreviewPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Second" }));
+    expect(await screen.findByText(/from Rs 440/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See Burger as a customer" }));
+    expect(await screen.findByText(/usually Rs 400/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Small/ }));
+    expect(await screen.findByText(/Customer would pay/)).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/Customer would pay.Rs.440/);
   });
 });

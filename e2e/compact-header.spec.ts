@@ -24,7 +24,14 @@ async function shot(page: Page, name: string) {
 
 test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
   test.setTimeout(180_000);
-  await mockApi(page, { permissions: PERMS, placedOrders: [], b11: b11World(), isOwner: true });
+  // 1 branch / 1 menu, Deals IN plan (owner correction context):
+  // both dropdowns + Deals tab must show.
+  const world = b11World();
+  (world.subscription as { entitlements: unknown[] }).entitlements.push({
+    featureKey: "catalog.deals",
+    booleanValue: true,
+  });
+  await mockApi(page, { permissions: PERMS, placedOrders: [], b11: world, isOwner: true });
   // Live main menu fixture (status 0 = active, published, no changes).
   const menuDto = {
     id: "menu1", name: "Menu", description: null, displayOrder: 0, isDefault: true,
@@ -79,16 +86,67 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     const positions = cleaned.map((t) => order.indexOf(t)).filter((n) => n >= 0);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(cleaned[0]).toBe("Foods");
-    // Row 1 above Row 2; header block is one compact row area.
+    // One-bar desktop: title + tabs share the bar (heading within
+    // one tab height of the tabs); below lg stacked slim rows.
     const hBox = await heading.boundingBox();
     const navBox = await page.getByLabel("Menu sections").boundingBox();
-    expect(hBox && navBox && hBox.y < navBox.y).toBe(true);
-    expect(navBox!.y - hBox!.y).toBeLessThan(width < 768 ? 170 : 90);
+    expect(hBox && navBox).toBeTruthy();
+    if (width >= 1024) {
+      expect(Math.abs(navBox!.y - hBox!.y)).toBeLessThan(60);
+    } else {
+      expect(hBox!.y).toBeLessThan(navBox!.y);
+      expect(navBox!.y - hBox!.y).toBeLessThan(170);
+    }
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
     await shot(page, "menu");
+
+    // Products (Foods): compact one-bar, always Menu+Branch
+    // dropdowns, tools in order, no duplicates, no overlap.
+    await page.goto("/app/menu/products");
+    await expect(page.getByRole("heading", { level: 1, name: "Your menu" })).toBeVisible();
+    await expect(page.locator("[data-header-chip]")).toContainText("Live");
+    const menuPick = page.getByLabel("Which menu are you changing?");
+    const branchPick = page.getByLabel("Which branch are you editing?");
+    await expect(menuPick).toBeVisible();
+    await expect(branchPick).toBeVisible();
+    await expect(menuPick).toHaveValue("menu1");
+    await expect(branchPick).toHaveValue("b1");
+    await expect(page.getByLabel("Menu sections").getByRole("link", { name: "Deals" })).toBeVisible();
+    const addFood = page.getByRole("link", { name: "Add food" });
+    await expect(addFood).toBeVisible();
+    await expect(page.getByRole("link", { name: "Add group" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Add deal" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "See as customer" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Import & export" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bring in a list" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save a copy of this menu" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);
+    // Visible words: phone drops "Add" (+ Food), desktop full.
+    const addFoodText = (await addFood.innerText()).replace(/\s+/g, " ").trim();
+    if (width < 640) expect(addFoodText).toBe("Food");
+    else expect(addFoodText).toBe("Add food");
+    // No tab/tool overlap, no sideways scroll.
+    const overlap = await page.evaluate(() => {
+      const tabs = [...document.querySelectorAll('nav[aria-label="Menu sections"] a')];
+      const tools = [...document.querySelectorAll("[data-subnav-tools] a, [data-subnav-tools] button")];
+      let hits = 0;
+      for (const t of tabs) {
+        const a = t.getBoundingClientRect();
+        for (const tool of tools) {
+          const b = tool.getBoundingClientRect();
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) hits++;
+        }
+      }
+      return hits;
+    });
+    expect(overlap).toBe(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await shot(page, "foods");
 
     await page.goto("/app/orders");
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
@@ -100,7 +158,6 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
       ["/app/settings", "settings"],
       ["/app/subscription", "plan"],
       ["/app/reports", "reports"],
-      ["/app/menu/products", "foods"],
     ] as const) {
       await page.goto(path);
       await expect(page.locator("[data-compact-header]")).toBeVisible();

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { ChevronDown, Download, Eye } from "lucide-react";
+import { ChevronDown, Download, Eye, type LucideIcon } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Switch } from "@/components/ui/misc";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
@@ -81,14 +81,87 @@ export { useUnsavedGuard } from "@/components/shared/unsavedGuard";
  * "See as customer" (FE-08): opens the real published storefront in a new
  * tab. Hidden when the store slug cannot be read — never invented.
  */
-export function SeeAsCustomerLink({ className }: { className?: string }) {
+export function SeeAsCustomerLink({
+  className,
+  shortOnPhone = false,
+  size = "compact",
+}: {
+  className?: string;
+  /** Phone tools row: visible "Customer", full accessible name
+   *  (owner 2026-12-31 compact menu bar). */
+  shortOnPhone?: boolean;
+  size?: "compact" | "tool";
+}) {
   const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore, retry: false });
   const slug = store.data?.slug?.trim();
   if (!slug) return null;
   return (
-    <a href={`/s/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "ghost", size: "compact", className })}>
-      <Eye className="h-4 w-4" aria-hidden /> See as customer
+    <a
+      href={`/s/${encodeURIComponent(slug)}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={shortOnPhone ? "See as customer" : undefined}
+      className={buttonClasses({ variant: "ghost", size, className })}
+    >
+      <Eye className="h-4 w-4 shrink-0" aria-hidden />
+      {shortOnPhone ? (
+        <>
+          <span className="max-sm:hidden" aria-hidden>See as customer</span>
+          <span className="sm:hidden" aria-hidden>Customer</span>
+        </>
+      ) : (
+        "See as customer"
+      )}
     </a>
+  );
+}
+
+/** Menu/Branch editing-context picker (owner 2027-01-01: ALWAYS
+ *  shown, even with one menu / one branch, so the owner always
+ *  sees which menu + branch he is editing; premium compact form:
+ *  green icon + value + chevron in one clean control, no clunky
+ *  external label). Native select underneath — keyboard-true,
+ *  form behaviour unchanged; meaning via aria-label. Same height
+ *  as neighbouring tools: 44px below lg, 40px desktop
+ *  (dk-slim-control). Single-option state stays enabled and
+ *  readable with its chevron — intentional, never greyed-broken. */
+export function ContextPicker({
+  icon: Icon,
+  ariaLabel,
+  value,
+  onChange,
+  disabled = false,
+  className,
+  children,
+}: {
+  icon: LucideIcon;
+  ariaLabel: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`relative min-w-0 flex-1 ${className ?? ""}`}>
+      <Icon
+        className="pointer-events-none absolute start-2.5 top-1/2 z-10 h-[18px] w-[18px] -translate-y-1/2 text-brand"
+        aria-hidden
+      />
+      <select
+        aria-label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="dk-context-picker app-input dk-slim-control min-h-touch w-full min-w-0 truncate text-sm text-ink lg:min-h-10"
+      >
+        {children}
+      </select>
+      <ChevronDown
+        className="pointer-events-none absolute end-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+        aria-hidden
+      />
+    </div>
   );
 }
 
@@ -195,20 +268,28 @@ export async function invalidateCatalogAndStorefront(queryClient: QueryClient): 
   ]);
 }
 
-/** Save a copy of a menu (CSV) — one download path for builder/import. */
+/**
+ * Download a menu as CSV — one download path for builder/import.
+ * Owner 2027-01-01: with a single branch there is no "copy the menu"
+ * job, so callers pass `backup` and the same file is presented
+ * plainly as a foods-list backup download, never as a menu copy.
+ */
 export function ExportMenuButton({
   menuId,
-  label = "Save a copy of this menu",
+  label,
+  backup = false,
   disabled = false,
   onDone,
   onError,
 }: {
   menuId?: string | null;
   label?: string;
+  backup?: boolean;
   disabled?: boolean;
   onDone?: (message: string) => void;
   onError?: (message: string) => void;
 }) {
+  const shownLabel = label ?? (backup ? "Download foods list (backup)" : "Save a copy of this menu");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   return (
@@ -233,7 +314,9 @@ export function ExportMenuButton({
             // download in some browsers.
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             onDone?.(
-              "Menu copy saved. Deals and discounts are not in this file — bringing it back in makes plain foods at full price.",
+              backup
+                ? "Foods list downloaded (backup). Deals and discounts are not in this file — bringing it back in makes plain foods at full price."
+                : "Menu copy saved. Deals and discounts are not in this file — bringing it back in makes plain foods at full price.",
             );
           } catch (e) {
             onError?.(`Could not download the file. ${problemMessage(e)}`);
@@ -244,7 +327,7 @@ export function ExportMenuButton({
         })();
       }}
     >
-      <Download className="h-4 w-4 shrink-0" aria-hidden /> {busy ? "Saving copy…" : label}
+      <Download className="h-4 w-4 shrink-0" aria-hidden /> {busy ? (backup ? "Downloading…" : "Saving copy…") : shownLabel}
     </Button>
   );
 }

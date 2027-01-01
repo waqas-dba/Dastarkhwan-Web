@@ -153,9 +153,11 @@ export interface NavItem {
    *  shortcut, never a duplicate sidebar/More row. */
   childOnly?: boolean;
   /** P1: a visible action inside its home, never a tab/section chip
-   *  (New order in the shell header / phone centre; Preview and
-   *  Import & export beside the Menu tabs). The route, search-by-name
-   *  attempt surface and deep links stay; ordinary tab strips skip it. */
+   *  (New order in the shell header / phone centre; Import & export
+   *  beside the Menu tabs; Preview is search/deep-link only — the
+   *  visible customer view is "See as customer", owner 2026-12-31).
+   *  The route, search-by-name attempt surface and deep links stay;
+   *  ordinary tab strips skip it. */
   actionOnly?: boolean;
   /** P2: secondary inside its home page (Advanced reports below the
    *  basic summary), never a primary home tab. Search/deep link still
@@ -305,7 +307,12 @@ export const NAV: NavItem[] = [
     label: "Prices",
     icon: Tag,
     home: "menu",
-    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    // Branch Sold/Price is branch-scoped daily work (owner
+    // 2027-01-01): a branch manager holding catalog.manage for
+    // their branch sees Prices for that branch only; the page
+    // lists only branches they may access and the server
+    // re-checks every write.
+    requirement: { anyOf: [PERM.catalogManage] },
     synonyms: ["branch prices", "price per branch", "different price", "prices"],
   },
   {
@@ -436,10 +443,12 @@ export function homeChildren(
   );
 }
 
-/** Visible beside-tab actions of one home (P1 Menu: Preview,
- *  Import & export), permission/entitlement-true like the tabs.
- *  New order is deliberately not rendered from here: the shell owns
- *  exactly one per breakpoint (desktop/tablet header, phone centre). */
+/** Visible beside-tab actions of one home (Menu: Import & export
+ *  only — Preview stays a search/deep-link destination so the tab
+ *  row never shows two customer-view promises, owner 2026-12-31),
+ *  permission/entitlement-true like the tabs. New order is
+ *  deliberately not rendered from here: the shell owns exactly one
+ *  per breakpoint (desktop/tablet header, phone centre). */
 export function homeActions(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
@@ -448,7 +457,7 @@ export function homeActions(
 ): NavItem[] {
   if (home !== "menu") return [];
   return childNav(can, canTenant, ctx).filter(
-    (item) => item.home === home && item.actionOnly,
+    (item) => item.home === home && item.to === "/app/menu/import",
   );
 }
 
@@ -789,7 +798,7 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/menu/builder", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/addons", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/deals", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
-  { prefix: "/app/menu/branch-prices", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/branch-prices", requirement: { anyOf: [PERM.catalogManage] } },
   { prefix: "/app/menu/preview", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/import", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/products", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },

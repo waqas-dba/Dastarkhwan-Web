@@ -754,7 +754,7 @@ function OnboardingWizard() {
     // finish step.
     const result =
       readinessResumeStep(status.data.readiness, existingBusiness?.id, {
-        planLegSatisfied: gate.state === "restricted",
+        planLegSatisfied: setupPlanSatisfied(gate.state) === true,
       }) ?? deriveResumeStep(resumeFacts());
     if (result.kind === "step") setStep(result.step);
     else if (result.kind === "ready") setStep(8);
@@ -906,7 +906,7 @@ function OnboardingWizard() {
     pin.latitude == null && (branch?.latitude == null || branch?.longitude == null);
 
   const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts(), {
-    planLegSatisfied: gate.state === "restricted",
+    planLegSatisfied: setupPlanSatisfied(gate.state) === true,
   });
 
   // D4a merged shop step: business leg then shop leg, sequential

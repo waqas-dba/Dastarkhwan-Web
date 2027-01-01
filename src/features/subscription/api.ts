@@ -27,6 +27,60 @@ export interface PlanDto {
   commissionRatePercent?: number | null;
   [key: string]: unknown;
 }
+/** Upgrade difference calculation (owner-approved 2027-01-01):
+ *  amount due = (new price − current price) × days left ÷ days in
+ *  period. Field names are read defensively — the backend DTO is
+ *  landing in parallel, so aliases are accepted and every field is
+ *  optional; display falls back to the plan-change bill itself. */
+export interface PlanChangeCalculation {
+  currentPrice?: number | null;
+  currentPlanPrice?: number | null;
+  newPrice?: number | null;
+  targetPrice?: number | null;
+  newPlanPrice?: number | null;
+  daysLeft?: number | null;
+  daysRemaining?: number | null;
+  remainingDays?: number | null;
+  daysInPeriod?: number | null;
+  totalDays?: number | null;
+  periodDays?: number | null;
+  amountDue?: number | null;
+  differenceAmount?: number | null;
+  proratedAmount?: number | null;
+  amountPaid?: number | null;
+  paidAmount?: number | null;
+  amountOutstanding?: number | null;
+  awaitingAdminAcceptance?: boolean;
+  balance?: number | null;
+  balanceDue?: number | null;
+  renewalDateUtc?: string | null;
+  renewalAtUtc?: string | null;
+  currency?: string | null;
+  [key: string]: unknown;
+}
+
+/** One plan-change impact row (PlanChangeImpactDto, exact BE
+ *  names): usage now vs what the target plan allows. currentUsage
+ *  null = could not be checked; newLimit null + unlimited = no
+ *  limit, newLimit null alone = target sets no value; overLimit =
+ *  usage above a finite limit (excess stays, additions refused).
+ *  Alias fields/strings are also accepted defensively. */
+export interface PlanChangeImpactItem {
+  featureKey?: string | null;
+  label?: string | null;
+  currentUsage?: number | null;
+  newLimit?: number | null;
+  unlimited?: boolean;
+  overLimit?: boolean;
+  featureName?: string | null;
+  usage?: number | null;
+  currentValue?: number | null;
+  allowed?: number | null;
+  limit?: number | null;
+  excess?: number | null;
+  message?: string | null;
+  [key: string]: unknown;
+}
 export interface CurrentSubscription {
   id: string;
   planId: string;
@@ -68,15 +122,35 @@ export interface CurrentSubscription {
   /** J-08: plain-words entitlement-loss warnings, populated only on
    *  the plan-change scheduling response that caused the loss. */
   planChangeWarnings?: string[] | null;
-  /** Upgrade/downgrade truth (owner 2026-12-28). Defensive optional
-   *  shapes: direction/price/restriction may arrive under these names;
-   *  absent = unknown, FE falls back to price comparison + invoice
-   *  purpose and never invents a restriction. */
+  /** Upgrade/downgrade truth. Defensive optional shapes: direction/
+   *  price/calculation may arrive under these names; absent =
+   *  unknown, FE falls back to price comparison + the plan-change
+   *  bill. A pending upgrade never restricts the current plan
+   *  (2027-01-01) — operationsRestricted is legacy and ignored. */
   pendingChangeDirection?: string | null;
   pendingChangePrice?: number | null;
   pendingChangeCurrency?: string | null;
   operationsRestricted?: boolean | null;
   restrictionReason?: string | null;
+  pendingChangeCalculation?: PlanChangeCalculation | null;
+  planChangeCalculation?: PlanChangeCalculation | null;
+  /** Exact SubscriptionSummaryDto calculation facts (BE 38b808b). */
+  pendingChangeCurrentPrice?: number | null;
+  pendingChangeNewPrice?: number | null;
+  pendingChangeDaysLeft?: number | null;
+  pendingChangeDaysInPeriod?: number | null;
+  pendingChangeAmountDue?: number | null;
+  pendingChangeAmountPaid?: number | null;
+  pendingChangeAmountOutstanding?: number | null;
+  /** True when nothing is outstanding on the upgrade (zero-due or
+   *  fully verified unapplied): admin acceptance starts the plan. */
+  pendingChangeAwaitingAdminAcceptance?: boolean;
+  pendingChangeImpact?: (PlanChangeImpactItem | string)[] | null;
+  /** Legacy aliases, fallback only. */
+  pendingChangeBalance?: number | null;
+  pendingChangeRenewalAtUtc?: string | null;
+  downgradeImpact?: (PlanChangeImpactItem | string)[] | null;
+  planChangeImpact?: (PlanChangeImpactItem | string)[] | null;
   [key: string]: unknown;
 }
 
@@ -113,6 +187,10 @@ export interface InvoiceDto {
   /** Initial | Renewal | PlanChange | Commission. Absent on older
    *  payloads — then no purpose label is shown, never a guess. */
   purpose?: string | null;
+  /** Plan-change difference calculation, when the bill carries it. */
+  planChangeCalculation?: PlanChangeCalculation | null;
+  calculation?: PlanChangeCalculation | null;
+  [key: string]: unknown;
 }
 export interface ManualPayment {
   id: string;

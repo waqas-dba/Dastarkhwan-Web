@@ -32,10 +32,11 @@
  * Viewing existing data, shop profile/contacts, hours, tables and team
  * stay open — they are not subscription operations.
  *
- * One more refusal rides on an otherwise-on plan: while an upgrade
- * bill is unpaid / awaiting verification the backend sets
- * operationsRestricted and restricts normal shop work (Plan & bills
- * and paying stay open). That is the "restricted" gate state below.
+ * A pending upgrade never restricts the current plan (owner-approved
+ * 2027-01-01): the shop keeps working normally on the plan already
+ * paid for; only the new plan's features wait for confirmed payment.
+ * The legacy "restricted" state is kept in the type for consumers
+ * but is never produced.
  *
  * This module mirrors that rule for the UI so gated operations are
  * disabled with a plain explanation instead of failing after the tap.
@@ -93,25 +94,16 @@ export function planGateState(
     default:
       base = "ended";
   }
-  // Upgrade bill unpaid / awaiting verification (owner 2026-12-28):
-  // the backend restricts normal shop work even though the current
-  // plan itself is on, and refuses those operations fail-closed.
-  // Fold that into the gate so controls are paused up front instead
-  // of appearing enabled and failing after the tap. Only an
-  // otherwise-entitled plan becomes "restricted" — a suspended,
-  // ended or unpaid plan keeps its more fundamental reason (the
-  // gate is closed either way). Plan & bills and paying stay open;
-  // they are not gated by this state.
-  if (base === "entitled" && sub.operationsRestricted === true) return "restricted";
+  // Pending upgrade (2027-01-01): operationsRestricted is legacy —
+  // the current plan works normally while the difference bill is
+  // unpaid / under review, so it never closes this gate.
   return base;
 }
 
 /**
  * Is the setup/onboarding plan leg satisfied? Distinct from
- * `entitled` (may operations proceed): a restricted shop's plan IS
- * on — only normal work waits on the unpaid upgrade bill — so
- * restricted must never read as "plan needed" or send a set-up,
- * open shop back into onboarding (real-stack D1, 2026-12-28).
+ * `entitled` (may operations proceed). "restricted" is legacy and
+ * never produced now; it still counts as plan-on if it ever appears.
  * Null while the gate has not answered (unknown, never assumed).
  */
 export function setupPlanSatisfied(state: PlanGateState): boolean | null {
@@ -126,7 +118,7 @@ export const PLAN_GATE_MESSAGE: Record<Exclude<PlanGateState, "loading" | "entit
   "pending-payment":
     "Your plan is set up but not paid yet — being given a plan is not the same as paying for it. Opening your shop and putting your menu live start when your payment is checked and confirmed. You can still look at everything here.",
   restricted:
-    "Your upgrade is not active yet. Normal shop work is restricted until the upgrade bill is paid and we confirm it — telling us you paid is not the same as it being checked. Plan & bills and paying stay open, and you can cancel the pending change there. You can still look at everything here.",
+    "Your upgrade is not active yet. Your shop is working normally on your current plan — telling us you paid is not the same as it being checked. The new plan starts as soon as we confirm the full difference, and you can cancel the upgrade in Plan & bills before we confirm.",
   suspended:
     "Your plan is paused by Dastarkhwan — this is not the same as your plan ending, and choosing or paying for another plan will not restart it. Building your menu, opening your shop and taking new orders are paused. Please contact Dastarkhwan to restart it. You can still look at everything here.",
   ended:

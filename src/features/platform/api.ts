@@ -99,6 +99,37 @@ export interface TenantSubscriptionDto {
   /** J-08: plain-words entitlement-loss warnings, populated only on
    *  the scheduling/override response that caused the loss. */
   planChangeWarnings?: string[] | null;
+  /** Plan-change 2027-01-01 exact SubscriptionSummaryDto facts
+   *  (BE 38b808b). Present on the platform list projection too
+   *  (impact is single-summary only, null on lists). */
+  pendingPlanId?: string | null;
+  pendingChangeDirection?: string | null;
+  pendingChangePrice?: number | null;
+  pendingChangeCurrentPrice?: number | null;
+  pendingChangeNewPrice?: number | null;
+  pendingChangeDaysLeft?: number | null;
+  pendingChangeDaysInPeriod?: number | null;
+  pendingChangeAmountDue?: number | null;
+  pendingChangeAmountPaid?: number | null;
+  pendingChangeAmountOutstanding?: number | null;
+  /** Nothing outstanding (zero-due / fully verified unapplied):
+   *  Accept plan change is the act that starts the new plan. */
+  pendingChangeAwaitingAdminAcceptance?: boolean;
+  pendingChangeImpact?: PlanChangeImpactDto[] | null;
+  pendingChangeCalculation?: Record<string, unknown> | null;
+  planChangeCalculation?: Record<string, unknown> | null;
+  pendingChangeBalance?: number | null;
+  [key: string]: unknown;
+}
+
+/** PlanChangeImpactDto — exact BE field names. */
+export interface PlanChangeImpactDto {
+  featureKey: string;
+  label: string;
+  currentUsage?: number | null;
+  newLimit?: number | null;
+  unlimited: boolean;
+  overLimit: boolean;
 }
 
 /** J-09 explicit private agreement (Commercial Terms). Enums numeric:
@@ -209,6 +240,21 @@ export interface PaymentDto {
   verifiedAtUtc?: string | null;
   verifiedByName?: string | null;
   verificationReason?: string | null;
+  /** Plan-change queue truth (2027-01-01), defensive aliases:
+   *  from-plan → to-plan, difference due / paid / balance. */
+  currentPlanName?: string | null;
+  fromPlanName?: string | null;
+  pendingPlanName?: string | null;
+  targetPlanName?: string | null;
+  toPlanName?: string | null;
+  planChangeDirection?: string | null;
+  amountDue?: number | null;
+  amountPaid?: number | null;
+  paidAmount?: number | null;
+  balance?: number | null;
+  balanceDue?: number | null;
+  planChangeCalculation?: Record<string, unknown> | null;
+  [key: string]: unknown;
 }
 
 /** DuePaymentDto — tenantName server-composed (D-146C). */
@@ -1147,6 +1193,21 @@ export function rejectPayment(paymentId: string, reason: string) {
     auth: "platform",
     body: { reason: reason.trim() },
   });
+}
+
+/** POST /platform/subscriptions/{tenantId}/plan-change/accept
+ *  (platform.subscriptions.manage) — accept a pending upgrade with
+ *  nothing outstanding (zero-due difference, or fully verified but
+ *  unapplied); the new plan starts and the summary returns.
+ *  Acceptance never substitutes for payment: 409
+ *  subscription.plan_change_payment_outstanding while money is
+ *  owed, 409 subscription.no_pending_change when nothing pends.
+ *  Reason is an optional audited operator note. */
+export function acceptPlanChange(tenantId: string, reason?: string) {
+  return apiRequest<TenantSubscriptionDto>(
+    `/platform/subscriptions/${tenantId}/plan-change/accept`,
+    { auth: "platform", body: { reason: reason?.trim() || null } },
+  );
 }
 
 /** P-10: RecordCashPaymentRequest is only {invoiceId, amount, note?}. */

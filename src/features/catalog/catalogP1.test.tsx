@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   updateProduct: vi.fn(),
   createSection: vi.fn(),
   listModifierGroups: vi.fn(),
+  listBranchSummaries: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -113,7 +114,7 @@ vi.mock("@/lib/auth/useSession", () => ({
 }));
 vi.mock("@/features/store-admin/api", () => ({
   storeApi: {
-    listBranchSummaries: vi.fn(async () => []),
+    listBranchSummaries: state.listBranchSummaries,
     getStore: vi.fn(async () => ({ slug: "test-shop" })),
   },
 }));
@@ -234,6 +235,7 @@ beforeEach(() => {
   state.publishMenu.mockResolvedValue({ ...menu(true), warnings: [] });
   state.reorderMenu.mockResolvedValue({});
   state.listModifierGroups.mockResolvedValue([]);
+  state.listBranchSummaries.mockResolvedValue([]);
 });
 
 describe("busy guard (FE-02)", () => {
@@ -1072,5 +1074,42 @@ describe("preview size price truth", () => {
     await waitFor(() =>
       expect(screen.getAllByText(/Rs\.?\s*500/).length).toBeGreaterThan(1),
     );
+  });
+});
+
+describe("single branch: no copy-the-menu UI (owner 2027-01-01)", () => {
+  const branch = (id: string, name: string) => ({ id, name, status: "Active", isMain: id === "b1" });
+
+  it("Import: 1 branch = foods-list backup wording, no menu picker; 2 branches = save a copy", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.listBranchSummaries.mockResolvedValue([branch("b1", "Main Branch")]);
+    const first = renderPage(<ImportPage />);
+    expect(await screen.findByRole("heading", { name: "Download foods list (backup)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download foods list (backup)" })).toBeInTheDocument();
+    expect(screen.queryByText(/save a copy/i)).toBeNull();
+    expect(screen.queryByLabelText("Which menu?")).toBeNull();
+    first.unmount();
+
+    state.listBranchSummaries.mockResolvedValue([branch("b1", "Main Branch"), branch("b2", "City Branch")]);
+    renderPage(<ImportPage />);
+    expect(await screen.findByRole("heading", { name: "Save a copy of your menu" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Which menu?")).toBeInTheDocument();
+  });
+
+  it("Builder: 1 branch hides Copy this menu, backup download stays; 2 branches show copy", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    state.listBranchSummaries.mockResolvedValue([branch("b1", "Main Branch")]);
+    const first = renderPage(<MenuBuilderPage />);
+    expect(await screen.findByRole("button", { name: "Download foods list (backup)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /copy this menu/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /save a copy/i })).toBeNull();
+    first.unmount();
+
+    state.listBranchSummaries.mockResolvedValue([branch("b1", "Main Branch"), branch("b2", "City Branch")]);
+    renderPage(<MenuBuilderPage />);
+    expect(await screen.findByRole("button", { name: /copy this menu/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /save a copy of this menu/i })).toBeInTheDocument();
   });
 });

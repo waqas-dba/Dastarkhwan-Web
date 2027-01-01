@@ -159,8 +159,9 @@ export function billingCycleIndex(cycle: string | number | null | undefined): nu
 }
 
 /** Direction by price inside the shop's preserved billing cycle
- *  (owner 2026-12-28): upgrade pays the FULL target price, no
- *  proration/credit, renewal date preserved; downgrade schedules at
+ *  (owner-approved 2027-01-01): upgrade pays only the difference
+ *  for the days left, current plan keeps working normally until
+ *  admin confirms, renewal date preserved; downgrade schedules at
  *  renewal, no refund. There is no cross-cycle comparison — the
  *  cycle cannot change here. Backend direction, when sent, wins. */
 export function planChangeDirection(
@@ -175,6 +176,309 @@ export function planChangeDirection(
   if (targetPrice > currentPrice + 0.005) return "upgrade";
   if (targetPrice < currentPrice - 0.005) return "downgrade";
   return "same";
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Plan change 2027-01-01: upgrade = difference for the days left,    */
+/* current plan keeps working; downgrade at renewal with impact.     */
+/* Exact backend names (SubscriptionSummaryDto, BE 38b808b):         */
+/* pendingChangeCurrentPrice/NewPrice/DaysLeft/DaysInPeriod/         */
+/* AmountDue/AmountPaid/AmountOutstanding/                           */
+/* AwaitingAdminAcceptance/Impact[{featureKey,label,currentUsage,    */
+/* newLimit,unlimited,overLimit}]. Aliases are only a fallback; the  */
+/* bill itself is the fallback truth for amount due / balance.       */
+/* ------------------------------------------------------------------ */
+
+export interface UpgradeCalc {
+  currentPrice: number | null;
+  newPrice: number | null;
+  daysLeft: number | null;
+  daysInPeriod: number | null;
+  amountDue: number | null;
+  amountPaid: number | null;
+  /** pendingChangeAmountOutstanding — still owed before the new
+   *  plan can start (UI name: balance). */
+  balance: number | null;
+  /** pendingChangeAwaitingAdminAcceptance: nothing outstanding
+   *  (zero-due, or fully verified but not yet applied) — a platform
+   *  admin accepting the change is what starts the new plan. */
+  awaitingAdminAcceptance: boolean;
+  renewalAtUtc: string | null;
+  currency: string | null;
+}
+
+type Num = number | null | undefined;
+const pickNum = (...vals: Num[]): number | null => {
+  for (const v of vals) if (typeof v === "number" && Number.isFinite(v)) return v;
+  return null;
+};
+
+/** Normalise a calculation object of uncertain field names. */
+export function normalizePlanChangeCalc(
+  raw: Record<string, unknown> | null | undefined,
+): UpgradeCalc {
+  const r = (raw ?? {}) as Record<string, Num | string | null | undefined>;
+  const amountDue = pickNum(r.amountDue as Num, r.differenceAmount as Num, r.proratedAmount as Num);
+  const amountPaid = pickNum(r.amountPaid as Num, r.paidAmount as Num);
+  return {
+    currentPrice: pickNum(r.currentPrice as Num, r.currentPlanPrice as Num),
+    newPrice: pickNum(r.newPrice as Num, r.targetPrice as Num, r.newPlanPrice as Num),
+    daysLeft: pickNum(r.daysLeft as Num, r.daysRemaining as Num, r.remainingDays as Num),
+    daysInPeriod: pickNum(r.daysInPeriod as Num, r.totalDays as Num, r.periodDays as Num),
+    amountDue,
+    amountPaid,
+    balance:
+      pickNum(r.amountOutstanding as Num, r.balance as Num, r.balanceDue as Num) ??
+      (amountDue != null && amountPaid != null ? Math.max(0, amountDue - amountPaid) : null),
+    awaitingAdminAcceptance: (r as Record<string, unknown>).awaitingAdminAcceptance === true,
+    renewalAtUtc:
+      (typeof r.renewalDateUtc === "string" && r.renewalDateUtc) ||
+      (typeof r.renewalAtUtc === "string" && r.renewalAtUtc) ||
+      null,
+    currency: typeof r.currency === "string" ? r.currency : null,
+  };
+}
+
+/** Calculation from wherever the backend put it: nested object on
+ *  the subscription or the plan-change bill, or flat pending fields.
+ *  Missing pieces stay null — copy then uses the bill amount. */
+export function pendingUpgradeCalc(
+  sub: Record<string, unknown> | null | undefined,
+  bill?: Record<string, unknown> | null,
+): UpgradeCalc {
+  const fromSub = normalizePlanChangeCalc(
+    (sub?.pendingChangeCalculation ?? sub?.planChangeCalculation) as Record<string, unknown> | null,
+  );
+  const fromBill = normalizePlanChangeCalc(
+    (bill?.planChangeCalculation ?? bill?.calculation) as Record<string, unknown> | null,
+  );
+  const flat = normalizePlanChangeCalc({
+    currentPrice: sub?.pendingChangeCurrentPrice as Num,
+    newPrice: (sub?.pendingChangeNewPrice ?? sub?.pendingChangePrice) as Num,
+    daysLeft: sub?.pendingChangeDaysLeft as Num,
+    daysInPeriod: sub?.pendingChangeDaysInPeriod as Num,
+    amountDue: sub?.pendingChangeAmountDue as Num,
+    amountPaid: sub?.pendingChangeAmountPaid as Num,
+    // Exact BE name first; pendingChangeBalance is a legacy alias.
+    amountOutstanding: (sub?.pendingChangeAmountOutstanding ??
+      sub?.pendingChangeBalance) as Num,
+    awaitingAdminAcceptance: sub?.pendingChangeAwaitingAdminAcceptance === true,
+    renewalAtUtc: sub?.pendingChangeRenewalAtUtc as string | null,
+    currency: (sub?.pendingChangeCurrency ?? sub?.currency) as string | null,
+  });
+  const merged = { ...flat } as UpgradeCalc;
+  (Object.keys(merged) as (keyof UpgradeCalc)[]).forEach((k) => {
+    if (merged[k] == null) (merged as unknown as Record<string, unknown>)[k] = fromSub[k] ?? fromBill[k];
+  });
+  merged.awaitingAdminAcceptance =
+    flat.awaitingAdminAcceptance || fromSub.awaitingAdminAcceptance || fromBill.awaitingAdminAcceptance;
+  if (merged.amountDue == null && bill && typeof bill.total === "number")
+    merged.amountDue = bill.total;
+  if (merged.balance == null && bill && typeof bill.outstanding === "number")
+    merged.balance = bill.outstanding;
+  if (merged.amountPaid == null && bill && typeof bill.paid === "number")
+    merged.amountPaid = bill.paid;
+  if (merged.currency == null && bill && typeof bill.currency === "string")
+    merged.currency = bill.currency;
+  return merged;
+}
+
+/** Difference for the days left, rounded to the nearest Rs. 10 and
+ *  clamped to the full difference — the backend formula exactly
+ *  (ProratedUpgradeAmount). Used for the confirm dialog before the
+ *  backend bill exists; once the bill exists its amount wins. */
+export function upgradeDifferenceAmount(
+  currentPrice: number,
+  newPrice: number,
+  daysLeft: number,
+  daysInPeriod: number,
+): number {
+  if (!(newPrice > currentPrice) || daysLeft <= 0 || daysInPeriod <= 0) return 0;
+  const difference = newPrice - currentPrice;
+  const raw = (difference * Math.min(daysLeft, daysInPeriod)) / daysInPeriod;
+  return Math.min(difference, Math.max(0, Math.round(raw / 10) * 10));
+}
+
+/** Days left / days in period from period dates, counted the way
+ *  the backend counts (ProratedUpgradeAmount): whole days remaining
+ *  rounded UP — requesting on the last day leaves 1, on/after the
+ *  renewal instant leaves 0; never floored. Period start is derived
+ *  from the cycle length when only the end is known (monthly ≈ the
+ *  calendar month ending at renewal); the summary DTO does not send
+ *  the current period start, so this pre-request figure is the
+ *  estimate and pendingChangeDaysLeft on the response is the truth. */
+export function periodDays(
+  periodEndsAtUtc: string | null | undefined,
+  cycle: number,
+  periodStartsAtUtc?: string | null,
+  now = new Date(),
+): { daysLeft: number; daysInPeriod: number } | null {
+  if (!periodEndsAtUtc) return null;
+  const end = new Date(periodEndsAtUtc).getTime();
+  if (Number.isNaN(end)) return null;
+  const daysLeft = Math.max(0, Math.ceil((end - now.getTime()) / 86_400_000));
+  let daysInPeriod: number | null = null;
+  if (periodStartsAtUtc) {
+    const start = new Date(periodStartsAtUtc).getTime();
+    if (!Number.isNaN(start) && end > start) {
+      const span = Math.ceil((end - start) / 86_400_000);
+      // Only trust a span that looks like one billing period.
+      if (cycle === 1 ? span >= 300 && span <= 400 : span >= 27 && span <= 32)
+        daysInPeriod = span;
+    }
+  }
+  if (daysInPeriod == null) {
+    if (cycle === 1) daysInPeriod = 365;
+    else {
+      const d = new Date(end);
+      daysInPeriod = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)).getUTCDate();
+    }
+  }
+  return { daysLeft: Math.min(daysLeft, daysInPeriod), daysInPeriod };
+}
+
+/** Plain upgrade-confirm sentences. No "prorated" — the maths is
+ *  said as "only the difference for the days left". */
+export function upgradeConfirmCopy(args: {
+  currentPlanName: string;
+  newPlanName: string;
+  currentPrice: number | null;
+  newPrice: number | null;
+  amountDue: number | null;
+  daysLeft: number | null;
+  renewalAtUtc: string | null;
+  cycleWord: string;
+  currency?: string | null;
+}): string {
+  const cur = args.currency;
+  const renewal = args.renewalAtUtc ? formatDate(args.renewalAtUtc) : null;
+  const nothingDue = args.amountDue != null && args.amountDue <= 0;
+  const parts: string[] = [];
+  parts.push(
+    nothingDue
+      ? "Nothing to pay for the days left — the difference for the days left comes to Rs. 0."
+      : args.amountDue != null
+        ? `You pay only the difference for the days left: ${money(args.amountDue, cur)}.`
+        : "You pay only the difference for the days left — the exact amount will be on the bill below.",
+  );
+  if (args.newPrice != null && args.currentPrice != null) {
+    parts.push(
+      `${args.newPlanName} is ${money(args.newPrice, cur)} every ${args.cycleWord}. ${args.currentPlanName} is ${money(args.currentPrice, cur)}.` +
+        (args.daysLeft != null && renewal
+          ? ` ${args.daysLeft} ${args.daysLeft === 1 ? "day is" : "days are"} left until ${renewal}.`
+          : ""),
+    );
+  }
+  parts.push(
+    nothingDue
+      ? `Your shop keeps working on ${args.currentPlanName}. There is no payment to confirm — ${args.newPlanName} starts as soon as Dastarkhwan accepts your request.`
+      : `Your shop keeps working on ${args.currentPlanName}. ${args.newPlanName} starts as soon as we confirm your payment.`,
+  );
+  if (renewal) {
+    parts.push(
+      `Renewal date stays ${renewal}.${args.newPrice != null ? ` On that day the bill is ${money(args.newPrice, cur)}.` : ""} If ${nothingDue ? "Dastarkhwan has not accepted this request" : "the difference is not paid and confirmed"} by then, this upgrade request ends and renewal stays on ${args.currentPlanName}.`,
+    );
+  }
+  parts.push(
+    nothingDue
+      ? "You can cancel this change before Dastarkhwan accepts it."
+      : "You can cancel this change before we confirm payment.",
+  );
+  return parts.join(" ");
+}
+
+export interface DowngradeImpactLine {
+  text: string;
+}
+
+const IMPACT_KEYS: Record<string, { noun: string }> = {
+  "store.max_branches": { noun: "branches" },
+  "store.max_employees_per_branch": { noun: "employees per branch" },
+  "delivery.max_zones_per_branch": { noun: "delivery areas per branch" },
+};
+
+/** The honest excess sentence (BE truth): over-limit resources are
+ *  grandfathered — never deleted, never made inactive/stopped by
+ *  the change; only ADDING more is refused until usage is within
+ *  the new limit. The research draft's "extra branches stop taking
+ *  orders / employees become inactive" is NOT implemented. */
+const excessSentence = (when: string) =>
+  `Nothing is deleted: what you already have stays, but you cannot add more until you are within the limit once the change starts${when}.`;
+
+/** Downgrade impact lines from server impact rows when sent
+ *  (PlanChangeImpactDto: featureKey/label/currentUsage/newLimit/
+ *  unlimited/overLimit — currentUsage null = could not be checked,
+ *  never a guessed zero; newLimit null + unlimited = no limit,
+ *  newLimit null alone = target sets no value), else from comparing
+ *  current vs target numeric limits, plus server plain-words
+ *  warnings. Nothing is invented. */
+export function downgradeImpactLines(args: {
+  newPlanName: string;
+  effectiveAtUtc: string | null;
+  serverImpact?: (Record<string, unknown> | string)[] | null;
+  warnings?: string[] | null;
+  currentEntitlements?: { featureKey: string; numericValue?: number | null; unlimited?: boolean; booleanValue?: boolean | null }[] | null;
+  targetEntitlements?: { featureKey: string; numericValue?: number | null; unlimited?: boolean; booleanValue?: boolean | null }[] | null;
+}): string[] {
+  const when = args.effectiveAtUtc ? ` on ${formatDate(args.effectiveAtUtc)}` : " at renewal";
+  const lines: string[] = [];
+  for (const item of args.serverImpact ?? []) {
+    if (typeof item === "string") {
+      if (item.trim()) lines.push(item.trim());
+      continue;
+    }
+    if (typeof item.message === "string" && item.message.trim()) {
+      lines.push(item.message.trim());
+      continue;
+    }
+    const key = typeof item.featureKey === "string" ? item.featureKey : "";
+    const known = IMPACT_KEYS[key];
+    const rawLabel =
+      (typeof item.label === "string" && item.label) ||
+      (typeof item.featureName === "string" && item.featureName) ||
+      "";
+    // BE labels are capitalised ("Branches"); the known noun reads
+    // naturally after a number, an unknown label is kept as sent.
+    const noun = known?.noun || rawLabel || key;
+    if (!noun) continue;
+    const allowed = pickNum(item.newLimit as Num, item.allowed as Num, item.limit as Num);
+    const usage = pickNum(item.currentUsage as Num, item.usage as Num, item.currentValue as Num);
+    const unlimited = item.unlimited === true;
+    const overLimit =
+      item.overLimit === true || (usage != null && allowed != null && usage > allowed);
+    const usageText =
+      usage != null ? ` You have ${usage}.` : " We could not check how many you have now.";
+    if (unlimited) {
+      lines.push(`${args.newPlanName} allows unlimited ${noun}.${usageText}`);
+    } else if (allowed != null) {
+      lines.push(
+        `${args.newPlanName} allows ${allowed} ${noun}.${usageText}` +
+          (overLimit ? ` ${excessSentence(when)}` : " Nothing is deleted."),
+      );
+    } else {
+      // Target sets no value for this limit (newLimit null, not
+      // unlimited): never render it as "allows 0" or unlimited.
+      lines.push(
+        `${args.newPlanName} does not set a limit for ${noun}.${usageText} ${excessSentence(when)}`,
+      );
+    }
+  }
+  if (lines.length === 0) {
+    const cur = new Map((args.currentEntitlements ?? []).map((e) => [e.featureKey, e]));
+    for (const target of args.targetEntitlements ?? []) {
+      const known = IMPACT_KEYS[target.featureKey];
+      if (!known || target.unlimited || target.numericValue == null) continue;
+      const current = cur.get(target.featureKey);
+      const currentAllows = current?.unlimited ? Infinity : current?.numericValue;
+      if (currentAllows == null || currentAllows <= target.numericValue) continue;
+      lines.push(
+        `${args.newPlanName} allows ${target.numericValue} ${known.noun}. If you have more than that, ${excessSentence(when).charAt(0).toLowerCase()}${excessSentence(when).slice(1)}`,
+      );
+    }
+  }
+  for (const w of args.warnings ?? []) if (w.trim() && !lines.includes(w.trim())) lines.push(w.trim());
+  return lines;
 }
 
 /** A plan can be chosen when it has a published version and a price on
@@ -462,6 +766,18 @@ export interface StatusPanelInput {
   canView: boolean;
   canManage: boolean;
   canSubmitPayment: boolean;
+  /** Pending upgrade truth (2027-01-01): shop keeps working on the
+   *  current plan; new plan starts only on confirmed full payment,
+   *  or — when nothing is outstanding — on admin acceptance. */
+  pendingUpgrade?: {
+    awaitingVerification?: boolean;
+    awaitingAdminAcceptance?: boolean;
+    balance?: number | null;
+    amountPaid?: number | null;
+    currency?: string | null;
+    rejectedReason?: string | null;
+  } | null;
+  /** Legacy names, kept so older callers/tests still compile. */
   upgradeRestricted?: boolean;
   upgradeAwaitingVerification?: boolean;
   /** A verified support phone/WhatsApp is configured (never invented). */
@@ -569,7 +885,26 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
     (a, b) => new Date(b.submittedAtUtc).getTime() - new Date(a.submittedAtUtc).getTime(),
   )[0];
   const latestName = latestPayment ? enumName(latestPayment.status, PAYMENT_STATUS) : "";
+  const pendingUpgrade =
+    input.pendingUpgrade ??
+    (input.upgradeRestricted
+      ? { awaitingVerification: input.upgradeAwaitingVerification }
+      : null);
+  // A renewal/commission payment must not headline as the upgrade.
+  const latestIsPlanChange =
+    latestPayment?.purpose == null ||
+    latestPayment.purpose.toLowerCase() === "planchange";
   if (latestName === "PendingReview") {
+    if (pendingUpgrade && sub.pendingPlanChangeStatus && latestIsPlanChange) {
+      return {
+        ...base,
+        kind: "pending-change",
+        tone: "info",
+        heading: `Upgrade to ${sub.pendingPlanName ?? "another plan"} — payment under review`,
+        body: `Your shop is working normally on ${plan}. ${sub.pendingPlanName ?? "The new plan"} is not active yet. Telling us you paid is not the same as us checking it — we will confirm here, and the new plan starts as soon as we confirm the full difference.${input.canManage ? " You can cancel the upgrade below before we confirm." : ""}`,
+        cta: { label: "See latest payment", action: "see-payment" },
+      };
+    }
     return {
       ...base,
       kind: "payment-pending",
@@ -583,6 +918,16 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
     input.hasPayableBill || status === "Pending" || status === "PastDue";
   if (latestName === "Rejected" && paymentStillMatters) {
     const reason = latestPayment?.rejectionReason?.trim();
+    if (pendingUpgrade && sub.pendingPlanChangeStatus && latestIsPlanChange) {
+      return {
+        ...base,
+        kind: "payment-rejected",
+        tone: "danger",
+        heading: `Upgrade to ${sub.pendingPlanName ?? "another plan"} — corrected details needed`,
+        body: `Your shop is working normally on ${plan}. ${sub.pendingPlanName ?? "The new plan"} is not active yet. ${reason ? `Why: ${reason}. ` : ""}Please check the details and send corrected details.${payNote}${input.canManage ? " You can also cancel the upgrade below." : ""}`,
+        cta: payCta("Send corrected details", "tell-again"),
+      };
+    }
     return {
       ...base,
       kind: "payment-rejected",
@@ -656,15 +1001,35 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       status === "Trialing" && (sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)
         ? ` Your free trial of ${plan} ends ${formatDate(sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)}.`
         : "";
-    if (input.upgradeRestricted) {
+    if (pendingUpgrade?.awaitingAdminAcceptance) {
+      // Nothing outstanding (zero-due or fully verified): no payment
+      // to make or confirm — Dastarkhwan accepting starts the plan.
       return {
         ...base,
         kind: "pending-change",
-        tone: "warning",
-        heading: input.upgradeAwaitingVerification
-          ? `Upgrade to ${sub.pendingPlanName ?? "another plan"} — payment waiting for checking`
-          : `Upgrade to ${sub.pendingPlanName ?? "another plan"} — bill waiting to be paid`,
-        body: `${input.upgradeAwaitingVerification ? "Telling us you paid is not the same as the payment being checked — the upgrade is not active yet." : "The upgrade is not active yet."} Normal shop work is restricted until the upgrade bill is paid and we confirm it. Plan & bills and paying stay open${when ? `, and your renewal date stays ${formatDate(when)}` : ""}.${input.canManage ? " You can cancel the pending change below." : ""}`,
+        tone: "info",
+        heading: `Upgrade to ${sub.pendingPlanName ?? "another plan"} — waiting for Dastarkhwan to accept`,
+        body: `Your shop is working normally on ${plan}. ${sub.pendingPlanName ?? "The new plan"} is not active yet. Nothing is left to pay for this upgrade — it starts as soon as Dastarkhwan accepts your request.${when ? ` Renewal date stays ${formatDate(when)}; if it is not accepted by then, this upgrade request ends and renewal stays on ${plan}.` : ""}${input.canManage ? " You can cancel the upgrade below before it is accepted." : ""}`,
+        daysLeft: wholeDaysUntil(when, now),
+        cta: { label: "See your plan", action: "view-plan" },
+      };
+    }
+    if (pendingUpgrade) {
+      const balance = pendingUpgrade.balance;
+      const paidPart =
+        pendingUpgrade.amountPaid != null && pendingUpgrade.amountPaid > 0 && balance != null && balance > 0
+          ? ` We confirmed ${money(pendingUpgrade.amountPaid, pendingUpgrade.currency)} so far — ${money(balance, pendingUpgrade.currency)} is still left to pay. The new plan starts when the full difference is paid and confirmed.`
+          : balance != null && balance > 0
+            ? ` ${money(balance, pendingUpgrade.currency)} is still left to pay.`
+            : "";
+      return {
+        ...base,
+        kind: "pending-change",
+        tone: "info",
+        heading: pendingUpgrade.awaitingVerification
+          ? `Upgrade to ${sub.pendingPlanName ?? "another plan"} — payment under review`
+          : `Upgrade to ${sub.pendingPlanName ?? "another plan"} — waiting for payment`,
+        body: `Your shop is working normally on ${plan}. ${sub.pendingPlanName ?? "The new plan"} is not active yet.${pendingUpgrade.awaitingVerification ? " Telling us you paid is not the same as us checking it — we will confirm here." : ""}${paidPart}${when ? ` Renewal date stays ${formatDate(when)}; if the difference is not paid and confirmed by then, this upgrade request ends and renewal stays on ${plan}.` : ""}${input.canManage ? " You can cancel the upgrade below before we confirm." : ""}`,
         daysLeft: wholeDaysUntil(when, now),
         cta: payCta("See how to pay", "how-to-pay") ?? { label: "See your plan", action: "view-plan" },
       };
@@ -687,7 +1052,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "pending-change",
       tone: "info",
       heading: `Changing to ${sub.pendingPlanName ?? "another plan"}${when ? ` on ${formatDate(when)}` : " at renewal"}`,
-      body: `${plan} stays your plan until then.${trialNote} The new plan starts at renewal — there is no charge today.${input.canManage ? " Changed your mind? You can keep your current plan below." : restrictedNote}`,
+      body: `${plan} keeps working normally until then.${trialNote} The new plan starts at renewal — no money is returned for time left on ${plan}, and there is no charge today.${input.canManage ? " Changed your mind? You can keep your current plan below." : restrictedNote}`,
       daysLeft: wholeDaysUntil(when, now),
       cta: { label: "See your plan", action: "view-plan" },
     };
@@ -935,17 +1300,22 @@ export function paymentAmountConsequence(
 ): string | null {
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(outstanding)) return null;
   const commission = isCommissionPurpose(purpose);
+  const planChange = (purpose ?? "").toLowerCase() === "planchange";
   if (amount < outstanding - 0.005) {
     const left = outstanding - amount;
     return commission
       ? `This is part of the bill. If we confirm it, ${money(left, currency)} will still be owed on this commission bill.`
-      : `This is part of the bill. If we confirm it, ${money(left, currency)} will still be owed and your plan will not start or continue until the full bill is paid and confirmed.`;
+      : planChange
+        ? `This is part of the difference. If we confirm it, ${money(left, currency)} will still be left to pay. Your current plan keeps working normally, and the new plan starts only when the full difference is paid and confirmed.`
+        : `This is part of the bill. If we confirm it, ${money(left, currency)} will still be owed and your plan will not start or continue until the full bill is paid and confirmed.`;
   }
   if (amount > outstanding + 0.005) {
     const extra = amount - outstanding;
     return `This is ${money(extra, currency)} more than the bill. If we confirm it, the bill is paid in full and the extra ${money(extra, currency)} is kept as credit and taken off your next bill.`;
   }
-  return `This pays the bill in full. Your ${commission ? "commission bill is settled" : "plan starts or continues"} only after we confirm the payment — sending the details is not confirmation.`;
+  return planChange
+    ? "This pays the full difference. The new plan starts only after we confirm the payment — sending the details is not confirmation. Your current plan keeps working until then."
+    : `This pays the bill in full. Your ${commission ? "commission bill is settled" : "plan starts or continues"} only after we confirm the payment — sending the details is not confirmation.`;
 }
 
 /** Latest payment per purpose, so a commission payment never reads

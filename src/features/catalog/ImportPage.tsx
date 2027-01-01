@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage, SectionCard, JourneyBar, TableShell, thCls, tdCls, Pager, ListCard } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type ImportConfirmResult, type ImportSessionDetail } from "./api";
+import { storeApi } from "@/features/store-admin/api";
 import { isOwnMediaUrl, validatePastedUrl } from "@/features/media/validate";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { ExportMenuButton } from "./catalogUi";
@@ -100,6 +101,12 @@ export default function ImportPage() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
+  const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
+  // Owner 2027-01-01: single branch = no copy-the-menu UI. The CSV
+  // download stays, presented plainly as a foods-list backup with
+  // the main menu implicit. Unknown count keeps the copy wording
+  // (fail visible — never hide on a guess).
+  const singleBranch = branches.data?.length === 1;
   // D4g: per-account + business device draft with expiry
   // (importDraft.ts). The old unkeyed sessionStorage keys could
   // leak a list to another account on a shared device — they are
@@ -625,7 +632,7 @@ export default function ImportPage() {
       <PageHeader
         title="Import & export"
         scope="Whole shop — one menu, branch prices can differ"
-        subtitle="Bring in a menu list from a file, or save a copy of your menu."
+        subtitle={singleBranch ? "Bring in a menu list from a file, or download your foods list as a backup." : "Bring in a menu list from a file, or save a copy of your menu."}
       />
       <PlanMenuNote />
       {/* P1 journey bar + import first: bringing a menu in is the main
@@ -1254,16 +1261,15 @@ export default function ImportPage() {
           </div>
         </SectionCard>
       )}
-      <SectionCard ariaLabel="Save a copy of your menu" className="mb-3">
-        <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
+      <SectionCard ariaLabel={singleBranch ? "Download foods list (backup)" : "Save a copy of your menu"} className="mb-3">
+        <h2 className="mb-1 text-base font-semibold">{singleBranch ? "Download foods list (backup)" : "Save a copy of your menu"}</h2>
         <p className="mb-3 text-sm text-muted">
-          Download your menu as a file you can keep or open in Excel. It carries groups, foods,
-          prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts,
-          deals, branch prices and which foods are on or off do not come back when the file is
-          brought in again. (A file you make yourself can carry discount and deal columns —
-          see the starter file.)
+          {singleBranch
+            ? "Download your foods list as a file you can keep or open in Excel. It carries groups, foods, prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts, deals and which foods are on or off do not come back when the file is brought in again. (A file you make yourself can carry discount and deal columns — see the starter file.)"
+            : "Download your menu as a file you can keep or open in Excel. It carries groups, foods, prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts, deals, branch prices and which foods are on or off do not come back when the file is brought in again. (A file you make yourself can carry discount and deal columns — see the starter file.)"}
         </p>
         <div className="flex flex-wrap items-end gap-2">
+          {!singleBranch ? (
           <Field label="Which menu?" htmlFor="exportMenuPick">
             <Select
               id="exportMenuPick"
@@ -1280,8 +1286,10 @@ export default function ImportPage() {
                 ))}
             </Select>
           </Field>
+          ) : null}
           <ExportMenuButton
-            menuId={exportMenuId || null}
+            backup={singleBranch}
+            menuId={singleBranch ? null : exportMenuId || null}
             disabled={menus.isLoading || menus.isError}
             onDone={(message) => { setMsg(message); setErr(null); }}
             onError={(message) => setErr(message)}
@@ -1291,7 +1299,7 @@ export default function ImportPage() {
           <p className="mt-2 text-sm text-muted" role="status">Loading your menus…</p>
         ) : menus.isError ? (
           <p className="mt-2 text-sm font-medium text-warning" role="alert">
-            Your menus could not be loaded, so a copy cannot be saved yet.{" "}
+            {singleBranch ? "Your menus could not be loaded, so the foods list cannot be downloaded yet." : "Your menus could not be loaded, so a copy cannot be saved yet."}{" "}
             <button type="button" className="font-semibold underline" onClick={() => void menus.refetch()}>
               Try again
             </button>

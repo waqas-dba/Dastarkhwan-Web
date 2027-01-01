@@ -209,12 +209,13 @@ describe("navigation state and active location", () => {
 });
 
 describe("P1 Menu/Orders tabs and actions", () => {
-  it("Menu tabs are Foods/Extra choices/Deals/Menu/Prices (make it, then put it live); Preview+Import are actions", () => {
+  it("Menu tabs are Foods/Extra choices/Deals/Menu/Prices (make it, then put it live); Import is the only beside-tab action, Preview stays search/deep-link", () => {
     expect(homeChildren(() => true, () => true, undefined, "menu").map((i) => i.label))
       .toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices"]);
     expect(homeActions(() => true, () => true, undefined, "menu").map((i) => i.label))
-      .toEqual(["Preview", "Import & export"]);
+      .toEqual(["Import & export"]);
     expect(homeActions(() => true, () => true, undefined, "orders")).toEqual([]);
+    expect(searchableNav(() => true).map((i) => i.label)).toContain("Preview");
   });
   it("Orders tabs are Orders/Kitchen/Delivery/Tables, contextual by plan and role", () => {
     expect(homeChildren(() => true, () => true, undefined, "orders").map((i) => i.label))

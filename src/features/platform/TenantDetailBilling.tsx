@@ -8,9 +8,9 @@ import { Badge, Skeleton } from "@/components/ui/misc";
 import { Tabs } from "@/components/ui/tabs";
 import { ListChecks, Percent, Receipt, Wallet, type LucideIcon } from "lucide-react";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { money, paymentMethodLabel, paymentStatusLabel, submissionReference } from "@/features/subscription/model";
+import { money, paymentMethodLabel, paymentStatusLabel, pendingUpgradeCalc, submissionReference } from "@/features/subscription/model";
 import {
-  assignPlan, extendGrace, extendTrial, listFeatures, listPlanVersions, listPlans,
+  acceptPlanChange, assignPlan, extendGrace, extendTrial, listFeatures, listPlanVersions, listPlans,
   reactivateSubscription, recordCashPayment, setOverrides, suspendSubscription,
   type EntitlementOverride, type InvoiceDto, type TenantSubscriptionDto,
 } from "./api";
@@ -549,6 +549,24 @@ export default function TenantDetailBilling({
     setActionError(null);
     setManageOpen(true);
   }
+  // Accept plan change: only when the summary says nothing is
+  // outstanding (pendingChangeAwaitingAdminAcceptance — zero-due or
+  // fully verified unapplied). The server refuses (409) while any
+  // amount is owed, so this never substitutes for payment.
+  const [acceptOpen, setAcceptOpen] = useState(false);
+  const [acceptReason, setAcceptReason] = useState("");
+  const [acceptError, setAcceptError] = useState<string | null>(null);
+  const awaitingAcceptance =
+    subscription?.pendingChangeAwaitingAdminAcceptance === true &&
+    !!subscription.pendingPlanChangeStatus;
+  const acceptMut = useMutation({
+    mutationFn: (reason: string) => acceptPlanChange(tenantId, reason),
+    onSuccess: (saved) => {
+      setAcceptOpen(false); setAcceptReason(""); setAcceptError(null);
+      done(`Plan change accepted — ${saved.planName ?? subscription?.pendingPlanName ?? "the new plan"} starts now for ${tenantName}. Renewal date stays ${formatDate(saved.currentPeriodEndsAtUtc ?? subscription?.currentPeriodEndsAtUtc ?? undefined)}.`);
+    },
+    onError: (err) => setAcceptError(errText(err)),
+  });
   const graceReadBack = subscription ? (() => {
     const totalGranted = (subscription.graceExtensionDays ?? 0) + daysNum;
     if (subStatus === "Expired") {
@@ -819,7 +837,10 @@ export default function TenantDetailBilling({
                     <div className={factRow}>
                       <dt className="flex items-center gap-1 text-muted">{t("fact.pendingPlanChange")}<HelpPopover label={t("fact.pendingPlanChange")} text={PLATFORM_HELP.pendingPlanChange} className="-my-2 lg:-my-1" /></dt>
                       <dd className="font-medium">
-                        {subscription.pendingPlanName ?? "—"} · {billingCycleName(subscription.pendingBillingCycle ?? 0)} from {formatDate(subscription.pendingChangeAtUtc ?? undefined)}{" "}
+                        {subscription.planName} → {subscription.pendingPlanName ?? "—"} · {billingCycleName(subscription.pendingBillingCycle ?? 0)}
+                        {(subscription.pendingChangeDirection ?? "").trim().toLowerCase() === "upgrade"
+                          ? ` · upgrade, difference due ${(() => { const c = pendingUpgradeCalc(subscription as unknown as Record<string, unknown>, null); return c.amountDue != null ? money(c.amountDue, c.currency ?? subscription.currency) : "see bill"; })()}${(() => { const c = pendingUpgradeCalc(subscription as unknown as Record<string, unknown>, null); return c.balance != null ? `, balance ${money(c.balance, c.currency ?? subscription.currency)}` : ""; })()} · ${awaitingAcceptance ? "nothing left to pay — waiting for admin acceptance" : "current plan keeps working until the full difference is confirmed"}, renewal ${formatDate(subscription.pendingChangeAtUtc ?? subscription.currentPeriodEndsAtUtc ?? undefined)}`
+                          : ` · from ${formatDate(subscription.pendingChangeAtUtc ?? undefined)}`}{" "}
                         <Badge tone="brand">{subscription.pendingPlanChangeStatus}</Badge>
                       </dd>
                     </div>
@@ -850,13 +871,18 @@ export default function TenantDetailBilling({
 
             {canSubs ? (
               <div className="mt-3 flex flex-wrap gap-2">
+                {awaitingAcceptance ? (
+                  <Button size="sm" onClick={() => { setAcceptError(null); setAcceptReason(""); setAcceptOpen(true); }}>
+                    Accept plan change
+                  </Button>
+                ) : null}
                 {!hasCurrentSubscription ? (
                   <Button size="sm" onClick={() => { setAssignError(null); setAssignStep("form"); setAssignOpen(true); }}>
                     {t("action.assignPlan")}
                   </Button>
                 ) : null}
                 {manageActions.length > 0 ? (
-                  <Button size="sm" variant={hasCurrentSubscription ? "primary" : "outline"} onClick={() => openManage()}>
+                  <Button size="sm" variant={hasCurrentSubscription && !awaitingAcceptance ? "primary" : "outline"} onClick={() => openManage()}>
                     {t("action.manageSubscription")}
                   </Button>
                 ) : null}
@@ -1121,6 +1147,54 @@ export default function TenantDetailBilling({
           </SectionCard>
         </div>
       ) : null}
+
+      {/* Accept plan change dialog --------------------------------------- */}
+      <Dialog
+        open={acceptOpen}
+        onClose={() => (acceptMut.isPending ? undefined : setAcceptOpen(false))}
+        title={`Accept plan change — ${tenantName}`}
+      >
+        {subscription ? (
+          <form onSubmit={(e) => { e.preventDefault(); acceptMut.mutate(acceptReason.trim()); }}>
+            <div className="mb-4 space-y-1 text-base text-ink">
+              <p>
+                {subscription.planName} → {subscription.pendingPlanName ?? "new plan"}.
+                Nothing is outstanding on the upgrade difference
+                {subscription.pendingChangeAmountDue != null
+                  ? ` (difference due ${money(subscription.pendingChangeAmountDue, subscription.currency)}`
+                  : ""}
+                {subscription.pendingChangeAmountPaid != null && subscription.pendingChangeAmountPaid > 0
+                  ? `, already paid ${money(subscription.pendingChangeAmountPaid, subscription.currency)}`
+                  : ""}
+                {subscription.pendingChangeAmountDue != null ? ")" : ""} — accepting starts{" "}
+                {subscription.pendingPlanName ?? "the new plan"} now. Acceptance cannot replace
+                payment: if money is still owed, the server will refuse.
+              </p>
+              <p className="text-sm text-muted">
+                Renewal date stays {formatDate(subscription.currentPeriodEndsAtUtc ?? undefined)}
+                {subscription.pendingChangeNewPrice != null
+                  ? `, and the bill then is ${money(subscription.pendingChangeNewPrice, subscription.currency)}`
+                  : ""}
+                . The current plan keeps working until you accept.
+              </p>
+            </div>
+            {acceptError ? (
+              <p role="alert" className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-sm font-medium text-danger">{acceptError}</p>
+            ) : null}
+            <Field label="Note" htmlFor="td-accept-reason" optional helper="Recorded in the audit log.">
+              <Textarea id="td-accept-reason" maxLength={500} value={acceptReason}
+                onChange={(e) => setAcceptReason(e.target.value)} />
+            </Field>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button type="button" variant="outline" className="flex-1" disabled={acceptMut.isPending}
+                onClick={() => setAcceptOpen(false)}>Go back</Button>
+              <Button type="submit" className="flex-1" disabled={acceptMut.isPending}>
+                {acceptMut.isPending ? "Please wait…" : "Accept plan change"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
 
       {/* Assign plan dialog ---------------------------------------------- */}
       <Dialog

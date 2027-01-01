@@ -277,6 +277,38 @@ img { max-width: 100%; }
   :is(.workspace-main, .platform-content, .platform-shell) .app-input { min-height: 54px; font-size: 16px; }
   :is(.workspace-main, .platform-content, .platform-shell) .app-btn { min-height: 48px; }
 }
+/* Compact menu bar (owner 2026-12-31): slim filter + Menu/Branch
+   picker controls are 44px below lg and 40px on desktop, instead of
+   the app-sized 56/54px inputs above. Higher specificity on
+   purpose; only elements opting in with dk-slim-control. */
+:is(.workspace-main, .platform-content) .dk-slim-control.app-input { min-height: 44px; }
+@media (min-width: 1024px) {
+  :is(.workspace-main, .platform-content) .dk-slim-control.app-input { min-height: 40px; }
+}
+/* Menu/Branch context picker (owner 2027-01-01 premium compact):
+   warm-white surface, light border, 6px radius, icon + value +
+   chevron in one control. Border uses `strong` at low alpha so it
+   stays identifiable (>=3:1 family) without the clunky heavy box. */
+.dk-context-picker {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgb(var(--color-strong) / .45);
+  background-color: rgb(var(--color-surface));
+  border-radius: var(--radius-control);
+  padding-inline-start: 2.25rem;
+  padding-inline-end: 1.9rem;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(27 36 32 / .05);
+  cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.dk-context-picker:hover:not(:disabled) { border-color: rgb(var(--color-brand) / .55); }
+.dk-context-picker:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: rgb(var(--color-brand));
+}
+.dk-context-picker:disabled { opacity: .8; cursor: default; }
 .workspace-main tr + tr td, .platform-content tr + tr td { border-top: 1px solid rgb(var(--color-line)); }
 /* Responsive/adaptive system (owner 2026-12-31): shell by window
    size class (phone <640 bottom nav, tablet 640–1023 rail, desktop

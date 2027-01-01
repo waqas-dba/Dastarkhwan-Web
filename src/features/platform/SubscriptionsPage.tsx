@@ -65,7 +65,7 @@ export default function SubscriptionsPage() {
             <ListCard key={s.id} as="li" divide={false} className="p-3">
               <p className="flex flex-wrap items-center gap-2 font-medium"><TenantCell tenantId={s.tenantId} tenantName={s.tenantName} /><Badge tone="brand">{subscriptionStatusLabel(s.status)}</Badge></p>
               <p className="text-sm text-muted">{s.planName} v{s.planVersion} · {billingCycleName(s.billingCycle)} · {money(s.agreedPrice, s.currency)}</p>
-              <p className="text-sm text-muted">{subscriptionStatusName(s.status) === "Trialing" ? "Trial ends " + formatDate(s.trialEndsAtUtc ?? s.currentPeriodEndsAtUtc ?? undefined) : "Period ends " + formatDate(s.currentPeriodEndsAtUtc ?? undefined)}{s.pendingPlanName ? " · Changing to " + s.pendingPlanName + " at renewal" : ""}</p>
+              <p className="text-sm text-muted">{subscriptionStatusName(s.status) === "Trialing" ? "Trial ends " + formatDate(s.trialEndsAtUtc ?? s.currentPeriodEndsAtUtc ?? undefined) : "Period ends " + formatDate(s.currentPeriodEndsAtUtc ?? undefined)}{s.pendingPlanName ? s.pendingChangeAwaitingAdminAcceptance ? " · Upgrade to " + s.pendingPlanName + " waiting for acceptance (nothing to pay)" : (s.pendingChangeDirection ?? "").toLowerCase() === "upgrade" ? " · Upgrade to " + s.pendingPlanName + " waiting for payment" : " · Changing to " + s.pendingPlanName + " at renewal" : ""}</p>
             </ListCard>
           ))}
         </ul>
@@ -88,7 +88,13 @@ export default function SubscriptionsPage() {
                     ? <>Trial ends {formatDate(s.trialEndsAtUtc ?? s.currentPeriodEndsAtUtc ?? undefined)}</>
                     : formatDate(s.currentPeriodEndsAtUtc ?? undefined)}
                   {s.pendingPlanName ? (
-                    <span className="block text-xs text-muted">Changing to {s.pendingPlanName} at renewal</span>
+                    <span className="block text-xs text-muted">
+                      {s.pendingChangeAwaitingAdminAcceptance
+                        ? <>Upgrade to {s.pendingPlanName} <Badge tone="warning">Waiting for acceptance</Badge></>
+                        : (s.pendingChangeDirection ?? "").toLowerCase() === "upgrade"
+                          ? `Upgrade to ${s.pendingPlanName} waiting for payment`
+                          : `Changing to ${s.pendingPlanName} at renewal`}
+                    </span>
                   ) : null}
                 </td>
               </tr>

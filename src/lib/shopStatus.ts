@@ -13,7 +13,7 @@
  *   Closed lifecycle  -> "Closed forever" (terminal, never reopens)
  *   Draft lifecycle   -> "Not open yet"
  *   Suspended         -> "Paused by you" (the owner paused it)
- *   upgrade unpaid    -> "Upgrade waiting" (plan is on; work restricted)
+ *   upgrade unpaid    -> "Upgrade waiting" (plan is on; shop works normally)
  *   no entitled plan  -> "Paused — plan needed"
  *   outside hours     -> "Closed — outside hours"
  *   inside hours      -> "Open now"
@@ -63,9 +63,9 @@ export interface ShopStatusInput {
   /** True only when known: no entitled plan pauses operations.
    *  Undefined = not checked on this surface, never assumed. */
   planPaused?: boolean;
-  /** True only when known: an unpaid upgrade bill restricts normal
-   *  work while the current plan itself stays on. Never the
-   *  plan-needed story — the shop has a plan and is set up. */
+  /** True only when known: an upgrade is waiting for payment
+   *  confirmation while the current plan keeps working normally.
+   *  Never the plan-needed story — the shop has a plan and is set up. */
   upgradeRestricted?: boolean;
   /** True/false when opening hours are known; null/undefined when
    *  they could not be checked. */
@@ -110,7 +110,7 @@ export function shopStatusWords({
           key: "upgrade-waiting",
           label: "Upgrade waiting",
           helper:
-            "Your plan is on and your shop is set up. Normal shop work is restricted until the upgrade bill is paid and we confirm it — see Plan & bills.",
+            "Your shop is working normally on your current plan. The new plan starts as soon as we confirm the difference payment — see Plan & bills.",
           tone: "warning",
         };
       }

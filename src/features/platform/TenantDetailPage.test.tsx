@@ -14,6 +14,7 @@ import TenantsPage from "./TenantsPage";
 
 const deleteTenantMock = vi.fn();
 const assignPlanMock = vi.fn();
+const acceptPlanChangeMock = vi.fn();
 const extendGraceMock = vi.fn();
 const reactivateMock = vi.fn();
 const recordCashMock = vi.fn();
@@ -142,6 +143,7 @@ function defaultInvoices() {
 }
 
 vi.mock("./api", () => ({
+  acceptPlanChange: (...args: unknown[]) => acceptPlanChangeMock(...args),
   assignPlan: (...args: unknown[]) => assignPlanMock(...args),
   createTenant: vi.fn(),
   deleteTenant: (...args: unknown[]) => deleteTenantMock(...args),
@@ -263,6 +265,8 @@ beforeEach(() => {
   versionsFixture = [];
   featuresFixture = { items: [], totalCount: 0, page: 1, pageSize: 100 };
   invoicesFixture = defaultInvoices();
+  acceptPlanChangeMock.mockReset();
+  acceptPlanChangeMock.mockResolvedValue({ planName: "Premium", currentPeriodEndsAtUtc: "2027-01-01T00:00:00Z" });
   for (const m of [deleteTenantMock, assignPlanMock, extendGraceMock, reactivateMock,
     recordCashMock, suspendSubscriptionMock, tenantLifecycleMock]) {
     m.mockReset();
@@ -487,6 +491,42 @@ describe("TenantDetailPage invoices (UX-013)", () => {
     // Outstanding summary + recently paid + part-paid row truth.
     expect(screen.getByText("Outstanding balance")).toBeInTheDocument();
     expect(screen.getByText(/INV-2026-001 ·/)).toBeInTheDocument();
+  });
+});
+
+describe("accept plan change (zero-due upgrade)", () => {
+  it("offers Accept only when awaiting acceptance and calls the endpoint", async () => {
+    detailFixture = activeDetail(subscriptionFixture({
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Premium",
+      pendingBillingCycle: 0, pendingChangeDirection: "Upgrade",
+      pendingChangeCurrentPrice: 5000, pendingChangeNewPrice: 8000,
+      pendingChangeDaysLeft: 1, pendingChangeDaysInPeriod: 31,
+      pendingChangeAmountDue: 0, pendingChangeAmountPaid: 0,
+      pendingChangeAmountOutstanding: 0,
+      pendingChangeAwaitingAdminAcceptance: true,
+    }));
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByText(/waiting for admin acceptance/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept plan change" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Nothing is outstanding/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept plan change" }));
+    await waitFor(() => expect(acceptPlanChangeMock).toHaveBeenCalledWith(TENANT_ID, ""));
+    expect(await screen.findByText(/Plan change accepted — Premium starts now/)).toBeInTheDocument();
+  });
+
+  it("no Accept button while money is outstanding", async () => {
+    detailFixture = activeDetail(subscriptionFixture({
+      pendingPlanChangeStatus: "Pending", pendingPlanName: "Premium",
+      pendingBillingCycle: 0, pendingChangeDirection: "Upgrade",
+      pendingChangeAmountDue: 1500, pendingChangeAmountPaid: 1000,
+      pendingChangeAmountOutstanding: 500,
+      pendingChangeAwaitingAdminAcceptance: false,
+    }));
+    wrap(`/platform/tenants/${TENANT_ID}?tab=subscription&section=plan`);
+    expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept plan change" })).not.toBeInTheDocument();
+    expect(screen.getByText(/until the full difference is confirmed/)).toBeInTheDocument();
   });
 });
 

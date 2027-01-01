@@ -3,15 +3,16 @@ import { useQueries } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
-import { InlineField } from "@/components/shared";
+import { ConfirmDialog, InlineField } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type VariantDto } from "./api";
 import { parseMoney, sortByDisplayOrder } from "./menuLogic";
 import { useZeroPriceConfirm } from "./catalogUi";
+import { isLargePriceJump } from "./branchMenu";
 
 /**
  * Branch size prices (Q-09): one size may cost a different price at one
- * branch; empty / "Use one price" returns it to the one store size
+ * branch; empty / "Use menu price" returns it to the menu size
  * price. Shared by Branch prices, the Menu Builder "Different price at
  * a branch" section and the product editor, so the same edit reads the
  * same everywhere. The caller owns saving/publishing through `act`
@@ -33,7 +34,7 @@ export function BranchSizePriceRows({
   currency?: string;
   canManage: boolean;
   ready?: boolean;
-  act: (fn: () => Promise<unknown>, ok: string) => Promise<unknown>;
+  act: (fn: () => Promise<unknown>, ok: string, undo?: { write: () => Promise<void>; ok: string }) => Promise<unknown>;
 }) {
   const activeSizes = sortByDisplayOrder(sizes.filter((s) => s.isActive));
   const overrides = useQueries({
@@ -46,6 +47,7 @@ export function BranchSizePriceRows({
   const idPrefix = useId().replace(/:/g, "");
   const [err, setErr] = useState<string | null>(null);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
+  const [jump, setJump] = useState<{ branchId: string; branchName: string; sizeId: string; sizeName: string; shared: number; value: number; prev: number | null } | null>(null);
 
   if (activeSizes.length === 0 || branches.length === 0) return null;
   const loaded = overrides.every((q) => !q.isLoading && !q.isError);
@@ -85,6 +87,14 @@ export function BranchSizePriceRows({
                     return;
                   }
                   setErr(null);
+                  const prevPrice = override ? override.price : null;
+                  const undo = {
+                    write: async () => {
+                      if (prevPrice == null) await catalogApi.clearBranchVariantPrice(branch.id, size.id);
+                      else await catalogApi.setBranchVariantPrice(branch.id, size.id, prevPrice);
+                    },
+                    ok: `${productName} ${size.name} at ${branch.name} is back how it was.`,
+                  };
                   const doSave = () =>
                     void act(async () => {
                       if (parsed.value == null) {
@@ -99,13 +109,17 @@ export function BranchSizePriceRows({
                         return next;
                       });
                     }, parsed.value == null
-                      ? `${productName} ${size.name} at ${branch.name} is back to the one size price (${money(size.price, currency)}).`
-                      : `${productName} ${size.name} at ${branch.name} is now ${money(parsed.value, currency)}.`);
+                      ? `${productName} ${size.name} at ${branch.name} is back to the menu size price (${money(size.price, currency)}).`
+                      : `${productName} ${size.name} at ${branch.name} is now ${money(parsed.value, currency)}.`, undo);
                   if (parsed.value === 0) {
                     confirmZero(
                       `${productName} ${size.name} will be free at ${branch.name}. Is that right?`,
                       doSave,
                     );
+                    return;
+                  }
+                  if (parsed.value != null && isLargePriceJump(size.price, parsed.value)) {
+                    setJump({ branchId: branch.id, branchName: branch.name, sizeId: size.id, sizeName: size.name, shared: size.price, value: parsed.value, prev: prevPrice });
                     return;
                   }
                   doSave();
@@ -158,11 +172,17 @@ export function BranchSizePriceRows({
                             onClick={() =>
                               void act(
                                 () => catalogApi.clearBranchVariantPrice(branch.id, size.id),
-                                `${productName} ${size.name} at ${branch.name} is back to the one size price (${money(size.price, currency)}).`,
+                                `${productName} ${size.name} at ${branch.name} is back to the menu size price (${money(size.price, currency)}).`,
+                                {
+                                  write: async () => {
+                                    if (override) await catalogApi.setBranchVariantPrice(branch.id, size.id, override.price);
+                                  },
+                                  ok: `${productName} ${size.name} at ${branch.name} is back how it was.`,
+                                },
                               )
                             }
                           >
-                            Use one price
+                            Use menu price
                           </Button>
                         ) : null}
                       </>
@@ -178,6 +198,33 @@ export function BranchSizePriceRows({
           </div>
         );
       })}
+      <ConfirmDialog
+        open={jump != null}
+        title="That is a big price change"
+        body={
+          jump
+            ? `${productName} ${jump.sizeName} is ${money(jump.shared, currency)} at other branches. At ${jump.branchName} it will be ${money(jump.value, currency)}, and customers there will see it now. Is that right?`
+            : ""
+        }
+        confirmLabel="Yes, use this price"
+        onClose={() => setJump(null)}
+        onConfirm={() => {
+          const j = jump;
+          setJump(null);
+          if (!j) return;
+          void act(
+            () => catalogApi.setBranchVariantPrice(j.branchId, j.sizeId, j.value),
+            `${productName} ${j.sizeName} at ${j.branchName} is now ${money(j.value, currency)}.`,
+            {
+              write: async () => {
+                if (j.prev == null) await catalogApi.clearBranchVariantPrice(j.branchId, j.sizeId);
+                else await catalogApi.setBranchVariantPrice(j.branchId, j.sizeId, j.prev);
+              },
+              ok: `${productName} ${j.sizeName} at ${j.branchName} is back how it was.`,
+            },
+          );
+        }}
+      />
       {zeroDialog}
     </div>
   );

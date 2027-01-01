@@ -5,7 +5,7 @@ import * as fs from "fs";
 /**
  * P1 tenant UX + owner deep review (mock API — not live evidence):
  * Menu tabs Foods/Extra choices/Deals/Menu (+Deals/Prices only when
- * included/applicable), Preview+Import as actions, Orders tabs with
+ * included/applicable), Import as the only beside-tab action (Preview search/deep-link only), Orders tabs with
  * exactly one visible New order, Today attention-first with real
  * sales. Visual levels: main icon+text, workspace underline tabs,
  * mobile section selector (never hidden sideways tabs), Orders
@@ -109,7 +109,9 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
     const actions = page.getByLabel("Menu actions");
     // Necessary-text: no permanent workflow sentence under tabs.
     await expect(page.getByLabel("How your menu is built")).toHaveCount(0);
-    await expect(actions.getByRole("link")).toHaveText(["Preview", "Import & export"]);
+    await expect(actions.getByRole("link")).toHaveCount(1);
+    await expect(actions.getByRole("link", { name: "Import & export" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);
     await shot(page, "menu");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   }

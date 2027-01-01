@@ -19,13 +19,11 @@ export function PlanGateBanner() {
   const location = useLocation();
   const { isLoading: permissionsLoading, canTenant } = usePermissions();
   const gate = usePlanGate();
-  // Upgrade bill unpaid/awaiting verification (owner 2026-12-28):
-  // explicit backend restriction shows even while entitled.
-  const upgradeRestricted =
-    gate.subscription?.operationsRestricted === true &&
-    !!gate.subscription?.pendingPlanChangeStatus;
+  // Pending upgrade (2027-01-01): the current plan keeps working
+  // normally, so there is no banner — Plan & bills carries the
+  // upgrade status. This banner is only for a plan that is not on.
   if (gate.state === "loading") return null;
-  if (gate.state === "entitled" && !upgradeRestricted) return null;
+  if (gate.state === "entitled") return null;
   if (permissionsLoading) return null;
   if (location.pathname.startsWith("/app/subscription")) return null;
   const canViewPlan = canTenant(PERM.subscriptionView);
@@ -35,9 +33,7 @@ export function PlanGateBanner() {
       className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4"
     >
       <p className="font-semibold">
-        {upgradeRestricted
-          ? "Upgrade waiting — normal shop work is restricted"
-          : gate.state === "suspended"
+        {gate.state === "suspended"
           ? "Your plan is paused by Dastarkhwan"
           : gate.state === "ended"
             ? "Your plan has ended"
@@ -46,20 +42,14 @@ export function PlanGateBanner() {
               : `Your shop is ${PLAN_PAUSED_WORDS.label.toLowerCase()}`}
       </p>
       <p className="mt-1 text-sm text-muted">
-        {upgradeRestricted
-          ? `Your upgrade to ${gate.subscription?.pendingPlanName ?? "another plan"} is not active yet. Pay the upgrade bill and wait for us to confirm it — telling us you paid is not the same as it being checked. Plan & bills and paying stay open, and you can cancel the pending change there.`
-          : gate.state !== "entitled"
-            ? PLAN_GATE_MESSAGE[gate.state]
-            : ""}
+        {PLAN_GATE_MESSAGE[gate.state]}
       </p>
       {canViewPlan ? (
         <Link
           to="/app/subscription"
           className="mt-1 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand underline"
         >
-          {upgradeRestricted && canTenant(PERM.subscriptionManage)
-            ? "See how to pay"
-            : gate.state === "pending-payment" && canTenant(PERM.subscriptionManage)
+          {gate.state === "pending-payment" && canTenant(PERM.subscriptionManage)
             ? "See how to pay"
             : gate.state === "no-plan" && canTenant(PERM.subscriptionManage)
               ? "Retry setup in Plan & bills"

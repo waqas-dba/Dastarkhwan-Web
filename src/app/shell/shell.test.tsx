@@ -218,7 +218,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
     expect(screen.queryByRole("link", { name: "New order" })).toBeNull();
   });
-  it("Menu tabs plus Preview/Import actions, no workflow line, no duplicates", () => {
+  it("Menu tabs plus Import action only (no Preview duplicate), no workflow line, tabs never shrink, tools wrap", () => {
     const children = homeChildren(() => true, () => true, undefined, "menu");
     const actions = homeActions(() => true, () => true, undefined, "menu");
     render(
@@ -228,9 +228,24 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     );
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([
       // Label-in-name: phone shows "Extras", so the name carries it.
-      "Foods", "Extras — Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export",
+      "Foods", "Extras — Extra choices", "Deals", "Menu", "Prices", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Preview" })).toBeNull();
+    // Overlap fix: tabs nav flex-none on desktop (never shrinks
+    // under labels), tools container wraps as a unit.
+    const nav = screen.getByLabelText("Menu sections");
+    expect(nav.className).toContain("lg:flex-none");
+    expect(nav.className).not.toContain("lg:flex-1");
+    const tools = document.querySelector("[data-subnav-tools]")!;
+    expect(tools.className).toContain("flex-wrap");
+    expect(tools.className).toContain("max-w-full");
+    // Short phone label, full accessible name.
+    const importLink = screen.getByRole("link", { name: "Import & export" });
+    expect(importLink.textContent).toContain("Import");
+    // App-tab height 52 below lg, folder tab 42 on desktop.
+    expect(screen.getByRole("link", { name: "Foods" }).className).toContain("max-lg:min-h-[52px]");
+    expect(screen.getByRole("link", { name: "Foods" }).className).toContain("lg:min-h-[42px]");
     // Necessary-text: no permanent workflow sentence under tabs.
     expect(screen.queryByLabelText("How your menu is built")).toBeNull();
   });
@@ -278,7 +293,8 @@ describe("Deep review visual levels", () => {
         <HomeSubNav homeLabel="Menu" items={children} actions={actions} pathname="/app/menu/preview" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Preview" }).getAttribute("aria-current")).toBe("page");
+    // Preview deep link: no Preview action in the row, no tab current.
+    expect(screen.queryByRole("link", { name: "Preview" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
   });
 

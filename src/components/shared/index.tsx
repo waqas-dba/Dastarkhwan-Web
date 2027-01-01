@@ -604,6 +604,7 @@ export function PageHeader({
   back,
   embedded = false,
   inline = false,
+  compact = false,
 }: {
   title: string;
   /** Explanation only — shown behind the (i), not as a subtitle line.
@@ -630,6 +631,11 @@ export function PageHeader({
    *  hidden tab panels (Shop overview/branches) must hide with their
    *  panel, a portal would escape the hidden container. */
   inline?: boolean;
+  /** Menu one-bar (owner 2026-12-31 compact prototype): title stays
+   *  20px, the row's desktop min-height drops so title/chip/info
+   *  bottom-align with the 42px folder tabs in one bar. Below lg
+   *  the 44px touch row stays. */
+  compact?: boolean;
 }) {
   const slots = useHeaderSlots();
   const Heading = embedded ? "h2" : "h1";
@@ -640,7 +646,7 @@ export function PageHeader({
     .join(" ");
   const chipNode = chip ?? (scopeIsChip ? scope : null);
   const row = (
-    <div className="mb-1 flex min-h-[48px] flex-wrap items-center gap-x-2.5 gap-y-1" data-compact-header>
+    <div className={cn("mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1", compact ? "min-h-touch lg:mb-0 lg:min-h-0" : "min-h-[48px]")} data-compact-header>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         {back ? (
           back.onClick ? (
@@ -669,12 +675,7 @@ export function PageHeader({
             </Link>
           )
         ) : null}
-        <span className="flex items-center gap-0.5">
-          <Heading className="text-title leading-tight text-ink">{title}</Heading>
-          {infoText ? (
-            <HelpPopover label={title} text={infoText} showWord={helpWord} className="-my-2 lg:-my-1" />
-          ) : null}
-        </span>
+        <Heading className="text-title leading-tight text-ink">{title}</Heading>
         {chipNode ? (
           <span
             className="inline-flex flex-wrap items-center gap-1.5 rounded-control border border-line bg-brand-soft px-2 py-0.5 text-label font-semibold leading-5 text-brand-deep"
@@ -683,17 +684,23 @@ export function PageHeader({
             {chipNode}
           </span>
         ) : null}
+        {infoText ? (
+          <HelpPopover label={title} text={infoText} showWord={helpWord} className="-my-2 lg:-my-1" />
+        ) : null}
         {fact ? <span className="min-w-0 text-[13px] leading-snug text-muted">{fact}</span> : null}
       </div>
+      {/* Quiet action may sit on the title row on phone/tablet
+          when it fits and wraps naturally when it does not
+          (owner 2026-12-31) — never forced to its own row. */}
       {action ? (
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 max-lg:basis-full">{action}</div>
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1">{action}</div>
       ) : null}
     </div>
   );
   const block = below ? (
     <div>
       {row}
-      <div className="mb-1 flex flex-wrap items-center gap-2" data-header-below>
+      <div className={cn("flex flex-wrap items-center gap-2", compact ? "mt-1.5 lg:mb-0" : "mb-1")} data-header-below>
         {below}
       </div>
     </div>

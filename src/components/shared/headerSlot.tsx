@@ -52,7 +52,7 @@ export function TabToolsSlot({ className }: { className?: string }) {
     <div
       ref={slots.setToolsEl}
       data-tab-tools-slot
-      className={className ?? "flex flex-wrap items-center gap-1"}
+      className={className ?? "flex min-w-0 max-w-full flex-wrap items-center gap-1"}
     />
   );
 }
@@ -63,5 +63,5 @@ export function TabToolsSlot({ className }: { className?: string }) {
 export function TabTools({ children }: { children: ReactNode }) {
   const slots = useHeaderSlots();
   if (slots?.toolsEl) return createPortal(children, slots.toolsEl);
-  return <div className="mb-2 flex flex-wrap items-center gap-1">{children}</div>;
+  return <div className="mb-2 flex min-w-0 max-w-full flex-wrap items-center gap-1">{children}</div>;
 }

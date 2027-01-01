@@ -4,7 +4,7 @@ import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Copy, GripVertical, MapPin, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Chip, SkeletonPage } from "@/components/ui/misc";
@@ -66,7 +66,7 @@ import {
   type BulkPriceBatch,
 } from "./menuLogic";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
-import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, ContextPicker, ExportMenuButton, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { extraChoiceNamesByProduct } from "./extraChoices";
 
 /** Shared empty group (stable identity for memoised lookups). */
@@ -168,7 +168,12 @@ export default function MenuBuilderPage() {
   // Branch view (null = shared menu / all branches). Owned here so the
   // branch dropdown can sit left under the title with the menu
   // dropdown (owner 2026-12-31); Builder only reads it.
-  const [branchViewId, setBranchViewId] = useState<string | null>(null);
+  // Deep-link context: ?branchId= opens that branch view;
+  // ?addGroup=1 (Products Add group) opens the Add group panel in
+  // the shared view, so it wins over a branch view.
+  const [branchViewId, setBranchViewId] = useState<string | null>(
+    searchParams.get("addGroup") === "1" ? null : searchParams.get("branchId"),
+  );
   const unsavedDialog = useUnsavedGuard(builderDirty);
   useEffect(() => {
     if (selectedId && menus.data && !menus.data.some((m) => m.id === selectedId))
@@ -279,7 +284,7 @@ export default function MenuBuilderPage() {
   if (menus.isError || defaultMenu.isError) {
     return (
       <div>
-        <PageHeader title={t("catalog.menuTitle")} scope={t("catalog.scope")} />
+        <PageHeader compact title={t("catalog.menuTitle")} scope={t("catalog.scope")} />
         <ErrorState
           message={`Your menu could not be loaded. ${problemMessage(menus.error ?? defaultMenu.error)}`}
           onRetry={() => {
@@ -308,6 +313,7 @@ export default function MenuBuilderPage() {
     // ending underneath it.
     <div className={bar?.show ? stickyActionBarContentClass : undefined}>
       <PageHeader
+        compact
         title={t("catalog.menuTitle")}
         scope={t("catalog.scope")}
         chip={
@@ -327,9 +333,9 @@ export default function MenuBuilderPage() {
         action={
           detail.data ? (
             <>
-              <SeeAsCustomerLink />
+              <SeeAsCustomerLink size="tool" />
               {canManage && menuId && !archived && detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
-                <Button size="compact" variant="ghost" className="text-danger hover:bg-danger/10" disabled={busy} onClick={() => setUnpublishConfirm(true)}>
+                <Button size="tool" variant="ghost" className="text-danger hover:bg-danger/10" disabled={busy} onClick={() => setUnpublishConfirm(true)}>
                   Take offline
                 </Button>
               ) : null}
@@ -339,7 +345,7 @@ export default function MenuBuilderPage() {
                   as the one primary while changes are not live. */}
               {canManage && menuId && !archived &&
               !(detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges) ? (
-                <Button size="compact" disabled={busy} onClick={openPublishCheck}>
+                <Button size="tool" disabled={busy} onClick={openPublishCheck}>
                   Put live now
                 </Button>
               ) : null}
@@ -347,46 +353,66 @@ export default function MenuBuilderPage() {
           ) : undefined
         }
         below={
-          menuList.length > 1 || ((branches.data?.length ?? 0) > 1 && detail.data && !branches.isError) ? (
-            <>
-              {menuList.length > 1 ? (
-                <Select
-                  id="menuPick"
-                  aria-label="Which menu are you changing?"
-                  value={menuId ?? ""}
-                  onChange={(e) => {
-                    if (builderDirty && e.target.value !== menuId) setPendingMenuId(e.target.value);
-                    else setSelectedId(e.target.value);
-                  }}
-                  className="min-h-touch min-w-0 flex-1 sm:max-w-56 lg:min-h-button"
-                >
-                  {menuList.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                      {m.isDefault ? " (main menu)" : ""}
-                      {isArchivedMenu(m.status) ? " (closed)" : ""}
-                    </option>
-                  ))}
-                </Select>
-              ) : null}
-              {(branches.data?.length ?? 0) > 1 && detail.data && !branches.isError ? (
-                <Select
-                  id="branchPick"
-                  aria-label="Which branch is this menu for?"
-                  value={effectiveBranchViewId ?? ""}
-                  onChange={(e) => setBranchViewId(e.target.value || null)}
-                  className="min-h-touch min-w-0 flex-1 sm:max-w-56 lg:min-h-button"
-                >
+          /* Menu + Branch dropdowns ALWAYS (owner 2027-01-01),
+             even one menu / one branch: the owner always sees
+             which menu + branch he is editing. One branch = that
+             branch's name on the shared view (value ""); the
+             branch-only choice appears only with 2+ branches. */
+          <>
+            <ContextPicker
+              icon={BookOpen}
+              ariaLabel="Which menu are you changing?"
+              value={menuId ?? ""}
+              disabled={menuList.length === 0}
+              onChange={(v) => {
+                if (builderDirty && v !== menuId) setPendingMenuId(v);
+                else setSelectedId(v);
+              }}
+              className="sm:max-w-[8.75rem]"
+            >
+              {menuList.length === 0 ? (
+                <option value="">No menu yet</option>
+              ) : (
+                menuList.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                    {menuList.length > 1 && m.isDefault && !/main/i.test(m.name) ? " (main menu)" : ""}
+                    {isArchivedMenu(m.status) ? " (closed)" : ""}
+                  </option>
+                ))
+              )}
+            </ContextPicker>
+            <ContextPicker
+              icon={MapPin}
+              ariaLabel="Which branch is this menu for?"
+              value={effectiveBranchViewId ?? ""}
+              disabled={branches.isError || branchOptions.length === 0}
+              onChange={(v) => setBranchViewId(v || null)}
+              className="sm:max-w-[8.75rem]"
+            >
+              {branches.isError ? (
+                <option value="">Branches could not be loaded</option>
+              ) : branchOptions.length === 0 ? (
+                <option value="">No branch shows this menu</option>
+              ) : branchOptions.length === 1 ? (
+                <option value="">
+                  {branchOptions[0]!.name}
+                  {branchStatusWord(branchOptions[0]!.status)
+                    ? ` (${branchStatusWord(branchOptions[0]!.status)})`
+                    : ""}
+                </option>
+              ) : (
+                <>
                   <option value="">All branches</option>
                   {branchOptions.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
                     </option>
                   ))}
-                </Select>
-              ) : null}
-            </>
-          ) : undefined
+                </>
+              )}
+            </ContextPicker>
+          </>
         }
       />
       <PlanMenuNote />
@@ -443,6 +469,7 @@ export default function MenuBuilderPage() {
           branches={branches.data ?? []}
           branchesError={branches.isError}
           branchViewId={effectiveBranchViewId}
+          initialAddGroupOpen={searchParams.get("addGroup") === "1"}
           accessLoading={accessLoading}
           run={run}
           busy={busy}
@@ -495,7 +522,7 @@ export default function MenuBuilderPage() {
                 {busy ? "Putting live…" : "Put live now"}
               </Button>
               <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"} className={buttonClasses({ variant: "outline", size: "compact" })}>
-                Preview first
+                Check before live
               </Link>
               <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>
                 Not yet
@@ -717,6 +744,7 @@ function Builder({
   branches,
   branchesError,
   branchViewId,
+  initialAddGroupOpen = false,
   accessLoading,
   run,
   busy,
@@ -736,6 +764,8 @@ function Builder({
   /** null = shared menu (all branches); set from the branch
    *  dropdown under the title. */
   branchViewId: string | null;
+  /** ?addGroup=1 deep link (Products Add group): open the panel. */
+  initialAddGroupOpen?: boolean;
   accessLoading: boolean;
   run: RunFn;
   busy: boolean;
@@ -757,7 +787,7 @@ function Builder({
     if (group) params.set("group", group);
     navigate(`/app/menu/products/new?${params.toString()}`);
   };
-  const [addGroupOpen, setAddGroupOpen] = useState(false);
+  const [addGroupOpen, setAddGroupOpen] = useState(initialAddGroupOpen);
   const [branchEditOpen, setBranchEditOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<BuilderFilter>("all");
@@ -1132,6 +1162,14 @@ function Builder({
           ) : (
             <>
               <span className="font-semibold">This menu is for:</span> {branchLabel}
+              {branches.some((b) => !detail.branchIds.includes(b.id)) ? (
+                <span className="mt-1 block font-medium text-warning" role="alert">
+                  {branches.filter((b) => !detail.branchIds.includes(b.id)).map((b) => b.name).join(", ")}{" "}
+                  {branches.filter((b) => !detail.branchIds.includes(b.id)).length === 1 ? "does" : "do"} not
+                  show this menu — customers there see no menu from here. Tick the branch below and put
+                  the menu live if it should sell there (a new branch is never added by itself).
+                </span>
+              ) : null}
             </>
           )}
         </p>
@@ -1187,24 +1225,31 @@ function Builder({
           {/* Logical order (owner 2026-12-31): Add group, then Add
               food with it (the one green primary while the menu is
               live; quiet while "Put live now" holds the primary),
-              then Add deal. No "Add existing food". Preview/Import
-              follow in shell. Group/deal stay shared-view only;
+              then Add deal. No "Add existing food". Import & export
+              follows in shell (Preview is search/deep-link only). Group/deal stay shared-view only;
               Add food stays reachable in a branch view too. */}
           {branchViewId === null ? (
-            <Button size="sm" variant="ghost" aria-expanded={addGroupOpen} onClick={() => setAddGroupOpen((v) => !v)}>
-              <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add group
+            <Button size="tool" variant="ghost" aria-label="Add group" aria-expanded={addGroupOpen} onClick={() => setAddGroupOpen((v) => !v)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="max-sm:hidden" aria-hidden>Add group</span>
+              <span className="sm:hidden" aria-hidden>Group</span>
             </Button>
           ) : null}
           <Button
-            size="sm"
+            size="tool"
             variant={detail.menu.isPublished && !detail.menu.hasUnpublishedChanges ? "primary" : "ghost"}
+            aria-label="Add food"
             onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}
           >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add food
+            <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="max-sm:hidden" aria-hidden>Add food</span>
+            <span className="sm:hidden" aria-hidden>Food</span>
           </Button>
           {branchViewId === null && !dealsNotEntitled ? (
-            <Button size="sm" variant="ghost" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
-              <Plus className="h-4 w-4 shrink-0" aria-hidden /> Add deal
+            <Button size="tool" variant="ghost" aria-label="Add deal" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="max-sm:hidden" aria-hidden>Add deal</span>
+              <span className="sm:hidden" aria-hidden>Deal</span>
             </Button>
           ) : null}
         </TabTools>
@@ -1675,6 +1720,7 @@ function Builder({
 
       {branchViewId === null && canManage ? (
         <MenuTools
+          singleBranch={branches.length === 1}
           onDirtyChange={(dirty) => reportDirty("menu-tools", dirty)}
           detail={detail}
           menus={menus}
@@ -2240,6 +2286,7 @@ function AddGroupPanel({
 }
 
 function MenuTools({
+  singleBranch,
   onDirtyChange,
   detail,
   menus,
@@ -2248,6 +2295,9 @@ function MenuTools({
   onSelectMenu,
   onArchiveMenu,
 }: {
+  /** Owner 2027-01-01: one branch = no copy-the-menu UI. Unknown
+   *  count (still loading) is not one, so tools stay visible. */
+  singleBranch: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   detail: MenuDetail;
   menus: MenuDto[];
@@ -2349,6 +2399,7 @@ function MenuTools({
             >
               <Plus className="h-4 w-4" aria-hidden /> Start another menu
             </Button>
+            {!singleBranch ? (
             <Button
               variant="outline"
               onClick={() =>
@@ -2364,6 +2415,7 @@ function MenuTools({
             >
               <Copy className="h-4 w-4" aria-hidden /> Copy this menu
             </Button>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -2371,6 +2423,7 @@ function MenuTools({
             <Button size="compact" variant="outline">Bring in a list for this menu</Button>
           </Link>
           <ExportMenuButton
+            backup={singleBranch}
             menuId={menuId}
             onDone={(message) => { setExportMsg(message); setExportErr(null); }}
             onError={(message) => { setExportErr(message); setExportMsg(null); }}

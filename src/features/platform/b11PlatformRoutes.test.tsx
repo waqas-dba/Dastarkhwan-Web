@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
   listTenantSubscriptions: vi.fn(),
   getOperationsHealth: vi.fn(),
   listPendingPayments: vi.fn(),
+  acceptPlanChange: vi.fn(),
   verifyPayment: vi.fn(),
   rejectPayment: vi.fn(),
   getPaymentInstructions: vi.fn(),
@@ -100,6 +101,7 @@ beforeEach(() => {
     outboxes: [], subscriptionLifecycle: { lastSweepSucceeded: true },
   });
   api.listPendingPayments.mockResolvedValue(page([]));
+  api.acceptPlanChange.mockResolvedValue({});
   api.verifyPayment.mockResolvedValue({});
   api.rejectPayment.mockResolvedValue({});
   api.getPaymentInstructions.mockResolvedValue([]);
@@ -185,6 +187,21 @@ describe("platform subscriptions (money list)", () => {
     expect(screen.getAllByText("Blue Bakery").length).toBe(2);
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Suspended" } });
     expect(screen.getByText("No subscriptions with this status")).toBeTruthy();
+  });
+
+  it("zero-due upgrade reads waiting for acceptance, not changing at renewal", async () => {
+    api.listTenantSubscriptions.mockResolvedValue(page([
+      sub({
+        pendingPlanName: "Growth", pendingPlanChangeStatus: "Pending",
+        pendingChangeDirection: "Upgrade",
+        pendingChangeAmountDue: 0, pendingChangeAmountPaid: 0,
+        pendingChangeAmountOutstanding: 0,
+        pendingChangeAwaitingAdminAcceptance: true,
+      }),
+    ]));
+    wrap(<SubscriptionsPage />);
+    expect((await screen.findAllByText(/waiting for acceptance/i)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Changing to Growth at renewal/)).toBeNull();
   });
 
   it("without support-read the tenant name is plain text, not a link", async () => {
@@ -309,9 +326,99 @@ describe("platform payments review (verify / reject money)", () => {
     expect(screen.getAllByText("Green Grocers").length).toBe(2); // table+card twin
   });
 
+  it("plan-change row: from→to, due/paid/balance, accept & start plan", async () => {
+    const upgrade = {
+      ...payment, purpose: "PlanChange", amount: 1500,
+      currentPlanName: "Basic", pendingPlanName: "Premium", planName: "Premium",
+      invoiceTotal: 1500, invoiceOutstanding: 1500, amountDue: 1500,
+      amountPaid: 0, balance: 1500,
+    };
+    api.listPendingPayments.mockResolvedValue(page([upgrade]));
+    api.verifyPayment.mockResolvedValue({ ...upgrade, verifiedByName: "Admin One", verifiedAtUtc: "2026-12-16T11:00:00Z" });
+    wrap(<PaymentsPage />);
+    expect((await screen.findAllByText(/Basic → Premium/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/difference due/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/balance/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Ahmed Khan/).length).toBeGreaterThan(0);
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Accept payment & start plan/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/starts the new plan now/)).toBeTruthy();
+    expect(within(dialog).getByText(/no way to start it without verified full payment/i)).toBeTruthy();
+    fireEvent.click(within(dialog).getByLabelText(/I checked our account/));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Accept payment & start plan/ }));
+    await waitFor(() => expect(api.verifyPayment).toHaveBeenCalledWith("pay1", ""));
+    expect(await screen.findByText(/Premium starts now/)).toBeTruthy();
+  });
+
+  it("plan-change part payment: accept does not start the new plan", async () => {
+    const part = {
+      ...payment, purpose: "PlanChange", amount: 1000,
+      currentPlanName: "Basic", pendingPlanName: "Premium", planName: "Premium",
+      invoiceTotal: 1500, invoiceOutstanding: 1500, amountDue: 1500,
+      amountPaid: 0, balance: 1500,
+    };
+    api.listPendingPayments.mockResolvedValue(page([part]));
+    wrap(<PaymentsPage />);
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Accept part payment/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/does NOT start yet/)).toBeTruthy();
+    expect(within(dialog).getAllByText(/current plan keeps working normally/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText(/Accepting this part payment does not start the new plan/)).toBeTruthy();
+  });
+
+  it("zero-due upgrade queue: accept plan change starts the new plan", async () => {
+    api.listTenantSubscriptions.mockResolvedValue(page([{
+      id: "s1", tenantId: TENANT_ID, tenantName: "Green Grocers",
+      planName: "Basic", pendingPlanName: "Premium",
+      pendingPlanChangeStatus: "Pending", pendingChangeDirection: "Upgrade",
+      pendingChangeCurrentPrice: 2000, pendingChangeNewPrice: 5000,
+      pendingChangeDaysLeft: 1, pendingChangeDaysInPeriod: 30,
+      pendingChangeAmountDue: 0, pendingChangeAmountPaid: 0,
+      pendingChangeAmountOutstanding: 0,
+      pendingChangeAwaitingAdminAcceptance: true,
+      currency: "PKR", currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+      status: 2, billingCycle: 0, agreedPrice: 2000, entitlements: [],
+    }]));
+    api.acceptPlanChange.mockResolvedValue({
+      planName: "Premium", currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+    });
+    wrap(<PaymentsPage />);
+    expect(await screen.findByText(/Plan changes waiting for acceptance \(1\)/)).toBeTruthy();
+    expect(screen.getByText(/Basic → Premium/)).toBeTruthy();
+    expect(screen.getByText(/balance/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Accept plan change/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Nothing is outstanding/)).toBeTruthy();
+    expect(within(dialog).getByText(/Acceptance cannot replace/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Accept plan change/ }));
+    await waitFor(() => expect(api.acceptPlanChange).toHaveBeenCalledWith(TENANT_ID, ""));
+    expect(await screen.findByText(/Plan change accepted — Premium starts now/)).toBeTruthy();
+  });
+
+  it("accept refusal (409 outstanding) stays in the dialog", async () => {
+    api.listTenantSubscriptions.mockResolvedValue(page([{
+      id: "s1", tenantId: TENANT_ID, tenantName: "Green Grocers",
+      planName: "Basic", pendingPlanName: "Premium",
+      pendingPlanChangeStatus: "Pending", pendingChangeDirection: "Upgrade",
+      pendingChangeAmountDue: 0, pendingChangeAmountPaid: 0,
+      pendingChangeAmountOutstanding: 0,
+      pendingChangeAwaitingAdminAcceptance: true,
+      currency: "PKR", currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+      status: 2, billingCycle: 0, agreedPrice: 2000, entitlements: [],
+    }]));
+    api.acceptPlanChange.mockRejectedValue(
+      new Error("The upgrade difference is not fully verified yet: Rs 500 is still owed."),
+    );
+    wrap(<PaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Accept plan change/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Accept plan change/ }));
+    expect(await within(dialog).findByText(/still owed/)).toBeTruthy();
+  });
+
   it("empty queue is honest", async () => {
     wrap(<PaymentsPage />);
-    expect(await screen.findByText("Nothing waiting")).toBeTruthy();
+    expect(await screen.findByText("No payments waiting")).toBeTruthy();
   });
 
   it("deep link jumps once; a poll refresh does not fight the admin's page", async () => {

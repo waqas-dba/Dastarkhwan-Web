@@ -97,7 +97,7 @@ export const PLATFORM_HELP = {
   grace: "Extra days after the period ends before paid access stops.",
   trial: "The free trial period on this plan.",
   agreedPrice: "The price agreed for this business when the plan was assigned.",
-  pendingPlanChange: "A plan change that is waiting — for payment, or for the next cycle. Only one plan change can wait at a time.",
+  pendingPlanChange: "A plan change that is waiting. Upgrade: only the difference for the days left is due, the current plan keeps working normally, and the new plan starts when the full difference is confirmed — or, when nothing is left to pay, when an admin accepts the plan change. Downgrade: starts at renewal, no money returned, nothing deleted; anything above the new limits stays, but adding more is refused until within the limit. Only one plan change can wait at a time; it can be cancelled before it takes effect.",
   outstandingBalance: "The total still owed across unpaid invoices.",
   customValue: "A value set only for this business, replacing the plan value. Removing it returns the feature to the plan value.",
 } as const;

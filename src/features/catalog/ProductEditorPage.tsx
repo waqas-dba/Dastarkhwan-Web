@@ -2695,7 +2695,7 @@ export function WhereSold({
             {servedBranches.length > 1 || servedOverrides.length > 0 ? (
               <div className="mt-4 border-t border-line pt-3">
                 <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
-                  Different price at a branch
+                  Sold here / different price at a branch
                   {servedOverrides.filter((o) => overrideDiffers(o)).length > 0 ? (
                     <Badge tone="info">
                       {servedOverrides.filter((o) => overrideDiffers(o)).length} branch
@@ -2790,6 +2790,17 @@ export function WhereSold({
                             >
                               Save branch price
                             </Button>
+                            {override?.price != null ? (
+                              <Button
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() =>
+                                  saveBranch(null, soldHere, `${productName} uses the menu price at ${branch.name}.`)
+                                }
+                              >
+                                Use menu price
+                              </Button>
+                            ) : null}
                           </span>
                         ) : override?.price != null ? (
                           <p className="mt-1 text-sm text-muted">Different price here: {money(override.price, currency)}</p>
@@ -2799,7 +2810,9 @@ export function WhereSold({
                   })}
                 </ul>
                 <p className="mb-1 mt-2 text-sm text-muted">
-                  Different branch prices for sizes and extra choices are set in{" "}
+                  Sold here and branch price changes go live straight away on a live menu — even if
+                  you choose For later for the rest of this food. Different branch prices for sizes
+                  and extra choices are set in{" "}
                   <Link
                     to={`/app/menu/branch-prices?menuId=${item.menuId}&q=${encodeURIComponent(productName)}`}
                     className="font-semibold text-brand underline"

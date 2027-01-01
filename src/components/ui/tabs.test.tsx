@@ -220,6 +220,18 @@ describe("Tabs useful app variant (device-adaptive)", () => {
     const bills = screen.getByRole("tab", { name: "Bills, 2 bills to pay" });
     expect(bills.getAttribute("title")).toContain("Alt+3");
     expect(screen.getByRole("button", { name: "Add food" })).toBeTruthy();
+    // Overlap fix: with tools beside them, folder tabs never shrink
+    // below label width; tools wrap as a unit (max-w-full).
+    const strip = screen.getByRole("tablist", { name: "Settings sections" });
+    expect(strip.className).toContain("lg:flex-none");
+    expect(strip.className).not.toContain("min-w-0 flex-1");
+    expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("lg:shrink-0");
+    expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("max-lg:min-h-[52px]");
+    expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("lg:min-h-[42px]");
+    const toolsWrap = screen.getByRole("button", { name: "Add food" }).parentElement!;
+    expect(toolsWrap.className).toContain("flex-wrap");
+    expect(toolsWrap.className).toContain("max-w-full");
+    expect(toolsWrap.className).not.toContain("shrink-0");
     fireEvent.keyDown(window, { key: "3", altKey: true });
     expect(onChange).toHaveBeenCalledWith("bills");
     fireEvent.keyDown(window, { key: "9", altKey: true });

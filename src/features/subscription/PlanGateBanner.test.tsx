@@ -67,7 +67,7 @@ describe("PlanGateBanner permission behaviour (G6)", () => {
     expect(screen.getByText("Your plan is being set up")).toBeInTheDocument();
   });
 
-  it("upgrade restricted banner shows even while entitled", async () => {
+  it("pending upgrade shows no banner — shop works normally (2027-01-01)", async () => {
     state.permissions = ["subscription.view", "subscription.manage"];
     state.current = {
       id: "s1", planId: "p1", planVersionId: "v1", planName: "Basic", planVersion: 1,
@@ -78,10 +78,11 @@ describe("PlanGateBanner permission behaviour (G6)", () => {
       pendingPlanChangeStatus: "Pending", pendingPlanName: "Growth",
       operationsRestricted: true,
     };
-    renderBanner();
-    expect(await screen.findByText(/Upgrade waiting — normal shop work is restricted/)).toBeInTheDocument();
-    expect(screen.getByText(/not the same as it being checked/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "See how to pay" })).toBeInTheDocument();
+    const { container } = renderBanner();
+    await screen.findByText(/./, {}, { timeout: 50 }).catch(() => null);
+    expect(container.textContent).not.toContain("restricted");
+    expect(screen.queryByText(/Upgrade waiting/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See how to pay" })).not.toBeInTheDocument();
   });
 
   it("hidden when entitled and on the Plan & bills page itself", async () => {

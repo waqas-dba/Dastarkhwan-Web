@@ -83,6 +83,11 @@ import {
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
+  pendingUpgradeCalc,
+  periodDays,
+  downgradeImpactLines,
+  upgradeConfirmCopy,
+  upgradeDifferenceAmount,
   planChangeDirection,
   planCommissionLine,
   planPriceForCycle,
@@ -551,22 +556,58 @@ export default function SubscriptionPage() {
   const senderMobileErr = payForm.senderMobile ? senderMobileError(payForm.senderMobile) : null;
   const dateError = paidDateError(payForm.paidDate);
 
-  // Upgrade restriction (owner 2026-12-28): explicit backend flag, or
-  // an upgrade-direction pending change with an unpaid plan-change
-  // bill. Unknown direction + no flag = no invented restriction.
+  // Pending upgrade (2027-01-01): current plan keeps working
+  // normally; only the new plan waits for confirmed full payment
+  // of the difference bill. Direction from backend, else price.
   const planChangeInvoices = unpaidInvoices.filter(
     (i) => (i.purpose ?? "").toLowerCase() === "planchange",
   );
   const pendingDirection = sub?.pendingPlanChangeStatus
     ? planChangeDirection(sub.agreedPrice, sub.pendingChangePrice, sub.pendingChangeDirection)
     : "same";
-  const upgradeRestricted = Boolean(
-    sub?.pendingPlanChangeStatus &&
-      (sub.operationsRestricted === true ||
-        (pendingDirection === "upgrade" && planChangeInvoices.length > 0)),
+  const isPendingUpgrade = Boolean(
+    sub?.pendingPlanChangeStatus && pendingDirection === "upgrade",
+  );
+  const upgradeBill = planChangeInvoices[0] ?? null;
+  const upgradeCalc = pendingUpgradeCalc(
+    sub as unknown as Record<string, unknown> | null,
+    upgradeBill as unknown as Record<string, unknown> | null,
   );
   const upgradeAwaitingVerification =
-    upgradeRestricted && planChangeInvoices.some((i) => pendingInvoices.has(i.id));
+    isPendingUpgrade && planChangeInvoices.some((i) => pendingInvoices.has(i.id));
+  const latestPlanPayment = latestPaymentsByPurpose(paymentItems).plan;
+  const upgradeRejected =
+    isPendingUpgrade &&
+    latestPlanPayment &&
+    isRejected(latestPlanPayment.status) &&
+    ((latestPlanPayment.purpose ?? "").toLowerCase() === "planchange" ||
+      (upgradeBill != null && latestPlanPayment.invoiceId === upgradeBill.id))
+      ? latestPlanPayment
+      : null;
+  const overpayCredit = commissionSummary.data?.overpaymentCreditBalance ?? 0;
+  const commissionCredit = commissionSummary.data?.commissionCreditBalance ?? 0;
+  const creditCurrency = commissionSummary.data?.currency ?? sub?.currency ?? "PKR";
+  const pendingTargetPlan = sub?.pendingPlanChangeStatus
+    ? (allPlans.find((plan) =>
+        sub.pendingPlanId
+          ? plan.id === sub.pendingPlanId
+          : !!sub.pendingPlanVersionId && plan.publishedVersionId === sub.pendingPlanVersionId,
+      ) ?? null)
+    : null;
+  const pendingDowngradeImpact =
+    sub?.pendingPlanChangeStatus && pendingDirection === "downgrade"
+      ? downgradeImpactLines({
+          newPlanName: sub.pendingPlanName ?? "The new plan",
+          effectiveAtUtc: sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? null,
+          serverImpact: (sub.pendingChangeImpact ?? sub.downgradeImpact ?? sub.planChangeImpact) as
+            | (Record<string, unknown> | string)[]
+            | null
+            | undefined,
+          warnings: sub.planChangeWarnings,
+          currentEntitlements: sub.entitlements,
+          targetEntitlements: pendingTargetPlan?.entitlements,
+        })
+      : [];
 
   const panel = deriveStatusPanel({
     sub,
@@ -583,8 +624,16 @@ export default function SubscriptionPage() {
     canManage,
     canSubmitPayment: canSubmit,
     supportAvailable,
-    upgradeRestricted,
-    upgradeAwaitingVerification,
+    pendingUpgrade: isPendingUpgrade
+      ? {
+          awaitingVerification: upgradeAwaitingVerification,
+          awaitingAdminAcceptance: upgradeCalc.awaitingAdminAcceptance,
+          balance: upgradeCalc.balance,
+          amountPaid: upgradeCalc.amountPaid,
+          currency: upgradeCalc.currency ?? sub?.currency,
+          rejectedReason: upgradeRejected?.rejectionReason ?? null,
+        }
+      : null,
   });
   // Avoid a wrong first heading while history/plans settle the no-plan rows.
   const panelSettling = noSubscription && history.isLoading;
@@ -979,34 +1028,127 @@ export default function SubscriptionPage() {
       ) : null}
       {sub.pendingPlanChangeStatus ? (
         <div className="mt-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
-          <p className="break-words">
-            You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
-            {pendingDirection === "upgrade"
-              ? ` — an upgrade. Your renewal date stays${(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : " the same"}.`
-              : ` at renewal${(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. ${sub.planName} and everything it includes stay yours until then, and there is no refund for the difference. Nothing you already have is deleted if the new plan allows less — adding more may be refused until you are within the new limit.`}
-            {upgradeRestricted
-              ? upgradeAwaitingVerification
-                ? " Your payment is waiting for checking — telling us you paid is not the same as it being confirmed, and the upgrade is not active yet. Normal shop work is restricted until we confirm it; Plan & bills and paying stay open."
-                : " The upgrade bill is waiting to be paid. Normal shop work is restricted until it is paid and we confirm it; Plan & bills and paying stay open."
-              : unpaidInvoices.length > 0
-                ? " The bill for the new plan is ready below — pay it and tell us, and the change goes ahead at renewal."
-                : ""}
-          </p>
-          {unpaidInvoices.length > 0 && canSubmit ? (
-            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => scrollTo("how-to-pay")}>
-              See how to pay
-            </Button>
-          ) : null}
-          {canManage ? (
-            <Button
-              variant="outline"
-              className="mt-2"
-              disabled={busy !== null}
-              onClick={() => openConfirm({ kind: "withdraw" })}
-            >
-              Cancel pending change — keep my current plan
-            </Button>
-          ) : null}
+          {pendingDirection === "upgrade" ? (
+            <>
+              <p className="break-words font-semibold">
+                Upgrade to {sub.pendingPlanName ?? "another plan"} —{" "}
+                {upgradeRejected
+                  ? "corrected details needed"
+                  : upgradeCalc.awaitingAdminAcceptance
+                    ? "waiting for Dastarkhwan to accept"
+                    : upgradeAwaitingVerification
+                      ? "payment under review"
+                      : "waiting for payment"}
+              </p>
+              <p className="mt-1 break-words">
+                Your shop is working normally on {sub.planName}.{" "}
+                {upgradeCalc.awaitingAdminAcceptance ? (
+                  <>
+                    {sub.pendingPlanName ?? "The new plan"} is not active yet. Nothing is left
+                    to pay for this upgrade — it starts as soon as Dastarkhwan accepts your
+                    request.
+                  </>
+                ) : (
+                  <>
+                    {sub.pendingPlanName ?? "The new plan"} is not active yet — it starts as soon
+                    as we confirm the full difference
+                    {upgradeCalc.amountDue != null
+                      ? ` of ${money(upgradeCalc.amountDue, upgradeCalc.currency ?? sub.currency)}`
+                      : ""}
+                    .
+                  </>
+                )}
+                {upgradeCalc.currentPrice != null && upgradeCalc.newPrice != null
+                  ? ` ${sub.pendingPlanName ?? "New plan"} is ${money(upgradeCalc.newPrice, upgradeCalc.currency ?? sub.currency)} every ${cycle === 1 ? "year" : "month"}, ${sub.planName} is ${money(upgradeCalc.currentPrice, upgradeCalc.currency ?? sub.currency)}${upgradeCalc.daysLeft != null ? `, and ${upgradeCalc.daysLeft} ${upgradeCalc.daysLeft === 1 ? "day was" : "days were"} left` : ""} — so you pay only the difference for the days left.`
+                  : ""}
+                {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)
+                  ? ` Renewal date stays ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}. If ${upgradeCalc.awaitingAdminAcceptance ? "it is not accepted" : "the difference is not paid and confirmed"} by then, this upgrade request ends and renewal stays on ${sub.planName}.`
+                  : ""}
+              </p>
+              {upgradeAwaitingVerification ? (
+                <p className="mt-1 break-words">
+                  Payment under review — telling us you paid is not the same as us checking
+                  it. We will confirm here. You do not need to pay again.
+                </p>
+              ) : upgradeCalc.amountPaid != null && upgradeCalc.amountPaid > 0 && upgradeCalc.balance != null && upgradeCalc.balance > 0 ? (
+                <p className="mt-1 break-words">
+                  We confirmed {money(upgradeCalc.amountPaid, upgradeCalc.currency ?? sub.currency)} so
+                  far. <strong>{money(upgradeCalc.balance, upgradeCalc.currency ?? sub.currency)} is still
+                  left to pay</strong> — the new plan starts when the full difference is paid and
+                  confirmed.
+                </p>
+              ) : upgradeCalc.balance != null && upgradeCalc.balance > 0 ? (
+                <p className="mt-1 break-words">
+                  <strong>{money(upgradeCalc.balance, upgradeCalc.currency ?? sub.currency)} is left to
+                  pay</strong> on the bill below.
+                </p>
+              ) : null}
+              {upgradeRejected ? (
+                <p className="mt-1 break-words text-danger">
+                  We could not confirm that payment
+                  {upgradeRejected.rejectionReason ? `: ${upgradeRejected.rejectionReason}` : ""}.
+                  Please send corrected details below.
+                </p>
+              ) : null}
+              {overpayCredit > 0 ? (
+                <p className="mt-1 break-words">
+                  Extra money you paid is saved as credit:{" "}
+                  <strong>{money(overpayCredit, creditCurrency)}</strong> — it will be taken off
+                  your next bill.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <p className="break-words">
+                You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> (
+                {Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"}) at renewal
+                {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)
+                  ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}`
+                  : ""}
+                . {sub.planName} keeps working normally until then. No money is returned for{" "}
+                {sub.planName} time left. Nothing you already have is deleted.
+              </p>
+              {pendingDowngradeImpact.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1 ps-5">
+                  {pendingDowngradeImpact.map((line) => (
+                    <li key={line} className="break-words">{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <p className="mt-1 break-words">
+                You can cancel this downgrade before
+                {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)
+                  ? ` ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}`
+                  : " the renewal date"}
+                .
+              </p>
+            </>
+          )}
+          <span className="mt-2 flex flex-wrap gap-2">
+            {upgradeRejected && canSubmit && upgradeBill && !pendingInvoices.has(upgradeBill.id) ? (
+              <Button variant="outline" disabled={busy !== null} onClick={() => onResubmit(upgradeBill.id)}>
+                Send corrected details
+              </Button>
+            ) : unpaidInvoices.length > 0 && canSubmit ? (
+              <Button variant="outline" disabled={busy !== null} onClick={() => scrollTo("how-to-pay")}>
+                See how to pay
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => openConfirm({ kind: "withdraw" })}
+              >
+                {pendingDirection === "upgrade"
+                  ? "Cancel upgrade — keep my current plan"
+                  : pendingDirection === "downgrade"
+                    ? "Cancel downgrade — keep my current plan"
+                    : "Cancel pending change — keep my current plan"}
+              </Button>
+            ) : null}
+          </span>
         </div>
       ) : null}
       {sub.cancelAtUtc ? (
@@ -1061,8 +1203,10 @@ export default function SubscriptionPage() {
     </SectionCard>
   ) : null;
 
+  // Owner only (subscription.manage): branch manager / cashier never
+  // see plan-change controls — contextual absence, not disabled UI.
   const changePlanSection =
-    sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
+    sub && canManage && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
       <SectionCard ariaLabel="Change your plan" id="change-plan" className="mt-4 scroll-mt-20">
         <h2 className="mb-2 text-base font-semibold">{t("sub.changePlan")}</h2>
         <p className="mb-3 text-sm text-muted">
@@ -1070,7 +1214,7 @@ export default function SubscriptionPage() {
           not start with a free trial.{" "}
           {sub.pendingPlanChangeStatus
             ? "One plan change at a time: a change is already waiting — cancel it above before asking for another."
-            : "Upgrading: you pay the full new plan price (no part-payment and no credit for time left), and the upgrade starts as soon as we confirm your payment — until then normal shop work is restricted (Plan & bills and paying stay open) and your renewal date stays the same. Downgrading starts at renewal"}
+            : "Upgrading: you pay only the difference for the days left in this period. Your shop keeps working on your current plan, the new plan starts as soon as we confirm your payment, and your renewal date stays the same. Downgrading starts at renewal"}
           {!sub.pendingPlanChangeStatus
             ? (sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)
               ? ` on ${formatDate(sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)}, with no refund for the difference.`
@@ -1079,7 +1223,6 @@ export default function SubscriptionPage() {
           {sub.pendingPlanChangeStatus && unpaidInvoices.length > 0
             ? "The bill for your new plan is ready below."
             : ""}
-          {!canManage ? " Ask the shop owner to make a change — your job does not include managing the plan." : ""}
         </p>
         {cycleLockedNote}
         {plans.isSuccess && !anyPlanPurchasable(allPlans) ? (
@@ -1092,9 +1235,6 @@ export default function SubscriptionPage() {
 
   const planBillDue = unpaidInvoices.find((i) => !isCommissionPurpose(i.purpose)) ?? null;
   const commissionBillDue = unpaidInvoices.find((i) => isCommissionPurpose(i.purpose)) ?? null;
-  const overpayCredit = commissionSummary.data?.overpaymentCreditBalance ?? 0;
-  const commissionCredit = commissionSummary.data?.commissionCreditBalance ?? 0;
-  const creditCurrency = commissionSummary.data?.currency ?? sub?.currency ?? "PKR";
   /** One-glance truth under the status panel: plan, price, plain
    *  status, amount + date, credit — the panel CTA is the one next
    *  action. Credit shows here, not only in Commission. */
@@ -1546,29 +1686,70 @@ export default function SubscriptionPage() {
       const commissionSuffix = commissionLine ? ` ${commissionLine}` : "";
       const direction = planChangeDirection(sub?.agreedPrice, price);
       const priceText = price === 0 ? "no plan price" : `${money(price, plan.currency)} every ${cycleWord}`;
+      const days = periodDays(from, cycle, sub?.startsAtUtc);
+      const amountDue =
+        direction === "upgrade" && price != null && sub?.agreedPrice != null && days
+          ? upgradeDifferenceAmount(sub.agreedPrice, price, days.daysLeft, days.daysInPeriod)
+          : null;
+      const impact =
+        direction === "downgrade"
+          ? downgradeImpactLines({
+              newPlanName: plan.name,
+              effectiveAtUtc: from ?? null,
+              currentEntitlements: sub?.entitlements,
+              targetEntitlements: plan.entitlements,
+            })
+          : [];
       return {
-        title: direction === "upgrade" ? `Upgrade to ${plan.name}?` : `Change to ${plan.name}?`,
+        title:
+          direction === "upgrade"
+            ? `Upgrade to ${plan.name}?`
+            : direction === "downgrade"
+              ? `Downgrade to ${plan.name}?`
+              : `Change to ${plan.name}?`,
         body:
           direction === "upgrade"
-            ? `You pay the full ${plan.name} price — ${priceText}. There is no part-payment and no credit for time left on ${sub?.planName ?? "your current plan"}, and your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}. A bill for the full amount will be ready to pay; until it is paid and we confirm it, normal shop work is restricted (Plan & bills and paying stay open) and the upgrade is not active. You can cancel the pending change.${commissionSuffix}`
+            ? upgradeConfirmCopy({
+                currentPlanName: sub?.planName ?? "your current plan",
+                newPlanName: plan.name,
+                currentPrice: sub?.agreedPrice ?? null,
+                newPrice: price,
+                amountDue,
+                daysLeft: days?.daysLeft ?? null,
+                renewalAtUtc: from ?? null,
+                cycleWord,
+                currency: plan.currency ?? sub?.currency,
+              }) + commissionSuffix
             : direction === "downgrade"
-              ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${priceText}). ${sub?.planName ?? "Your current plan"} and everything it includes stay yours until then. There is no refund for the difference, and nothing you already have is deleted if ${plan.name} allows less — adding more may be refused until you are within the new limit. No charge today.${commissionSuffix}`
+              ? `${plan.name} starts ${from ? `on ${formatDate(from)}` : "at your next renewal"} (${priceText}). Until then ${sub?.planName ?? "your current plan"} keeps working normally. No money is returned for ${sub?.planName ?? "your current plan"} time left.${impact.length > 0 ? ` ${impact.join(" ")}` : " Nothing you already have is deleted if the new plan allows less."} You can cancel this downgrade before ${from ? formatDate(from) : "the renewal date"}. No charge today.${commissionSuffix}`
               : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${priceText}). No charge today.${commissionSuffix}`,
-        confirmLabel: "Save plan change",
+        confirmLabel:
+          direction === "upgrade"
+            ? "Ask for upgrade"
+            : direction === "downgrade"
+              ? "Ask for downgrade"
+              : "Save plan change",
         reasonLabel: "Why are you changing?" as string | null,
         destructive: false,
         action: "change",
         run: async (): Promise<string> => {
           const saved = await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, reason.trim() || null);
-          // J-08: losses the change does not block (deals, advanced
-          // reports, phone alerts) are named by the server on this
-          // response — repeat them plainly now, at scheduling time.
+          // J-08: losses the change does not block are named by the
+          // server on this response — repeat them plainly now.
           const warnings = saved?.planChangeWarnings ?? [];
-          const direction = planChangeDirection(sub?.agreedPrice, price);
+          const savedCalc = pendingUpgradeCalc(
+            saved as unknown as Record<string, unknown> | null,
+            null,
+          );
+          const due = savedCalc.amountDue ?? amountDue;
+          const awaitingAcceptance =
+            savedCalc.awaitingAdminAcceptance || (due != null && due <= 0);
           return (
-            (direction === "upgrade"
-              ? `Upgrade asked for. Pay the full ${plan.name} bill below and send us the details — the upgrade is not active until we confirm your payment, and normal shop work is restricted until then. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}.${commissionSuffix}`
-              : `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.${commissionSuffix}`) +
+            (direction === "upgrade" && awaitingAcceptance
+              ? `Upgrade asked for. Nothing is left to pay — your shop keeps working on ${sub?.planName ?? "your current plan"}, and ${plan.name} starts as soon as Dastarkhwan accepts your request. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}. You can cancel the upgrade before it is accepted.${commissionSuffix}`
+              : direction === "upgrade"
+              ? `Upgrade asked for. ${due != null ? `Pay the difference of ${money(due, savedCalc.currency ?? plan.currency ?? sub?.currency)} on the bill below` : "Pay the difference bill below"} and send us the details — your shop keeps working on ${sub?.planName ?? "your current plan"}, and ${plan.name} starts as soon as we confirm your payment. Your renewal date stays${from ? ` ${formatDate(from)}` : " the same"}. You can cancel the upgrade before we confirm.${commissionSuffix}`
+              : `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — ${sub?.planName ?? "your current plan"} keeps working until then, no money is returned for time left, and there is no charge today. You can cancel it before then.${commissionSuffix}`) +
             (warnings.length > 0 ? ` Please note: ${warnings.join(" ")}` : "")
           );
         },
@@ -1576,15 +1757,20 @@ export default function SubscriptionPage() {
     }
     if (confirm.kind === "withdraw") {
       return {
-        title: "Keep your current plan?",
-        body: `The change to ${sub?.pendingPlanName ?? "the other plan"} will be withdrawn. Your plan stays as it is.`,
+        title:
+          pendingDirection === "upgrade"
+            ? "Cancel this upgrade?"
+            : pendingDirection === "downgrade"
+              ? "Cancel this downgrade?"
+              : "Keep your current plan?",
+        body: `Your plan stays ${sub?.planName ?? "as it is"}. Nothing changes.${pendingDirection === "upgrade" ? " Any money already confirmed stays as credit on your account and will be taken off your next bill." : ""}`,
         confirmLabel: "Yes, keep my current plan",
         reasonLabel: null as string | null,
         destructive: false,
         action: "withdraw",
         run: async (): Promise<string> => {
           await subscriptionApi.withdrawPlanChange();
-          return `Done — the plan change is withdrawn. ${sub?.planName ?? "Your current plan"} stays your plan.`;
+          return `Done — the plan change is cancelled. ${sub?.planName ?? "Your current plan"} stays your plan and keeps working normally.`;
         },
       };
     }

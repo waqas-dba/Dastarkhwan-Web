@@ -268,7 +268,13 @@ export function Tabs<T extends string>({
         // saffron top edge, counts inside, actions right.
         app && "max-lg:grid max-lg:gap-0 max-lg:overflow-visible max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface max-lg:pb-0",
         app && "lg:items-end lg:gap-1 lg:overflow-visible lg:border-b lg:border-line lg:pb-0",
-        app && actions && "min-w-0 flex-1 max-lg:basis-full",
+        // Overlap fix (owner 2026-12-31, same family as HomeSubNav):
+        // with tools beside them, <=5 folder tabs never shrink
+        // below label width — the tools wrap to the next row.
+        // Many-tab bars (Shop 11) keep shrink-to-fit: no tools
+        // sit beside them and every tab must fit one row.
+        app && actions && !compactDesktop && "max-lg:basis-full lg:flex-none lg:shrink-0",
+        app && actions && compactDesktop && "min-w-0 flex-1 max-lg:basis-full",
         overflow && "max-lg:min-w-0 max-lg:flex-1 max-lg:rounded-none max-lg:border-0",
         app && renderCount === 1 && "max-lg:grid-cols-1",
         app && renderCount === 2 && "max-lg:grid-cols-2",
@@ -322,8 +328,8 @@ export function Tabs<T extends string>({
               "flex min-h-touch min-w-0 max-w-full shrink items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               app
                 ? active
-                  ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[46px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
-                  : "relative justify-center gap-1.5 font-medium text-muted hover:text-ink max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[46px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-4 lg:hover:bg-brand-soft"
+                  ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[42px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
+                  : "relative justify-center gap-1.5 font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[42px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-4 lg:hover:bg-brand-soft"
                 : variant === "underline"
                 ? active
                   ? "-mb-px rounded-none border-b-2 border-brand font-semibold text-brand-deep"
@@ -335,6 +341,7 @@ export function Tabs<T extends string>({
                   : "border border-line bg-surface text-ink",
               // 11 folder tabs share the desktop row beside the sidebar.
               compactDesktop && "lg:min-w-0 lg:flex-1 lg:px-2 lg:text-sm",
+              app && !compactDesktop && "lg:shrink-0",
               segmented &&
                 "max-md:mb-0 max-md:min-w-0 max-md:justify-center max-md:whitespace-normal max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
               segmented && active && "max-md:border-brand max-md:bg-brand-soft max-md:text-brand-deep",
@@ -352,12 +359,12 @@ export function Tabs<T extends string>({
                 <span aria-hidden className="min-w-0 truncate">{item.shortLabel}</span>
               ) : (
                 <>
-                  <span className="min-w-0 truncate max-lg:hidden" aria-hidden>{item.label}</span>
+                  <span className={cn("min-w-0 truncate max-lg:hidden", !compactDesktop && "lg:overflow-visible lg:text-clip")} aria-hidden>{item.label}</span>
                   <span className="min-w-0 truncate lg:hidden" aria-hidden>{item.shortLabel}</span>
                 </>
               )
             ) : app ? (
-              <span className="min-w-0 truncate">{item.label}</span>
+              <span className={cn("min-w-0 truncate", app && !compactDesktop && "lg:overflow-visible lg:text-clip")}>{item.label}</span>
             ) : (
               item.label
             )}
@@ -395,14 +402,14 @@ export function Tabs<T extends string>({
         aria-label={`More — ${sheetTitle}`}
         onClick={() => setMoreOpen(true)}
         style={{ flexBasis: `${100 / (renderCount + 1)}%` }}
-        className="flex min-h-[58px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:hidden"
+        className="flex min-h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:hidden"
       >
         <Ellipsis className="h-5 w-5 shrink-0" aria-hidden />
         <span aria-hidden>More</span>
       </button>
     ) : null}
     {app && actions ? (
-      <div className="flex shrink-0 flex-wrap items-center gap-1 pb-1">{actions}</div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 pb-1 lg:ms-auto">{actions}</div>
     ) : null}
     </div>
     {app && items.length > 5 ? (

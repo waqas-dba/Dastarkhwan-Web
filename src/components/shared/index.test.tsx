@@ -135,6 +135,27 @@ describe("P0 header/scope + card contract", () => {
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
   });
 
+  it("PageHeader compact: title/chip/info order, action wraps naturally (no forced own row)", () => {
+    render(
+      <PageHeader
+        compact
+        title="Your menu"
+        chip="Live"
+        subtitle="Everything you sell."
+        action={<button type="button">See as customer</button>}
+      />,
+    );
+    const heading = screen.getByRole("heading", { name: "Your menu" });
+    const chip = screen.getByText("Live");
+    const info = screen.getByRole("button", { name: /Your menu/ });
+    expect(heading.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chip.compareDocumentPosition(info) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const header = document.querySelector("[data-compact-header]")!;
+    expect(header.className).toContain("lg:min-h-0");
+    const actionWrap = screen.getByRole("button", { name: "See as customer" }).parentElement!;
+    expect(actionWrap.className).not.toContain("basis-full");
+  });
+
   it("PageHeader portals above tabs and TabTools into the tab row", () => {
     render(
       <HeaderSlotProvider>

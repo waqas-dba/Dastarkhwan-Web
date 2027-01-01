@@ -170,12 +170,23 @@ export function NavList({
  *  when action is needed) and underline tabs on desktop —
  *  Foods/Extra choices/Deals/Menu/Prices and
  *  Orders/Kitchen/Delivery/Tables, each permission/entitlement-true
- *  (absent, never disabled, when not included). Preview and Import
- *  & export sit beside the Menu tabs as visible actions, not tabs.
- *  New order never appears here: the shell header (tablet/desktop)
- *  or phone centre owns exactly one. No permanent workflow sentence
- *  under the tabs (necessary-text rule, 2026-12-31): the tab order
- *  itself is the guidance. */
+ *  (absent, never disabled, when not included). Import & export
+ *  sits beside the Menu tabs as a visible action, not a tab
+ *  (Preview is search/deep-link only; "See as customer" is the one
+ *  visible customer view). New order never appears here: the shell
+ *  header (tablet/desktop) or phone centre owns exactly one. No
+ *  permanent workflow sentence under the tabs (necessary-text rule,
+ *  2026-12-31): the tab order itself is the guidance.
+ *
+ *  Overlap fix (owner 2026-12-31): the tabs nav NEVER shrinks below
+ *  its label width on desktop (flex-none) — the old flex-1 nav
+ *  shrank under its shrink-0 tabs while the tools painted over the
+ *  last tab. The tools container wraps as a unit to the next row
+ *  when it cannot fit beside the tabs, and wraps inside itself
+ *  (max-w-full) when it cannot fit a row alone. No overlap and no
+ *  tab scrolling in any home. `inBar` = the Menu one-bar desktop
+ *  layout (title + tabs + tools in one flex-wrap row owned by the
+ *  shell); below lg the stacked slim rows are unchanged. */
 export function HomeSubNav({
   homeLabel,
   items,
@@ -183,6 +194,7 @@ export function HomeSubNav({
   pathname,
   search = "",
   counts = {},
+  inBar = false,
 }: {
   homeLabel: string;
   items: NavItem[];
@@ -191,12 +203,28 @@ export function HomeSubNav({
   search?: string;
   /** Real counts by destination; red only when action is needed. */
   counts?: Record<string, number>;
+  /** Menu home: sit in the shell's one-bar row on lg (the shell
+   *  owns the sticky bar there); stacked + sticky below lg. */
+  inBar?: boolean;
 }) {
   if (items.length < 2 && actions.length === 0) return null;
   return (
-    <div className="sticky top-14 z-20 -mx-1 mb-2 bg-warm px-1 pb-1">
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-        <nav aria-label={`${homeLabel} sections`} className="min-w-0 w-full lg:w-auto lg:flex-1">
+    <div
+      data-home-subnav
+      className={cn(
+        "sticky top-14 z-20 -mx-1 mb-2 bg-warm px-1 pb-1",
+        // One-bar: on lg the sub-nav dissolves into the bar
+        // (display:contents) so title + tabs share row 1 and the
+        // pickers/tools wrap as one slim row 2 across the full
+        // bar width — never squeezed beside the tabs.
+        inBar && "lg:contents",
+      )}
+    >
+      <div className={cn("flex flex-wrap items-end gap-x-3 gap-y-2", inBar && "lg:contents")}>
+        <nav
+          aria-label={`${homeLabel} sections`}
+          className="w-full shrink-0 lg:w-auto lg:flex-none"
+        >
           <ul
             className={cn(
               "flex items-end gap-1 border-b border-line",
@@ -219,7 +247,7 @@ export function HomeSubNav({
                     aria-label={labelInName(count > 0 ? `${item.label}, ${count} needing attention` : item.label, short)}
                     className={cn(
                       "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm",
-                      "max-lg:min-h-[58px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-xs lg:min-h-[46px] lg:rounded-t-control lg:px-4",
+                      "max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:min-h-[42px] lg:whitespace-nowrap lg:rounded-t-control lg:px-3.5",
                       active
                         ? "font-bold text-brand-deep max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft lg:-mb-px lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface"
                         : "font-medium text-muted hover:text-ink max-lg:border-t-[3px] max-lg:border-t-transparent lg:-mb-px lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:hover:bg-brand-soft",
@@ -245,27 +273,47 @@ export function HomeSubNav({
             })}
           </ul>
         </nav>
-        {/* Row 2 right end: page picker/tools (TabTools portal) then
-            quiet shell actions — same row as the tabs on desktop,
-            one picker/tools row under the app tabs on phone. */}
-        <div className="flex w-full flex-wrap items-center gap-1 lg:ms-auto lg:w-auto lg:shrink-0">
-          <TabToolsSlot />
+        {/* Tools right end: page tools (TabTools portal) then quiet
+            shell actions. Wraps as a unit under the tabs when it
+            cannot fit beside them; phone = one equal-column row
+            with short visible labels (full accessible names). */}
+        <div
+          data-subnav-tools
+          className={cn(
+            "flex w-full min-w-0 max-w-full flex-wrap items-center gap-1 lg:ms-auto lg:w-auto",
+            inBar && "lg:min-w-0 lg:flex-[1_1_auto]",
+            // Phone: Menu/Branch pickers take their own slim row
+            // (data-pickers, basis-full from the page), tools share
+            // one equal row under them with short labels.
+            "[&>*]:max-sm:min-w-0 [&>*>*:not([data-pickers])]:max-sm:min-w-0 [&>*>*:not([data-pickers])]:max-sm:flex-1 [&>*>*:not([data-pickers])]:max-sm:justify-center [&>*>*:not([data-pickers])]:max-sm:px-1 [&>*>*:not([data-pickers])]:max-sm:text-center [&>*>*:not([data-pickers])]:max-sm:text-[13px] [&>*>*:not([data-pickers])]:max-sm:leading-tight",
+          )}
+        >
+          <TabToolsSlot className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-1 max-lg:contents", inBar && "lg:flex-1 lg:justify-end")} />
           {actions.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`${homeLabel} actions`}>
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 max-lg:contents" role="group" aria-label={`${homeLabel} actions`}>
               {actions.map((item) => {
                 const active = pathname === item.to;
+                const shortAction = item.label === "Import & export" ? "Import" : null;
                 return (
                   <Link
                     key={item.to}
                     to={item.to}
                     aria-current={active ? "page" : undefined}
+                    aria-label={shortAction ? item.label : undefined}
                     className={cn(
-                      "flex min-h-touch items-center gap-1.5 rounded-control px-2.5 text-sm font-semibold lg:min-h-button",
+                      "flex min-h-touch items-center justify-center gap-1.5 rounded-control px-2.5 text-sm font-semibold max-sm:px-1 max-sm:text-[13px] max-sm:leading-tight lg:min-h-10",
                       active ? "bg-brand-soft text-brand-deep" : "text-brand hover:bg-brand-soft/60",
                     )}
                   >
-                    <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-                    {item.label}
+                    <item.icon className="h-4 w-4 shrink-0 max-sm:hidden" aria-hidden />
+                    {shortAction ? (
+                      <>
+                        <span className="max-sm:hidden" aria-hidden>{item.label}</span>
+                        <span className="sm:hidden" aria-hidden>{shortAction}</span>
+                      </>
+                    ) : (
+                      item.label
+                    )}
                   </Link>
                 );
               })}
@@ -918,17 +966,43 @@ function TenantShellInner() {
                 </div>
               ) : null}
               <PlanGateBanner />
-              <PageHeaderSlot />
-              {currentHome && (subNavItems.length > 1 || subNavActions.length > 0) ? (
-                <HomeSubNav
-                  homeLabel={navHomeLabel(currentHome)}
-                  items={subNavItems}
-                  actions={subNavActions}
-                  pathname={location.pathname}
-                  search={location.search}
-                  counts={unread.data && unread.data > 0 ? { "/app/orders": unread.data } : {}}
-                />
-              ) : null}
+              {currentHome === "menu" && (subNavItems.length > 1 || subNavActions.length > 0) ? (
+                /* Menu one-bar (owner 2026-12-31 compact prototype):
+                   title/chip/info + tabs + tools in one flex-wrap
+                   row on lg, wrapping when crowded (Builder Put
+                   live / 2+ dropdowns); stacked slim below lg. The
+                   whole bar sticks on lg; below lg only the tabs +
+                   tools stick (HomeSubNav owns that). */
+                <div
+                  data-menu-bar
+                  className="lg:sticky lg:top-14 lg:z-20 lg:-mx-1 lg:mb-2 lg:flex lg:flex-wrap lg:items-end lg:gap-x-3 lg:gap-y-1 lg:bg-warm lg:px-1 lg:pb-1"
+                >
+                  <PageHeaderSlot />
+                  <HomeSubNav
+                    homeLabel={navHomeLabel(currentHome)}
+                    items={subNavItems}
+                    actions={subNavActions}
+                    pathname={location.pathname}
+                    search={location.search}
+                    counts={unread.data && unread.data > 0 ? { "/app/orders": unread.data } : {}}
+                    inBar
+                  />
+                </div>
+              ) : (
+                <>
+                  <PageHeaderSlot />
+                  {currentHome && (subNavItems.length > 1 || subNavActions.length > 0) ? (
+                    <HomeSubNav
+                      homeLabel={navHomeLabel(currentHome)}
+                      items={subNavItems}
+                      actions={subNavActions}
+                      pathname={location.pathname}
+                      search={location.search}
+                      counts={unread.data && unread.data > 0 ? { "/app/orders": unread.data } : {}}
+                    />
+                  ) : null}
+                </>
+              )}
               <Outlet />
               <OrderAlertToasts
                 toasts={orderAlerts.toasts}

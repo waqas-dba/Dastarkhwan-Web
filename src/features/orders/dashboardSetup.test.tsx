@@ -363,7 +363,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     expect(screen.queryByText(/Upgrade to Starter/)).not.toBeInTheDocument();
   });
 
-  it("upgrade direction pending: restriction copy even before the flag lands", async () => {
+  it("upgrade direction pending: shop works normally, new plan not active", async () => {
     state.subscription = {
       id: "sub1", planId: "plan-starter", planName: "Starter", status: "Active",
       agreedPrice: 1500, currency: "PKR", billingCycle: 0,
@@ -377,13 +377,13 @@ describe("dashboard Continue setup (UX-003)", () => {
     ];
     renderDashboard();
     expect(await screen.findByText(/Upgrade to Growth is not active yet/)).toBeInTheDocument();
-    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.getByText(/working normally on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Normal shop work is restricted/)).not.toBeInTheDocument();
   });
 
-  it("D1: restricted open shop gets no setup story, even when readiness names the plan leg", async () => {
-    // Shot 165: fully set-up open shop, upgrade bill unpaid. Backend
-    // readiness reports plan.entitled missing; the dashboard must not
-    // turn restriction into "Finish setting up / Choose a plan".
+  it("D1: pending-upgrade open shop gets no setup story, even when readiness names the plan leg", async () => {
+    // Fully set-up open shop, upgrade difference unpaid: dashboard
+    // must not turn it into "Finish setting up / Choose a plan".
     state.subscription = {
       id: "sub1", planId: "plan-basic", planName: "Basic", status: "Active",
       agreedPrice: 1000, currency: "PKR", billingCycle: 0,
@@ -417,8 +417,8 @@ describe("dashboard Continue setup (UX-003)", () => {
     };
     renderDashboard();
     expect(await screen.findByText(/active — upgrade waiting/)).toBeInTheDocument();
-    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
-    expect(screen.getByText("Upgrade waiting")).toBeInTheDocument();
+    expect(screen.getByText(/working normally on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Normal shop work is restricted/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Finish setting up your restaurant/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Step 3 of 8/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Choose a plan/)).not.toBeInTheDocument();
@@ -426,7 +426,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 
-  it("operationsRestricted: plan reads active — upgrade waiting, never ended", async () => {
+  it("pending upgrade: plan reads active — upgrade waiting, never ended", async () => {
     state.subscription = {
       id: "sub1", planId: "plan-starter", planName: "Starter", status: "Active",
       agreedPrice: 1500, currency: "PKR", billingCycle: 0,
@@ -440,7 +440,8 @@ describe("dashboard Continue setup (UX-003)", () => {
     ];
     renderDashboard();
     expect(await screen.findByText(/active — upgrade waiting/)).toBeInTheDocument();
-    expect(screen.getByText(/Normal shop work is restricted/)).toBeInTheDocument();
+    expect(screen.getByText(/working normally on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Normal shop work is restricted/)).not.toBeInTheDocument();
     expect(screen.queryByText(/— ended/)).not.toBeInTheDocument();
   });
 });

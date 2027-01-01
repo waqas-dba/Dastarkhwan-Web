@@ -43,9 +43,10 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
     await expect(page.locator("aside").getByRole("link", { name: home, exact: true })).toBeVisible();
   await expect(page.locator("aside nav button")).toHaveCount(0);
   // Menu children live in-home: Menu home opens builder, section
-  // strip carries Preview menu etc.
+  // strip carries Import & export (Preview is search/deep-link only).
   await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Preview", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import & export", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);
   await page.locator("aside").getByRole("link", { name: "Today", exact: true }).click();
   await shot(page, "dashboard");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);

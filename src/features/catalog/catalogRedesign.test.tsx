@@ -140,11 +140,11 @@ function saveLaterAndClose() {
   fireEvent.click(screen.getByRole("button", { name: "Save & close" }));
 }
 
-function renderPage(ui: React.ReactNode) {
+function renderPage(ui: React.ReactNode, entry = "/app/menu/builder") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/app/menu/builder"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/app/menu/builder" element={ui} />
           <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
@@ -316,7 +316,7 @@ describe("one price + branch prices home (Phase 4 D5a)", () => {
     const { container } = renderPage(
       <WhereSold productId="p1" productName="Burger" currency="PKR" foodPrice={400} canManage onChanged={onChanged} />,
     );
-    expect(await screen.findByText("Different price at a branch")).toBeInTheDocument();
+    expect(await screen.findByText("Sold here / different price at a branch")).toBeInTheDocument();
     expect(screen.getByText(/1 branch different/)).toBeInTheDocument();
     const home = screen.getByRole("link", { name: "Prices" });
     expect(home.getAttribute("href")).toContain("/app/menu/branch-prices?menuId=m1");
@@ -445,12 +445,13 @@ describe("exact compact header (owner 2026-12-31)", () => {
       expect(b.className).toContain("min-h-touch");
     }
     expect(screen.queryByRole("button", { name: "Add existing food" })).toBeNull();
-    // Dropdowns left under the title: branch choice (2 branches in
-    // mock) present, menu choice absent with one menu (contextual).
+    // Menu + Branch dropdowns ALWAYS (owner 2027-01-01), left
+    // under the title: menu picker present even with one menu.
     const branchPick = screen.getByLabelText("Which branch is this menu for?");
     expect(branchPick).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "All branches" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Which menu are you changing?")).toBeNull();
+    const menuPick = screen.getByLabelText("Which menu are you changing?") as HTMLSelectElement;
+    expect(menuPick.value).toBe("m1");
     expect(
       screen.getByRole("heading", { level: 1, name: "Your menu" }).compareDocumentPosition(branchPick) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -469,6 +470,32 @@ describe("exact compact header (owner 2026-12-31)", () => {
     expect(rename.className).toContain("min-h-touch");
     const edit = screen.getByRole("button", { name: /Edit/ });
     expect(edit.className).toContain("min-h-touch");
+  });
+
+  it("1 menu / 1 branch: both dropdowns show the one real name, no All branches fake choice", async () => {
+    const { storeApi } = await import("@/features/store-admin/api");
+    vi.mocked(storeApi.listBranchSummaries).mockResolvedValueOnce([
+      { id: "b1", name: "Main branch" },
+    ] as never);
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    renderPage(<MenuBuilderPage />);
+    await screen.findByRole("switch", { name: /Burger: available/ });
+    expect(screen.getByLabelText("Which menu are you changing?")).toBeInTheDocument();
+    expect(screen.getByLabelText("Which branch is this menu for?")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Main branch" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "All branches" })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Main branch only/ })).toBeNull();
+  });
+
+  it("?addGroup=1 deep link opens the Add group panel in shared view", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    renderPage(<MenuBuilderPage />, "/app/menu/builder?addGroup=1&menuId=m1");
+    expect(await screen.findByRole("heading", { name: "Add a group" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Group name")).toBeInTheDocument();
   });
 });
 

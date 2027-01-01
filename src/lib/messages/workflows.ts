@@ -21,13 +21,10 @@ const en = {
   "orders.all": "All orders",
   "orders.find": "Find orders",
   // Catalog / menu
-  "catalog.foodsTitle": "Your foods",
   "catalog.menuTitle": "Your menu",
   "catalog.scope": "Whole shop — one menu, branch prices can differ",
   "catalog.foodsSubtitle": "Everything you sell. Open a food to change its price and photo.",
-  "catalog.bringList": "Bring in a list",
   "catalog.saveMenuCopy": "Save a copy of this menu",
-  "catalog.addDeal": "Add deal",
   "catalog.liveForCustomers": "Live for customers.",
   "catalog.notLiveYet": "Not live yet — tap “Put live now” when ready.",
   // Reports

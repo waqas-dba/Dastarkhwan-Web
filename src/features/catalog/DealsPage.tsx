@@ -20,6 +20,8 @@ import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } 
 import { invalidateCatalogAndStorefront } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
+import { storeApi } from "@/features/store-admin/api";
+import { overrideDiffers } from "./menuLogic";
 
 /**
  * Deals (2026-12-16): every deal in one findable list. A deal is foods
@@ -51,6 +53,40 @@ export default function DealsPage() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<ProductDto | null>(null);
+
+  // Branch truth for deals (owner 2027-01-01): a deal is a food on
+  // the shared menu, so it can be Not sold / different price at a
+  // branch. Badge it here and never promise the shared saving at a
+  // branch where the deal price differs. (A part not sold at a
+  // branch stopping the deal there is a backend rule — not built.)
+  const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
+  const defaultMenu = useQuery({
+    queryKey: ["catalog", "menus", "default"],
+    queryFn: catalogApi.getDefaultMenu,
+    enabled: (branches.data ?? []).length > 1,
+  });
+  const menuDetail = useQuery({
+    queryKey: ["catalog", "menu", defaultMenu.data?.id],
+    queryFn: () => catalogApi.getMenu(defaultMenu.data?.id as string),
+    enabled: !!defaultMenu.data?.id,
+  });
+  const branchOverrides = useQuery({
+    queryKey: ["catalog", "menu-branch-overrides", defaultMenu.data?.id],
+    queryFn: () => catalogApi.listMenuBranchOverrides(defaultMenu.data?.id as string),
+    enabled: !!defaultMenu.data?.id,
+  });
+  const dealBranchNotes = (dealId: string) => {
+    if ((branches.data ?? []).length <= 1) return [];
+    const item = (menuDetail.data?.items ?? []).find((i) => i.productId === dealId);
+    if (!item) return [];
+    return (branchOverrides.data ?? [])
+      .filter((o) => o.menuItemId === item.id && overrideDiffers(o))
+      .map((o) => ({
+        branchName: (branches.data ?? []).find((b) => b.id === o.branchId)?.name ?? "a branch",
+        notSold: o.isAvailable === false,
+        price: o.price ?? null,
+      }));
+  };
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductDto>();
@@ -212,7 +248,20 @@ export default function DealsPage() {
                   {deal.description ? (
                     <span className="line-clamp-2 break-words text-sm text-muted">{deal.description}</span>
                   ) : null}
-                  {preview && preview.savings > 0 ? (
+                  {dealBranchNotes(deal.id).map((n) => (
+                    <span key={n.branchName} className="mt-0.5 block">
+                      <Badge tone={n.notSold ? "warning" : "info"}>
+                        {n.notSold
+                          ? `Not sold at ${n.branchName}`
+                          : `Different price at ${n.branchName}${n.price != null ? `: ${money(n.price, deal.currency)}` : ""}`}
+                      </Badge>
+                    </span>
+                  ))}
+                  {preview && preview.savings > 0 && dealBranchNotes(deal.id).some((n) => n.price != null) ? (
+                    <span className="block text-sm text-muted">
+                      Saving is different where the deal price is different — check Prices for that branch.
+                    </span>
+                  ) : preview && preview.savings > 0 ? (
                     <span className="block text-sm">
                       Foods alone {money(preview.componentsTotal, deal.currency)} — customers{" "}
                       <span className="font-extrabold text-brand-deep">Save {money(preview.savings, deal.currency)}</span>

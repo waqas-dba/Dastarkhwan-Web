@@ -10,10 +10,36 @@ import { Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { invoicePurposeLabel } from "./dues";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { money, paymentMethodLabel, submissionReference, subscriptionStatusLabel } from "@/features/subscription/model";
-import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
+import { money, paymentMethodLabel, pendingUpgradeCalc, submissionReference, subscriptionStatusLabel } from "@/features/subscription/model";
+import {
+  acceptPlanChange, listPendingPayments, listTenantSubscriptions, rejectPayment,
+  verifyPayment, type PaymentDto, type TenantSubscriptionDto,
+} from "./api";
 import { Feedback, TenantCell, errText } from "./shared";
 import { ProofLink } from "@/features/media/ProofLink";
+
+
+/** Plan-change row truth: from → to plan, difference due / already
+ *  paid / balance left. The payment DTO itself carries none of
+ *  these (ManualPaymentDto) — the exact facts come from the
+ *  tenant's subscription summary (pendingChange* fields, list
+ *  projection included); invoice total/outstanding is the fallback. */
+function planChangeFacts(p: PaymentDto, sub?: TenantSubscriptionDto | null) {
+  const isPlanChange = (p.purpose ?? "").toLowerCase() === "planchange";
+  if (!isPlanChange) return null;
+  const calc = pendingUpgradeCalc(
+    (sub ?? p) as unknown as Record<string, unknown>,
+    { total: p.invoiceTotal ?? undefined, outstanding: p.invoiceOutstanding ?? undefined, currency: p.currency },
+  );
+  const from = sub?.planName ?? p.currentPlanName ?? p.fromPlanName ?? null;
+  const to = sub?.pendingPlanName ?? p.pendingPlanName ?? p.targetPlanName ?? p.toPlanName ?? p.planName ?? null;
+  const due = calc.amountDue ?? p.amountDue ?? p.invoiceTotal ?? null;
+  const paid = calc.amountPaid ?? p.amountPaid ?? p.paidAmount ?? null;
+  const balance = calc.balance ?? p.balance ?? p.balanceDue ?? p.invoiceOutstanding ?? null;
+  return { from, to, due, paid, balance };
+}
+const isPartPayment = (p: PaymentDto) =>
+  p.invoiceOutstanding != null && p.amount < p.invoiceOutstanding - 0.005;
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
  *  paid-at and remarks the backend sends for exactly this screen (P-8);
@@ -37,6 +63,29 @@ export default function PaymentsPage() {
     refetchOnWindowFocus: true,
   });
   const items = query.data?.items ?? [];
+  // Zero-due / fully-verified upgrades have NO payment to review, so
+  // they never appear in the payments queue: their visibility comes
+  // from the subscriptions list projection, which carries
+  // pendingChangeAwaitingAdminAcceptance (impact is single-read
+  // only and is not needed here). Same poll as the payments queue.
+  const subsQuery = useQuery({
+    queryKey: ["platform", "subscriptions", "plan-change-acceptance"],
+    queryFn: () => listTenantSubscriptions(),
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
+  });
+  const pendingSubByTenant = new Map<string, TenantSubscriptionDto>();
+  for (const s of subsQuery.data?.items ?? [])
+    if (s.pendingPlanChangeStatus && !pendingSubByTenant.has(s.tenantId))
+      pendingSubByTenant.set(s.tenantId, s);
+  const awaitingAcceptance = [...pendingSubByTenant.values()].filter(
+    (s) => s.pendingChangeAwaitingAdminAcceptance === true,
+  );
+  const factsFor = (p: PaymentDto) =>
+    planChangeFacts(p, p.tenantId ? pendingSubByTenant.get(p.tenantId) : null);
+  const [acceptTarget, setAcceptTarget] = useState<TenantSubscriptionDto | null>(null);
+  const [acceptReason, setAcceptReason] = useState("");
+  const [acceptError, setAcceptError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 50;
   const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
@@ -93,8 +142,17 @@ export default function PaymentsPage() {
   const decidedBy = (p: PaymentDto) =>
     `${submissionReference(p)}${p.verifiedByName ? ` · checked by ${p.verifiedByName}` : ""}${p.verifiedAtUtc ? ` · ${formatDateTime(p.verifiedAtUtc)}` : ""}`;
   const verifyMut = useMutation({
-    mutationFn: (args: { id: string; reason: string }) => verifyPayment(args.id, args.reason),
-    onSuccess: (p) => done(`Payment confirmed (${decidedBy(p)}) and recorded on the bill. A part payment leaves the rest owed; an overpayment extra is held as credit.`),
+    mutationFn: (args: { id: string; reason: string; payment: PaymentDto }) => verifyPayment(args.id, args.reason),
+    onSuccess: (p, args) => {
+      const facts = factsFor(args.payment);
+      done(
+        facts && !isPartPayment(args.payment)
+          ? `Payment accepted (${decidedBy(p)}) — ${facts.to ?? "the new plan"} starts now. Any extra paid is held as credit for the next bill.`
+          : facts
+            ? `Part payment accepted (${decidedBy(p)}). Balance still left: ${money(Math.max(0, (args.payment.invoiceOutstanding ?? 0) - args.payment.amount), args.payment.currency)}. The new plan does not start until the full difference is paid and confirmed — accepting a part payment does not start it; the current plan keeps working normally.`
+            : `Payment confirmed (${decidedBy(p)}) and recorded on the bill. A part payment leaves the rest owed; an overpayment extra is held as credit.`,
+      );
+    },
     onError: (e) => setError(errText(e)),
   });
   const rejectMut = useMutation({
@@ -104,15 +162,46 @@ export default function PaymentsPage() {
       : `Payment rejected (${decidedBy(p)}).`),
     onError: (e) => setError(errText(e)),
   });
-  const busy = verifyMut.isPending || rejectMut.isPending;
+  const acceptMut = useMutation({
+    mutationFn: (args: { sub: TenantSubscriptionDto; reason: string }) =>
+      acceptPlanChange(args.sub.tenantId, args.reason),
+    onSuccess: (saved, args) => {
+      setAcceptTarget(null); setAcceptReason(""); setAcceptError(null);
+      done(
+        `Plan change accepted — ${saved.planName ?? args.sub.pendingPlanName ?? "the new plan"} starts now for ${args.sub.tenantName ?? "this business"}. Renewal date stays ${formatDate(saved.currentPeriodEndsAtUtc ?? args.sub.currentPeriodEndsAtUtc ?? undefined)}.`,
+      );
+    },
+    // Refusal (409 outstanding / no pending) stays in the dialog.
+    onError: (e) => setAcceptError(errText(e)),
+  });
+  const busy = verifyMut.isPending || rejectMut.isPending || acceptMut.isPending;
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!dialog) return;
-    if (dialog.mode === "verify") verifyMut.mutate({ id: dialog.payment.id, reason: reason.trim() });
+    if (dialog.mode === "verify") verifyMut.mutate({ id: dialog.payment.id, reason: reason.trim(), payment: dialog.payment });
     else rejectMut.mutate({ id: dialog.payment.id, reason: reason.trim(), correct: dialog.mode === "correct" });
   }
   // Proof media requires platform-reviewer auth — fetch as blob, never
   // a bare link (that carries no token and only ever 404s).
+  const planChangeLine = (p: PaymentDto) => {
+    const f = factsFor(p);
+    if (!f) return null;
+    return (
+      <span className="block text-xs font-medium text-ink">
+        Plan change{f.from || f.to ? `: ${f.from ?? "current plan"} → ${f.to ?? "new plan"}` : ""}
+        {f.due != null ? ` · difference due ${money(f.due, p.currency)}` : ""}
+        {f.paid != null && f.paid > 0 ? ` · already paid ${money(f.paid, p.currency)}` : ""}
+        {f.balance != null ? ` · balance ${money(f.balance, p.currency)}` : ""}
+        {" · "}current plan keeps working until the full difference is confirmed
+      </span>
+    );
+  };
+  const verifyLabel = (p: PaymentDto) =>
+    factsFor(p)
+      ? isPartPayment(p)
+        ? "Accept part payment"
+        : "Accept payment & start plan"
+      : "Verify";
   const proofLink = (p: PaymentDto) =>
     p.proofUrl ? <ProofLink proofUrl={p.proofUrl} auth="platform" /> : <span className="text-muted">No proof</span>;
 
@@ -132,6 +221,67 @@ export default function PaymentsPage() {
         </p>
       </div>
       <Feedback success={success} error={error} />
+      {/* Plan changes with nothing to pay: no payment exists to
+          review, so acceptance is the reviewed act that starts
+          the new plan. Sourced from the subscriptions list. */}
+      {subsQuery.isError && !subsQuery.data ? (
+        <p className="rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="alert">
+          Plan changes waiting for acceptance could not be loaded — an upgrade with nothing
+          to pay may be waiting and not shown here.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => void subsQuery.refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : awaitingAcceptance.length > 0 ? (
+        <section aria-label="Plan changes waiting for acceptance" className="space-y-2">
+          <h2 className="text-base font-bold text-ink">
+            Plan changes waiting for acceptance ({awaitingAcceptance.length})
+          </h2>
+          <p className="text-sm text-muted">
+            Nothing is left to pay on these upgrades, so there is no payment to check.
+            Accepting starts the new plan now; the renewal date does not move.
+          </p>
+          <ul className="space-y-2">
+            {awaitingAcceptance.map((s) => {
+              const calc = pendingUpgradeCalc(s as unknown as Record<string, unknown>, null);
+              return (
+                <ListCard key={s.id} as="li" divide={false} className="p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 text-sm">
+                      <p className="font-semibold text-ink">
+                        <TenantCell tenantId={s.tenantId} tenantName={s.tenantName} />
+                      </p>
+                      <p className="mt-0.5 text-ink">
+                        Plan change: {s.planName} → {s.pendingPlanName ?? "new plan"}
+                        {calc.amountDue != null ? ` · difference due ${money(calc.amountDue, s.currency)}` : ""}
+                        {calc.amountPaid != null && calc.amountPaid > 0 ? ` · already paid ${money(calc.amountPaid, s.currency)}` : ""}
+                        {calc.balance != null ? ` · balance ${money(calc.balance, s.currency)}` : ""}
+                        {calc.daysLeft != null && calc.daysInPeriod != null
+                          ? ` · ${calc.daysLeft} of ${calc.daysInPeriod} days left when asked`
+                          : ""}
+                      </p>
+                      <p className="text-muted">
+                        Current plan keeps working until accepted · renewal{" "}
+                        {formatDate(s.currentPeriodEndsAtUtc ?? undefined)}
+                        {calc.newPrice != null
+                          ? ` · then ${money(calc.newPrice, s.currency)}`
+                          : ""}
+                      </p>
+                    </div>
+                    <Button
+                      className="shrink-0"
+                      disabled={busy}
+                      onClick={() => { setAcceptTarget(s); setAcceptReason(""); setAcceptError(null); setError(null); }}
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden /> Accept plan change
+                    </Button>
+                  </div>
+                </ListCard>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       {deepLinkMissing ? (
         <p className="rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           The payment in this link is not in the waiting list — it may already have been
@@ -151,7 +301,7 @@ export default function PaymentsPage() {
       ) : query.isError && !query.data ? (
         <ErrorState message="Pending payments could not be loaded." onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState kind="waiting" title="Nothing waiting" body="No payments are waiting for review." />
+        <EmptyState kind="waiting" title="No payments waiting" body="No payments are waiting for review." />
       ) : (
         <>
         {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
@@ -196,6 +346,12 @@ export default function PaymentsPage() {
                     </dd>
                   </div>
                 ) : null}
+                {factsFor(p) ? (
+                  <div className="flex flex-wrap justify-between gap-x-3">
+                    <dt className="text-muted">Plan change</dt>
+                    <dd className="text-end">{planChangeLine(p)}</dd>
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap justify-between gap-x-3">
                   <dt className="text-muted">Paid / sent</dt>
                   <dd className="text-end text-xs text-muted">
@@ -215,7 +371,7 @@ export default function PaymentsPage() {
               {p.remarks ? <p className="mt-1.5 text-xs text-muted">{p.remarks}</p> : null}
               <div className="mt-3 flex flex-col gap-2 border-t border-line/60 pt-2.5 sm:flex-row">
                 <Button className="flex-1" onClick={() => openDialog(p, "verify")}>
-                  <CheckCircle2 className="h-4 w-4" aria-hidden /> Verify
+                  <CheckCircle2 className="h-4 w-4" aria-hidden /> {verifyLabel(p)}
                 </Button>
                 <Button variant="destructive" className="flex-1" onClick={() => openDialog(p, "reject")}>
                   <XCircle className="h-4 w-4" aria-hidden /> Reject
@@ -261,6 +417,7 @@ export default function PaymentsPage() {
                       {p.invoiceTotal != null ? ` of ${money(p.invoiceTotal, p.currency)}` : ""}
                     </span>
                   ) : null}
+                  {planChangeLine(p)}
                   {p.nextStep ? (
                     <span className="block text-xs font-medium text-warning">{p.nextStep}</span>
                   ) : null}</td>
@@ -269,7 +426,7 @@ export default function PaymentsPage() {
                 <td className={tdCls}>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => openDialog(p, "verify")}>
-                      <CheckCircle2 className="h-4 w-4" aria-hidden /> Verify
+                      <CheckCircle2 className="h-4 w-4" aria-hidden /> {verifyLabel(p)}
                     </Button>
                     <Button size="sm" variant="destructive" onClick={() => openDialog(p, "reject")}>
                       <XCircle className="h-4 w-4" aria-hidden /> Reject
@@ -290,13 +447,13 @@ export default function PaymentsPage() {
         <Pager page={effectivePage} pageSize={PAGE_SIZE} totalCount={items.length} onPage={setPage} noun="payments waiting" />
         </>
       )}
-      <Dialog open={!!dialog} onClose={() => { if (!busy) setDialog(null); }} title={dialog?.mode === "verify" ? "Confirm this payment?" : dialog?.mode === "correct" ? "Ask for corrected details?" : "Reject this payment?"}>
+      <Dialog open={!!dialog} onClose={() => { if (!busy) setDialog(null); }} title={dialog?.mode === "verify" ? (factsFor(dialog.payment) ? (isPartPayment(dialog.payment) ? "Accept this part payment?" : "Accept payment & start plan?") : "Confirm this payment?") : dialog?.mode === "correct" ? "Ask for corrected details?" : "Reject this payment?"}>
         {dialog ? (
           <form onSubmit={submit}>
             <div className="mb-4 space-y-1 text-base text-ink">
               <p>{money(dialog.payment.amount, dialog.payment.currency)} from{" "}
                 {dialog.payment.tenantId ? (dialog.payment.tenantName ?? "this tenant") : "this tenant"}
-                {dialog.mode === "verify" ? ". Confirming records it on the bill — the plan activates only on this confirmation (when the bill is fully settled)." : dialog.mode === "correct" ? ". This marks the payment not accepted with your reason; the business sees it and submits corrected details as a new payment." : ". The business will see your reason and can submit corrected details."}
+                {dialog.mode === "verify" ? (factsFor(dialog.payment) ? (isPartPayment(dialog.payment) ? ". Accepting records this part payment — the new plan does NOT start yet, and the current plan keeps working normally until the full difference is paid and confirmed. Accepting this part payment does not start the new plan." : ". Accepting this payment starts the new plan now. There is no way to start it without verified full payment.") : ". Confirming records it on the bill — the plan activates only on this confirmation (when the bill is fully settled).") : dialog.mode === "correct" ? ". This marks the payment not accepted with your reason; the business sees it and submits corrected details as a new payment." : ". The business will see your reason and can submit corrected details."}
               </p>
               {dialog.payment.invoiceOutstanding != null ? (
                 <p className="text-sm">
@@ -304,11 +461,11 @@ export default function PaymentsPage() {
                   <strong>{money(dialog.payment.invoiceOutstanding, dialog.payment.currency)}</strong>
                   {dialog.payment.invoiceTotal != null ? ` of ${money(dialog.payment.invoiceTotal, dialog.payment.currency)}` : ""}.{" "}
                   {dialog.payment.amount < dialog.payment.invoiceOutstanding - 0.005 ? (
-                    <>After confirming, <strong>{money(dialog.payment.invoiceOutstanding - dialog.payment.amount, dialog.payment.currency)} will still be owed</strong> — this part payment does not {dialog.payment.purpose === "Commission" ? "settle the commission bill" : "activate the plan"} until the full bill is paid and confirmed.</>
+                    <>After confirming, <strong>{money(dialog.payment.invoiceOutstanding - dialog.payment.amount, dialog.payment.currency)} will still be owed</strong> — this part payment does not {dialog.payment.purpose === "Commission" ? "settle the commission bill" : factsFor(dialog.payment) ? "start the new plan" : "activate the plan"} until the full bill is paid and confirmed.{factsFor(dialog.payment) ? " The current plan keeps working normally." : ""}</>
                   ) : dialog.payment.amount > dialog.payment.invoiceOutstanding + 0.005 ? (
                     <>After confirming, the bill is paid in full and the extra <strong>{money(dialog.payment.amount - dialog.payment.invoiceOutstanding, dialog.payment.currency)}</strong> is held as credit for the next bill. Remaining balance: <strong>{money(0, dialog.payment.currency)}</strong>.</>
                   ) : (
-                    <>After confirming, the bill is paid in full. Remaining balance: <strong>{money(0, dialog.payment.currency)}</strong>{dialog.payment.purpose === "Commission" ? "." : " and the plan activates or continues."}</>
+                    <>After confirming, the bill is paid in full. Remaining balance: <strong>{money(0, dialog.payment.currency)}</strong>{dialog.payment.purpose === "Commission" ? "." : factsFor(dialog.payment) ? ` and ${factsFor(dialog.payment)?.to ?? "the new plan"} starts now.` : " and the plan activates or continues."}</>
                   )}
                 </p>
               ) : (
@@ -326,6 +483,7 @@ export default function PaymentsPage() {
               {dialog.payment.nextStep ? (
                 <p className="rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink">{dialog.payment.nextStep}</p>
               ) : null}
+              {planChangeLine(dialog.payment) ? <p className="text-sm">{planChangeLine(dialog.payment)}</p> : null}
               {dialog.payment.remarks ? <p className="text-sm text-muted">Business note: {dialog.payment.remarks}</p> : null}
             </div>
             {/* Refusal must surface inside the dialog: the page-level
@@ -355,7 +513,58 @@ export default function PaymentsPage() {
               <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setDialog(null)}>Go back</Button>
               <Button type="submit" variant={dialog.mode === "reject" ? "destructive" : "primary"} className="flex-1"
                 disabled={busy || (dialog.mode !== "verify" && !reason.trim()) || (dialog.mode === "verify" && !attested)}>
-                {busy ? "Please wait…" : dialog.mode === "verify" ? "Confirm payment" : dialog.mode === "correct" ? "Send correction request" : "Reject payment"}
+                {busy ? "Please wait…" : dialog.mode === "verify" ? (factsFor(dialog.payment) ? verifyLabel(dialog.payment) : "Confirm payment") : dialog.mode === "correct" ? "Send correction request" : "Reject payment"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={!!acceptTarget}
+        onClose={() => { if (!acceptMut.isPending) setAcceptTarget(null); }}
+        title="Accept this plan change?"
+      >
+        {acceptTarget ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              acceptMut.mutate({ sub: acceptTarget, reason: acceptReason.trim() });
+            }}
+          >
+            <div className="mb-4 space-y-1 text-base text-ink">
+              <p>
+                {acceptTarget.tenantName ?? "This business"}: {acceptTarget.planName} →{" "}
+                {acceptTarget.pendingPlanName ?? "new plan"}. Nothing is outstanding on the
+                upgrade difference
+                {acceptTarget.pendingChangeAmountDue != null
+                  ? ` (difference due ${money(acceptTarget.pendingChangeAmountDue, acceptTarget.currency)}`
+                  : ""}
+                {acceptTarget.pendingChangeAmountPaid != null && acceptTarget.pendingChangeAmountPaid > 0
+                  ? `, already paid ${money(acceptTarget.pendingChangeAmountPaid, acceptTarget.currency)}`
+                  : ""}
+                {acceptTarget.pendingChangeAmountDue != null ? ")" : ""} — accepting starts{" "}
+                {acceptTarget.pendingPlanName ?? "the new plan"} now. Acceptance cannot replace
+                payment: if money is still owed, the server will refuse.
+              </p>
+              <p className="text-sm text-muted">
+                Renewal date stays {formatDate(acceptTarget.currentPeriodEndsAtUtc ?? undefined)}
+                {acceptTarget.pendingChangeNewPrice != null
+                  ? `, and the bill then is ${money(acceptTarget.pendingChangeNewPrice, acceptTarget.currency)}`
+                  : ""}
+                . The current plan keeps working until you accept.
+              </p>
+            </div>
+            {acceptError ? <div className="mb-3"><Feedback error={acceptError} /></div> : null}
+            <Field label="Note" htmlFor="accept-plan-change-reason" optional
+              helper="Recorded in the audit log.">
+              <Textarea id="accept-plan-change-reason" maxLength={500} value={acceptReason}
+                onChange={(e) => setAcceptReason(e.target.value)} />
+            </Field>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button type="button" variant="outline" className="flex-1" disabled={acceptMut.isPending}
+                onClick={() => setAcceptTarget(null)}>Go back</Button>
+              <Button type="submit" className="flex-1" disabled={acceptMut.isPending}>
+                {acceptMut.isPending ? "Please wait…" : "Accept plan change"}
               </Button>
             </div>
           </form>
