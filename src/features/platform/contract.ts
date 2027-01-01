@@ -141,6 +141,9 @@ export interface OperationsHealth {
     lastSweepSucceeded?: boolean | null;
     lastFailureKind?: string | null;
   };
+  /** Centralized-media health; raw on the wire, parsed tolerantly by
+   *  parseMediaHealth. Absent on older builds = could not check. */
+  media?: unknown;
 }
 
 /** P-13: derive the overall badge from the real payload. */
@@ -159,4 +162,234 @@ export function operationsSummary(health: OperationsHealth | null | undefined): 
   if (sweep == null) return { label: "No sweep yet in this process", tone: "warning", failed, pending };
   if (pending > 0) return { label: "Working — messages waiting", tone: "warning", failed, pending };
   return { label: "Healthy", tone: "success", failed, pending };
+}
+
+/** Centralized-media health (platform operations), BE contract:
+ *  provider is a plain name ("Local VPS Storage"); warningLevel is
+ *  int 0/80/90/95/100, or null when no global quota is configured;
+ *  globalQuotaBytes null = "Not configured" (a real state, not a
+ *  failed check), and only then do null remainingBytes/percentUsed/
+ *  warningLevel share that meaning. A configured (non-null) quota
+ *  with null remaining/percent/warning means those checks failed:
+ *  "Could not check", never "Not configured". Tenant status is
+ *  "ok" | "warning" | "full". Parsing is tolerant per field (ints
+ *  and numeric/word strings), but explicit null is kept distinct
+ *  from absent/malformed (undefined = could not check), and
+ *  tenants [] (no shops yet) from absent tenants (unknown). */
+export interface MediaTenantUsage {
+  tenantId: string;
+  storeName: string | null;
+  usedBytes: number | null;
+  quotaBytes: number | null;
+  remainingBytes: number | null;
+  percentUsed: number | null;
+  status: string | null;
+}
+
+export interface MediaHealth {
+  provider: string | null;
+  totalBytes: number | null;
+  tenantCount: number | null;
+  largestTenantBytes: number | null;
+  quotaBytesPerTenant: number | null;
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+  /** null = not configured; undefined = absent/malformed (unknown). */
+  globalQuotaBytes: number | null | undefined;
+  remainingBytes: number | null | undefined;
+  percentUsed: number | null | undefined;
+  /** 0/80/90/95/100; null = not configured; undefined = unknown. */
+  warningLevel: number | null | undefined;
+  fileCount: number | null;
+  publicBytes: number | null;
+  privateBytes: number | null;
+  maxUploadBytes: number | null;
+  supportedFormats: string[];
+  /** [] = reported, no shops yet; null = not reported (unknown). */
+  tenants: MediaTenantUsage[] | null;
+}
+
+function mediaNumber(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v.trim().replace(/%$/, ""));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  return null;
+}
+/** Quota trio: explicit null is the BE's "not configured"; anything
+ *  absent or malformed stays undefined ("could not check"). */
+function mediaQuotaNumber(
+  r: Record<string, unknown>,
+  key: string,
+): number | null | undefined {
+  if (!(key in r)) return undefined;
+  if (r[key] === null) return null;
+  return mediaNumber(r[key]) ?? undefined;
+}
+function mediaText(v: unknown): string | null {
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+}
+/** Tenant status "ok" | "warning" | "full", tolerant of case,
+ *  separators, older words and int forms. */
+function mediaStatus(v: unknown): string | null {
+  if (typeof v === "number" && Number.isInteger(v))
+    return ["ok", "warning", "full"][v] ?? null;
+  if (typeof v !== "string" || v.trim() === "") return null;
+  const s = v.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (["ok", "normal", "healthy", "active"].includes(s)) return "ok";
+  if (["warning", "warn", "nearlimit", "approaching"].includes(s)) return "warning";
+  if (["full", "critical", "danger", "over", "overquota", "exceeded", "limitreached"].includes(s))
+    return "full";
+  return v.trim();
+}
+/** Warning level int 0/80/90/95/100 (or its string/word form);
+ *  explicit null = not configured, absent/malformed = undefined. */
+function mediaWarningLevel(
+  r: Record<string, unknown>,
+): number | null | undefined {
+  if (!("warningLevel" in r)) return undefined;
+  const v = r.warningLevel;
+  if (v === null) return null;
+  const n = mediaNumber(v);
+  if (n !== null && [0, 80, 90, 95, 100].includes(n)) return n;
+  if (typeof v === "string") {
+    const s = v.trim().toLowerCase().replace(/[\s_-]+/g, "");
+    const words: Record<string, number> = {
+      ok: 0, normal: 0, none: 0, healthy: 0,
+      approaching: 80, warning: 90, warn: 90,
+      critical: 95, full: 100, limitreached: 100,
+    };
+    if (s in words) return words[s];
+  }
+  return undefined;
+}
+
+export function parseMediaHealth(raw: unknown): MediaHealth | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const parsedTenants = Array.isArray(r.tenants)
+    ? r.tenants.flatMap((entry): MediaTenantUsage[] => {
+        if (!entry || typeof entry !== "object") return [];
+        const t = entry as Record<string, unknown>;
+        const tenantId = mediaText(t.tenantId);
+        if (!tenantId) return [];
+        return [{
+          tenantId,
+          storeName: mediaText(t.storeName),
+          usedBytes: mediaNumber(t.usedBytes),
+          quotaBytes: mediaNumber(t.quotaBytes),
+          remainingBytes: mediaNumber(t.remainingBytes),
+          percentUsed: mediaNumber(t.percentUsed),
+          status: mediaStatus(t.status),
+        }];
+      })
+    : null;
+  // [] reported = no shops yet. Absent, or rows that all failed to
+  // parse, = unknown — never dressed up as an empty shop list.
+  const tenants =
+    parsedTenants === null
+    || (Array.isArray(r.tenants) && r.tenants.length > 0 && parsedTenants.length === 0)
+      ? null
+      : parsedTenants;
+  const globalQuotaBytes = mediaQuotaNumber(r, "globalQuotaBytes");
+  // "Not configured" is decided by the quota alone: only an explicit
+  // null quota makes null remaining/percent/warning mean that. With
+  // a configured quota (or an unknown one) a null there is a failed
+  // check, so it becomes undefined = "Could not check".
+  const quotaField = <T,>(value: T | null | undefined): T | null | undefined =>
+    value === null && globalQuotaBytes !== null ? undefined : value;
+  return {
+    provider: mediaText(r.provider),
+    totalBytes: mediaNumber(r.totalBytes),
+    tenantCount: mediaNumber(r.tenantCount),
+    largestTenantBytes: mediaNumber(r.largestTenantBytes),
+    quotaBytesPerTenant: mediaNumber(r.quotaBytesPerTenant),
+    diskFreeBytes: mediaNumber(r.diskFreeBytes),
+    diskTotalBytes: mediaNumber(r.diskTotalBytes),
+    globalQuotaBytes,
+    remainingBytes: quotaField(mediaQuotaNumber(r, "remainingBytes")),
+    percentUsed: quotaField(mediaQuotaNumber(r, "percentUsed")),
+    warningLevel: quotaField(mediaWarningLevel(r)),
+    fileCount: mediaNumber(r.fileCount),
+    publicBytes: mediaNumber(r.publicBytes),
+    privateBytes: mediaNumber(r.privateBytes),
+    maxUploadBytes: mediaNumber(r.maxUploadBytes),
+    supportedFormats: Array.isArray(r.supportedFormats)
+      ? [...new Set(r.supportedFormats.flatMap((f) => {
+          const text = mediaText(f);
+          return text ? [text] : [];
+        }))]
+      : [],
+    tenants,
+  };
+}
+
+/** Plain provider name: local disk storage is named as what it is. */
+export function mediaProviderLabel(provider: string | null | undefined): string {
+  if (!provider) return "Could not check";
+  return /local|disk|vps|filesystem/i.test(provider) ? "Local VPS Storage" : provider;
+}
+
+/** Warning badge for level 0/80/90/95/100 (int or string form).
+ *  Explicit null = no global quota configured (parseMediaHealth
+ *  only leaves it null then); absent/malformed (undefined), and a
+ *  null beside a configured quota, = could not check. */
+export function mediaWarningView(level: number | string | null | undefined): {
+  label: string;
+  tone: "success" | "warning" | "danger" | "neutral";
+} {
+  if (level === null) return { label: "Not configured", tone: "neutral" };
+  const parsed = mediaWarningLevel({ warningLevel: level });
+  switch (parsed) {
+    case 0: return { label: "OK", tone: "success" };
+    case 80: return { label: "Approaching", tone: "warning" };
+    case 90: return { label: "Warning", tone: "warning" };
+    case 95: return { label: "Critical", tone: "danger" };
+    case 100: return { label: "Limit reached", tone: "danger" };
+    default: return { label: "Could not check", tone: "neutral" };
+  }
+}
+
+/** Tenant media status words: ok / warning / full (= Full). */
+export function mediaTenantStatusLabel(
+  status: string | number | null | undefined,
+): string {
+  switch (mediaStatus(status)) {
+    case "ok": return "OK";
+    case "warning": return "Warning";
+    case "full": return "Full";
+    default: return "Could not check";
+  }
+}
+
+/** Bytes in plain units, never a fake 0. `nullLabel` names an
+ *  explicit null (the quota trio's "Not configured"); absent or
+ *  malformed (undefined) is always "Could not check". */
+export function formatMediaBytes(
+  bytes: number | null | undefined,
+  nullLabel = "Could not check",
+): string {
+  if (bytes === null) return nullLabel;
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0)
+    return "Could not check";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = units[0]!;
+  for (let i = 1; i < units.length && value >= 1024; i++) {
+    value /= 1024;
+    unit = units[i]!;
+  }
+  return `${value >= 100 ? Math.round(value) : value.toFixed(1).replace(/\.0$/, "")} ${unit}`;
+}
+
+export function formatMediaPercent(
+  percent: number | null | undefined,
+  nullLabel = "Could not check",
+): string {
+  if (percent === null) return nullLabel;
+  if (percent === undefined || !Number.isFinite(percent) || percent < 0)
+    return "Could not check";
+  return `${percent >= 100 ? Math.round(percent) : percent.toFixed(1).replace(/\.0$/, "")}%`;
 }

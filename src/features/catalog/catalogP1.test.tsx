@@ -117,9 +117,39 @@ vi.mock("@/features/store-admin/api", () => ({
     getStore: vi.fn(async () => ({ slug: "test-shop" })),
   },
 }));
-vi.mock("@/features/media/ImageUpload", () => ({
-  ImageUpload: () => null,
-}));
+vi.mock("@/features/media/ImageUpload", async () => {
+  const React = await import("react");
+  // Minimal faithful stub: the two photo sources, and a pasted link
+  // reports pending until cleared/used (the editor pauses saving).
+  return {
+    ImageUpload: (props: {
+      id: string;
+      onPendingLinkChange?: (pending: boolean) => void;
+    }) =>
+      React.createElement(
+        "div",
+        null,
+        React.createElement(
+          "label",
+          null,
+          React.createElement("input", {
+            type: "radio", name: `${props.id}-photo-source`, value: "link",
+          }),
+          "Image link",
+        ),
+        React.createElement(
+          "label",
+          { htmlFor: `${props.id}-url` },
+          "Paste image link",
+        ),
+        React.createElement("input", {
+          id: `${props.id}-url`,
+          onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+            props.onPendingLinkChange?.(e.target.value.trim() !== ""),
+        }),
+      ),
+  };
+});
 
 const menu = (isPublished: boolean, hasUnpublishedChanges = false) => ({
   id: "m1",
@@ -841,6 +871,30 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     expect(await screen.findByText("Leave without saving?")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Go back" }).at(-1)!);
     expect(document.getElementById("pname")).toHaveValue("Fries");
+  });
+
+  it("a pending pasted photo link disables both save buttons until used or cleared", async () => {
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detailFor(menu(false), [section("s1", "m1", "Burgers")]));
+    renderEditor("/app/menu/products/new?group=s1");
+    await screen.findByRole("heading", { name: "Add food" });
+    expect(screen.getByRole("button", { name: "Save live & new" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save live & close" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /Image link/ }));
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/fries.jpg" },
+    });
+    // Disabled in the buttons themselves, not only a click guard.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save live & new" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Save live & close" })).toBeDisabled();
+    expect(screen.getByText(/Saving is paused until then/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save live & close" })).not.toBeDisabled());
+    expect(screen.getByRole("button", { name: "Save live & new" })).not.toBeDisabled();
   });
 
   it("Save & close (For later) closes to All foods with the success note; double-tap creates once", async () => {

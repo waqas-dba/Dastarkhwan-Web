@@ -74,21 +74,42 @@ export function ownMediaFileName(value: string): string | null {
   return match ? `${match[2]}.${match[3]}` : null;
 }
 
+/** Stored picture addresses (CSV import rows, legacy saved links) keep
+ *  the backend's 500-character column limit. A link pasted only so the
+ *  server can COPY the picture into our storage is never stored as-is,
+ *  so import accepts up to 2048 — the two limits must not be conflated:
+ *  loosening the stored limit would break unrelated DB URL rules. */
+export const MAX_STORED_URL_LENGTH = 500;
+export const MAX_IMPORT_URL_LENGTH = 2048;
+
 /**
  * A pasted picture/file address, checked before it is saved: a real web
  * address (or one of our own uploaded files, in the exact stored
- * shape), short enough for the backend's 500-character limit. Returns
- * a plain problem or null.
+ * shape), short enough for the limit that applies to its use (stored:
+ * 500 by default; import-copy: see validateImportUrl). Returns a plain
+ * problem or null.
  */
-export function validatePastedUrl(value: string, purpose: UploadPurpose): string | null {
+export function validatePastedUrl(
+  value: string,
+  purpose: UploadPurpose,
+  options?: { maxLength?: number },
+): string | null {
   const url = value.trim();
   if (url === "") return null;
-  if (url.length > 500) return "That web address is too long. Please paste a shorter one, or choose a picture instead.";
+  const maxLength = options?.maxLength ?? MAX_STORED_URL_LENGTH;
+  if (url.length > maxLength) return "That web address is too long. Please paste a shorter one, or choose a picture instead.";
   if (/\s/.test(url)) return "That web address has spaces in it. Please paste the whole address without spaces.";
   if (url.startsWith("/media/")) {
-    return isOwnMediaUrl(url)
-      ? null
-      : "That is not a complete picture address from your shop. Please choose the picture from your saved photos instead.";
+    if (!isOwnMediaUrl(url))
+      return "That is not a complete picture address from your shop. Please choose the picture from your saved photos instead.";
+    // Purpose check the shape allows: a stored PDF is a private
+    // payment proof (or legacy private file), never a shop picture.
+    // A stored image's purpose cannot be told from its address, so
+    // images are not refused here — the library/picker scope and
+    // the server remain the authority for those.
+    if (url.toLowerCase().endsWith(".pdf") && purpose !== "payment-proof")
+      return "That saved file is a PDF, not a picture. PDFs are private payment proofs or old private files, so they cannot be used as a shop picture. Please choose a saved photo instead.";
+    return null;
   }
   let parsed: URL;
   try {
@@ -108,7 +129,39 @@ export function validatePastedUrl(value: string, purpose: UploadPurpose): string
   if (parsed.protocol !== "https:") {
     return "That web address cannot be used here. It should start with https://";
   }
+  // Same shape check for a web link: a PDF link is not a picture
+  // for a public surface (proof surfaces take no pasted link).
+  if (purpose !== "payment-proof" && parsed.pathname.toLowerCase().endsWith(".pdf"))
+    return "That link is a PDF file, not a picture. Please paste a link to a JPG, PNG or WebP picture, or choose the picture from your phone instead.";
   return null;
+}
+
+/** A link pasted for import-copy (POST /media/import-url): the server
+ *  fetches and stores its own copy, so the 2048 import limit applies,
+ *  not the 500 stored-address limit. Direct-image guidance: a link that
+ *  plainly opens a web page (not the picture itself) is refused here in
+ *  plain words; extension-less CDN links still go to the server, which
+ *  checks the real contents. */
+export function validateImportUrl(value: string, purpose: UploadPurpose): string | null {
+  const problem = validatePastedUrl(value, purpose, { maxLength: MAX_IMPORT_URL_LENGTH });
+  if (problem) return problem;
+  const url = value.trim();
+  if (url === "" || url.startsWith("/media/")) return null;
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    if (/\.(html?|php|aspx?|jsp)$/.test(path))
+      return "That link opens a web page, not a picture itself. Please paste the link to the picture file (it usually ends in .jpg, .png or .webp), or choose the picture from your phone instead.";
+  } catch {
+    /* validatePastedUrl already refused unparseable addresses */
+  }
+  return null;
+}
+
+/** Which library a surface may see: payment proofs are private, every
+ *  picture purpose is public. The two never mix in one picker. */
+export type MediaScope = "public" | "private";
+export function mediaScopeForPurpose(purpose: UploadPurpose): MediaScope {
+  return purpose === "payment-proof" ? "private" : "public";
 }
 
 /** Returns a plain-language problem, or null when the file can be sent.

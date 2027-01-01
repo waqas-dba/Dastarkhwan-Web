@@ -16,6 +16,7 @@ const fx = vi.hoisted(() => ({
   tenantStatus: "Suspended",
   brandingGate: null as Promise<void> | null,
   brandingFailures: 0,
+  importFailures: 0,
   store: null as Record<string, unknown> | null,
 }));
 
@@ -65,6 +66,22 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path === "/media/usage") return { usageBytes: 0, quotaBytes: 524288000 };
     if (path.startsWith("/media/list")) return { items: [], totalCount: 0, usageBytes: 0, quotaBytes: 524288000 };
+    if (path === "/media/import-url") {
+      if (fx.importFailures > 0) {
+        fx.importFailures--;
+        // Server refusals arrive as ApiProblem; a plain Error would be
+        // shown as the generic fallback, hiding the plain detail.
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(400, "media.link_not_image",
+          "That link is not a JPG, PNG or WebP picture.");
+      }
+      return {
+        url: `/media/files/${"a".repeat(32)}/${"c".repeat(32)}.jpg`,
+        fileName: `${"c".repeat(32)}.jpg`, contentType: "image/jpeg",
+        sizeBytes: 4321, usageBytes: 4321, quotaBytes: 524288000,
+        displayName: "my-shop-logo.jpg",
+      };
+    }
     if (path === "/media/upload")
       return {
         url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
@@ -104,6 +121,7 @@ beforeEach(() => {
   fx.tenantStatus = "Suspended";
   fx.brandingGate = null;
   fx.brandingFailures = 0;
+  fx.importFailures = 0;
   fx.store = null;
 });
 
@@ -266,5 +284,141 @@ describe("media review: branding queue rollback and busy", () => {
     fx.brandingGate = null;
     release();
     expect(await screen.findByText(/Pictures saved/)).toBeTruthy();
+  });
+});
+
+describe("centralized media: logo/cover image-link import", () => {
+  it("profile dirty + pending logo link disables Save Shop profile until used or cleared", async () => {
+    wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    const saveProfile = screen.getByRole("button", { name: /Save Shop profile/ });
+    expect(saveProfile).toBeDisabled(); // nothing changed yet
+    // Make the profile dirty: Save becomes available.
+    fireEvent.change(screen.getByLabelText(/Short description/), {
+      target: { value: "Best burgers in town" },
+    });
+    await waitFor(() => expect(saveProfile).not.toBeDisabled());
+    // Two link sources now: logo and cover.
+    const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
+    expect(linkRadios).toHaveLength(2);
+    fireEvent.click(linkRadios[0]!);
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/my-logo.png" },
+    });
+    // Dirty profile + pending link: Save is paused, banner says so.
+    expect(await screen.findByText(/Save Shop profile is paused until then/))
+      .toBeInTheDocument();
+    expect(saveProfile).toBeDisabled();
+    expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(false);
+    // Clearing the link un-pauses Save (profile is still dirty).
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "" },
+    });
+    await waitFor(() => expect(saveProfile).not.toBeDisabled());
+    expect(screen.queryByText(/Save Shop profile is paused until then/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/my-logo.png" },
+    });
+    expect(await screen.findByText(/Save Shop profile is paused until then/))
+      .toBeInTheDocument();
+    expect(saveProfile).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use this image" }));
+    await waitFor(() =>
+      expect(fx.calls.some((c) => c.path === "/media/import-url")).toBe(true));
+    const importCall = fx.calls.find((c) => c.path === "/media/import-url")!;
+    expect(importCall.body).toMatchObject({
+      url: "https://example.com/my-logo.png", purpose: "store-logo",
+      descriptiveName: "My Shop logo",
+    });
+    // Branding saves the STORED copy, never the external link.
+    await waitFor(() =>
+      expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(true));
+    const branding = fx.calls.find((c) => c.path === "/store/branding")!
+      .body as { logoUrl: string | null; coverUrl: string | null };
+    expect(branding.logoUrl).toBe(`/media/files/${"a".repeat(32)}/${"c".repeat(32)}.jpg`);
+    // Status line + success note both say it.
+    expect((await screen.findAllByText(/Pictures saved/)).length)
+      .toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Save Shop profile is paused until then/)).toBeNull();
+  });
+
+  it("failed cover import keeps the previous cover and saves nothing", async () => {
+    fx.importFailures = 1;
+    wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
+    fireEvent.click(linkRadios[1]!);
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/new-cover.jpg" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use this image" }));
+    expect(await screen.findByText(/not a JPG, PNG or WebP picture/)).toBeInTheDocument();
+    expect(screen.getByText(/Your current photo is still in use/)).toBeInTheDocument();
+    expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(false);
+    // Previous (legacy linked) cover still previews.
+    expect(screen.getByText(/Linked picture/)).toBeInTheDocument();
+  });
+});
+
+describe("fix cycle 2: other-picture autosave queues while a link is pending", () => {
+  it("cover upload waits for the pending logo link, then both save together", async () => {
+    const { container } = wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    // Paste a logo link but do not use it yet.
+    const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
+    fireEvent.click(linkRadios[0]!);
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/my-logo.png" },
+    });
+    expect(await screen.findByText(/Save Shop profile is paused until then/))
+      .toBeInTheDocument();
+    // Upload the OTHER picture (cover): it must queue, not autosave
+    // the old logo, and not be lost.
+    const coverInput = container.querySelector("#coverUpload") as HTMLInputElement;
+    fireEvent.change(coverInput, {
+      target: { files: [new File(["x"], "cover.jpg", { type: "image/jpeg" })] },
+    });
+    expect(await screen.findByText(/other picture is already uploaded and waiting/))
+      .toBeInTheDocument();
+    expect(screen.getByText(/it is not lost/)).toBeInTheDocument();
+    expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(false);
+    // Use the logo link: one branding save carries BOTH pictures.
+    fireEvent.click(screen.getByRole("button", { name: "Use this image" }));
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1));
+    const body = fx.calls.find((c) => c.path === "/store/branding")!
+      .body as { logoUrl: string | null; coverUrl: string | null };
+    expect(body.logoUrl).toBe(`/media/files/${"a".repeat(32)}/${"c".repeat(32)}.jpg`);
+    expect(body.coverUrl).toBe(`/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`);
+    expect((await screen.findAllByText(/Pictures saved/)).length)
+      .toBeGreaterThanOrEqual(1);
+  });
+
+  it("clearing the pending link flushes the queued other picture", async () => {
+    const { container } = wrap(<StorePage embedded />);
+    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
+    fireEvent.click(linkRadios[0]!);
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "https://example.com/my-logo.png" },
+    });
+    expect(await screen.findByText(/Save Shop profile is paused until then/))
+      .toBeInTheDocument();
+    const coverInput = container.querySelector("#coverUpload") as HTMLInputElement;
+    fireEvent.change(coverInput, {
+      target: { files: [new File(["x"], "cover.jpg", { type: "image/jpeg" })] },
+    });
+    expect(await screen.findByText(/already uploaded and waiting/)).toBeInTheDocument();
+    expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(false);
+    fireEvent.change(screen.getByLabelText(/Paste image link/), {
+      target: { value: "" },
+    });
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1));
+    const body = fx.calls.find((c) => c.path === "/store/branding")!
+      .body as { logoUrl: string | null; coverUrl: string | null };
+    expect(body.logoUrl).toBeNull();
+    expect(body.coverUrl).toBe(`/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`);
   });
 });

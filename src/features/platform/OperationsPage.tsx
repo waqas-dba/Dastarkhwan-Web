@@ -1,12 +1,17 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, PageHeader, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
 import { listPlatformModules } from "./featureFlags";
-import { operationsSummary } from "./contract";
+import {
+  formatMediaBytes, formatMediaPercent, mediaProviderLabel, mediaTenantStatusLabel,
+  mediaWarningView, operationsSummary, parseMediaHealth,
+} from "./contract";
 
 /** P-13: the real payload is {outboxes:[{module,pendingCount,failedCount}],
  *  subscriptionLifecycle:{...}} — there is no overall status or checks list. */
@@ -59,6 +64,7 @@ export default function OperationsPage() {
             </TableShell>
             )}
           </SectionCard>
+          <MediaDashboard raw={data.media} />
           <SectionCard title="Subscription lifecycle">
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between gap-3"><dt className="text-muted">Last sweep</dt>
@@ -116,6 +122,154 @@ function ModuleInventory() {
             ))}
           </tbody>
         </TableShell>
+      )}
+    </SectionCard>
+  );
+}
+
+/** Centralized-media storage dashboard. Configured quota (the limit
+ *  set for media) and free disk space (what the VPS disk has left)
+ *  are different numbers and are labelled as such. A null global
+ *  quota reads "Not configured" (the BE's real state) and the rest
+ *  of the trio with it; a configured quota with null remaining/
+ *  percent/warning, and absent/malformed values, read "Could not
+ *  check" — never zero, never "Not configured". */
+function MediaDashboard({ raw }: { raw: unknown }) {
+  const media = parseMediaHealth(raw);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const tenants = useMemo(() => media?.tenants ?? [], [media]);
+  const statuses = useMemo(
+    () => [...new Set(tenants.map((t) => mediaTenantStatusLabel(t.status)))],
+    [tenants],
+  );
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tenants.filter((t) => {
+      if (statusFilter !== "all" && mediaTenantStatusLabel(t.status) !== statusFilter) return false;
+      if (!q) return true;
+      // Store name only — the raw tenant GUID is never shown or searched.
+      return [t.storeName ?? "Shop", mediaTenantStatusLabel(t.status)]
+        .join(" ").toLowerCase().includes(q);
+    });
+  }, [tenants, search, statusFilter]);
+
+  if (!media) {
+    return (
+      <SectionCard title="Media storage">
+        <p className="text-sm text-muted" role="status">
+          Media storage could not be checked just now. No numbers are shown rather than
+          guessing — refresh to try again.
+        </p>
+      </SectionCard>
+    );
+  }
+
+  const warning = mediaWarningView(media.warningLevel);
+  const rows: [string, string][] = [
+    ["Storage provider", mediaProviderLabel(media.provider)],
+    ["Media used (all shops)", formatMediaBytes(media.totalBytes)],
+    ["Configured media limit (global quota)", formatMediaBytes(media.globalQuotaBytes, "Not configured")],
+    ["Remaining under the configured limit", formatMediaBytes(media.remainingBytes, "Not configured")],
+    ["Configured limit used", formatMediaPercent(media.percentUsed, "Not configured")],
+    ["Files stored", media.fileCount == null ? "Could not check" : String(Math.round(media.fileCount))],
+    ["Public pictures", formatMediaBytes(media.publicBytes)],
+    ["Private files (payment receipts)", formatMediaBytes(media.privateBytes)],
+    ["Shops with media", media.tenantCount == null ? "Could not check" : String(Math.round(media.tenantCount))],
+    ["Largest shop", formatMediaBytes(media.largestTenantBytes)],
+    ["Limit per shop (configured quota)", formatMediaBytes(media.quotaBytesPerTenant)],
+    ["Free space on the server disk", formatMediaBytes(media.diskFreeBytes)],
+    ["Total server disk", formatMediaBytes(media.diskTotalBytes)],
+    ["Biggest single upload", formatMediaBytes(media.maxUploadBytes)],
+    ["Supported formats", media.supportedFormats.length ? media.supportedFormats.join(", ") : "Could not check"],
+  ];
+
+  return (
+    <SectionCard title="Media storage">
+      <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone={warning.tone}>{warning.label}</Badge>
+        <span className="text-muted">
+          The configured media limit is the cap set for media; free disk space is what the
+          server disk itself has left. They are not the same number.
+        </span>
+      </p>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3">
+            <dt className="text-muted">{label}</dt>
+            <dd className="text-end font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <h3 className="mb-1 mt-4 text-sm font-bold">Media by shop</h3>
+      {media.tenants === null ? (
+        <p className="text-sm text-muted" role="status">
+          Shop-by-shop media numbers could not be checked just now. That does not mean
+          shops use no media — refresh to try again.
+        </p>
+      ) : tenants.length === 0 ? (
+        <p className="text-sm text-muted" role="status">
+          No shops yet — when a shop stores media, it will appear here.
+        </p>
+      ) : (
+        <>
+          <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label htmlFor="media-tenant-search" className="mb-1 block text-sm font-semibold text-ink">
+                Search shops
+              </label>
+              <Input
+                id="media-tenant-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Shop name"
+              />
+            </div>
+            <div>
+              <label htmlFor="media-tenant-status" className="mb-1 block text-sm font-semibold text-ink">
+                Status
+              </label>
+              <Select
+                id="media-tenant-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">All statuses</option>
+                {statuses.map((status) => (
+                  <option key={status} value={status}>{status}</option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <p className="mb-2 text-sm text-muted" role="status">
+            Showing {visible.length} of {tenants.length} shops
+          </p>
+          {visible.length === 0 ? (
+            <p className="text-sm text-muted">No shops match that search.</p>
+          ) : (
+            <TableShell>
+              <thead><tr className="border-b border-line">
+                <th className={thCls}>Shop</th><th className={thCls}>Used</th>
+                <th className={thCls}>Quota</th><th className={thCls}>Remaining</th>
+                <th className={thCls}>Used %</th><th className={thCls}>Status</th>
+              </tr></thead>
+              <tbody>
+                {visible.map((t) => (
+                  <tr key={t.tenantId} className="border-b border-line/60 last:border-0">
+                    <td className={`${tdCls} font-medium`}>{t.storeName ?? "Shop"}</td>
+                    <td className={tdCls}>{formatMediaBytes(t.usedBytes)}</td>
+                    <td className={tdCls}>{formatMediaBytes(t.quotaBytes)}</td>
+                    <td className={tdCls}>{formatMediaBytes(t.remainingBytes)}</td>
+                    <td className={tdCls}>{formatMediaPercent(t.percentUsed)}</td>
+                    <td className={tdCls}>{mediaTenantStatusLabel(t.status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </TableShell>
+          )}
+        </>
       )}
     </SectionCard>
   );

@@ -191,7 +191,19 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
     "aria-selected",
     "true",
   );
-  await expect(page.getByRole("tab", { name: "Building area" })).toBeVisible();
+  // Building area is its own Shop home. Desktop shows all folder
+  // tabs; phone shows frequent four + More (no tab scroll, owner
+  // 2026-12-31), so there it is reached through the More sheet.
+  const buildingTab = page.getByRole("tab", { name: "Building area" });
+  if ((await buildingTab.count()) > 0) {
+    await expect(buildingTab).toBeVisible();
+  } else {
+    await page.getByRole("button", { name: "More — All shop sections" }).click();
+    const sheet = page.getByRole("dialog", { name: "All shop sections" });
+    await expect(sheet.getByRole("button", { name: /Building area/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
   const section = page.getByRole("heading", { name: "Table ordering checks" });
   await section.scrollIntoViewIfNeeded();
   // Three places kept apart, each pointing at its own home.

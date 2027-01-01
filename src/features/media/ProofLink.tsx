@@ -3,7 +3,9 @@ import { ExternalLink } from "lucide-react";
 import { apiDownload, type AuthKind } from "@/lib/api/client";
 
 /**
- * Payment-proof opener. Proof media GET requires auth now (owning
+ * Private-file opener (payment proofs and legacy private files in
+ * the cleanup library, so an old file can be identified before it
+ * is renamed/deleted). Private media GET requires auth (owning
  * tenant with subscription permission, or platform reviewer) and
  * answers the identical 404 to everyone else — a bare <a href> or
  * <img src> to the proof URL carries no bearer token and can only
@@ -27,6 +29,15 @@ export function proofMediaPath(proofUrl: string): string | null {
   return null;
 }
 
+/** Plain failure words, permission-true: a 403 says permission
+ *  plainly; anything else (incl. the identical 404 private media
+ *  answers everyone else) does not invent a reason. */
+export function proofOpenFailureMessage(status?: unknown): string {
+  return status === 403
+    ? "You do not have permission to open this file."
+    : "This file could not be opened just now. It may no longer be there — refresh and try again.";
+}
+
 export function ProofLink({
   proofUrl,
   auth,
@@ -39,7 +50,7 @@ export function ProofLink({
   className?: string;
 }) {
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const open = async () => {
     const path = proofMediaPath(proofUrl);
@@ -49,7 +60,7 @@ export function ProofLink({
     }
     const tab = window.open("", "_blank");
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const blob = await apiDownload(path, auth);
       const url = URL.createObjectURL(blob);
@@ -63,9 +74,9 @@ export function ProofLink({
         a.click();
       }
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
+    } catch (e) {
       tab?.close();
-      setFailed(true);
+      setFailed(proofOpenFailureMessage((e as { status?: unknown })?.status));
     } finally {
       setBusy(false);
     }
@@ -83,8 +94,7 @@ export function ProofLink({
       </button>
       {failed ? (
         <span role="alert" className="text-sm font-medium text-danger">
-          The proof file could not be opened. You may not have permission to see it, or it is no
-          longer there.
+          {failed}
         </span>
       ) : null}
     </span>

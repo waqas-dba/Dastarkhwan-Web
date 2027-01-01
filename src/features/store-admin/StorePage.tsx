@@ -108,17 +108,49 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const brandingBusy = brandingBusyCount > 0;
   const initializedFor = useRef<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  // Typed-but-not-used logo/cover image links: not part of the saved
+  // pictures until "Use this image" copies them in. While one is
+  // pending, saving/leaving is blocked plainly instead of silently
+  // keeping the old picture.
+  const [logoLinkPending, setLogoLinkPending] = useState(false);
+  const [coverLinkPending, setCoverLinkPending] = useState(false);
+  const pictureLinkPending = logoLinkPending || coverLinkPending;
+  // Other-picture autosave while a link is pending is QUEUED, never
+  // sent and never lost: sending it would save the old picture on
+  // the pending side as if the pasted link did not matter, and
+  // dropping it would lose an upload the owner already finished.
+  // The queued patch merges per picture (a later logo change cannot
+  // overwrite a queued cover with its stale value) and flushes the
+  // moment no link is pending — used or cleared.
+  const logoLinkPendingRef = useRef(false);
+  const coverLinkPendingRef = useRef(false);
+  const queuedPicturesRef = useRef<Partial<{ logoUrl: string; coverUrl: string }> | null>(null);
+  const [picturesWaitingForLink, setPicturesWaitingForLink] = useState(false);
+  const enqueueBrandingRef = useRef<
+    ((patch: Partial<{ logoUrl: string; coverUrl: string; showCover: boolean }>) => Promise<void>) | null
+  >(null);
+  const handlePictureLinkPending = (which: "logo" | "cover") => (pending: boolean) => {
+    if (which === "logo") { logoLinkPendingRef.current = pending; setLogoLinkPending(pending); }
+    else { coverLinkPendingRef.current = pending; setCoverLinkPending(pending); }
+    if (!logoLinkPendingRef.current && !coverLinkPendingRef.current
+      && queuedPicturesRef.current) {
+      const queued = queuedPicturesRef.current;
+      queuedPicturesRef.current = null;
+      setPicturesWaitingForLink(false);
+      void enqueueBrandingRef.current?.(queued).catch(() => undefined);
+    }
+  };
 
   const profileSnapshot = (f: Form, pub: boolean, type: string, annOn = announcementEnabled) =>
     JSON.stringify({ name: f.name, descriptionShort: f.descriptionShort, descriptionFull: f.descriptionFull, phone: f.phone, whatsAppNumber: f.whatsAppNumber, email: f.email, websiteUrl: f.websiteUrl, facebookUrl: f.facebookUrl, instagramUrl: f.instagramUrl, tiktokUrl: f.tiktokUrl, youtubeUrl: f.youtubeUrl, announcementText: f.announcementText, announcementDate: f.announcementDate, annOn, pub, type });
   const pictureSnapshot = (f: Form) => JSON.stringify({ logoUrl: f.logoUrl ?? "", coverUrl: f.coverUrl ?? "" });
   const profileDirty = profileBaseline !== "" && profileSnapshot(form, isPublic, businessType) !== profileBaseline;
   const pictureDirty = pictureBaseline !== "" && pictureSnapshot(form) !== pictureBaseline;
-  const dirty = profileDirty || pictureDirty;
+  const dirty = profileDirty || pictureDirty || pictureLinkPending;
   // A picture auto-save in flight is not an unsaved edit to warn
   // about; a failed one (dirty again, queue idle) still warns.
   const unsavedDialog = useUnsavedGuard(
-    (profileDirty || (pictureDirty && !brandingBusy)) && !busy, !embedded);
+    (profileDirty || pictureLinkPending || (pictureDirty && !brandingBusy)) && !busy, !embedded);
   useEffect(() => {
     onDirtyChange?.(dirty);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
@@ -261,9 +293,15 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     });
   };
 
-  const savePictures = (logoUrl: string, coverUrl: string) => {
+  const savePictures = (patch: Partial<{ logoUrl: string; coverUrl: string }>) => {
     if (!canManage) return;
-    void enqueueBranding({ logoUrl, coverUrl }).catch(() => undefined);
+    enqueueBrandingRef.current = enqueueBranding;
+    if (logoLinkPendingRef.current || coverLinkPendingRef.current) {
+      queuedPicturesRef.current = { ...queuedPicturesRef.current, ...patch };
+      setPicturesWaitingForLink(true);
+      return;
+    }
+    void enqueueBranding(patch).catch(() => undefined);
   };
 
   const validateProfile = (): boolean => {
@@ -475,7 +513,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           >
           <Button
             className="flex-1 sm:flex-none"
-            disabled={busy || !profileDirty}
+            disabled={busy || !profileDirty || pictureLinkPending}
             onClick={() => {
               if (!validateProfile()) return;
               void run(
@@ -587,10 +625,11 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
               onChange={(url) => {
                 const next = url ?? "";
                 setForm((f) => ({ ...f, logoUrl: next }));
-                savePictures(next, brandingLatest.current.coverUrl);
+                savePictures({ logoUrl: next });
               }}
               disabled={!canManage}
-              hidePasteLink
+              onPendingLinkChange={handlePictureLinkPending("logo")}
+              descriptiveName={`${form.name?.trim() || s.name || "Shop"} logo`}
               previewClassName="h-20 w-20 rounded-card object-cover"
             />
           </div>
@@ -607,10 +646,11 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
               onChange={(url) => {
                 const next = url ?? "";
                 setForm((f) => ({ ...f, coverUrl: next }));
-                savePictures(brandingLatest.current.logoUrl, next);
+                savePictures({ coverUrl: next });
               }}
               disabled={!canManage}
-              hidePasteLink
+              onPendingLinkChange={handlePictureLinkPending("cover")}
+              descriptiveName={`${form.name?.trim() || s.name || "Shop"} cover picture`}
               showPhotoSpace={false}
               previewClassName="aspect-[3/1] w-full rounded-card object-cover"
             />
@@ -631,7 +671,18 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             }
           }}
         />
-        {canManage && pictureDirty && !busy && !brandingBusy ? (
+        {pictureLinkPending ? (
+          <p className="mt-3 text-sm font-medium text-warning" role="alert">
+            You pasted a picture link but have not used it yet. Tap “Use this image” so we copy
+            the picture into your shop, then it saves by itself — or clear the link to keep the
+            current picture. Save Shop profile is paused until then, so your profile changes
+            are not saved while the pasted picture is still not used.
+            {picturesWaitingForLink
+              ? " Your other picture is already uploaded and waiting — it is not lost, and it will save by itself as soon as you use or clear the pasted link."
+              : ""}
+          </p>
+        ) : null}
+        {canManage && pictureDirty && !busy && !brandingBusy && !pictureLinkPending ? (
           <div className="mt-4">
             <p className="mb-2 text-sm font-medium text-warning" role="alert">
               The last picture change did not finish saving.
@@ -644,7 +695,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                 setErr("That picture cannot be saved. Please choose the picture from your phone or computer instead.");
                 return;
               }
-              savePictures(form.logoUrl ?? "", form.coverUrl ?? "");
+              savePictures({ logoUrl: form.logoUrl ?? "", coverUrl: form.coverUrl ?? "" });
             }}
           >
             {busy ? "Saving…" : "Try saving pictures again"}

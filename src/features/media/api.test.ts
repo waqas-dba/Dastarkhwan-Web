@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // P2-1: the photo-space usage cache must not survive a tenant switch
 // or sign-out — one business's numbers must never show for another.
 const apiRequest = vi.fn();
-vi.mock("@/lib/api/client", () => ({ apiRequest: (...args: unknown[]) => apiRequest(...args) }));
+const apiUploadWithProgress = vi.fn();
+vi.mock("@/lib/api/client", () => ({
+  apiRequest: (...args: unknown[]) => apiRequest(...args),
+  apiUploadWithProgress: (...args: unknown[]) => apiUploadWithProgress(...args),
+}));
 
 function tokenFor(tenantId: string): string {
   const payload = btoa(JSON.stringify({ tenant_id: tenantId }))
@@ -28,6 +32,7 @@ function signIn(session: Awaited<ReturnType<typeof freshModules>>["session"], us
 describe("media usage cache identity (P2-1)", () => {
   beforeEach(() => {
     apiRequest.mockReset();
+    apiUploadWithProgress.mockReset();
     localStorage.clear();
     sessionStorage.clear();
   });
@@ -165,5 +170,202 @@ describe("media library list: malformed rows dropped, pages walked", () => {
       usageBytes: 10, quotaBytes: 100, totalCount: "many", items: [],
     });
     await expect(api.listMedia()).rejects.toThrow(/could not be loaded/);
+  });
+});
+
+describe("centralized media contract: descriptive context, scope, rename", () => {
+  beforeEach(() => { apiRequest.mockReset(); apiUploadWithProgress.mockReset(); });
+  const stored = (extra: Record<string, unknown> = {}) => ({
+    url: `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`,
+    fileName: `${"b".repeat(32)}.jpg`, contentType: "image/jpeg", sizeBytes: 10,
+    displayName: "shop-product-zinger-burger.jpg", descriptivePurpose: "product",
+    lockedPrefix: "shop-product-",
+    width: 800, height: 600, uploadedAtUtc: "2026-12-01T00:00:00Z", isPrivate: false,
+    usageBytes: 10, quotaBytes: 100, ...extra,
+  });
+
+  it("upload sends descriptiveName + entityKind/entityId and parses descriptive response", async () => {
+    const { api } = await freshModules();
+    apiRequest.mockResolvedValueOnce(stored());
+    const result = await api.uploadMedia(
+      new File(["x"], "x.jpg", { type: "image/jpeg" }), "menu-item",
+      { descriptiveName: "Zinger Burger", entityKind: "deal", entityId: "deal-1" },
+    );
+    const form = apiRequest.mock.calls.at(-1)?.[1]?.body as FormData;
+    expect(form.get("purpose")).toBe("menu-item");
+    expect(form.get("descriptiveName")).toBe("Zinger Burger");
+    expect(form.get("entityKind")).toBe("deal");
+    expect(form.get("entityId")).toBe("deal-1");
+    expect(result).toMatchObject({
+      displayName: "shop-product-zinger-burger.jpg", descriptivePurpose: "product",
+      lockedPrefix: "shop-product-",
+      width: 800, height: 600, isPrivate: false,
+    });
+  });
+
+  it("entity fields are omitted together when the food is not saved yet", async () => {
+    const { api } = await freshModules();
+    apiRequest.mockResolvedValueOnce(stored());
+    await api.uploadMedia(new File(["x"], "x.jpg", { type: "image/jpeg" }), "menu-item",
+      { descriptiveName: "New Food", entityKind: "product" });
+    const form = apiRequest.mock.calls.at(-1)?.[1]?.body as FormData;
+    expect(form.get("descriptiveName")).toBe("New Food");
+    expect(form.get("entityKind")).toBeNull();
+    expect(form.get("entityId")).toBeNull();
+  });
+
+  it("import-url sends descriptive context in JSON; logo/cover included", async () => {
+    const { api } = await freshModules();
+    apiRequest.mockResolvedValueOnce(stored());
+    await api.importMediaFromUrl("https://example.com/logo.png", "store-logo",
+      { descriptiveName: "My Shop logo" });
+    expect(apiRequest).toHaveBeenCalledWith("/media/import-url", {
+      method: "POST",
+      body: { url: "https://example.com/logo.png", purpose: "store-logo", descriptiveName: "My Shop logo" },
+    });
+  });
+
+  it("progress upload uses the XHR helper with a fresh FormData factory", async () => {
+    const { api } = await freshModules();
+    apiUploadWithProgress.mockImplementationOnce(
+      async (_path: string, makeBody: () => FormData, onProgress: (f: number) => void) => {
+        expect(makeBody().get("purpose")).toBe("store-cover");
+        onProgress(0.5);
+        return stored();
+      });
+    const seen: (number | null)[] = [];
+    await api.uploadMedia(new File(["x"], "x.jpg", { type: "image/jpeg" }), "store-cover",
+      { descriptiveName: "My Shop cover picture" }, (f) => seen.push(f));
+    expect(seen).toEqual([0.5]);
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it("scoped list: legacy private (isPrivate, purpose null) is private-only cleanup, never public", async () => {
+    const { api } = await freshModules();
+    const row = (ch: string, purpose: string | null, ext = "jpg", ct = "image/jpeg") => ({
+      url: `/media/files/${"a".repeat(32)}/${ch.repeat(32)}.${ext}`,
+      fileName: `${ch.repeat(32)}.${ext}`, purpose, sizeBytes: 5, contentType: ct,
+      uploadedAtUtc: null, usedWhere: [],
+      displayName: `${purpose ?? "old-file"}-${ch}.${ext}`,
+      // BE shape: proofs and legacy unknown-purpose files are private;
+      // legacy (purpose null, incl. PDF) isLegacy + never pickable.
+      isPrivate: purpose === "payment-proof" || purpose === null,
+      isLegacy: purpose === null,
+      pickable: purpose !== null,
+      lockedPrefix: purpose ? `${purpose}-` : null,
+    });
+    const mixed = {
+      usageBytes: 10, quotaBytes: 100, totalCount: 5,
+      items: [
+        row("b", "menu-item"),
+        row("c", "payment-proof", "pdf", "application/pdf"),
+        row("d", "store-logo"),
+        row("9", null),
+        row("8", null, "pdf", "application/pdf"),
+      ],
+    };
+    // Through the real api filter, even if the server sent everything.
+    apiRequest.mockResolvedValueOnce(mixed);
+    const pub = await api.listMedia("public");
+    expect(apiRequest.mock.calls.at(-1)?.[0]).toContain("scope=public");
+    expect(pub.items.map((i) => i.purpose)).toEqual(["menu-item", "store-logo"]);
+    expect(pub.items[0]).toMatchObject({ displayName: "menu-item-b.jpg", isPrivate: false });
+
+    apiRequest.mockResolvedValueOnce(mixed);
+    const priv = await api.listMedia("private");
+    expect(apiRequest.mock.calls.at(-1)?.[0]).toContain("scope=private");
+    expect(priv.items.map((i) => i.purpose)).toEqual(["payment-proof", null, null]);
+    expect(priv.items.every((i) => i.isPrivate)).toBe(true);
+    expect(priv.items[1]).toMatchObject({
+      displayName: "old-file-9.jpg", purpose: null, isLegacy: true, pickable: false,
+    });
+    // Legacy PDF: purpose null, isLegacy true, pickable false.
+    expect(priv.items[2]).toMatchObject({
+      purpose: null, isLegacy: true, pickable: false, contentType: "application/pdf",
+    });
+    expect(pub.items.every((i) => !i.isLegacy && i.pickable)).toBe(true);
+  });
+
+  it("rename posts displayName to the file rename endpoint and reads the answer tolerantly", async () => {
+    const { api } = await freshModules();
+    const url = `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`;
+    apiRequest.mockResolvedValueOnce({
+      displayName: "shop-product-burger-new.jpg", lockedPrefix: "shop-product-",
+    });
+    await expect(api.renameMedia(url, "shop-product-burger-new.jpg")).resolves.toEqual({
+      displayName: "shop-product-burger-new.jpg", lockedPrefix: "shop-product-",
+    });
+    expect(apiRequest).toHaveBeenCalledWith(
+      `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg/rename`,
+      { method: "POST", body: { displayName: "shop-product-burger-new.jpg" } },
+    );
+    apiRequest.mockResolvedValueOnce(undefined);
+    await expect(api.renameMedia(url, "plain.jpg"))
+      .resolves.toEqual({ displayName: "plain.jpg", lockedPrefix: null });
+    await expect(api.renameMedia(url, "  ")).rejects.toThrow(/write a name/);
+    await expect(api.renameMedia("/media/files/nope.jpg", "x.jpg")).rejects.toThrow(/cannot be renamed/);
+  });
+
+  it("splitDisplayName locks the {slug}-{purpose}- prefix parsed from the name itself", async () => {
+    const { api } = await freshModules();
+    expect(api.splitDisplayName("my-shop-food-zinger-burger.jpg", "food"))
+      .toEqual({ lockedPrefix: "my-shop-food-", editable: "zinger-burger.jpg",
+        purposeLabel: "Food photo" });
+    // Hint pins the word: a deal photo (purpose menu-item, word deal).
+    expect(api.splitDisplayName("my-shop-deal-zinger-deal.jpg", "deal"))
+      .toEqual({ lockedPrefix: "my-shop-deal-", editable: "zinger-deal.jpg",
+        purposeLabel: "Deal" });
+    expect(api.splitDisplayName("my-shop-logo-main.jpg", "store-logo"))
+      .toEqual({ lockedPrefix: "my-shop-logo-", editable: "main.jpg", purposeLabel: "Logo" });
+    expect(api.splitDisplayName("my-shop-cover-front.jpg", "store-cover"))
+      .toEqual({ lockedPrefix: "my-shop-cover-", editable: "front.jpg", purposeLabel: "Cover" });
+    expect(api.splitDisplayName("my-shop-payment-proof-bank.pdf", "payment-proof"))
+      .toEqual({ lockedPrefix: "my-shop-payment-proof-", editable: "bank.pdf",
+        purposeLabel: "Payment proof" });
+    // Bare purpose-prefixed and unknown names.
+    expect(api.splitDisplayName("food-zinger.jpg", "food"))
+      .toEqual({ lockedPrefix: "food-", editable: "zinger.jpg", purposeLabel: "Food photo" });
+    expect(api.splitDisplayName("zinger.jpg", "Food photo"))
+      .toEqual({ lockedPrefix: "", editable: "zinger.jpg", purposeLabel: null });
+    expect(api.splitDisplayName("old-photo.jpg", null))
+      .toEqual({ lockedPrefix: "", editable: "old-photo.jpg", purposeLabel: null });
+    // Product vocabulary fallback (no BE prefix): shop-product- chip.
+    expect(api.splitDisplayName("shop-product-biryani.jpg", "product"))
+      .toEqual({ lockedPrefix: "shop-product-", editable: "biryani.jpg",
+        purposeLabel: "Food photo" });
+    expect(api.splitDisplayName("shop-product-biryani.jpg", "menu-item"))
+      .toEqual({ lockedPrefix: "shop-product-", editable: "biryani.jpg",
+        purposeLabel: "Food photo" });
+    // BE lockedPrefix wins over parsing, even a longer/different one.
+    expect(api.splitDisplayName("shop-product-biryani-special.jpg", "product", "shop-product-biryani-"))
+      .toEqual({ lockedPrefix: "shop-product-biryani-", editable: "special.jpg",
+        purposeLabel: "Food photo" });
+    // An invalid BE prefix (not a prefix of the name) falls back.
+    expect(api.splitDisplayName("shop-product-biryani.jpg", "product", "other-shop-"))
+      .toEqual({ lockedPrefix: "shop-product-", editable: "biryani.jpg",
+        purposeLabel: "Food photo" });
+  });
+
+  it("a failed/partial delete still clears the cached usage", async () => {
+    const { session, api } = await freshModules();
+    signIn(session, "user-1", "tenant-a");
+    apiRequest.mockResolvedValueOnce({ usageBytes: 10, quotaBytes: 100 });
+    await expect(api.getMediaUsage()).resolves.toEqual({ usageBytes: 10, quotaBytes: 100 });
+    apiRequest.mockRejectedValueOnce(new Error("still used"));
+    await expect(api.deleteMedia(
+      `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`)).rejects.toThrow(/still used/);
+    // Cache cleared on the failure outcome too: next read refetches.
+    apiRequest.mockResolvedValueOnce({ usageBytes: 4, quotaBytes: 100 });
+    await expect(api.getMediaUsage()).resolves.toEqual({ usageBytes: 4, quotaBytes: 100 });
+  });
+
+  it("refreshMediaUsage bypasses the cached quota line", async () => {
+    const { session, api } = await freshModules();
+    signIn(session, "user-1", "tenant-a");
+    apiRequest.mockResolvedValueOnce({ usageBytes: 10, quotaBytes: 100 });
+    await expect(api.getMediaUsage()).resolves.toEqual({ usageBytes: 10, quotaBytes: 100 });
+    apiRequest.mockResolvedValueOnce({ usageBytes: 5, quotaBytes: 100 });
+    await expect(api.refreshMediaUsage()).resolves.toEqual({ usageBytes: 5, quotaBytes: 100 });
+    expect(apiRequest).toHaveBeenCalledTimes(2);
   });
 });

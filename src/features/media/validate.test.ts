@@ -32,7 +32,7 @@ describe("upload validation", () => {
   });
 });
 
-import { validatePastedUrl } from "./validate";
+import { MAX_IMPORT_URL_LENGTH, mediaScopeForPurpose, validateImportUrl, validatePastedUrl } from "./validate";
 
 describe("extension and type must agree", () => {
   it("refuses a renamed file before upload", () => {
@@ -71,5 +71,47 @@ describe("media lifecycle guards", () => {
     const big = file("big.jpg", "image/jpeg", MAX_UPLOAD_BYTES + 1);
     expect(validateUploadFile(big, "menu-item", { downscaleFirst: true })).toBeNull();
     expect(validateUploadFile(big, "payment-proof", { downscaleFirst: true })).toMatch(/too big/);
+  });
+});
+
+describe("import-copy URL limit vs stored URL limit", () => {
+  it("import accepts up to 2048 while stored addresses stay at 500 (CSV/DB rules unchanged)", () => {
+    const long = `https://example.com/${"a".repeat(600)}.jpg`;
+    expect(long.length).toBeGreaterThan(500);
+    expect(long.length).toBeLessThanOrEqual(MAX_IMPORT_URL_LENGTH);
+    expect(validateImportUrl(long, "menu-item")).toBeNull();
+    expect(validateImportUrl(long, "store-logo")).toBeNull();
+    expect(validateImportUrl(long, "store-cover")).toBeNull();
+    // The stored-address rule (CSV import rows, saved links) is NOT loosened.
+    expect(validatePastedUrl(long, "menu-item")).toMatch(/too long/);
+    const tooLong = `https://example.com/${"a".repeat(MAX_IMPORT_URL_LENGTH)}.jpg`;
+    expect(validateImportUrl(tooLong, "menu-item")).toMatch(/too long/);
+  });
+
+  it("a web-page link gets direct-image guidance; extension-less CDN links pass to the server", () => {
+    expect(validateImportUrl("https://example.com/menu.html", "menu-item"))
+      .toMatch(/opens a web page, not a picture itself/);
+    expect(validateImportUrl("https://cdn.example.com/images/abc123", "menu-item")).toBeNull();
+    expect(validateImportUrl("http://example.com/dish.jpg", "store-logo")).toContain("https");
+  });
+
+  it("pasted own-media / web PDF is refused on public surfaces, allowed as proof shape", () => {
+    const ownPdf = `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.pdf`;
+    const ownJpg = `/media/files/${"a".repeat(32)}/${"b".repeat(32)}.jpg`;
+    for (const purpose of ["menu-item", "store-logo", "store-cover"] as const) {
+      expect(validatePastedUrl(ownPdf, purpose)).toMatch(/PDF, not a picture/);
+      expect(validateImportUrl(ownPdf, purpose)).toMatch(/PDF, not a picture/);
+      expect(validateImportUrl("https://example.com/receipt.pdf", purpose))
+        .toMatch(/PDF file, not a picture/);
+      expect(validatePastedUrl(ownJpg, purpose)).toBeNull();
+    }
+    expect(validatePastedUrl(ownPdf, "payment-proof")).toBeNull();
+  });
+
+  it("scope follows purpose: proof private, pictures public", () => {
+    expect(mediaScopeForPurpose("payment-proof")).toBe("private");
+    expect(mediaScopeForPurpose("store-logo")).toBe("public");
+    expect(mediaScopeForPurpose("store-cover")).toBe("public");
+    expect(mediaScopeForPurpose("menu-item")).toBe("public");
   });
 });

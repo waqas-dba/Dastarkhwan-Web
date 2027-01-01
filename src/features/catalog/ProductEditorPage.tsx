@@ -1612,12 +1612,12 @@ function ProductEditorInner() {
           <ErrorState message={err} />
           {attachFailed && createdRef.current ? (
             <span className="mt-2 flex flex-wrap gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => void save(pendingSaveRef.current.mode, pendingSaveRef.current.after)}>
+              <Button variant="outline" disabled={busy || photoLinkPending} onClick={() => void save(pendingSaveRef.current.mode, pendingSaveRef.current.after)}>
                 Try adding the extra choices again
               </Button>
               <Button
                 variant="ghost"
-                disabled={busy}
+                disabled={busy || photoLinkPending}
                 onClick={() => {
                   // Save the current form first (save() pushes it
                   // before skipping the attach) — unsaved edits are
@@ -1737,8 +1737,18 @@ function ProductEditorInner() {
               onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
               onUploadingChange={setPhotoUploading}
               onPendingLinkChange={setPhotoLinkPending}
+              descriptiveName={form.name.trim() || undefined}
+              entityKind={isDeal ? "deal" : "product"}
+              entityId={isNew ? undefined : id}
               disabled={!canManage}
             />
+            {photoLinkPending ? (
+              <p className="mt-1 text-sm font-medium text-warning" role="alert">
+                You pasted an image link but have not used it yet. Tap “Use this image” so we
+                copy the picture into your shop, then save — or clear the link to keep the
+                current photo. Saving is paused until then.
+              </p>
+            ) : null}
             {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
           </div>
       </SectionCard>
@@ -2108,7 +2118,9 @@ function ProductEditorInner() {
                     When you save
                   </span>
                   <span className="text-[13px] leading-tight text-muted sm:text-end">
-                    {photoUploading && !busy ? (
+                    {photoLinkPending && !busy ? (
+                      <span className="font-semibold">Image link not used yet — saving paused</span>
+                    ) : photoUploading && !busy ? (
                       <span className="font-semibold">Photo sending…</span>
                     ) : busy || dirty || !isNew ? (
                       <SaveStatus
@@ -2191,7 +2203,7 @@ function ProductEditorInner() {
                 variant="outline"
                 className="h-auto min-h-[48px] min-w-0 px-2 py-2 text-[13px] font-semibold leading-tight sm:px-3.5 sm:text-sm"
                 onClick={() => void save(publishChoice, "new")}
-                disabled={busy || photoUploading}
+                disabled={busy || photoUploading || photoLinkPending}
               >
                 {busy && busyAction === "new"
                   ? publishChoice === "live" ? "Putting live…" : "Saving…"
@@ -2201,7 +2213,7 @@ function ProductEditorInner() {
               <Button
                 className="h-auto min-h-[48px] min-w-0 px-2 py-2 text-[13px] font-semibold leading-tight sm:px-3.5 sm:text-sm"
                 onClick={() => void save(publishChoice, "close")}
-                disabled={busy || photoUploading}
+                disabled={busy || photoUploading || photoLinkPending}
               >
                 {busy && busyAction === "close"
                   ? publishChoice === "live" ? "Putting live…" : "Saving…"

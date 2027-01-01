@@ -3,8 +3,8 @@ import { Camera, Check, FileText, ImageOff, Images, Link2, Trash2, Upload } from
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HelpPopover, problemMessage } from "@/components/shared";
-import { getMediaUsage, importMediaFromUrl, photoSpaceLine, uploadMedia, type UploadResult } from "./api";
-import { MAX_UPLOAD_BYTES, acceptAttribute, isHeicFile, isImageUpload, isOwnMediaUrl, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
+import { getMediaUsage, importMediaFromUrl, photoSpaceLine, refreshMediaUsage, uploadMedia, type MediaDescriptiveContext, type UploadResult } from "./api";
+import { MAX_UPLOAD_BYTES, acceptAttribute, isHeicFile, isImageUpload, isOwnMediaUrl, validateImportUrl, validateUploadFile, type UploadPurpose } from "./validate";
 import { MediaLibrary } from "./MediaLibrary";
 import { ProofLink } from "./ProofLink";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
@@ -85,7 +85,9 @@ export function ImageUpload({
   onPendingLinkChange,
   previewClassName,
   collapsible,
-  hidePasteLink,
+  descriptiveName,
+  entityKind,
+  entityId,
   showPhotoSpace = true,
 }: {
   id: string;
@@ -101,10 +103,14 @@ export function ImageUpload({
   onPendingLinkChange?: (pending: boolean) => void;
   previewClassName?: string;
   collapsible?: boolean;
-  /** Shop logo/cover keep upload-only here (their save path refuses
-   *  external links); a legacy external picture still previews and
-   *  can be removed/replaced. */
-  hidePasteLink?: boolean;
+  /** Descriptive context for the stored file's display name: the
+   *  food/deal name or "Shop logo"/cover wording, plus the saved
+   *  entity when there is one. Logo/cover import by link too — the
+   *  server copies the picture, so no external link is ever saved.
+   *  Payment proof stays upload-only (no link source). */
+  descriptiveName?: string;
+  entityKind?: MediaDescriptiveContext["entityKind"];
+  entityId?: string;
   /** The photo-space line shows once per surface: a page with logo +
    *  cover widgets passes false on all but the first. */
   showPhotoSpace?: boolean;
@@ -120,8 +126,20 @@ export function ImageUpload({
   const [dragOver, setDragOver] = useState(false);
   const [photoSpace, setPhotoSpace] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [lastMeta, setLastMeta] = useState<UploadResult | null>(null);
+  const [retryAction, setRetryAction] = useState<
+    { kind: "file"; file: File } | { kind: "link"; url: string } | null
+  >(null);
+  // Synchronous busy guard: state alone lets a fast double-tap start
+  // two uploads before the re-render disables the buttons.
+  const busyRef = useRef(false);
   const isProof = purpose === "payment-proof";
-  const showLinkSource = !hidePasteLink && !isProof;
+  const showLinkSource = !isProof;
+  const context: MediaDescriptiveContext = {
+    ...(descriptiveName?.trim() ? { descriptiveName: descriptiveName.trim() } : {}),
+    ...(entityKind && entityId ? { entityKind, entityId } : {}),
+  };
   // Removing/replacing NEVER deletes the uploaded file (M1): this
   // component cannot know whether the parent form has since saved the
   // value, and the backend has no reference count — deleting here
@@ -149,9 +167,51 @@ export function ImageUpload({
     return () => { live = false; };
   }, [showPhotoSpace]);
 
+  const refreshPhotoSpace = () => {
+    // Always refresh the shared cache (a sibling widget may show the
+    // line); only this widget's line is conditional.
+    refreshMediaUsage()
+      .then((u) => {
+        if (showPhotoSpace) setPhotoSpace(photoSpaceLine(u.usageBytes, u.quotaBytes));
+      })
+      .catch(() => { /* keep the line we have */ });
+  };
+
+  /** Failure wording that always says what happened to the current
+   *  picture: a failed replace/import keeps the old reference. */
+  const failureMessage = (e: unknown): string => {
+    const code = (e as { code?: unknown })?.code;
+    const kept = value
+      ? isProof
+        ? " Your current file is still attached."
+        : " Your current photo is still in use."
+      : isProof
+        ? " No file was added."
+        : " No photo was added.";
+    if (code === "network.timeout")
+      return `Sending took too long and was stopped.${kept} Check your connection, then try again.`;
+    if (typeof code === "string" && code.startsWith("network."))
+      return `Sending was interrupted.${kept} Check your connection, then try again.`;
+    return `${problemMessage(e)}${kept}`;
+  };
+
+  const afterStored = (result: UploadResult) => {
+    setLastMeta(result);
+    setRetryAction(null);
+    if (result.usageBytes != null && result.quotaBytes != null)
+      setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
+    else refreshPhotoSpace();
+    onChange(result.url, result);
+  };
+
   const pick = async (file: File | undefined) => {
-    if (!file || busy || disabled) return;
+    // Clear the input FIRST, whatever happens next: the same file must
+    // be reselectable after a validation refusal (a browser fires no
+    // change event when the identical file is chosen again).
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file || busyRef.current || disabled) return;
     setError(null);
+    setRetryAction(null);
     // Downscale FIRST: a big phone photo is shrunk in the browser, so
     // the 5 MB ceiling applies to what is sent, not to the original.
     const problem = validateUploadFile(file, purpose, { downscaleFirst: true });
@@ -159,7 +219,9 @@ export function ImageUpload({
       setError(problem);
       return;
     }
+    busyRef.current = true;
     setBusy(true);
+    setProgress(null);
     try {
       const prepared = await downscaleImage(file, purpose);
       if (isHeicFile(prepared)) {
@@ -170,22 +232,26 @@ export function ImageUpload({
         setError("That photo is still too big after shrinking it. Please choose a smaller photo (under 5 MB).");
         return;
       }
-      const result = await uploadMedia(prepared, purpose);
+      const result = await uploadMedia(prepared, purpose, context, (fraction) =>
+        setProgress(fraction),
+      );
       setLinkDraft("");
-      setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
-      onChange(result.url, result);
+      afterStored(result);
     } catch (e) {
-      setError(problemMessage(e));
+      setError(failureMessage(e));
+      setRetryAction({ kind: "file", file });
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      setProgress(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
 
   const applyLink = async (raw?: string) => {
     const draft = (raw ?? linkDraft).trim();
-    if (!draft || busy || disabled) return;
-    const problem = validatePastedUrl(draft, purpose);
+    if (!draft || busyRef.current || disabled) return;
+    const problem = validateImportUrl(draft, purpose);
     if (problem) {
       setError(problem);
       return;
@@ -208,17 +274,31 @@ export function ImageUpload({
       return;
     }
     setError(null);
+    setRetryAction(null);
+    busyRef.current = true;
     setBusy(true);
     try {
-      const result = await importMediaFromUrl(draft, purpose);
-      setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
+      const result = await importMediaFromUrl(draft, purpose, context);
       setLinkDraft("");
-      onChange(result.url, result);
+      afterStored(result);
     } catch (e) {
-      setError(problemMessage(e));
+      // Failed import keeps the previous picture and the typed link,
+      // so the owner can fix it or try again — nothing half-saved.
+      setError(failureMessage(e));
+      setRetryAction({ kind: "link", url: draft });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  };
+
+  const removeFromHere = () => {
+    // Remove clears ONLY this reference; the stored file stays in
+    // saved photos/receipts and can be used again or deleted there.
+    setError(null);
+    setRetryAction(null);
+    setLastMeta(null);
+    onChange(null);
   };
 
   const looksLikeWebAddress = !!value && /^https?:\/\//i.test(value);
@@ -299,7 +379,7 @@ export function ImageUpload({
         ) : value ? (
           <p className="flex flex-wrap items-center gap-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
             <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
-            <span className="break-all">File added</span>
+            <span className="break-all">{lastMeta?.url === value && lastMeta.displayName ? lastMeta.displayName : "File added"}</span>
             <ProofLink proofUrl={value} auth="tenant" label="Open receipt" />
           </p>
         ) : (
@@ -309,6 +389,12 @@ export function ImageUpload({
             <span>Customers see this area</span>
           </p>
         )}
+        {value && lastMeta?.url === value && (lastMeta.displayName || (lastMeta.width && lastMeta.height)) ? (
+          <p className="mt-1 break-all text-sm text-muted">
+            {lastMeta.displayName ?? ""}
+            {lastMeta.width && lastMeta.height ? ` · ${lastMeta.width} × ${lastMeta.height}` : ""}
+          </p>
+        ) : null}
         {value && looksLikeWebAddress && showLinkSource ? (
           <p className="mt-1.5 text-sm text-muted">
             This picture is linked from another website.{" "}
@@ -341,7 +427,9 @@ export function ImageUpload({
         onClose={() => setLibraryOpen(false)}
         purpose={purpose}
         currentValue={value}
-        onPick={(url) => { setError(null); setLinkDraft(""); onChange(url); }}
+        onPick={(url) => { setError(null); setRetryAction(null); setLastMeta(null); setLinkDraft(""); onChange(url); }}
+        onRemoveFromHere={value && !disabled ? removeFromHere : undefined}
+        onChanged={refreshPhotoSpace}
       />
 
       <input
@@ -351,7 +439,11 @@ export function ImageUpload({
         accept={acceptAttribute(purpose)}
         className="sr-only"
         disabled={disabled || busy}
-        onChange={(e) => void pick(e.target.files?.[0])}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          void pick(file);
+        }}
       />
 
       {showLinkSource ? (
@@ -395,7 +487,7 @@ export function ImageUpload({
               onClick={() => fileRef.current?.click()}
             >
               <Camera className="h-5 w-5" aria-hidden />
-              {busy ? "Sending…" : value ? (isProof ? "Choose a different file" : "Change photo") : isProof ? "Choose the receipt file" : "Choose photo"}
+              {busy ? "Sending…" : value ? (isProof ? "Replace file" : "Replace photo") : isProof ? "Choose the receipt file" : "Choose photo"}
             </Button>
             {value && !disabled ? (
               <Button
@@ -403,11 +495,9 @@ export function ImageUpload({
                 size="compact"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => {
-                  onChange(null);
-                }}
+                onClick={removeFromHere}
               >
-                <Trash2 className="h-5 w-5" aria-hidden /> Remove
+                <Trash2 className="h-5 w-5" aria-hidden /> Remove from here
               </Button>
             ) : null}
           </span>
@@ -443,11 +533,9 @@ export function ImageUpload({
                 size="compact"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => {
-                  onChange(null);
-                }}
+                onClick={removeFromHere}
               >
-                <Trash2 className="h-5 w-5" aria-hidden /> Remove
+                <Trash2 className="h-5 w-5" aria-hidden /> Remove from here
               </Button>
             ) : null}
           </div>
@@ -458,9 +546,57 @@ export function ImageUpload({
         </div>
       )}
 
+      {value ? (
+        <p className="mt-1.5 text-sm text-muted">
+          {isProof
+            ? "Replace attaches a different receipt; the old file stays in your saved receipts. Remove from here only detaches it — the file is not deleted."
+            : "Replace uses a new photo here; the old photo stays in your saved photos. Remove from here only takes it off this place — the saved file is not deleted."}
+        </p>
+      ) : null}
+      {busy ? (
+        <div className="mt-2" role="status" aria-live="polite">
+          <p className="text-sm font-medium text-ink">
+            {progress != null
+              ? `Sending… ${Math.min(100, Math.round(progress * 100))}%`
+              : showLinkSource && source === "link"
+                ? "Checking the link and copying the picture into your shop…"
+                : "Sending… please wait."}
+          </p>
+          {progress != null ? (
+            <div
+              className="mt-1 h-2 overflow-hidden rounded-control bg-brand-soft"
+              role="progressbar"
+              aria-label="Sending progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, Math.round(progress * 100))}
+            >
+              <div
+                className="h-full bg-brand transition-[width]"
+                style={{ width: `${Math.min(100, Math.round(progress * 100))}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
-        <p role="alert" className="mt-2 text-sm font-medium text-danger">
-          {error}
+        <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium text-danger">
+          <span>{error}</span>
+          {retryAction && !disabled ? (
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                retryAction.kind === "file"
+                  ? void pick(retryAction.file)
+                  : void applyLink(retryAction.url)
+              }
+            >
+              Try again
+            </Button>
+          ) : null}
         </p>
       ) : null}
       <p className="mt-1 flex items-center gap-1 text-sm text-muted">

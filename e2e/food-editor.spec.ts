@@ -470,11 +470,13 @@ test("existing food photo update: unapplied link blocked, save republishes clean
   await expect(page.getByRole("heading", { name: "Edit food" })).toBeVisible();
   await expect(page.locator('img[src*="dddddddddddddddddddddddddddddddd.png"]').first()).toBeVisible();
 
-  // Paste a link but save without using it: blocked, nothing saved.
+  // Paste a link but do not use it: saving is paused up front (media
+  // round) — alert shown, Save disabled, nothing saved. The save()
+  // guard behind it stays as defence in depth.
   await page.locator("label", { hasText: "Image link" }).click();
   await page.getByLabel(/Paste image link/).fill("https://example.com/new-burger.png");
-  await page.getByRole("button", { name: "Save live & close" }).click();
-  await expect(page.getByText(/have not used it yet/)).toBeVisible();
+  await expect(page.getByText(/have not used it yet/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save live & close" })).toBeDisabled();
   expect(calls).not.toContain("PUT /catalog/products/p1");
 
   // Use the image, then save: payload carries the shop copy, the

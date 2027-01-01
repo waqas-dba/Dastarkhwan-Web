@@ -1123,3 +1123,108 @@ describe("refresh refusal console noise (final auth 2026-12-23)", () => {
     warn.mockRestore();
   });
 });
+
+describe("apiUploadWithProgress (XHR, same auth contract)", () => {
+  class FakeXhr {
+    static instances: FakeXhr[] = [];
+    static respond: (xhr: FakeXhr, attempt: number) => void = () => {};
+    headers: Record<string, string> = {};
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } =
+      { onprogress: null };
+    status = 0;
+    responseText = "";
+    timeout = 0;
+    withCredentials = false;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    ontimeout: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    method = "";
+    url = "";
+    body: FormData | null = null;
+    open(method: string, url: string) { this.method = method; this.url = url; }
+    setRequestHeader(name: string, value: string) { this.headers[name] = value; }
+    send(body: FormData) {
+      this.body = body;
+      FakeXhr.instances.push(this);
+      FakeXhr.respond(this, FakeXhr.instances.length);
+    }
+  }
+
+  function stubXhr(respond: (xhr: FakeXhr, attempt: number) => void) {
+    FakeXhr.instances = [];
+    FakeXhr.respond = respond;
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  }
+  const form = () => {
+    const f = new FormData();
+    f.append("file", new Blob(["x"]), "x.jpg");
+    f.append("purpose", "menu-item");
+    return f;
+  };
+
+  it("reports progress, sends auth/release/branch headers, parses JSON", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    branch.setSelectedBranchId("branch-1");
+    stubXhr((xhr) => {
+      xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 });
+      xhr.status = 200;
+      xhr.responseText = JSON.stringify({ ok: true });
+      xhr.onload?.();
+    });
+    const seen: (number | null)[] = [];
+    await expect(
+      client.apiUploadWithProgress("/media/upload", form, (f) => seen.push(f)),
+    ).resolves.toEqual({ ok: true });
+    expect(seen).toEqual([0.5]);
+    const xhr = FakeXhr.instances[0]!;
+    expect(xhr.withCredentials).toBe(true);
+    expect(xhr.timeout).toBe(120_000);
+    expect(xhr.headers["Authorization"]).toBe("Bearer tok");
+    expect(xhr.headers["X-Requested-With"]).toBe("XMLHttpRequest");
+    expect(xhr.headers["X-App-Release"]).toBeTruthy();
+    expect(xhr.headers["X-Branch-Id"]).toBe("branch-1");
+  });
+
+  it("401 refreshes once and retries with a fresh FormData and fresh token", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh")) return refreshOk();
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    stubXhr((xhr, attempt) => {
+      if (attempt === 1) {
+        xhr.status = 401;
+        xhr.responseText = JSON.stringify({ status: 401, code: "auth.not_authenticated", detail: "no" });
+      } else {
+        xhr.status = 200;
+        xhr.responseText = JSON.stringify({ ok: true });
+      }
+      xhr.onload?.();
+    });
+    await expect(client.apiUploadWithProgress("/media/upload", form)).resolves.toEqual({ ok: true });
+    expect(FakeXhr.instances).toHaveLength(2);
+    expect(FakeXhr.instances[0]!.body).not.toBe(FakeXhr.instances[1]!.body);
+    expect(FakeXhr.instances[1]!.headers["Authorization"]).toBe("Bearer fresh-token");
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
+  });
+
+  it("timeout and network error map to plain network problems; problem body is parsed", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    stubXhr((xhr) => xhr.ontimeout?.());
+    await expect(client.apiUploadWithProgress("/media/upload", form))
+      .rejects.toMatchObject({ code: "network.timeout" });
+    stubXhr((xhr) => xhr.onerror?.());
+    await expect(client.apiUploadWithProgress("/media/upload", form))
+      .rejects.toMatchObject({ code: expect.stringMatching(/^network\./) });
+    stubXhr((xhr) => {
+      xhr.status = 413;
+      xhr.responseText = JSON.stringify({
+        status: 413, code: "media.quota_exceeded", detail: "Photo space is full.",
+      });
+      xhr.onload?.();
+    });
+    await expect(client.apiUploadWithProgress("/media/upload", form))
+      .rejects.toMatchObject({ status: 413, code: "media.quota_exceeded" });
+  });
+});

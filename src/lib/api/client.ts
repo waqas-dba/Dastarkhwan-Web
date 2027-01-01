@@ -793,6 +793,97 @@ export async function apiDownload(
   return res.blob();
 }
 
+/** Upload with real sending progress (media uploads on slow uplinks):
+ *  fetch cannot report upload progress, so this one path uses XHR —
+ *  but through the SAME auth contract as apiRequest: bearer token,
+ *  X-Requested-With, X-App-Release, X-Branch-Id, credentials, the
+ *  upload timeout bound, problem parsing, circuit notes, and exactly
+ *  one 401 -> refresh -> retry. `makeBody` is a factory because the
+ *  retry must send a fresh FormData, never a consumed one. Progress
+ *  is 0..1 of bytes sent (null when the browser cannot measure it);
+ *  reaching 1 means sent, not saved — the response still decides. */
+export async function apiUploadWithProgress<T>(
+  path: string,
+  makeBody: () => FormData,
+  onProgress?: (fraction: number | null) => void,
+  options: { auth?: AuthKind; timeoutMs?: number | null } = {},
+): Promise<T> {
+  const auth = options.auth ?? "tenant";
+  const attempt = (): Promise<{ status: number; text: string }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${env.apiBaseUrl}${path}`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+      xhr.setRequestHeader("X-App-Release", APP_RELEASE);
+      if (auth === "tenant") {
+        const s = getTenantSession();
+        if (s?.accessToken) xhr.setRequestHeader("Authorization", `Bearer ${s.accessToken}`);
+        const branchId = getSelectedBranchId();
+        if (branchId && !isBranchHeaderExempt(path))
+          xhr.setRequestHeader("X-Branch-Id", branchId);
+      } else if (auth === "platform") {
+        const t = getPlatformToken();
+        if (t) xhr.setRequestHeader("Authorization", `Bearer ${t}`);
+      }
+      xhr.timeout = options.timeoutMs === null ? 0 : (options.timeoutMs ?? UPLOAD_TIMEOUT_MS);
+      xhr.upload.onprogress = (e) => {
+        onProgress?.(e.lengthComputable && e.total > 0 ? e.loaded / e.total : null);
+      };
+      xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText ?? "" });
+      xhr.ontimeout = () => {
+        noteNetworkFailure();
+        reject(timeoutProblem());
+      };
+      xhr.onerror = () => {
+        noteNetworkFailure();
+        reject(networkFailureProblem());
+      };
+      xhr.onabort = () => {
+        noteNetworkFailure();
+        reject(networkFailureProblem());
+      };
+      xhr.send(makeBody());
+    });
+
+  let res = await attempt();
+  if (
+    res.status === 401 &&
+    (auth === "tenant" || auth === "platform") &&
+    !isCredentialPath(path) &&
+    (await refreshSession(auth)) === "ok"
+  ) {
+    onProgress?.(0);
+    res = await attempt();
+  }
+  if (res.status < 200 || res.status >= 300) {
+    if (res.status < 100 || res.status > 599) {
+      noteNetworkFailure();
+      throw networkFailureProblem();
+    }
+    if (res.status === 403 && auth === "tenant" && getSelectedBranchId() && !isBranchHeaderExempt(path))
+      notifyBranchForbidden();
+    const problem = await parseProblem(
+      new Response(res.text || null, { status: res.status }),
+    );
+    if (isNetworkProblem(problem)) noteNetworkFailure();
+    else noteServerReachable();
+    throw problem;
+  }
+  noteServerReachable();
+  if (!res.text.trim())
+    throw new ApiProblem(500, "server.empty_response", "The shop did not answer properly. Please try again.");
+  try {
+    const data = JSON.parse(res.text) as T;
+    if (data === null)
+      throw new ApiProblem(500, "server.empty_response", "The shop did not answer properly. Please try again.");
+    return data;
+  } catch (err) {
+    if (err instanceof ApiProblem) throw err;
+    throw new ApiProblem(500, "server.invalid_response", "The shop did not answer properly. Please try again.");
+  }
+}
+
 /** Paths that must never carry X-Branch-Id (see above). */
 function isBranchHeaderExempt(path: string): boolean {
   const clean = path.split("?")[0] ?? path;
