@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PERM } from "@/lib/permissions";
+import { useTimers } from "@/lib/useTimers";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2 } from "lucide-react";
@@ -932,6 +933,7 @@ function ProductEditorInner() {
     }
   };
 
+  const schedule = useTimers();
   const addAnother = (note?: string) => {
     const sectionId = createdRef.current?.sectionId ?? newGroupId;
     createdRef.current = null;
@@ -965,7 +967,7 @@ function ProductEditorInner() {
     restoredRef.current = null;
     setRestoredDraft(false);
     try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
-    window.setTimeout(() => document.getElementById("pname")?.focus(), 50);
+    schedule(() => document.getElementById("pname")?.focus(), 50);
   };
 
   const doSave = async (priceValue: number | null, discountValue: number | null, mode: "later" | "live" = "later", after: "new" | "close" = "close") => {

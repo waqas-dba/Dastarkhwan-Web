@@ -22,6 +22,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTimers } from "@/lib/useTimers";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
 import { SHOP_CARD_CLASS } from "./shopCard";
@@ -379,11 +380,12 @@ function CheckoutForm({
   const idemRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const [priceNote, setPriceNote] = useState<string | null>(null);
   const [lineAnnouncement, setLineAnnouncement] = useState("");
+  const schedule = useTimers();
   const removeLineWithFocus = (line: CartLine, index: number) => {
     setPriceNote(null);
     cart.remove(line.key);
     setLineAnnouncement(`${line.name} removed from your order.`);
-    window.setTimeout(() => {
+    schedule(() => {
       const items = document.querySelectorAll<HTMLElement>("[data-checkout-line]");
       const target =
         items[Math.min(index, items.length - 1)]?.querySelector<HTMLElement>("[data-remove-line]") ??

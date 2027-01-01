@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTimers } from "@/lib/useTimers";
 import { Badge } from "@/components/ui/misc";
 import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
@@ -541,6 +542,7 @@ export default function OrderStatusPage() {
   const knownNoWhatsApp =
     !!profile && !!orderBranch && orderBranch !== "unknown" && !usableWhatsApp;
 
+  const schedule = useTimers();
   const cancelMutation = useMutation({
     mutationFn: () =>
       cancelOrder(slug, orderNumber, verifiedPhone ?? phone.trim(), accessToken, cancelReason.trim() || undefined),
@@ -548,7 +550,7 @@ export default function OrderStatusPage() {
       setConfirmCancel(false);
       setCancelDone(true);
       // Q-13h/Q-12e: focus lands on the status headline, not <body>.
-      window.setTimeout(() => document.getElementById("os-status-heading")?.focus(), 0);
+      schedule(() => document.getElementById("os-status-heading")?.focus(), 0);
       setCancelError(null);
       statusMutation.mutate({ phone: verifiedPhone ?? phone.trim(), kind: "refresh" });
     },

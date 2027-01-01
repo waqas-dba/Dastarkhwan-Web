@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { money } from "@/lib/format";
+import { useTimers } from "@/lib/useTimers";
 import { cn } from "@/lib/utils";
 import {
   buildCartLine,
@@ -694,10 +695,11 @@ function CartLinesList({
   // Q-12e (L9-09): removing the focused line must not drop focus to
   // <body> — move to the next line's Remove, else the previous, else
   // the dialog itself; and say what happened (Q-13c).
+  const schedule = useTimers();
   const removeWithFocus = (line: CartLine, index: number) => {
     onRemove(line.key);
     setAnnouncement(`${line.name} removed from your order.`);
-    window.setTimeout(() => {
+    schedule(() => {
       const items = listRef.current?.querySelectorAll<HTMLElement>("[data-cart-line]");
       const target =
         items?.[Math.min(index, (items?.length ?? 1) - 1)]?.querySelector<HTMLElement>(

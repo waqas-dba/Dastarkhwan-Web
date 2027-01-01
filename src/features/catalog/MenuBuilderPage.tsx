@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
+import { useTimers } from "@/lib/useTimers";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Copy, GripVertical, MapPin, Pencil, Plus, Search, Trash2 } from "lucide-react";
@@ -997,6 +998,7 @@ function Builder({
     setDragging(null);
     if (payload) void run(() => catalogApi.reorderMenu(menuId, payload), "Group order changed.");
   };
+  const schedule = useTimers();
   const jumpToGroup = (key: string) => {
     // A group hidden by search/filter cannot be jumped to: clear the
     // looking-only view first so the jump always lands somewhere real.
@@ -1005,7 +1007,7 @@ function Builder({
       setFilter("all");
     }
     setCollapsed((c) => ({ ...c, [key]: false }));
-    window.setTimeout(
+    schedule(
       () => document.getElementById(`builder-group-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
       filtering ? 60 : 0,
     );

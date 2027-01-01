@@ -3,6 +3,7 @@ import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
+import { useTimers } from "@/lib/useTimers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy, CreditCard, History, Percent, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -313,16 +314,12 @@ export default function SubscriptionPage() {
   // tapping History in the nav re-opens + scrolls even when the
   // URL already says tab=history.
   const [historyOpen, setHistoryOpen] = useState(rawTab === "history");
-  // Scroll timers must die with the page: an uncleaned timer firing
-  // after unmount (or test-environment teardown) touches a gone
-  // document and surfaces as an unhandled ReferenceError in CI.
-  const scrollTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => { scrollTimers.current.forEach(clearTimeout); }, []);
+  // Scroll timers must die with the page (see useTimers).
+  const schedule = useTimers();
   const scheduleScroll = (id: string, delay = 50) => {
-    const t = setTimeout(() => {
+    schedule(() => {
       document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }, delay);
-    scrollTimers.current.push(t);
   };
   const sectionIdForTab = (value: SubTab) =>
     value === "pay" ? "how-to-pay"

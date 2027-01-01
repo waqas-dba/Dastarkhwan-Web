@@ -1,4 +1,5 @@
 import { circuitPollDelay, visibleRefetchInterval } from "@/lib/polling";
+import { useTimers } from "@/lib/useTimers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1614,6 +1615,7 @@ export default function TablePage() {
     proceedAfterVerification();
   };
 
+  const schedule = useTimers();
   const startSend = () => {
     if (lines.length === 0 || billAsked || orderMutation.isPending || sendingRef.current) return;
     if (sendBlockedReason) {
@@ -1638,7 +1640,7 @@ export default function TablePage() {
       setSendError(
         "Your mobile number does not look right. Please fix it below, or clear it and send without a number.",
       );
-      window.setTimeout(() => document.getElementById("guestPhone")?.focus(), 50);
+      schedule(() => document.getElementById("guestPhone")?.focus(), 50);
       return;
     }
     setSendError(null);

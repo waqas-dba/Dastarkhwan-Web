@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, th
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Link2, RefreshCw, XCircle } from "lucide-react";
 import { visibleRefetchInterval } from "@/lib/polling";
+import { useTimers } from "@/lib/useTimers";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
@@ -102,12 +103,13 @@ export default function PaymentsPage() {
   const deepIndex = deepLinkId ? items.findIndex((i) => i.id === deepLinkId) : -1;
   const deepLinkMissing = !!deepLinkId && query.isSuccess && deepIndex < 0;
   const jumpedRef = useRef<string | null>(null);
+  const schedule = useTimers();
   useEffect(() => {
     if (deepIndex < 0 || !deepLinkId || jumpedRef.current === deepLinkId) return;
     jumpedRef.current = deepLinkId;
     const targetPage = Math.floor(deepIndex / PAGE_SIZE) + 1;
     if (targetPage !== page) setPage(targetPage);
-    setTimeout(() => {
+    schedule(() => {
       (document.getElementById(`payment-${deepLinkId}`)?.offsetParent ? document.getElementById(`payment-${deepLinkId}`) : document.getElementById(`payment-card-${deepLinkId}`))?.scrollIntoView?.({ block: "center" });
     }, 50);
     // eslint-disable-next-line react-hooks/exhaustive-deps
