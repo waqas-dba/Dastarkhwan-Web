@@ -10,6 +10,10 @@ import SettingsPage from "./SettingsPage";
 
 const state = vi.hoisted(() => ({
   permissions: [] as string[],
+  isOwner: false,
+  roles: [] as string[],
+  emailConfirmed: true as boolean | undefined,
+  branches: [] as { branchId: string; name: string; accessLevel: string }[],
   // Permissions held in some branch but not the selected one (F-4b);
   // null = same as the selected-branch set.
   anyBranchPermissions: null as string[] | null,
@@ -19,7 +23,9 @@ vi.mock("@/lib/auth/useSession", () => ({
   useTenantSession: () => ({
     user: { id: "u1", email: "owner@example.com", mobile: "03001234567", displayName: "Owner" },
   }),
-  useMyTenants: () => ({ data: [], isError: false }),
+  useMyTenants: () => ({ data: [{ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }], isError: false }),
+  useCurrentTenant: () => ({ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }),
+  useMyBranches: () => ({ data: state.branches }),
   usePermissions: () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
@@ -28,7 +34,7 @@ vi.mock("@/lib/auth/useSession", () => ({
       (state.anyBranchPermissions ?? state.permissions).includes(p),
     canAny: (ps: string[]) => ps.some((p) => state.permissions.includes(p)),
     canAll: (ps: string[]) => ps.every((p) => state.permissions.includes(p)),
-    access: null,
+    access: { isOwner: state.isOwner, roles: state.roles, permissions: state.permissions, branches: [] },
     isLoading: false,
   }),
 }));
@@ -74,11 +80,22 @@ vi.mock("@/features/auth/api", () => ({
     email: "owner@example.com",
     mobile: "03001234567",
     displayName: "Owner",
+    emailConfirmed: state.emailConfirmed,
   })),
+  sendVerification: vi.fn(async () => undefined),
   logout: vi.fn(async () => true),
   requestAccountDeletion: vi.fn(),
   switchTenant: vi.fn(),
   updateProfile: vi.fn(),
+}));
+
+vi.mock("@/features/subscription/api", () => ({
+  subscriptionApi: {
+    current: vi.fn(async () => ({
+      planName: "Basic",
+      currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+    })),
+  },
 }));
 
 function renderSettings(path = "/app/settings") {
@@ -104,6 +121,10 @@ beforeEach(() => {
     preferences: [], eligibleCategories: [], firebase: null,
   };
   state.anyBranchPermissions = null;
+  state.isOwner = false;
+  state.roles = [];
+  state.emailConfirmed = true;
+  state.branches = [];
   pushState.meId = "u1";
   pushState.statusCalls = [];
 });
@@ -240,5 +261,49 @@ describe("P2 Settings discoverable contextual tabs", () => {
     renderSettings("/app/settings?section=printing");
     expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Printing on this device" })).not.toBeInTheDocument();
+  });
+});
+
+describe("My account balanced role/plan (approved prototype)", () => {
+  it("owner: role/branch chips, verified email, plan line + Plan & bills, no fake MFA/change-email", async () => {
+    state.permissions = ["orders.view", "subscription.view"];
+    state.isOwner = true;
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "tenant" }];
+    renderSettings();
+    expect((await screen.findAllByText("Owner")).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("All branches")).toBeInTheDocument();
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
+    expect(await screen.findByText(/Basic plan · renews 28 Jan 2027/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Plan & bills/ })).toBeInTheDocument();
+    expect(screen.getByText(/platform admins only/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change email/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /authenticator|two-step|MFA/i })).not.toBeInTheDocument();
+    // Password form stays collapsed until asked.
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Change password/ }));
+    expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
+  });
+
+  it("branch manager: assigned branch only, no Plan & bills; unverified email can resend only", async () => {
+    state.permissions = ["orders.view", "catalog.manage"];
+    state.roles = ["branch-manager"];
+    state.emailConfirmed = false;
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "branch" }];
+    renderSettings();
+    expect(await screen.findByText("Branch Manager")).toBeInTheDocument();
+    expect(screen.getByText("Thori only")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Plan & bills/ })).not.toBeInTheDocument();
+    expect(await screen.findByText("Not verified")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send email again/ })).toBeInTheDocument();
+  });
+
+  it("cashier/no-plan alerts: phone alerts absent when not entitled, sound only for order viewers", async () => {
+    state.permissions = ["kitchen.view"];
+    state.roles = ["kitchen"];
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "branch" }];
+    renderSettings();
+    expect(await screen.findByRole("heading", { name: /Your business/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Alerts on this phone/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Plan & bills/ })).not.toBeInTheDocument();
   });
 });

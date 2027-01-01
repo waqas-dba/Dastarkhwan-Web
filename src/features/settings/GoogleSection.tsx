@@ -37,11 +37,15 @@ import {
 export function GoogleSection({
   onNavigate,
   hostnameOverride,
+  embedded = false,
 }: {
   /** Test seam for the full-page Google redirect. */
   onNavigate?: (url: string) => void;
   /** Test seam for the serving host (shop domain vs platform host). */
   hostnameOverride?: string;
+  /** Render as a row inside the Sign-in & safety card (My account
+   *  balanced grid) instead of its own card. */
+  embedded?: boolean;
 } = {}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -175,8 +179,8 @@ export function GoogleSection({
   const onlyCredential = Boolean(data?.connected && !data.hasPassword);
   const noPasswordToProve = Boolean(data && !data.connected && !data.hasPassword);
 
-  return (
-    <SectionCard ariaLabel="Google sign-in" className="mb-6">
+  const inner = (
+    <>
       <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
         <GoogleMark className="h-5 w-5" /> Google sign-in
       </h2>
@@ -325,6 +329,11 @@ export function GoogleSection({
           />
         </Field>
       </Dialog>
-    </SectionCard>
+    </>
+  );
+  return embedded ? (
+    <div aria-label="Google sign-in" className="border-t border-line/70 py-2">{inner}</div>
+  ) : (
+    <SectionCard ariaLabel="Google sign-in" className="mb-6">{inner}</SectionCard>
   );
 }
