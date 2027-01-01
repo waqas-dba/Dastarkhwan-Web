@@ -228,7 +228,7 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     );
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([
       // Label-in-name: phone shows "Extras", so the name carries it.
-      "Foods", "Extras — Extra choices", "Deals", "Menu", "Prices", "Import & export",
+      "Foods", "Extras — Extra choices", "Deals", "Prices", "Import & export",
     ]);
     expect(screen.getByLabelText("Menu actions")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Preview" })).toBeNull();
@@ -282,7 +282,7 @@ describe("Deep review visual levels", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Menu" })).toBeNull(); // single menu: no Menu tab
   });
 
   it("action page deep link: no section tab claims current", () => {
@@ -295,7 +295,7 @@ describe("Deep review visual levels", () => {
     );
     // Preview deep link: no Preview action in the row, no tab current.
     expect(screen.queryByRole("link", { name: "Preview" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Menu" })?.getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Menu" })).toBeNull(); // single menu: no Menu tab
   });
 
   it("More rows are flat, sidebar order, with plain explanations", () => {
