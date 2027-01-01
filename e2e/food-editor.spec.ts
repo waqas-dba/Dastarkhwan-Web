@@ -139,7 +139,7 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
   // prototype sticky-b-vstack): bar = form container width (not
   // full viewport); Live/For later + action row = form left part
   // only; label own row above equal cards; Cancel soft-red at the
-  // left edge (word large, ✕ small); saves at the right edge of
+  // left edge (word large, X icon small); saves at the right edge of
   // the left part; all buttons one equal height.
   const g = await page.evaluate(() => {
     const bar = document.querySelector("[data-sticky-action-bar]") as HTMLElement;
@@ -158,7 +158,8 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
     const saveClose = btn("Save live & close");
     const r = (el: HTMLElement) => el.getBoundingClientRect();
     const word = [...cancel.querySelectorAll("span")].find((x) => x.textContent === "Cancel") as HTMLElement;
-    const icon = [...cancel.querySelectorAll("span")].find((x) => x.textContent === "✕") as HTMLElement;
+    // Cancel icon is the Lucide X <svg> (icon scheme), word is the span.
+    const icon = cancel.querySelector("svg") as unknown as HTMLElement;
     return {
       bar: { left: Math.round(r(bar).left), width: Math.round(r(bar).width), top: Math.round(r(bar).top + window.scrollY) },
       grid: { left: Math.round(r(grid).left), width: Math.round(r(grid).width), bottom: Math.round(r(grid).bottom + window.scrollY) },
