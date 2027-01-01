@@ -356,8 +356,8 @@ describe("put on my menu (FE-09)", () => {
     state.addItem.mockResolvedValue({});
     renderPage(<PutOnMenu productId="p1" productName="Burger" canManage />);
     const groupSelect = await screen.findByLabelText("Group");
-    // Long-list picker is searchable (§17): focus opens the list.
-    fireEvent.focus(groupSelect);
+    // Consistent dropdown: click opens, search on top.
+    fireEvent.click(groupSelect);
     fireEvent.click(await screen.findByRole("option", { name: "Burgers" }));
     fireEvent.click(screen.getByRole("button", { name: /Put on my menu/ }));
     await waitFor(() =>

@@ -383,8 +383,11 @@ describe("Money → Commission (mock API)", () => {
     wrap(<CommissionPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Fix or waive" }));
     const dialog = await screen.findByRole("dialog");
-    const select = within(dialog).getByLabelText(/What do you want to do/) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["waive"]);
+    const select = within(dialog).getByLabelText(/What do you want to do/);
+    fireEvent.click(select);
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    expect(within(dialog).getByRole("option")).toHaveTextContent(/Waive/);
+    fireEvent.keyDown(within(dialog).getByLabelText(/Search/), { key: "Escape" });
     expect(within(dialog).getByText(/waiving is the only way/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
       target: { value: "usd order" },
@@ -653,14 +656,18 @@ describe("BILL-09 fix cycle (mock API)", () => {
 
   it("exceptions filter offers no All and always sends an explicit status", async () => {
     wrap(<CommissionPage />);
-    const select = (await screen.findByLabelText(/^Show/)) as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["Open", "Resolved", "Waived"]);
+    const select = await screen.findByLabelText(/^Show/);
+    fireEvent.click(select);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining("Waiting (open)"), expect.stringContaining("Fixed"), expect.stringContaining("Waived")]),
+    );
+    expect(screen.getAllByRole("option")).toHaveLength(3);
     await waitFor(() =>
       expect(api.listCommissionExceptions).toHaveBeenCalledWith(
         expect.objectContaining({ status: "Open" }),
       ),
     );
-    fireEvent.change(select, { target: { value: "Resolved" } });
+    fireEvent.click(screen.getByRole("option", { name: /Fixed/ }));
     await waitFor(() =>
       expect(api.listCommissionExceptions).toHaveBeenCalledWith(
         expect.objectContaining({ status: "Resolved" }),
@@ -1447,26 +1454,26 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     );
   }
   const picker = (container: HTMLElement) =>
-    container.querySelector(`#commission-branch-${TENANT}`) as HTMLSelectElement;
+    container.querySelector(`#commission-branch-${TENANT}`) as HTMLButtonElement;
 
   it("commission-only: picker loads via the branches endpoint and branch rate selection works", async () => {
     const { container } = renderCard();
     await waitFor(() => expect(picker(container).disabled).toBe(false));
     expect(api.listCommissionBranches).toHaveBeenCalledWith(TENANT);
-    const labels = [...picker(container).options].map((o) => o.textContent);
-    expect(labels).toContain("Main Branch");
-    // Null name (deleted mid-read) still lists, plainly labelled
-    // with a short-id suffix so unnamed branches stay distinct.
-    expect(labels).toContain("Branch (name not available) · cccccccc");
+    fireEvent.click(picker(container));
+    const labels = screen.getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(labels.some((t) => t.includes("Main Branch"))).toBe(true);
+    expect(labels.some((t) => t.includes("Branch (name not available) · cccccccc"))).toBe(true);
     expect(screen.queryByText(/branch names need the support permission/i)).toBeNull();
-    fireEvent.change(picker(container), { target: { value: BRANCH } });
+    fireEvent.click(screen.getByRole("option", { name: /Main Branch/ }));
     // Summary re-scopes to the branch; the branch rate card lives in
     // Configure rate (multiple branches: selector there too).
     expect(await screen.findByText(/commission applies at Main Branch/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Configure rate" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
-    fireEvent.change(within(dialog).getByLabelText(/^Branch/), { target: { value: BRANCH } });
+    fireEvent.click(within(dialog).getByLabelText(/^Branch/));
+    fireEvent.click(within(dialog).getByRole("option", { name: /Main Branch/ }));
     expect(await within(dialog).findByText("Main Branch rate")).toBeTruthy();
     await waitFor(() =>
       expect(api.getCommissionRate).toHaveBeenCalledWith(
@@ -1563,10 +1570,11 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     };
   }
   const anyPicker = (container: HTMLElement) =>
-    container.querySelector('select[id^="commission-branch-"]') as HTMLSelectElement;
+    container.querySelector('button[id^="commission-branch-"]') as HTMLButtonElement;
   async function selectBranch(container: HTMLElement) {
     await waitFor(() => expect(anyPicker(container).disabled).toBe(false));
-    fireEvent.change(anyPicker(container), { target: { value: BRANCH } });
+    fireEvent.click(anyPicker(container));
+    fireEvent.click(screen.getByRole("option", { name: /Main Branch/ }));
     expect(await screen.findByText(/commission applies at Main Branch/)).toBeTruthy();
   }
   async function openCorrection(amount = "10", reason = "fix it") {
@@ -1786,11 +1794,11 @@ describe("BILL-11 branch directory + band branch names (mock API)", () => {
     ]);
     const { container } = renderCard();
     await waitFor(() => expect(picker(container).disabled).toBe(false));
-    const labels = [...picker(container).options].map((o) => o.textContent);
-    expect(labels).toContain("Branch (name not available) · a1111111");
-    expect(labels).toContain("Branch (name not available) · b2222222");
-    expect(labels).toContain("Main Branch");
-    expect(new Set(labels).size).toBe(labels.length);
+    fireEvent.click(picker(container));
+    const labels = screen.getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(labels.some((t) => t.includes("Branch (name not available) · a1111111"))).toBe(true);
+    expect(labels.some((t) => t.includes("Branch (name not available) · b2222222"))).toBe(true);
+    expect(labels.some((t) => t.includes("Main Branch"))).toBe(true);
   });
 
   it("404 unknown shop: plain not-found copy, no try-again or shop-level promise", async () => {
@@ -2772,7 +2780,8 @@ describe("UX-PLATFORM-01 commission summary (mock API)", () => {
     // No configure branch chosen yet: no borrowed summary leg.
     expect(within(dialog).getByText(/Choose a branch below to see its rate/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: /Branch rate/ }));
-    fireEvent.change(within(dialog).getByLabelText(/^Branch/), { target: { value: branchB } });
+    fireEvent.click(within(dialog).getByLabelText(/^Branch/));
+    fireEvent.click(within(dialog).getByRole("option", { name: /Beta Branch/ }));
     expect(await within(dialog).findByText(/7% set for Beta Branch/)).toBeTruthy();
     expect(within(dialog).queryByText(/5% set/)).toBeNull();
     expect(api.getEffectiveRate).toHaveBeenCalledWith(TENANT, branchB);

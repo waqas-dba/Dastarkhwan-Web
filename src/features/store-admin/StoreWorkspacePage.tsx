@@ -85,9 +85,9 @@ const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
  * Store setup workspace: one compact Shop tab strip (owner
  * 2026-12-31 final order, frequent first, NO Overview tab) —
  * Branches · Delivery · Tables & QR · Details · Online · Look ·
- * Policies · Tax · Area · Domain · Business. Folder tabs on
- * desktop (all), app tabs + More sheet on tablet/phone (6/4 +
- * More, current section promoted). Shop opens on Branches (first
+ * Policies · Tax · Area · Domain · Business. Fit-or-More tabs
+ * (owner 2027-01-01): desktop 8 folder tabs + More, tablet 6 +
+ * More, phone 4 + More, active promoted, searchable More sheet. Shop opens on Branches (first
  * tab this person may ordinarily open). No Back inside Shop —
  * tabs are always visible; detail screens keep their own Back.
  * Setup strip on the Branches landing while unfinished; shop

@@ -213,8 +213,8 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
     const words = shown ? shopStatusWords({ status: shown.status, subject: "branch" }) : null;
     return (
       <p className="flex min-h-touch items-center gap-2 px-3 text-sm font-medium text-ink" role="status">
-        <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-        <span className="min-w-0 truncate">
+        <MapPin className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           {allClosed && branches.length > 1 ? "Your branches" : shown?.name}
         </span>
         {shown?.status && words && words.key !== "open-hours-unknown" ? (

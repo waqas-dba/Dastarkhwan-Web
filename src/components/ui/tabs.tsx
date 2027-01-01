@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { cn } from "@/lib/utils";
 import { Select } from "./input";
 import { Sheet } from "./sheet";
-import { Ellipsis, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, Search, X, type LucideIcon } from "lucide-react";
 
 /** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
  *  roving tabindex (only the selected tab is in the Tab order),
@@ -66,6 +66,177 @@ export function labelInName(name: string, shortLabel?: string): string {
 export const tabId = (idPrefix: string, value: string) => `${idPrefix}-tab-${value}`;
 export const tabPanelId = (idPrefix: string, value: string) => `${idPrefix}-panel-${value}`;
 
+
+/** Fit-or-More caps (owner 2027-01-01 tabs prototype): compact
+ *  40px folder tabs on desktop, app tabs tablet/phone, same labels
+ *  and order everywhere, NO overlap and NO sideways scroll. Desktop
+ *  shows up to 8, tablet 6, phone all when 5 or fewer else 4; the
+ *  rest live behind a labelled More with a searchable sheet. The
+ *  active tab is always promoted into the visible row. */
+export function tabCapForWidth(width: number, count: number): number {
+  if (width >= 1024) return 8;
+  if (width >= 640) return 6;
+  return count <= 5 ? count : 4;
+}
+
+export interface MoreTabRow {
+  value: string;
+  label: string;
+  shortLabel?: string;
+  fact?: string;
+  icon?: LucideIcon;
+  disabled?: boolean;
+  count?: number;
+  countLabel?: string;
+  dirty?: boolean;
+}
+
+/** Searchable More sheet: search always on top (16px input, clear,
+ *  plain No match), icon + word rows, selected check. Shared by
+ *  Tabs and the shell HomeSubNav so every home's More is one
+ *  anatomy (same as the consistent dropdown list). */
+export function MoreTabsSheet({
+  open,
+  onClose,
+  title,
+  rows,
+  value,
+  onPick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  rows: readonly MoreTabRow[];
+  value: string;
+  onPick: (value: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(-1);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setActive(-1);
+    }
+  }, [open ]);
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? rows.filter((r) =>
+        `${r.label} ${r.shortLabel ?? ""} ${r.fact ?? ""}`.toLowerCase().includes(q),
+      )
+    : rows;
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      initialFocusContainer
+      portalTarget={typeof document !== "undefined" ? document.body : null}
+    >
+      <div className="mb-2 flex min-h-[44px] items-center gap-1.5 rounded-control border border-line bg-warm/60 ps-2.5 pe-1 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-brand lg:min-h-[40px]">
+        <Search className="h-[17px] w-[17px] shrink-0" aria-hidden />
+        <input
+          ref={searchRef}
+          type="text"
+          role="combobox"
+          aria-expanded
+          aria-controls="more-tabs-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={
+            active >= 0 && filtered[active] ? `more-tabs-option-${active}` : undefined
+          }
+          aria-label={`Search ${title}`}
+          placeholder="Search..."
+          autoComplete="off"
+          enterKeyHint="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(e.target.value ? 0 : -1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((a) => Math.min(a + 1, filtered.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(a - 1, 0));
+            } else if (e.key === "Enter" && active >= 0 && filtered[active] && !filtered[active].disabled) {
+              e.preventDefault();
+              onPick(filtered[active].value);
+            }
+          }}
+          className="min-h-[42px] min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted lg:min-h-[38px]"
+        />
+        {query ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setQuery("");
+              setActive(-1);
+              searchRef.current?.focus();
+            }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-brand-soft hover:text-ink"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      <div id="more-tabs-listbox" role="listbox" aria-label={title} className="max-h-[50dvh] overflow-y-auto overscroll-contain">
+        {filtered.length === 0 ? (
+          <p className="px-2.5 py-3.5 text-center text-body font-medium text-muted">No match</p>
+        ) : (
+          filtered.map((row, i) => {
+            const current = row.value === value;
+            return (
+              // APG combobox rows: focus stays in search, active row
+              // named by aria-activedescendant; click is pointer path.
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+              <div
+                key={row.value}
+                id={`more-tabs-option-${i}`}
+                role="option"
+                aria-selected={current}
+                aria-disabled={row.disabled || undefined}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => {
+                  if (!row.disabled) onPick(row.value);
+                }}
+                className={cn(
+                  "flex min-h-[44px] items-center gap-2.5 rounded-control px-2.5 py-1.5 lg:min-h-[40px]",
+                  row.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                  current ? "bg-brand-soft font-bold text-brand-deep" : "text-ink",
+                  i === active && !current && "bg-warm",
+                )}
+              >
+                {row.icon ? <row.icon className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden /> : null}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] leading-snug [overflow-wrap:anywhere]">
+                    {row.label}
+                    {row.dirty ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
+                  </span>
+                  {row.fact ? (
+                    <span className="block text-[12.5px] font-medium leading-snug text-muted">{row.fact}</span>
+                  ) : null}
+                </span>
+                {row.count != null && row.count > 0 ? (
+                  <span aria-hidden className="min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white">
+                    {row.count}
+                  </span>
+                ) : null}
+                {current ? <Check className="h-4 w-4 shrink-0 text-brand" aria-hidden /> : null}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 export function Tabs<T extends string>({
   idPrefix,
   label,
@@ -109,28 +280,22 @@ export function Tabs<T extends string>({
   overflowSheetTitle?: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
-  // Overflow-sheet slots by device class: phone (<640) 4 tabs,
-  // tablet (640–1023) 6, desktop folder tabs show all.
+  const moreRef = useRef<HTMLButtonElement>(null);
+  // Fit-or-More caps by device class (tabCapForWidth): desktop 8
+  // folder tabs, tablet 6 app tabs, phone 5 or 4 + More.
   const slotsFor = () =>
-    typeof window === "undefined"
-      ? Number.POSITIVE_INFINITY
-      : window.innerWidth < 640
-        ? 4
-        : window.innerWidth < 1024
-          ? 6
-          : Number.POSITIVE_INFINITY;
+    typeof window === "undefined" ? 8 : tabCapForWidth(window.innerWidth, items.length);
   const [slots, setSlots] = useState<number>(slotsFor);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     if (variant !== "app") return;
-    const onResize = () => setSlots(slotsFor());
+    const onResize = () => setSlots(tabCapForWidth(window.innerWidth, items.length));
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [variant]);
+  }, [variant, items.length]);
   const sheetTitle = overflowSheetTitle ?? label;
-  const overflow =
-    variant === "app" && items.length > 5 && items.length > slots;
+  const overflow = variant === "app" && items.length > slots;
   const visibleItems = (() => {
     if (!overflow) return items;
     const head = items.slice(0, slots);
@@ -204,12 +369,11 @@ export function Tabs<T extends string>({
   const textOf = (item: TabItem<T>) =>
     item.textLabel ?? (typeof item.label === "string" ? item.label : item.ariaLabel ?? item.value);
   const app = variant === "app" && items.length >= 1;
-  // Tabs NEVER scroll sideways on any device (owner 2026-12-31):
-  // app tabs fit one row (<=5 grid; more = 4/6 + More sheet on
-  // phone/tablet, all folder tabs fit on desktop with compact
-  // padding/icon + short word, tabs shrink and labels truncate);
-  // other variants wrap to the next row instead of scrolling.
-  // No scrollbar, no edge cue, nothing hidden off-screen.
+  // Tabs NEVER scroll sideways or overlap on any device (owner
+  // 2027-01-01): fit-or-More — desktop up to 8 compact 40px folder
+  // tabs, tablet 6 app tabs, phone 5 or 4 + More; the active tab
+  // is promoted into the row and the rest are in the searchable
+  // More sheet. Other variants wrap instead of scrolling.
   const compactDesktop = app && items.length > 5;
   const renderCount = visibleItems.length;
   const segmented =
@@ -249,7 +413,7 @@ export function Tabs<T extends string>({
         </Select>
       </div>
     ) : null}
-    <div className={cn(app && (actions || overflow) ? "flex flex-wrap items-end gap-x-3 gap-y-1" : undefined, overflow && "max-lg:flex-nowrap max-lg:gap-x-0 max-lg:overflow-hidden max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface")}>
+    <div className={cn(app && (actions || overflow) ? "flex flex-wrap items-end gap-x-3 gap-y-1" : undefined, overflow && "max-lg:flex-nowrap max-lg:gap-x-0 max-lg:overflow-hidden max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface lg:flex-nowrap")}>
     {/* Keyboard handler lives on the tablist; focus itself is on the
         tabs (roving tabindex) — the APG pattern, so the tablist is
         deliberately not focusable. */}
@@ -328,8 +492,8 @@ export function Tabs<T extends string>({
               "flex min-h-touch min-w-0 max-w-full shrink items-center whitespace-nowrap rounded-tab px-3 text-body font-semibold lg:min-h-control",
               app
                 ? active
-                  ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[42px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
-                  : "relative justify-center gap-1.5 font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-xs lg:-mb-px lg:min-h-[42px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-4 lg:hover:bg-brand-soft"
+                  ? "relative justify-center gap-1.5 font-bold text-brand-deep max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft max-lg:px-1 max-lg:text-xs lg:-mb-px lg:h-[40px] lg:min-h-[40px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface lg:px-4"
+                  : "relative justify-center gap-1.5 font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:rounded-none max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-xs lg:-mb-px lg:h-[40px] lg:min-h-[40px] lg:rounded-b-none lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-4 lg:hover:bg-brand-soft"
                 : variant === "underline"
                 ? active
                   ? "-mb-px rounded-none border-b-2 border-brand font-semibold text-brand-deep"
@@ -340,7 +504,7 @@ export function Tabs<T extends string>({
                     : "border-2 border-brand bg-brand-soft text-brand-deep"
                   : "border border-line bg-surface text-ink",
               // 11 folder tabs share the desktop row beside the sidebar.
-              compactDesktop && "lg:min-w-0 lg:flex-1 lg:px-2 lg:text-sm",
+              compactDesktop && "lg:min-w-0 lg:px-2.5 lg:text-sm",
               app && !compactDesktop && "lg:shrink-0",
               segmented &&
                 "max-md:mb-0 max-md:min-w-0 max-md:justify-center max-md:whitespace-normal max-md:rounded-control max-md:border max-md:px-2 max-md:text-center",
@@ -350,7 +514,7 @@ export function Tabs<T extends string>({
               tabClassName?.(active),
             )}
           >
-            {app && item.icon ? <item.icon className={cn("h-5 w-5 shrink-0", compactDesktop && "lg:h-4 lg:w-4")} aria-hidden /> : null}
+            {app && item.icon ? <item.icon className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden /> : null}
             {app && item.shortLabel ? (
               compactDesktop ? (
                 // Many sections: short word on folder tabs too, so
@@ -396,64 +560,52 @@ export function Tabs<T extends string>({
     </div>
     {overflow ? (
       <button
+        ref={moreRef}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={moreOpen}
-        aria-label={`More — ${sheetTitle}`}
+        aria-label={`More — ${sheetTitle}, ${items.length - visibleItems.length} more`}
         onClick={() => setMoreOpen(true)}
         style={{ flexBasis: `${100 / (renderCount + 1)}%` }}
-        className="flex min-h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:hidden"
+        className="flex min-h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:h-[40px] lg:min-h-[40px] lg:flex-none lg:flex-row lg:gap-1.5 lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:text-sm lg:font-semibold lg:hover:bg-brand-soft"
       >
-        <Ellipsis className="h-5 w-5 shrink-0" aria-hidden />
+        <Ellipsis className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden />
         <span aria-hidden>More</span>
+        <ChevronDown className="hidden h-4 w-4 shrink-0 text-muted lg:block" aria-hidden />
       </button>
     ) : null}
     {app && actions ? (
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 pb-1 lg:ms-auto">{actions}</div>
     ) : null}
     </div>
-    {app && items.length > 5 ? (
-      <Sheet
+    {overflow ? (
+      <MoreTabsSheet
         open={moreOpen}
-        onClose={() => setMoreOpen(false)}
+        onClose={() => {
+          setMoreOpen(false);
+          moreRef.current?.focus();
+        }}
         title={sheetTitle}
-        initialFocusContainer
-        portalTarget={typeof document !== "undefined" ? document.body : null}
-      >
-        <p className="-mt-1 mb-2 text-sm text-muted">Frequent first. Tap a section to open it.</p>
-        <div className="grid grid-cols-2 gap-2">
-          {items.map((item) => {
-            const current = item.value === value;
-            return (
-              <button
-                key={item.value}
-                type="button"
-                disabled={item.disabled}
-                aria-current={current ? "true" : undefined}
-                onClick={() => {
-                  setMoreOpen(false);
-                  onChange(item.value);
-                }}
-                className={cn(
-                  "min-h-touch rounded-control border p-2 text-start disabled:cursor-not-allowed disabled:opacity-50",
-                  current
-                    ? "border-brand bg-brand-soft shadow-[inset_0_3px_0_rgb(var(--color-accent))]"
-                    : "border-line bg-surface hover:bg-brand-soft/50",
-                )}
-              >
-                {item.icon ? <item.icon className="h-5 w-5 text-brand" aria-hidden /> : null}
-                <span className="mt-0.5 block text-sm font-bold leading-tight text-ink">
-                  {textOf(item)}
-                  {item.dirty ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
-                </span>
-                {item.fact ? (
-                  <span className="block text-xs font-normal leading-tight text-muted">{item.fact}</span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </Sheet>
+        rows={items
+          .filter((i) => !visibleItems.some((v) => v.value === i.value))
+          .map((i) => ({
+            value: i.value,
+            label: textOf(i),
+            shortLabel: i.shortLabel,
+            fact: i.fact,
+            icon: i.icon,
+            disabled: i.disabled,
+            count: i.count,
+            countLabel: i.countLabel,
+            dirty: i.dirty,
+          }))}
+        value={value}
+        onPick={(picked) => {
+          setMoreOpen(false);
+          onChange(picked as T);
+          focusTabByValue(picked);
+        }}
+      />
     ) : null}
     </div>
   );

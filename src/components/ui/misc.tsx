@@ -206,7 +206,9 @@ export function SkeletonPage() {
   );
 }
 
-/** DS-09: the ONE switch (48x28 track, thumb 24) for every surface.
+/** DS-09: the ONE switch (46x26 track, thumb 20, lightly rounded —
+ *  owner 2027-01-01 Foods arranged prototype; no pill controls) for
+ *  every surface.
  *  Default: label left, track right, full-width row. `wordAfter`
  *  renders the state word beside the track instead (Available /
  *  Sold out, On / Off) with the track first — AvailabilitySwitch
@@ -241,7 +243,7 @@ export function Switch({
     <span
       aria-hidden
       className={cn(
-        "relative h-7 w-12 shrink-0 rounded-full transition-colors",
+        "relative h-[26px] w-[46px] shrink-0 rounded-control transition-colors",
         checked ? "bg-brand" : "bg-strong/50",
       )}
     >
@@ -249,8 +251,8 @@ export function Switch({
           both themes (on brand and on muted track alike). */}
       <span
         className={cn(
-          "absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all",
-          checked ? "end-0.5" : "start-0.5",
+          "absolute top-[3px] h-5 w-5 rounded-[5px] bg-white shadow transition-all",
+          checked ? "end-[3px]" : "start-[3px]",
         )}
       />
     </span>

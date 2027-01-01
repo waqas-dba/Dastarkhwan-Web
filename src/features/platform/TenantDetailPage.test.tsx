@@ -563,8 +563,8 @@ describe("assign-plan pre-check (UX-044)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
     const dialog = await screen.findByRole("dialog");
     const planSelect = within(dialog).getByLabelText(/^Plan/);
-    await within(dialog).findByRole("option", { name: "Growth" });
-    fireEvent.change(planSelect, { target: { value: "plan1" } });
+    fireEvent.click(planSelect);
+    fireEvent.click(await within(dialog).findByRole("option", { name: /Growth/ }));
     const check = await within(dialog).findByRole("button", { name: "Check and assign" });
     await waitFor(() => expect(check).toBeEnabled());
     fireEvent.click(check);
@@ -605,8 +605,8 @@ describe("assign-plan pre-check (UX-044)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
     const assignDialog = await screen.findByRole("dialog");
     const planSelect = within(assignDialog).getByLabelText(/^Plan/);
-    await within(assignDialog).findByRole("option", { name: "Growth" });
-    fireEvent.change(planSelect, { target: { value: "plan1" } });
+    fireEvent.click(planSelect);
+    fireEvent.click(await within(assignDialog).findByRole("option", { name: /Growth/ }));
     expect(await screen.findByText(/missing required feature\(s\): Online ordering/)).toBeInTheDocument();
     expect(screen.getByText(/Assigning it would be refused/)).toBeInTheDocument();
     // Plain name only — the raw key never shows.
@@ -641,8 +641,8 @@ describe("assign-plan pre-check (UX-044)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Assign a plan" }));
     const assignDialog = await screen.findByRole("dialog");
     const planSelect = within(assignDialog).getByLabelText(/^Plan/);
-    await within(assignDialog).findByRole("option", { name: "Growth" });
-    fireEvent.change(planSelect, { target: { value: "plan1" } });
+    fireEvent.click(planSelect);
+    fireEvent.click(await within(assignDialog).findByRole("option", { name: /Growth/ }));
     const assign = await within(assignDialog).findByRole("button", { name: "Check and assign" });
     await waitFor(() => expect(assign).toBeEnabled());
     expect(screen.queryByText(/missing required feature/)).not.toBeInTheDocument();

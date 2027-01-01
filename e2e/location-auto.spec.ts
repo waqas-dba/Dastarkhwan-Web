@@ -77,12 +77,12 @@ test("located on tap only: no prompt on open, nearest city filled, sorted, confi
   await page.goto("/s/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // No automatic prompt/fill on open: city is still empty.
-  await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "City" })).toHaveAttribute("value", "");
   await page.getByRole("button", { name: /Use My Current Location/ }).click();
   await expect(page.getByText(/Nearest city filled/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("Mirpur");
+  await expect(page.getByRole("combobox", { name: "City" })).toHaveAttribute("value", "Mirpur");
   // Never auto-open the nearest branch: nothing selected yet.
-  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveAttribute("value", "");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await page.getByRole("combobox", { name: "Branch" }).click();
   const options = page.getByRole("option");

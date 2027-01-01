@@ -3,8 +3,10 @@ import { HeaderSlotProvider, PageHeaderSlot, SectionCard } from "@/components/sh
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Banknote,
+  Bell,
   Building2,
   Ellipsis,
+  Inbox,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -30,7 +32,10 @@ import { SessionServerDown } from "@/app/shells";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
-import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformAttention, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
+import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformAttention, getPlatformMe, listPendingPayments, listTenantSubscriptions, platformLogout, updatePlatformProfile } from "./api";
+import { buildNotifications, buildRequests, isTodayUtc, loadReadNotifications, saveReadNotifications } from "./requests";
+import { Sheet } from "@/components/ui/sheet";
+import { money } from "@/lib/format";
 import { pendingPurposeBreakdown } from "./attention";
 import {
   P,
@@ -59,6 +64,7 @@ const PhoneAlertsSection = lazy(() =>
 // never a card: no online payment), Plans is layers, Settings cog.
 const ICONS: Record<string, LucideIcon> = {
   "/platform": LayoutDashboard,
+  "/platform/requests": Inbox,
   "/platform/tenants": Building2,
   "/platform/plans": Layers,
   "/platform/money": Banknote,
@@ -169,6 +175,45 @@ export default function PlatformShell() {
     refetchInterval: visibleRefetchInterval(30_000),
     refetchOnWindowFocus: true,
   });
+  // Requests inbox + bell (owner 2027-01-01): derived from the
+  // real pending-payment and plan-change queues (shared query keys
+  // with the inbox page). No platform notifications contract exists
+  // yet, so read state is device-local per platform user.
+  const requestsPayments = useQuery({
+    queryKey: ["platform", "payments", "pending"],
+    queryFn: listPendingPayments,
+    enabled: canMoney,
+    staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
+  });
+  const requestsSubs = useQuery({
+    queryKey: ["platform", "subscriptions", "plan-change-acceptance"],
+    queryFn: () => listTenantSubscriptions(),
+    enabled: canMoney,
+    staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
+  });
+  const platformRequests = canMoney
+    ? buildRequests(requestsPayments.data?.items ?? [], requestsSubs.data?.items ?? [])
+    : [];
+  const requestsNeedsCount = platformRequests.filter((r) => r.needsAction).length;
+  const notifications = buildNotifications(platformRequests, (a, c) => money(a, c));
+  const [bellOpen, setBellOpen] = useState(false);
+  const [readNotifs, setReadNotifs] = useState<Set<string>>(new Set());
+  const meIdForRead = me.data?.id;
+  useEffect(() => {
+    setReadNotifs(loadReadNotifications(meIdForRead));
+  }, [meIdForRead]);
+  const unreadCount = notifications.filter((n) => !readNotifs.has(n.key)).length;
+  const markRead = (keys: string[]) => {
+    setReadNotifs((prev) => {
+      const next = new Set([...prev, ...keys]);
+      saveReadNotifications(meIdForRead, next);
+      return next;
+    });
+  };
   const badgeParts = (): { n: number; title: string }[] => {
     const parts: { n: number; title: string }[] = [];
     if (canMoney && pendingCount.data != null) {
@@ -210,6 +255,18 @@ export default function PlatformShell() {
     return parts;
   };
   const badgeEl = (to: string, label: string, className = "ms-auto", decorative = false) => {
+    if (to === "/platform/requests") {
+      if (!canMoney || requestsNeedsCount <= 0) return null;
+      return (
+        <CountBadge
+          count={requestsNeedsCount}
+          tone="danger"
+          className={className}
+          ariaLabel={decorative ? undefined : `${requestsNeedsCount} requests need action`}
+          title={decorative ? undefined : `${requestsNeedsCount} request(s) need action`}
+        />
+      );
+    }
     if (to !== "/platform/money") return null;
     const parts = badgeParts();
     const n = parts.reduce((sum, part) => sum + part.n, 0);
@@ -431,6 +488,39 @@ export default function PlatformShell() {
             </div>
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-40 truncate sm:inline-flex lg:max-w-none">{access.roles.map((role, i) => (<span key={role}>{i > 0 ? " · " : ""}{role}</span>))}</span> : null}
+              {canMoney ? (
+                <>
+                  <Button
+                    variant="outline"
+                    className="relative min-h-touch max-sm:px-2.5 lg:min-h-control"
+                    aria-label={requestsNeedsCount > 0 ? `Requests, ${requestsNeedsCount} need action` : "Requests"}
+                    onClick={() => navigate("/platform/requests")}
+                  >
+                    <Inbox className="h-[18px] w-[18px] shrink-0" aria-hidden />
+                    <span className="max-lg:sr-only" aria-hidden>Requests</span>
+                    {requestsNeedsCount > 0 ? (
+                      <span aria-hidden className="absolute -end-1 -top-1 min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white">
+                        {requestsNeedsCount}
+                      </span>
+                    ) : null}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="relative min-h-touch px-2.5 lg:min-h-control"
+                    aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                    aria-haspopup="dialog"
+                    aria-expanded={bellOpen}
+                    onClick={() => setBellOpen(true)}
+                  >
+                    <Bell className="h-[18px] w-[18px] shrink-0" aria-hidden />
+                    {unreadCount > 0 ? (
+                      <span aria-hidden className="absolute -end-1 -top-1 min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white">
+                        {unreadCount}
+                      </span>
+                    ) : null}
+                  </Button>
+                </>
+              ) : null}
               <ThemeToggle className="max-sm:px-2.5 max-sm:[&_span]:hidden" />
               <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-control" aria-label={t("shell.signOut")} onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden />
@@ -677,6 +767,65 @@ export default function PlatformShell() {
           ) : null}
         </ul>
       </nav>
+      {canMoney ? (
+        <Sheet open={bellOpen} onClose={() => setBellOpen(false)} title="Notifications" initialFocusContainer>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm text-muted">
+              {unreadCount > 0 ? `${unreadCount} unread` : "All read"} · read marks stay on this device
+            </p>
+            {unreadCount > 0 ? (
+              <Button variant="outline" size="sm" onClick={() => markRead(notifications.map((n) => n.key))}>
+                Mark all read
+              </Button>
+            ) : null}
+          </div>
+          {notifications.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted">
+              No notifications. New plan and payment requests will appear here.
+            </p>
+          ) : (
+            (["Today", "Earlier"] as const).map((group) => {
+              const rows = notifications.filter((n) =>
+                group === "Today" ? isTodayUtc(n.atUtc) : !isTodayUtc(n.atUtc),
+              );
+              if (rows.length === 0) return null;
+              return (
+                <section key={group} aria-label={`${group} notifications`} className="mb-3">
+                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{group}</h3>
+                  <ul className="overflow-hidden rounded-card border border-line bg-surface">
+                    {rows.map((n) => {
+                      const unread = !readNotifs.has(n.key);
+                      return (
+                        <li key={n.key} className="border-b border-line/60 last:border-b-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markRead([n.key]);
+                              setBellOpen(false);
+                              navigate(`/platform/requests?request=${encodeURIComponent(n.requestKey)}`);
+                            }}
+                            className={`flex min-h-[56px] w-full items-center gap-2.5 px-3 py-2 text-start hover:bg-warm/70 ${unread ? "bg-brand-soft/50" : ""}`}
+                          >
+                            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${unread ? "bg-danger" : "bg-line"}`} />
+                            <span className="min-w-0 flex-1">
+                              <span className={`block text-[15px] text-ink ${unread ? "font-bold" : "font-medium"}`}>
+                                {n.title}
+                                {n.overdue ? <span className="ms-2 text-xs font-bold text-danger">Overdue</span> : null}
+                              </span>
+                              <span className="block truncate text-[12.5px] text-muted">{n.body}</span>
+                            </span>
+                            {unread ? <span className="sr-only">Unread</span> : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })
+          )}
+        </Sheet>
+      ) : null}
       <OrderAlertToasts
         toasts={platformAlerts.toasts}
         dismiss={platformAlerts.dismiss}

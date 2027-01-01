@@ -647,7 +647,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     await screen.findByText("Zinger Burger");
     fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
     expect(await screen.findByText(/2 items in your order for Main/)).toBeTruthy();
     expect(screen.getByText(/stay saved for Main/)).toBeTruthy();
@@ -672,7 +672,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     await screen.findByText("Zinger Burger");
     fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
     expect(await screen.findByText(/2 items in your order for Main/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Clear my Main order and start fresh/ }));
@@ -688,7 +688,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     // Switch back to Main: still empty, no resurrection.
     fireEvent.click(screen.getAllByRole("button", { name: /Pickup · West.*tap to change branch/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
     await waitFor(() =>

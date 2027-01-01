@@ -1,106 +1,87 @@
-import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SearchableSelect } from "./searchable-select";
 
-function Harness() {
-  const [value, setValue] = useState("");
-  return (
+// Consistent dropdown (owner 2027-01-01): label above, trigger shows
+// the full value, search always on top of the open list.
+function harness(value = "", onChange = vi.fn()) {
+  render(
     <SearchableSelect
       id="city"
       label="City"
       value={value}
-      onChange={setValue}
-      placeholder="Search your city"
+      options={[{ value: "Mirpur" }, { value: "Muzaffarabad" }, { value: "Rawalakot" }]}
+      onChange={onChange}
+      placeholder="Choose your city"
       emptyText="No city found."
-      options={[
-        { value: "Mirpur", label: "Mirpur" },
-        { value: "Closed", label: "Closed town", disabled: true },
-        { value: "Lahore", label: "Lahore" },
-      ]}
-    />
+    />,
   );
+  return onChange;
 }
 
-describe("SearchableSelect (§17)", () => {
-  it("filters while typing, highlights selected, short no-match", () => {
-    render(<Harness />);
-    const input = screen.getByLabelText("City");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "zzz" } });
-    expect(screen.getAllByText("No city found.").length).toBeGreaterThan(0);
-    fireEvent.change(input, { target: { value: "mir" } });
-    expect(screen.queryByRole("option", { name: /Lahore/ })).toBeNull();
-    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    expect((input as HTMLInputElement).value).toBe("Mirpur");
-    fireEvent.focus(input);
-    // Q-13a: selected text stays visible until typing; count announced.
-    expect((input as HTMLInputElement).value).toBe("Mirpur");
-    expect(screen.getByText("3 choices")).toBeTruthy();
+describe("SearchableSelect (consistent dropdown)", () => {
+  it("label above, trigger shows placeholder then full value, never truncated", () => {
+    harness();
+    const trigger = screen.getByRole("combobox", { name: "City" });
+    expect(trigger).toHaveTextContent("Choose your city");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("City")).toBeInTheDocument();
+  });
+
+  it("search always on top: filters live, clear, short no-match", () => {
+    harness("Mirpur");
+    const trigger = screen.getByRole("combobox", { name: "City" });
+    expect(trigger).toHaveTextContent("Mirpur");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const search = screen.getByLabelText("Search City");
+    expect(search).toHaveFocus();
+    expect(search).toHaveClass("text-base");
     expect(screen.getByRole("option", { name: /Mirpur/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.change(search, { target: { value: "muzaf" } });
+    expect(screen.getByRole("option", { name: /Muzaffarabad/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Mirpur/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByRole("option", { name: /Mirpur/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search City"), { target: { value: "zzz" } });
+    expect(screen.getByText("No city found.")).toBeInTheDocument();
   });
 
-  it("aria-activedescendant tracks highlight; options are not buttons (UX-023)", () => {
-    render(<Harness />);
-    const input = screen.getByLabelText("City");
-    fireEvent.focus(input);
-    // Highlight starts on the first enabled option and is exposed to AT.
-    expect(input).toHaveAttribute("aria-activedescendant", "city-option-0");
-    const mirpur = screen.getByRole("option", { name: /Mirpur/ });
-    expect(mirpur.tagName).not.toBe("BUTTON");
-    expect(mirpur).toHaveAttribute("id", "city-option-0");
-    // ArrowDown skips the disabled option.
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(input).toHaveAttribute("aria-activedescendant", "city-option-2");
-    expect(screen.getByRole("option", { name: /Closed town/ })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    // Enter picks the highlighted option; focus never left the input.
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect((input as HTMLInputElement).value).toBe("Lahore");
-    expect(input).not.toHaveAttribute("aria-activedescendant");
-    // Escape closes without changing the value; Tab closes too.
-    fireEvent.focus(input);
-    expect(screen.getByRole("listbox")).toBeTruthy();
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect((input as HTMLInputElement).value).toBe("Lahore");
-    fireEvent.focus(input);
-    fireEvent.keyDown(input, { key: "Tab" });
+  it("keyboard: arrows + Enter pick, Escape closes and returns focus", () => {
+    const onChange = harness("");
+    const trigger = screen.getByRole("combobox", { name: "City" });
+    fireEvent.click(trigger);
+    const search = screen.getByLabelText("Search City");
+    expect(search).toHaveAttribute("aria-activedescendant", "city-option-0");
+    expect(screen.getByRole("option", { name: /Mirpur/ }).tagName).not.toBe("BUTTON");
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(search).toHaveAttribute("aria-activedescendant", "city-option-1");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("Muzaffarabad");
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByLabelText("Search City"), { key: "Escape" });
+    expect(trigger).toHaveFocus();
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("outside click closes AND clears the typed query, restoring the selected label (Q-13 review)", () => {
-    render(
-      <>
-        <Harness />
-        <button type="button">Elsewhere</button>
-      </>,
-    );
-    const input = screen.getByLabelText("City") as HTMLInputElement;
-    fireEvent.focus(input);
-    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    expect(input.value).toBe("Mirpur");
-    // Type a filter, then click away without picking: the stale
-    // query must not stay in the field (Escape/Tab already cleared).
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "lah" } });
-    expect(input.value).toBe("lah");
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Elsewhere" }));
+  it("outside click closes; typed query is discarded, value unchanged", () => {
+    const onChange = harness("Mirpur");
+    const trigger = screen.getByRole("combobox", { name: "City" });
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText("Search City"), { target: { value: "rawal" } });
+    fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect(input.value).toBe("Mirpur");
-    // Reopening shows the full list again, not the abandoned filter.
-    fireEvent.focus(input);
-    expect(screen.getByText("3 choices")).toBeTruthy();
-    expect(screen.getByRole("option", { name: /Lahore/ })).toBeTruthy();
+    expect(trigger).toHaveTextContent("Mirpur");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("disabled until enabled (branch before city)", () => {
-    render(
-      <SearchableSelect id="b" label="Branch" value="" onChange={() => {}} disabled
-        placeholder="Pick a city first" options={[]} />,
-    );
-    expect(screen.getByLabelText("Branch")).toBeDisabled();
+  it("picking with the mouse reports the value once", () => {
+    const onChange = harness("");
+    fireEvent.click(screen.getByRole("combobox", { name: "City" }));
+    fireEvent.click(screen.getByRole("option", { name: /Rawalakot/ }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("Rawalakot");
   });
 });

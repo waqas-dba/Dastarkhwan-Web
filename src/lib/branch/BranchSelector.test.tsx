@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BranchProvider, BranchSelector, useBranch } from "./BranchContext";
 import { setSelectedBranchId } from "./branchState";
@@ -97,12 +97,13 @@ describe("BranchSelector status words (UX-010)", () => {
       branch("b4", "New Site", "Draft"),
     ];
     renderSelector();
-    const options = screen.getAllByRole("option").map((o) => o.textContent);
-    expect(options).toContain("Main (main)");
-    expect(options).toContain("North — Paused by you");
-    expect(options).toContain("Old Town — Closed forever");
-    expect(options).toContain("New Site — Not open yet");
-    expect(screen.getByRole("option", { name: /Old Town/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("combobox"));
+    const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(options.some((t) => t.includes("Main"))).toBe(true);
+    expect(options.some((t) => t.includes("North — Paused by you"))).toBe(true);
+    expect(options.some((t) => t.includes("Old Town — Closed forever"))).toBe(true);
+    expect(options.some((t) => t.includes("New Site — Not open yet"))).toBe(true);
+    expect(screen.getByRole("option", { name: /Old Town/ })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("single owner-paused branch badges 'Paused by you', never bare 'Paused'", async () => {

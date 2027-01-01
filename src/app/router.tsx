@@ -255,6 +255,7 @@ export const router = createBrowserRouter([
       // Admin IA: six sections; each renders its permission-true views
       // as tabs. Every old route below redirects to section + view.
       { index: true, element: wrap(<PlatformSectionPage />) },
+      { path: "requests", element: wrap(<PlatformSectionPage />) },
       { path: "tenants", element: wrap(<PlatformSectionPage />) },
       { path: "tenants/:id", element: wrap(<PlatformTenantDetail />) },
       { path: "plans", element: wrap(<PlatformSectionPage />) },

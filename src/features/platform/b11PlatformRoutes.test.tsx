@@ -175,17 +175,19 @@ describe("platform subscriptions (money list)", () => {
     ]));
     wrap(<SubscriptionsPage />);
     expect((await screen.findAllByText("Green Grocers")).length).toBe(2); // table+card twin
-    expect(screen.getAllByText("Active").length).toBe(3); // filter option + table/card badges
+    expect(screen.getAllByText("Active").length).toBe(2); // table/card badges (filter dropdown closed)
     expect(screen.getAllByText(/1,500/).length).toBe(2);
     expect(screen.getAllByText("per month (30 days)").length).toBe(1); // table node; card line combines plan/cycle/price
     expect(screen.getAllByText("Changing to Growth at renewal").length).toBe(1); // table node; card appends it to the period line
-    expect(screen.getAllByText("Free trial").length).toBe(3); // filter option + table/card badges
+    expect(screen.getAllByText("Free trial").length).toBe(2); // table/card badges (filter dropdown closed)
     expect(screen.getAllByText(/Trial ends/).length).toBe(2);
     expect(screen.getAllByText("per year (365 days)").length).toBe(1);
-    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Trialing" } });
+    fireEvent.click(screen.getByLabelText("Filter by status"));
+    fireEvent.click(screen.getByRole("option", { name: "Free trial" }));
     expect(screen.queryAllByText("Green Grocers")).toHaveLength(0);
     expect(screen.getAllByText("Blue Bakery").length).toBe(2);
-    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Suspended" } });
+    fireEvent.click(screen.getByLabelText("Filter by status"));
+    fireEvent.click(screen.getByRole("option", { name: "Paused" }));
     expect(screen.getByText("No subscriptions with this status")).toBeTruthy();
   });
 
@@ -497,11 +499,12 @@ describe("platform payment instructions (where tenants send money)", () => {
     wrap(<InstructionsPage />);
     await screen.findByLabelText("Method");
     fireEvent.click(screen.getByRole("button", { name: /Add account/ }));
-    const selects = screen.getAllByLabelText("Method") as HTMLSelectElement[];
+    const selects = screen.getAllByLabelText("Method") as HTMLButtonElement[];
     expect(selects).toHaveLength(2);
     expect(selects[1]!.disabled).toBe(false);
-    const bankOption = within(selects[1]!).getByRole("option", { name: /Bank/ }) as HTMLOptionElement;
-    expect(bankOption.disabled).toBe(true);
+    fireEvent.click(selects[1]!);
+    const bankOption = screen.getByRole("option", { name: /Bank/ });
+    expect(bankOption.getAttribute("aria-disabled")).toBe("true");
   });
 });
 

@@ -204,7 +204,7 @@ describe("audit plain labels + filters (UX-048)", () => {
     wrap(<AuditPage />, "/platform/audit");
     // Anchor on the row (the plain label also exists as a filter option).
     expect(await screen.findByText("Ali Raza")).toBeTruthy();
-    expect(screen.getAllByText("Payment submitted for review").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Payment submitted for review").length).toBeGreaterThanOrEqual(1);
     const tenantLink = screen.getByRole("link", { name: "Green Grocers" });
     expect(tenantLink.getAttribute("href")).toBe("/platform/tenants/t1?tab=activity");
 
@@ -225,7 +225,7 @@ describe("audit plain labels + filters (UX-048)", () => {
     ]));
     wrap(<AuditPage />, "/platform/audit");
     expect(await screen.findByText("Staff Member")).toBeTruthy();
-    expect(screen.getAllByText("User account updated by admin").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("User account updated by admin").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("by Owner")).toBeTruthy();
     expect(screen.queryByText(/actor:/)).toBeNull();
   });

@@ -320,9 +320,9 @@ describe("mandatory location gate on shop info pages", () => {
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Contact us" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
@@ -507,9 +507,9 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
     expect(loadBranchSwitchCartNotice("shop", "west")).toBeNull();
 
     fireEvent.click(screen.getAllByRole("button", { name: /tap to change branch/i })[0]!);
-    fireEvent.focus(await screen.findByLabelText("City"));
+    fireEvent.click(await screen.findByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Dadyal/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
     fireEvent.click(screen.getByRole("button", { name: /Keep my order & switch/ }));
 

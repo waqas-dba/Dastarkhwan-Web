@@ -273,7 +273,7 @@ describe("delivery board", () => {
     state.board = [item()];
     renderPage();
     const picker = await screen.findByLabelText(/Who will deliver/);
-    fireEvent.focus(picker);
+    fireEvent.click(picker);
     fireEvent.click(await screen.findByRole("option", { name: /Rider One/ }));
     fireEvent.click(screen.getByRole("button", { name: /Save rider/ }));
     await waitFor(() =>

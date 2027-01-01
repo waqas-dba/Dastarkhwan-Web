@@ -17,6 +17,8 @@ vi.mock("./api", () => ({
   countPendingPayments: vi.fn(),
   getCommissionQueueCounts: vi.fn(),
   getPlatformAttention: vi.fn(async () => ({ pendingPayments: 0, ageingPendingPayments: 0 })),
+  listPendingPayments: vi.fn(async () => ({ items: [], totalCount: 0 })),
+  listSubscriptions: vi.fn(async () => ({ items: [], totalCount: 0 })),
   getPlatformMe: vi.fn(async () => ({
     id: "me1", email: "a@b.c", displayName: "A", mobile: null,
   })),

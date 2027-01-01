@@ -18,8 +18,8 @@ test("first visit: mandatory popup, no dismissal, menu absent until Continue", a
   await page.goto("/s/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // Single branch preselects its real city + branch…
-  await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("Mirpur");
-  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveValue("Main");
+  await expect(page.getByRole("combobox", { name: "City" })).toHaveAttribute("value", "Mirpur");
+  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveAttribute("value", "Main");
   // …but preselect is not a bypass: no X, no Cancel, Escape and
   // backdrop click do nothing, and the menu is not in the DOM.
   await expect(page.getByRole("button", { name: "Close" })).toHaveCount(0);
@@ -104,10 +104,10 @@ test("searchable city filters branches; changing city clears branch", async ({ p
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   const city = page.getByRole("combobox", { name: "City" });
   await city.click();
-  await city.fill("zzz");
+  await page.getByLabel("Search City").fill("zzz");
   // Empty text is also announced in an sr-only status; last = visible note.
   await expect(page.getByText("No city found.").last()).toBeVisible();
-  await city.fill("mir");
+  await page.getByLabel("Search City").fill("mir");
   await page.getByRole("option", { name: /Mirpur/ }).click();
   const branchInput = page.getByRole("combobox", { name: "Branch" });
   await branchInput.click();
@@ -118,7 +118,7 @@ test("searchable city filters branches; changing city clears branch", async ({ p
   // Changing city clears the branch.
   await city.click();
   await page.getByRole("option", { name: /Lahore/ }).click();
-  await expect(branchInput).toHaveValue("");
+  await expect(branchInput).toHaveAttribute("value", "");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await branchInput.click();
   await page.getByRole("option", { name: /Gulberg/ }).click();

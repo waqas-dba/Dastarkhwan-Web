@@ -32,7 +32,7 @@ describe("density breakpoint (UX-021)", () => {
     expect(screen.getByRole("button", { name: "Small" }).className).toContain("min-w-touch");
   });
 
-  it("Input/Select/Textarea keep 16px text + 44px until lg", () => {
+  it("Input/Textarea keep 16px text + 44px until lg; Select is the consistent dropdown (44/40, search 16px)", () => {
     render(
       <div>
         <Input aria-label="Name" />
@@ -42,14 +42,16 @@ describe("density breakpoint (UX-021)", () => {
         <Textarea aria-label="Notes" />
       </div>,
     );
-    for (const name of ["Name", "Kind", "Notes"]) {
+    for (const name of ["Name", "Notes"]) {
       const el = screen.getByLabelText(name);
       expect(el.className, name).toContain("text-base");
       expect(el.className, name).toContain("lg:text-body");
       expect(el.className, name).not.toMatch(/(sm|md):(min-h|text)-/);
     }
     expect(screen.getByLabelText("Name").className).toContain("min-h-touch");
-    expect(screen.getByLabelText("Kind").className).toContain("min-h-touch");
+    const kind = screen.getByLabelText("Kind");
+    expect(kind.className).toContain("min-h-[44px]");
+    expect(kind.className).toContain("lg:min-h-[40px]");
   });
 
   it("Switch row holds the touch floor until lg", () => {

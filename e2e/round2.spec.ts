@@ -20,11 +20,12 @@ async function openOnItsWay(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) < 768) {
     const selector = page.getByRole("combobox", { name: "Delivery step" });
     await expect(selector).toBeVisible();
-    await expect(selector.locator("option")).toHaveText([
+    await selector.click();
+    await expect(page.getByRole("option")).toHaveText([
       /To send out \(\d+\)/, /On its way \(\d+\)/, /Failed \(\d+\)/, /Delivered \(\d+\)/,
     ]);
-    await selector.selectOption("3"); // status 3 = On its way
-    await expect(selector).toHaveValue("3");
+    await page.getByRole("option", { name: /On its way/ }).click();
+    await expect(selector).toHaveAttribute("value", "3");
   } else {
     await page.getByRole("tab", { name: /On its way/ }).click();
   }

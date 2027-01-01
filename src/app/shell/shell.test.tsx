@@ -243,9 +243,9 @@ describe("HomeSubNav in-home tabs (P1)", () => {
     // Short phone label, full accessible name.
     const importLink = screen.getByRole("link", { name: "Import & export" });
     expect(importLink.textContent).toContain("Import");
-    // App-tab height 52 below lg, folder tab 42 on desktop.
+    // App-tab height 52 below lg, folder tab 40 on desktop.
     expect(screen.getByRole("link", { name: "Foods" }).className).toContain("max-lg:min-h-[52px]");
-    expect(screen.getByRole("link", { name: "Foods" }).className).toContain("lg:min-h-[42px]");
+    expect(screen.getByRole("link", { name: "Foods" }).className).toContain("lg:min-h-[40px]");
     // Necessary-text: no permanent workflow sentence under tabs.
     expect(screen.queryByLabelText("How your menu is built")).toBeNull();
   });

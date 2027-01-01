@@ -449,7 +449,9 @@ describe("exact compact header (owner 2026-12-31)", () => {
     // under the title: menu picker present even with one menu.
     const branchPick = screen.getByLabelText("Which branch is this menu for?");
     expect(branchPick).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "All branches" })).toBeInTheDocument();
+    fireEvent.click(branchPick);
+    expect(screen.getByRole("option", { name: /All branches/ })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText(/Search Which branch/), { key: "Escape" });
     const menuPick = screen.getByLabelText("Which menu are you changing?") as HTMLSelectElement;
     expect(menuPick.value).toBe("m1");
     expect(
@@ -483,9 +485,10 @@ describe("exact compact header (owner 2026-12-31)", () => {
     renderPage(<MenuBuilderPage />);
     await screen.findByRole("switch", { name: /Burger: available/ });
     expect(screen.getByLabelText("Which menu are you changing?")).toBeInTheDocument();
-    expect(screen.getByLabelText("Which branch is this menu for?")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Main branch" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "All branches" })).toBeNull();
+    const branchPick2 = screen.getByLabelText("Which branch is this menu for?");
+    fireEvent.click(branchPick2);
+    expect(screen.getByRole("option", { name: /Main branch/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /All branches/ })).toBeNull();
     expect(screen.queryByRole("option", { name: /Main branch only/ })).toBeNull();
   });
 

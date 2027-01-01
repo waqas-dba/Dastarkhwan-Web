@@ -3,11 +3,11 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import { TabToolsSlot } from "@/components/shared";
 import { SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
-import { Banknote, Building2, Globe, History, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ShieldAlert, ToggleLeft, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Banknote, Building2, Globe, History, Inbox, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ShieldAlert, ToggleLeft, Users, Wallet, type LucideIcon } from "lucide-react";
 
 /** Approved icons (owner 2026-12-30), one meaning one icon. */
 const VIEW_ICONS: Record<string, LucideIcon> = {
-  overview: LayoutDashboard, operations: History, tenants: Building2,
+  overview: LayoutDashboard, operations: History, requests: Inbox, tenants: Building2,
   domains: Globe, plans: Layers, features: ListChecks,
   payments: Banknote, dues: Receipt, subscriptions: Wallet,
   commission: Percent, members: Users, users: Users, activity: History,
@@ -41,6 +41,7 @@ const VIEWS: Record<string, ComponentType> = {
   domains: lazy(() => import("./DomainsPage")),
   plans: lazy(() => import("./PlansPage")),
   features: lazy(() => import("./FeaturesPage")),
+  requests: lazy(() => import("./RequestsPage")),
   payments: lazy(() => import("./PaymentsPage")),
   dues: lazy(() => import("./DuesPage")),
   subscriptions: lazy(() => import("./SubscriptionsPage")),

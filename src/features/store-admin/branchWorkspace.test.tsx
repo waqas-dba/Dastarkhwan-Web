@@ -388,7 +388,8 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     const counter = await screen.findByRole("switch", { name: /Cash at the counter/i });
     fireEvent.click(counter); // A: counter off (unsaved), delivery on
     const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
-    fireEvent.change(picker, { target: { value: "b2" } });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(screen.getByText(/unsaved payment ways for Main/i)).toBeInTheDocument();
     expect(picker.value).toBe("b1");
@@ -412,7 +413,8 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     const fee = await screen.findByLabelText(/Delivery fee/i);
     fireEvent.change(fee, { target: { value: "999" } });
     const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
-    fireEvent.change(picker, { target: { value: "b2" } });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(picker.value).toBe("b1");
     fireEvent.click(screen.getByRole("button", { name: /Go back/i }));
@@ -431,7 +433,8 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     const lifetime = await screen.findByLabelText(/How long a table stays open/i);
     fireEvent.change(lifetime, { target: { value: "48" } });
     const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
-    fireEvent.change(picker, { target: { value: "b2" } });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(picker.value).toBe("b1");
     fireEvent.click(screen.getByRole("button", { name: /Go back/i }));

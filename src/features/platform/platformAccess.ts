@@ -122,6 +122,12 @@ export const PLATFORM_SECTIONS: PlatformSection[] = [
     ],
   },
   {
+    key: "requests", to: "/platform/requests", label: "Requests",
+    views: [
+      { key: "requests", label: "Requests", anyOf: [P.subscriptionsManage] },
+    ],
+  },
+  {
     key: "tenants", to: "/platform/tenants", label: "Tenants",
     views: [
       { key: "tenants", label: "All tenants", anyOf: [P.tenantsPlatform] },
@@ -177,7 +183,7 @@ export function visibleViews(section: PlatformSection, can: Can): PlatformView[]
   return section.views.filter((v) => viewVisible(v, can));
 }
 
-/** The six destinations, permission-true: a section shows only when at
+/** The destinations, permission-true: a section shows only when at
  *  least one of its views opens for this person (Overview always). */
 export function visiblePlatformNav(can: Can): PlatformNavItem[] {
   return PLATFORM_SECTIONS
@@ -230,9 +236,9 @@ export function platformRouteAllowed(pathname: string, can: Can, search = ""): b
 
 /** First screen this person can actually open (for guard redirects). */
 export function firstAllowedPath(can: Can): string {
-  // Waiting money is the daily job: a subscriptions manager lands on
-  // Payment verification, not on the Plans catalogue that precedes it.
-  if (can(P.subscriptionsManage)) return "/platform/money";
+  // Waiting requests are the daily job: a subscriptions manager
+  // lands on the Requests inbox.
+  if (can(P.subscriptionsManage)) return "/platform/requests";
   if (can(P.commissionManage)) return "/platform/money?view=commission";
   for (const section of PLATFORM_SECTIONS) {
     if (section.key === "overview") continue;

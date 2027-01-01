@@ -75,10 +75,10 @@ describe("mandatory location gate", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.queryByText("MENU CONTENT")).toBeNull();
     // City alone is not enough; branch completes it.
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     expect(cont).toBeDisabled();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Sector F/ }));
     expect(cont).not.toBeDisabled();
     fireEvent.click(cont);
@@ -113,9 +113,9 @@ describe("mandatory location gate", () => {
     expect(screen.getByText(/no longer available/)).toBeTruthy();
     expect(screen.queryByText("MENU CONTENT")).toBeNull();
     expect(localStorage.getItem("dk.location.shop")).toBeNull();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Gulberg/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByText("MENU CONTENT")).toBeTruthy();
@@ -161,9 +161,9 @@ describe("mandatory location gate", () => {
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     await screen.findByText("Location permission is off. Choose your city and branch.");
     expect(screen.queryByText("MENU CONTENT")).toBeNull();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByText("MENU CONTENT")).toBeTruthy();
@@ -236,9 +236,9 @@ describe("FA-RW-12 dine-in-only branch passes the gate honestly", () => {
 
   it("mixed shop: dine-in-only branch is listed and selectable beside delivery branches", () => {
     renderGate({ branches: [branches[0]!, ...dineOnly] });
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Table House/ }));
     // Picking the dine-in-only branch switches the method for the customer.
     expect(screen.getByRole("button", { name: "Dine-in" })).toHaveAttribute("aria-pressed", "true");

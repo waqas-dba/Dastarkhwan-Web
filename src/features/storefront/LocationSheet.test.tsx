@@ -72,9 +72,9 @@ describe("optional location permission (tap only, never on open)", () => {
     renderSheet(onConfirm, null as never, true);
     expect(getCurrentPosition).not.toHaveBeenCalled();
     // Manual flow works straight away in the mandatory gate.
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onConfirm).toHaveBeenCalledWith(
@@ -97,7 +97,7 @@ describe("optional location permission (tap only, never on open)", () => {
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
     expect(onConfirm).not.toHaveBeenCalled();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     expect(options).toHaveLength(3);
     expect(options[0]).toContain("Mirpur Main — under 100 m");
@@ -125,9 +125,9 @@ describe("optional location permission (tap only, never on open)", () => {
     tapLocate();
     await screen.findByText("Location permission is off. Choose your city and branch.");
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
     expect(onConfirm).toHaveBeenCalledWith(
@@ -151,9 +151,9 @@ describe("optional location permission (tap only, never on open)", () => {
     await screen.findByText(
       "Location is not available on this device. Choose your city and branch.",
     );
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onConfirm).toHaveBeenCalledWith(
@@ -186,9 +186,9 @@ describe("optional location permission (tap only, never on open)", () => {
     const onConfirm = vi.fn();
     renderSheet(onConfirm, null as never, true);
     expect(screen.queryByRole("button", { name: /Use My Current Location/ })).toBeNull();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onConfirm).toHaveBeenCalledWith(
@@ -201,14 +201,14 @@ describe("optional location permission (tap only, never on open)", () => {
     renderSheet();
     tapLocate();
     await screen.findByText(/Nearest city filled/);
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
     expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     expect(screen.getByRole("option", { name: /Lahore Main — 1\d\d km/ })).toBeTruthy();
   });
 
@@ -219,7 +219,7 @@ describe("optional location permission (tap only, never on open)", () => {
     });
     renderSheet();
     tapLocate();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
     await act(async () => succeed?.({ coords: { latitude: 33.147, longitude: 73.751 } }));
     await screen.findByText(/Sorted by distance/);
@@ -293,9 +293,9 @@ describe("optional location permission (tap only, never on open)", () => {
     await screen.findByText(/Choose your city/);
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("");
     expect(screen.getByLabelText("Branch")).toBeDisabled();
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     expect(options[0]).toContain("Old Main — under 100 m");
     expect(options[0]).toContain("Nearest");
@@ -339,9 +339,9 @@ describe("E-06 branch-switch cart protection", () => {
     return { onConfirm, onStartFresh };
   }
   function pickMirpurMain() {
-    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
-    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
   }
 

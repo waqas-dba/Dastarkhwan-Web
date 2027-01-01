@@ -23,15 +23,15 @@ const BILLING = [P.subscriptionsManage];
 // A limited support reader: looks at tenants/domains/health, changes nothing.
 const SUPPORT = [P.supportRead, P.tenantsPlatform];
 
-describe("platform scope nav (six sections)", () => {
-  it("full admin sees the six destinations in order", () => {
+describe("platform scope nav (seven sections, Requests second)", () => {
+  it("full admin sees the seven destinations in order", () => {
     expect(labels(ADMIN)).toEqual([
-      "Overview", "Tenants", "Plans", "Money", "Platform access", "Settings",
+      "Overview", "Requests", "Tenants", "Plans", "Money", "Platform access", "Settings",
     ]);
   });
 
-  it("billing-only role sees Overview/Plans/Money/Settings, never access", () => {
-    expect(labels(BILLING)).toEqual(["Overview", "Plans", "Money", "Settings"]);
+  it("billing-only role sees Overview/Requests/Plans/Money/Settings, never access", () => {
+    expect(labels(BILLING)).toEqual(["Overview", "Requests", "Plans", "Money", "Settings"]);
   });
 
   it("support reader sees Overview/Tenants only, no money screens", () => {
@@ -41,7 +41,7 @@ describe("platform scope nav (six sections)", () => {
   it("no permissions = overview only", () => {
     expect(labels([])).toEqual(["Overview"]);
     expect(firstAllowedPath(canFor([]))).toBe("/platform");
-    expect(firstAllowedPath(canFor(BILLING))).toBe("/platform/money");
+    expect(firstAllowedPath(canFor(BILLING))).toBe("/platform/requests");
   });
 
   it("every old route redirects to its section + view, preserving params", () => {

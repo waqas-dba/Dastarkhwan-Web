@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bike, Check, Loader2, LocateFixed, MessageCircle, Phone, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import { Bike, Check, Loader2, LocateFixed, MapPin, MessageCircle, Phone, ShoppingBag, Store, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -567,6 +567,7 @@ export function LocationSheet({
             ) : null}
             <SearchableSelect
               id="location-city"
+              icon={MapPin}
               autoComplete="address-level2"
               label="City"
               value={city}
@@ -579,6 +580,7 @@ export function LocationSheet({
             />
             <SearchableSelect
               id="location-branch"
+              icon={Store}
               label="Branch"
               value={branchCode}
               onChange={pickBranch}

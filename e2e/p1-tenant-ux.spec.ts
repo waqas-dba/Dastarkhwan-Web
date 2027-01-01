@@ -71,10 +71,11 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       await expect(page.getByLabel("Orders section", { exact: true })).toHaveCount(0);
       const status = page.getByRole("combobox", { name: "Work queue" });
       await expect(status).toBeVisible();
-      await expect(status.locator("option")).toHaveText([
-        "New (0)", "Preparing (2)", "Ready (0)", "History (0)",
+      await status.click();
+      await expect(page.getByRole("option")).toHaveText([
+        /New \(0\)/, /Preparing \(2\)/, /Ready \(0\)/, /History \(0\)/,
       ]);
-      await status.selectOption({ label: "Preparing (2)" });
+      await page.getByRole("option", { name: "Preparing (2)" }).click();
       await expect(page.getByRole("button", { name: "Needs check (0)" })).toBeVisible();
       await expect(page.getByRole("button", { name: /Filters/ })).toBeVisible();
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();

@@ -178,15 +178,15 @@ function activeSub(over: Record<string, unknown> = {}) {
   };
 }
 
-/** Compact Plan & bills: status + amount + pay form on top;
- *  Bills / Payment history / Plan details / Commission / History
- *  are secondary tabs below, one shown at a time. */
+/** Plan & bills top tabs (owner 2027-01-01): Plan / Bills /
+ *  Payment history / Plan details / Commission / History under the
+ *  title, one shown at a time. */
 async function openTab(name: string | RegExp) {
   const label = typeof name === "string" ? name : "Pay a bill";
-  if (label === "Pay a bill") return;
+  if (label === "Pay a bill" || label === "Plan") return;
   // Label-in-name: phone word leads ("Payments — Payment history").
-  const target = label === "Payments" ? "Payments — Payment history" : label === "My plan" ? "Plan details" : label === "Commission" ? "Fees — Commission" : label;
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${target}`) }));
+  const target = label === "Payments" ? "Payments — Payment history" : label === "My plan" ? "Plan details" : label;
+  fireEvent.click(await screen.findByRole("tab", { name: new RegExp(`^${target}`) }));
 }
 
 function renderPage() {
@@ -459,9 +459,9 @@ describe("withdraw change / undo cancellation", () => {
       pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
     });
     renderPage();
-    await openTab("My plan");
     expect(await screen.findByText(/Changing to Starter/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Cancel pending change/ }));
+    await openTab("My plan");
+    fireEvent.click(await screen.findByRole("button", { name: /Cancel pending change/ }));
     expect(await screen.findByText("Keep your current plan?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, keep my current plan" }));
     expect(await screen.findByText(/plan change is cancelled/)).toBeInTheDocument();
@@ -471,9 +471,9 @@ describe("withdraw change / undo cancellation", () => {
   it("scheduled cancellation can be undone after confirming", async () => {
     state.current = activeSub({ cancelAtUtc: iso(10) });
     renderPage();
-    await openTab("My plan");
     expect(await screen.findByText(/Your plan cancels on/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Keep my plan" }));
+    await openTab("My plan");
+    fireEvent.click(await screen.findByRole("button", { name: "Keep my plan" }));
     expect(await screen.findByText("Keep your plan?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, keep my plan" }));
     expect(await screen.findByText(/will not cancel/)).toBeInTheDocument();
@@ -789,7 +789,6 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
       { id: "p9", invoiceId: "inv9", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF9", paidAtUtc: iso(-1), status: "Confirmed", submittedAtUtc: iso(-1) },
     ]);
     renderPage();
-    await openTab("My plan");
     expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
     // Sections that do not depend on the current plan still render
     // on the one page.
@@ -807,6 +806,7 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     // Retry recovers the full page.
     state.currentError = null;
     state.current = activeSub();
+    fireEvent.click(screen.getByRole("tab", { name: /^Plan$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
@@ -825,7 +825,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
       paused: false, hasCommissionHistory: true,
     };
     renderPage();
-    expect(await screen.findByRole("button", { name: "Fees — Commission" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Commission" })).toBeInTheDocument();
   });
 
   it("dark with no history: no Commission section at all (CT-07 born-dark absent)", async () => {
@@ -834,7 +834,7 @@ describe("commission tab permission gating (BILL-10 + CT-07, mock API)", () => {
     await openTab("My plan");
     expect(await screen.findByRole("heading", { name: /Your plan: Growth/ })).toBeInTheDocument();
     await vi.waitFor(() =>
-      expect(screen.queryByRole("tab", { name: "Fees — Commission" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("tab", { name: "Commission" })).not.toBeInTheDocument(),
     );
   });
 
@@ -1275,7 +1275,7 @@ describe("plan & billing one page (Phases 1-2)", () => {
     // it must re-open instead of looking dead.
     fireEvent.click(screen.getByText("History", { selector: "summary" }));
     await waitFor(() => expect(details.open).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
     await waitFor(() => expect(details.open).toBe(true));
   });
 
@@ -1440,7 +1440,9 @@ describe("media lifecycle: proof upload locks the bill (wrong-bill race)", () =>
     });
     // While the receipt is in flight the bill is locked.
     await waitFor(() => expect(screen.getByLabelText("Which bill?")).toBeDisabled());
-    fireEvent.change(screen.getByLabelText("Which bill?"), { target: { value: "inv2" } });
+    // Disabled dropdown cannot open, so the bill cannot change.
+    fireEvent.click(screen.getByLabelText("Which bill?"));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Which bill?")).toHaveValue("inv1");
 
     release();

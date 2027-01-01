@@ -7,7 +7,7 @@ import { PERM } from "@/lib/permissions";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronLeft, ChevronRight, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -16,7 +16,7 @@ import { ordersApi } from "@/features/orders/api";
 import { qk } from "@/lib/api/queryKeys";
 import { clearAllCachedData, resetAllCachedData } from "../providers";
 import { CountBadge, SkeletonPage } from "@/components/ui/misc";
-import { labelInName } from "@/components/ui/tabs";
+import { MoreTabsSheet, labelInName, tabCapForWidth } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
   breadcrumbFor,
@@ -207,7 +207,28 @@ export function HomeSubNav({
    *  owns the sticky bar there); stacked + sticky below lg. */
   inBar?: boolean;
 }) {
+  const navigate = useNavigate();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [cap, setCap] = useState(() =>
+    typeof window === "undefined" ? 8 : tabCapForWidth(window.innerWidth, items.length),
+  );
+  useEffect(() => {
+    const onResize = () => setCap(tabCapForWidth(window.innerWidth, items.length));
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [items.length]);
   if (items.length < 2 && actions.length === 0) return null;
+  // Fit-or-More (owner 2027-01-01): same caps/labels/order as the
+  // shared Tabs; active promoted, rest in searchable More sheet.
+  const overflow = items.length > cap;
+  const activeItem = items.find((i) => isNavItemActive(items, i, pathname, search));
+  const visibleItems = !overflow
+    ? items
+    : activeItem && !items.slice(0, cap).includes(activeItem)
+      ? [...items.slice(0, cap - 1), activeItem]
+      : items.slice(0, cap);
+  const overflowItems = items.filter((i) => !visibleItems.includes(i));
   return (
     <div
       data-home-subnav
@@ -229,13 +250,15 @@ export function HomeSubNav({
             className={cn(
               "flex items-end gap-1 border-b border-line",
               "max-lg:grid max-lg:gap-0 max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface",
-              items.length === 2 && "max-lg:grid-cols-2",
-              items.length === 3 && "max-lg:grid-cols-3",
-              items.length === 4 && "max-lg:grid-cols-4",
-              items.length >= 5 && "max-lg:grid-cols-5",
+              visibleItems.length + (overflow ? 1 : 0) === 2 && "max-lg:grid-cols-2",
+              visibleItems.length + (overflow ? 1 : 0) === 3 && "max-lg:grid-cols-3",
+              visibleItems.length + (overflow ? 1 : 0) === 4 && "max-lg:grid-cols-4",
+              visibleItems.length + (overflow ? 1 : 0) >= 5 && "max-lg:grid-cols-5",
+              visibleItems.length + (overflow ? 1 : 0) === 6 && "max-lg:grid-cols-6",
+              visibleItems.length + (overflow ? 1 : 0) === 7 && "max-lg:grid-cols-7",
             )}
           >
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const active = isNavItemActive(items, item, pathname, search);
               const count = counts[item.to] ?? 0;
               const short = item.label === "Extra choices" ? "Extras" : item.label;
@@ -247,13 +270,13 @@ export function HomeSubNav({
                     aria-label={labelInName(count > 0 ? `${item.label}, ${count} needing attention` : item.label, short)}
                     className={cn(
                       "relative flex min-h-touch items-center justify-center gap-1.5 px-3 text-sm",
-                      "max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:min-h-[42px] lg:whitespace-nowrap lg:rounded-t-control lg:px-3.5",
+                      "max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:h-[40px] lg:min-h-[40px] lg:whitespace-nowrap lg:rounded-t-control lg:px-3",
                       active
                         ? "font-bold text-brand-deep max-lg:border-t-[3px] max-lg:border-t-accent max-lg:bg-brand-soft lg:-mb-px lg:border lg:border-b-0 lg:border-line lg:border-t-[3px] lg:border-t-accent lg:bg-surface"
                         : "font-medium text-muted hover:text-ink max-lg:border-t-[3px] max-lg:border-t-transparent lg:-mb-px lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:hover:bg-brand-soft",
                     )}
                   >
-                    <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+                    <item.icon className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden />
                     {short === item.label ? (
                       <span>{item.label}</span>
                     ) : (
@@ -271,8 +294,44 @@ export function HomeSubNav({
                 </li>
               );
             })}
+            {overflow ? (
+              <li className="shrink-0 max-lg:min-w-0">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={moreOpen}
+                  aria-label={`More — ${homeLabel} sections, ${overflowItems.length} more`}
+                  onClick={() => setMoreOpen(true)}
+                  className="relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:h-[40px] lg:min-h-[40px] lg:whitespace-nowrap lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:font-semibold lg:hover:bg-brand-soft"
+                >
+                  <Ellipsis className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden />
+                  <span aria-hidden>More</span>
+                  <ChevronDown className="hidden h-4 w-4 shrink-0 text-muted lg:block" aria-hidden />
+                </button>
+              </li>
+            ) : null}
           </ul>
         </nav>
+        {overflow ? (
+          <MoreTabsSheet
+            open={moreOpen}
+            onClose={() => setMoreOpen(false)}
+            title={`${homeLabel} sections`}
+            rows={overflowItems.map((i) => ({
+              value: i.to,
+              label: i.label,
+              shortLabel: i.label === "Extra choices" ? "Extras" : undefined,
+              fact: i.description,
+              icon: i.icon,
+              count: counts[i.to] ?? 0,
+            }))}
+            value={activeItem?.to ?? ""}
+            onPick={(to) => {
+              setMoreOpen(false);
+              navigate(to);
+            }}
+          />
+        ) : null}
         {/* Tools right end: page tools (TabTools portal) then quiet
             shell actions. Wraps as a unit under the tabs when it
             cannot fit beside them; phone = one equal-column row

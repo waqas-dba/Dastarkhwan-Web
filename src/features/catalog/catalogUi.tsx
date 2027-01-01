@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { ChevronDown, Download, Eye, type LucideIcon } from "lucide-react";
+import { Dropdown, parseOptionChildren } from "@/components/ui/dropdown";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Switch } from "@/components/ui/misc";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
@@ -118,15 +119,14 @@ export function SeeAsCustomerLink({
 
 /** Menu/Branch editing-context picker (owner 2027-01-01: ALWAYS
  *  shown, even with one menu / one branch, so the owner always
- *  sees which menu + branch he is editing; premium compact form:
- *  green icon + value + chevron in one clean control, no clunky
- *  external label). Native select underneath — keyboard-true,
- *  form behaviour unchanged; meaning via aria-label. Same height
- *  as neighbouring tools: 44px below lg, 40px desktop
- *  (dk-slim-control). Single-option state stays enabled and
- *  readable with its chevron — intentional, never greyed-broken. */
+ *  sees which menu + branch he is editing). The ONE consistent
+ *  dropdown (owner approved 2027-01-01): meaning icon + FULL name
+ *  (wraps, never truncated) + chevron; open list has search always
+ *  on top, icon rows, "All branches" globe + divider, selected
+ *  check. Single-option state stays enabled and readable with its
+ *  chevron — intentional, never greyed-broken. */
 export function ContextPicker({
-  icon: Icon,
+  icon,
   ariaLabel,
   value,
   onChange,
@@ -143,25 +143,15 @@ export function ContextPicker({
   children: ReactNode;
 }) {
   return (
-    <div className={`relative min-w-0 flex-1 ${className ?? ""}`}>
-      <Icon
-        className="pointer-events-none absolute start-2.5 top-1/2 z-10 h-[18px] w-[18px] -translate-y-1/2 text-brand"
-        aria-hidden
-      />
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        className="dk-context-picker app-input dk-slim-control min-h-touch w-full min-w-0 truncate text-sm text-ink lg:min-h-10"
-      >
-        {children}
-      </select>
-      <ChevronDown
-        className="pointer-events-none absolute end-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-        aria-hidden
-      />
-    </div>
+    <Dropdown
+      icon={icon}
+      ariaLabel={ariaLabel}
+      value={value}
+      options={parseOptionChildren(children)}
+      onChange={onChange}
+      disabled={disabled}
+      className={`min-w-0 flex-1 ${className ?? ""}`}
+    />
   );
 }
 
@@ -179,6 +169,7 @@ export function AvailabilitySwitch({
   offLabel = "Sold out",
   disabled = false,
   busy = false,
+  className,
 }: {
   checked: boolean;
   onToggle: () => void;
@@ -188,6 +179,7 @@ export function AvailabilitySwitch({
   offLabel?: string;
   disabled?: boolean;
   busy?: boolean;
+  className?: string;
 }) {
   const word = checked ? onLabel : offLabel;
   return (
@@ -207,7 +199,7 @@ export function AvailabilitySwitch({
             ? `${subject}: ${word.toLowerCase()}. This cannot be changed here.`
             : `${subject}: ${word.toLowerCase()}. Tap to change.`
       }
-      className="rounded-card px-1.5"
+      className={`rounded-card px-1.5 ${className ?? ""}`}
     />
   );
 }

@@ -64,8 +64,7 @@ describe("operations media dashboard", () => {
     expect(screen.getByText("Local VPS Storage")).toBeInTheDocument();
     // warningLevel 90 badge; tenant warning/full labels.
     expect(screen.getAllByText("Warning").length).toBeGreaterThanOrEqual(2);
-    // "Full" is both the status-filter option and Pizza Point's cell.
-    expect(screen.getAllByText("Full").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Full").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Configured media limit (global quota)")).toBeInTheDocument();
     expect(screen.getByText("Free space on the server disk")).toBeInTheDocument();
     expect(screen.getByText(/They are not the same number/)).toBeInTheDocument();

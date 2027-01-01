@@ -124,7 +124,7 @@ describe("Tabs (UX-023 APG pattern)", () => {
       />,
     );
     const select = screen.getByRole("combobox", { name: "Branch settings" });
-    expect(select.tagName).toBe("SELECT");
+    expect(select.tagName).toBe("BUTTON"); // consistent searchable dropdown
     fireEvent.change(select, { target: { value: "ordering" } });
     expect(onChange).toHaveBeenCalledWith("ordering");
     // Underline workspace level: text-only, brand underline when active.
@@ -147,9 +147,9 @@ describe("Tabs (UX-023 APG pattern)", () => {
         ]}
       />,
     );
-    const select = screen.getByRole("combobox", { name: "Branch settings" }) as HTMLSelectElement;
+    const select = screen.getByRole("combobox", { name: "Branch settings" }) as HTMLButtonElement;
     expect(select.value).toBe("");
-    expect(select.options[0]?.text).toBe("Choose a section");
+    expect(select).toHaveTextContent("Choose a section");
   });
 
   it("responsive: 2-3 short labels segment visibly, no selector, no hidden scroll", () => {
@@ -227,7 +227,7 @@ describe("Tabs useful app variant (device-adaptive)", () => {
     expect(strip.className).not.toContain("min-w-0 flex-1");
     expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("lg:shrink-0");
     expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("max-lg:min-h-[52px]");
-    expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("lg:min-h-[42px]");
+    expect(screen.getByRole("tab", { name: /My account/ }).className).toContain("lg:min-h-[40px]");
     const toolsWrap = screen.getByRole("button", { name: "Add food" }).parentElement!;
     expect(toolsWrap.className).toContain("flex-wrap");
     expect(toolsWrap.className).toContain("max-w-full");
@@ -269,17 +269,17 @@ describe("Tabs overflow More sheet (owner 2026-12-31 Shop sections)", () => {
     fireEvent(window, new Event("resize"));
   };
 
-  it("phone: first 4 + More, sheet lists all 11, tap opens section", () => {
+  it("phone: first 4 + More, searchable sheet lists overflow, tap opens section", () => {
     setWidth(390);
     render(<ManyHarness />);
     const strip = screen.getByRole("tablist", { name: "Shop sections" });
     expect(strip.querySelectorAll('[role="tab"]')).toHaveLength(4);
     expect(screen.getByRole("tab", { name: "Branches" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Business" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More — All shop sections" }));
+    fireEvent.click(screen.getByRole("button", { name: /More — All shop sections/ }));
     expect(screen.getByRole("dialog", { name: "All shop sections" })).toBeTruthy();
     expect(screen.getByText("Business fact")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Business/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Business/ }));
     // Current section promoted into the row, sheet closed.
     expect(screen.queryByRole("dialog", { name: "All shop sections" })).toBeNull();
     const promoted = screen.getByRole("tab", { name: "Business" });
@@ -297,26 +297,26 @@ describe("Tabs overflow More sheet (owner 2026-12-31 Shop sections)", () => {
     const strip = screen.getByRole("tablist", { name: "Branch sections" });
     expect(strip.querySelectorAll('[role="tab"]')).toHaveLength(4);
     expect(strip.className).not.toContain("overflow-x-auto");
-    fireEvent.click(screen.getByRole("button", { name: "More — Branch sections" }));
+    fireEvent.click(screen.getByRole("button", { name: /More — Branch sections/ }));
     expect(screen.getByRole("dialog", { name: "Branch sections" })).toBeTruthy();
     setWidth(1024);
   });
 
-  it("tablet: first 6 + More; desktop: all folder tabs, no More", () => {
+  it("tablet: first 6 + More; desktop: 8 folder tabs + More (fit-or-More)", () => {
     setWidth(834);
     const { rerender } = render(<ManyHarness />);
     expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(6);
-    expect(screen.getByRole("button", { name: "More — All shop sections" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /More — All shop sections/ })).toBeTruthy();
     setWidth(1280);
     rerender(<ManyHarness />);
-    expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(11);
-    expect(screen.queryByRole("button", { name: "More — All shop sections" })).toBeNull();
+    expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(8);
+    expect(screen.getByRole("button", { name: /More — All shop sections, 3 more/ })).toBeTruthy();
     // Tabs never scroll on any device (owner 2026-12-31): no
     // overflow-x-auto anywhere, tabs shrink/flex to fit.
     const strip = screen.getByRole("tablist");
     expect(strip.className).not.toContain("overflow-x-auto");
     const tab = screen.getByRole("tab", { name: "Branches" });
-    expect(tab.className).toContain("lg:flex-1");
+    expect(tab.className).toContain("lg:h-[40px]");
     expect(tab.className).toContain("lg:min-w-0");
     setWidth(1024);
   });

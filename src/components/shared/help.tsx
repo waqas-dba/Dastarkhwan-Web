@@ -188,13 +188,13 @@ export function HelpPopover({ label, text, className, showWord }: HelpPopoverPro
         title={`Help: ${label}`}
         onClick={toggle}
         className={cn(
-          "inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center gap-1 rounded-control text-muted hover:bg-brand-soft hover:text-brand-deep lg:min-h-7 lg:min-w-7",
+          "inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center gap-1 rounded-control text-info hover:bg-info-soft lg:min-h-7 lg:min-w-7",
           showWord && "px-2 text-body font-semibold",
-          open && "bg-brand-soft text-brand-deep",
+          open && "bg-info-soft",
           className,
         )}
       >
-        <Info className="h-4 w-4" aria-hidden />
+        <Info className="h-[18px] w-[18px]" aria-hidden />
         {showWord ? <span aria-hidden>Help</span> : null}
       </button>
       {open && pos

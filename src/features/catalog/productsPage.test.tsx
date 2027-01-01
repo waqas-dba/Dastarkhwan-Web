@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   setBranchOverride: vi.fn(),
   clearBranchOverride: vi.fn(),
   publishAffectedMenus: vi.fn(),
+  reorderMenu: vi.fn(),
   planBlocked: false,
   canInBranch: true,
   hasTenantWideAccess: true,
@@ -39,6 +40,7 @@ vi.mock("./api", async (importOriginal) => {
       listMenuBranchOverrides: state.listMenuBranchOverrides,
       setBranchOverride: state.setBranchOverride,
       clearBranchOverride: state.clearBranchOverride,
+      reorderMenu: state.reorderMenu,
     },
     publishAffectedMenus: state.publishAffectedMenus,
   };
@@ -132,6 +134,7 @@ beforeEach(() => {
   state.setBranchOverride.mockResolvedValue({});
   state.clearBranchOverride.mockResolvedValue({});
   state.publishAffectedMenus.mockResolvedValue({ published: ["Main menu"], failed: [], notLive: [], warnings: [] });
+  state.reorderMenu.mockResolvedValue({});
 });
 
 describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => {
@@ -143,13 +146,35 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     expect(screen.queryByText(/branch prices can differ/)).toBeNull();
 
     // Both dropdowns even with one menu / one branch, real names.
-    const menuPick = screen.getByLabelText("Which menu are you changing?") as HTMLSelectElement;
-    const branchPick = screen.getByLabelText("Which branch are you editing?") as HTMLSelectElement;
+    const menuPick = screen.getByLabelText("Which menu are you changing?") as HTMLButtonElement;
+    const branchPick = screen.getByLabelText("Which branch are you editing?") as HTMLButtonElement;
     await waitFor(() => expect(menuPick.value).toBe("m1"));
-    expect(screen.getByRole("option", { name: "Main menu" })).toBeInTheDocument();
+    expect(menuPick).toHaveTextContent("Main menu");
+    // Open list: search on top, full names, selected check.
+    fireEvent.click(menuPick);
+    expect(screen.getByLabelText(/Search Which menu/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Main menu/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(screen.getByLabelText(/Search Which menu/), { key: "Escape" });
     expect(branchPick.value).toBe("b1");
-    expect(screen.getByRole("option", { name: "Main Branch" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "All branches" })).toBeNull();
+    expect(branchPick).toHaveTextContent("Main Branch");
+    fireEvent.click(branchPick);
+    expect(screen.getByRole("option", { name: /Main Branch/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /All branches/ })).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText(/Search Which branch/), { key: "Escape" });
+
+    // Foods arranged: group header + count + add-in-group, aligned
+    // Selling switch and Price box, Change then Delete.
+    expect(await screen.findByText("Mains")).toBeInTheDocument();
+    expect(screen.getByText("1 food")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add food in Mains" })).toHaveAttribute(
+      "href",
+      "/app/menu/products/new?menuId=m1&group=s1",
+    );
+    expect(screen.getByRole("switch", { name: /Chicken Biryani: selling/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText(/Price for Chicken Biryani/)).toHaveValue("450");
+    const change = screen.getByRole("link", { name: "Change" });
+    const del = screen.getByRole("button", { name: "Delete Chicken Biryani" });
+    expect(change.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Tools order: See as customer, Add group, Add food, Add deal.
     const see = await screen.findByRole("link", { name: "See as customer" });
@@ -211,24 +236,27 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     state.selectedBranchId = null;
     renderPage();
     const menuPick = await screen.findByLabelText("Which menu are you changing?");
-    await waitFor(() => expect(screen.getByRole("option", { name: "Ramadan menu" })).toBeInTheDocument());
-    fireEvent.change(menuPick, { target: { value: "m2" } });
+    await waitFor(() => expect((menuPick as HTMLButtonElement).value).toBe("m1"));
+    fireEvent.click(menuPick);
+    fireEvent.click(screen.getByRole("option", { name: /Ramadan menu/ }));
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Add food" })).toHaveAttribute(
         "href",
         "/app/menu/products/new?menuId=m2",
       ),
     );
-    expect(screen.getByRole("option", { name: "All branches" })).toBeInTheDocument();
     // Default shared editing; picking City shows its truth + controls.
-    expect(screen.getByText(/Looking at: All branches/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Which branch are you editing?"), { target: { value: "b2" } });
-    expect(await screen.findByText(/Looking at: City Branch/)).toBeInTheDocument();
+    expect(screen.getByText("All branches · shared menu")).toBeInTheDocument();
+    const branchPick = screen.getByLabelText("Which branch are you editing?");
+    fireEvent.click(branchPick);
+    expect(screen.getByRole("option", { name: /All branches/ })).toHaveTextContent("Shared menu, every branch");
+    fireEvent.click(screen.getByRole("option", { name: /City Branch/ }));
+    expect(await screen.findByText("City Branch only · changes live now")).toBeInTheDocument();
     expect(await screen.findByRole("switch", { name: /Chicken Biryani at City Branch/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Set price here for Chicken Biryani at City Branch/ })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Price here for Chicken Biryani at City Branch/)).toBeInTheDocument();
   });
 
-  it("branch view: Not sold badge, Price here save auto-live + Undo, Add food warns", async () => {
+  it("branch view: Selling here switch, Price here box, Different note, Use shared auto-live + Undo, Add food warns", async () => {
     state.branches = [
       { branchId: "b1", name: "Main Branch", status: "Active", isMain: true },
       { branchId: "b2", name: "City Branch", status: "Active", isMain: false },
@@ -237,10 +265,12 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
       { id: "o1", menuItemId: "i1", branchId: "b2", price: 480, isAvailable: false },
     ]);
     renderPage("/app/menu/products?branchId=b2");
-    expect(await screen.findByText("Not sold at City Branch")).toBeInTheDocument();
-    expect(screen.getByText(/City Branch price/)).toBeInTheDocument();
-    expect(screen.getByText("Different price")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Use menu price" }));
+    const selling = await screen.findByRole("switch", { name: /Chicken Biryani at City Branch/ });
+    expect(selling).toHaveAttribute("aria-checked", "false");
+    expect(screen.getAllByText("Not selling").length).toBeGreaterThan(1);
+    expect(screen.getByLabelText(/Price here for Chicken Biryani at City Branch/)).toHaveValue("480");
+    expect(screen.getByText(/Different · shared Rs 450/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use shared" }));
     expect(await screen.findByText(/Customers see it now/)).toBeInTheDocument();
     expect(state.setBranchOverride).toHaveBeenCalledWith("m1", "i1", "b2", expect.objectContaining({ price: null, isAvailable: false }));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -258,9 +288,11 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     state.branches = [{ branchId: "b2", name: "City Branch", status: "Active", isMain: false }];
     state.hasTenantWideAccess = false;
     const first = renderPage();
-    expect(await screen.findByText(/Looking at: City Branch/)).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "All branches" })).toBeNull();
+    expect(await screen.findByText("City Branch only · changes live now")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Which branch are you editing?"));
+    expect(screen.queryByRole("option", { name: /All branches/ })).toBeNull();
     expect(screen.queryByRole("option", { name: /Main Branch/ })).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText(/Search Which branch/), { key: "Escape" });
     expect(await screen.findByRole("switch", { name: /Chicken Biryani at City Branch/ })).toBeInTheDocument();
     first.unmount();
 
@@ -273,10 +305,10 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     state.canManage = false;
     state.canInBranch = false;
     const second = renderPage("/app/menu/products?branchId=b2");
-    expect(await screen.findByText(/Looking at: City Branch/)).toBeInTheDocument();
+    expect(await screen.findByText("City Branch only · changes live now")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/Loading City Branch prices/)).toBeNull());
     expect(screen.queryByRole("switch", { name: /Chicken Biryani at City Branch/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Set price here/ })).toBeNull();
+    expect(screen.queryByLabelText(/Price here for Chicken Biryani/)).toBeNull();
     second.unmount();
 
     // Plan blocked (no digital menu / no active plan): controls absent.
@@ -284,7 +316,7 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     state.canInBranch = true;
     state.planBlocked = true;
     renderPage("/app/menu/products?branchId=b2");
-    expect(await screen.findByText(/Looking at: City Branch/)).toBeInTheDocument();
+    expect(await screen.findByText("City Branch only · changes live now")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/Loading City Branch prices/)).toBeNull());
     expect(screen.queryByRole("switch", { name: /Chicken Biryani at City Branch/ })).toBeNull();
   });
@@ -325,5 +357,43 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     renderPage();
     await screen.findByRole("link", { name: "Add food" });
     expect(screen.queryByRole("link", { name: "Add deal" })).toBeNull();
+  });
+  it("order arrows: group + food move via reorder contract, ends disabled, saved message", async () => {
+    state.listProducts.mockResolvedValue({
+      items: [
+        { id: "p1", name: "Chicken Biryani", basePrice: 450, currency: "PKR", isActive: true, isDeal: false },
+        { id: "p2", name: "Beef Burger", basePrice: 800, currency: "PKR", isActive: true, isDeal: false },
+      ],
+      totalCount: 2, page: 1, pageSize: 50,
+    });
+    state.getMenu.mockResolvedValue({
+      menu: menu(),
+      sections: [
+        { id: "s1", menuId: "m1", name: "Mains", displayOrder: 0, isActive: true },
+        { id: "s2", menuId: "m1", name: "Grill", displayOrder: 1, isActive: true },
+      ],
+      branchIds: [],
+      items: [
+        { id: "i1", menuId: "m1", sectionId: "s1", productId: "p1", productName: "Chicken Biryani", productIsActive: true, displayOrder: 0, price: null, resolvedPrice: 450, currency: "PKR", isAvailable: true },
+        { id: "i2", menuId: "m1", sectionId: "s1", productId: "p2", productName: "Beef Burger", productIsActive: true, displayOrder: 1, price: null, resolvedPrice: 800, currency: "PKR", isAvailable: true },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText("Mains")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Mains group up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Chicken Biryani up" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Move Beef Burger up" }));
+    await waitFor(() => expect(state.reorderMenu).toHaveBeenCalled());
+    const [menuId, payload] = state.reorderMenu.mock.calls[0] as [string, { sectionIds: string[]; itemsBySection: { sectionId: string | null; itemIds: string[] }[] }];
+    expect(menuId).toBe("m1");
+    expect(payload.itemsBySection.find((x) => x.sectionId === "s1")?.itemIds).toEqual(["i2", "i1"]);
+    expect(await screen.findByText(/Saved · Beef Burger moved up in Mains/)).toBeInTheDocument();
+  });
+
+  it("no order arrows without tenant catalog manage (branch manager / cashier)", async () => {
+    state.canManage = false;
+    renderPage();
+    expect(await screen.findByText("Mains")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull();
   });
 });

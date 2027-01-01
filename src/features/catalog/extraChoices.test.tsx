@@ -395,8 +395,9 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
-    await screen.findByRole("option", { name: "Burgers" });
-    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
+    await waitFor(() => expect(document.getElementById("pgroup")).not.toBeDisabled());
+    fireEvent.click(document.getElementById("pgroup")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Burgers" }));
     // Build extra choices BEFORE the food is first saved.
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Drink choice" } });
     fireEvent.click(screen.getByLabelText(/Must pick one/));
@@ -455,8 +456,9 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
-    await screen.findByRole("option", { name: "Burgers" });
-    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
+    await waitFor(() => expect(document.getElementById("pgroup")).not.toBeDisabled());
+    fireEvent.click(document.getElementById("pgroup")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Burgers" }));
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Sauce" } });
     saveLaterAndNew();
     expect(
@@ -518,8 +520,9 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Chicken Burger Test" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "450" } });
-    await screen.findByRole("option", { name: "Burgers" });
-    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "s1" } });
+    await waitFor(() => expect(document.getElementById("pgroup")).not.toBeDisabled());
+    fireEvent.click(document.getElementById("pgroup")!);
+    fireEvent.click(await screen.findByRole("option", { name: "Burgers" }));
     fireEvent.change(screen.getByLabelText(/Extra choices name/), { target: { value: "Drink choice" } });
     fireEvent.click(screen.getByLabelText(/Must pick one/));
     fireEvent.change(screen.getByLabelText("Choice 1 name"), { target: { value: "Coke" } });
@@ -648,8 +651,9 @@ describe("new food → extra choices chain (product editor page)", () => {
     await screen.findByRole("heading", { name: "Add food" });
     fireEvent.change(screen.getByLabelText(/Food name/), { target: { value: "Karahi" } });
     fireEvent.change(document.getElementById("pprice")!, { target: { value: "1650" } });
-    await screen.findByRole("option", { name: "Burgers" });
-    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    await waitFor(() => expect(document.getElementById("pgroup")).not.toBeDisabled());
+    fireEvent.click(document.getElementById("pgroup")!);
+    fireEvent.click(await screen.findByRole("option", { name: /New group|Create.*group|Add.*group/i }));
     fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Wraps" } });
     saveLaterAndNew();
     await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));

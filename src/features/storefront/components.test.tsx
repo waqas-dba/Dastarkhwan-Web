@@ -127,15 +127,15 @@ describe("location sheet", () => {
     expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
     // Search city while typing; no-match is short.
     const city = screen.getByLabelText("City");
-    fireEvent.focus(city);
-    fireEvent.change(city, { target: { value: "zzz" } });
+    fireEvent.click(city);
+    fireEvent.change(screen.getByLabelText("Search City"), { target: { value: "zzz" } });
     expect(screen.getAllByText("No city found.").length).toBeGreaterThan(0);
-    fireEvent.change(city, { target: { value: "mir" } });
+    fireEvent.change(screen.getByLabelText("Search City"), { target: { value: "mir" } });
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     // Only Mirpur branches offered now.
     const branch = screen.getByLabelText("Branch");
     expect(branch).not.toBeDisabled();
-    fireEvent.focus(branch);
+    fireEvent.click(branch);
     expect(screen.getByRole("option", { name: /Delivery Only/ })).toBeTruthy();
     expect(screen.getByRole("option", { name: /Pickup Only/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /Lahore Branch/ })).toBeNull();
@@ -165,10 +165,10 @@ describe("location sheet", () => {
       />,
     );
     const city = screen.getByLabelText("City");
-    fireEvent.focus(city);
+    fireEvent.click(city);
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     const branch = screen.getByLabelText("Branch");
-    fireEvent.focus(branch);
+    fireEvent.click(branch);
     // Not hidden by the city filter, and no city invented for it.
     fireEvent.click(screen.getByRole("option", { name: /Old Branch/ }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
@@ -193,13 +193,13 @@ describe("location sheet", () => {
       />,
     );
     const city = screen.getByLabelText("City");
-    fireEvent.focus(city);
+    fireEvent.click(city);
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     const branch = screen.getByLabelText("Branch");
-    fireEvent.focus(branch);
+    fireEvent.click(branch);
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
     expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
-    fireEvent.focus(city);
+    fireEvent.click(city);
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();

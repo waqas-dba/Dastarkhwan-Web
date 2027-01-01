@@ -188,9 +188,8 @@ describe("media lifecycle: pending link, own-media paste, library", () => {
   it("library deletes only unused photos and explains used ones", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: /Use a saved photo/ }));
-    // Also the used-filter option label, hence AllBy.
     expect((await screen.findAllByText(/Not used anywhere/)).length)
-      .toBeGreaterThanOrEqual(2);
+      .toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Used: Shop logo/)).toBeInTheDocument();
     expect(listMedia).toHaveBeenCalledWith("public");
     expect(screen.getByText("zinger-burger.jpg")).toBeInTheDocument();

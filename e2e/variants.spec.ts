@@ -157,7 +157,8 @@ test("new food: extra choices built before first save attach after create", asyn
   await page.goto("/app/menu/products/new");
   await page.getByLabel(/Food name/).fill("Chicken Karahi");
   await page.locator("#pprice").fill("1650");
-  await page.locator("#pgroup").selectOption("s1");
+  await page.locator("#pgroup").click();
+  await page.getByRole("option", { name: /Karahi/ }).click();
   // Extra choices are buildable before the food's first save, behind
   // their summary row.
   await page.locator("summary", { hasText: "Extra choices" }).click();

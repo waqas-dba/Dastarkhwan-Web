@@ -5,11 +5,11 @@ import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useTimers } from "@/lib/useTimers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Copy, CreditCard, History, Percent, Receipt } from "lucide-react";
+import { BellRing, Check, Copy, CreditCard, History, Layers, Percent, Receipt, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { labelInName } from "@/components/ui/tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -336,8 +336,6 @@ export default function SubscriptionPage() {
   };
   const goToSection = (next: SubTab) => {
     if (next === "history") setHistoryOpen(true);
-    // Tapping the open secondary tab closes it (back to compact).
-    if (next === secondaryTab) { setTab("home"); return; }
     setTab(next);
     // Scroll here too, not only in the tab effect: tapping the
     // section already named in the URL changes nothing there, so
@@ -1838,35 +1836,93 @@ export default function SubscriptionPage() {
     };
   })();
 
+  const activeTabValue: SubTab = tab === "pay" ? "home" : tab;
   return (
     <div>
-      <PageHeader title={t("sub.title")} scope={t("sub.scope")} />
+      <PageHeader
+        compact
+        title={t("sub.title")}
+        subtitle="Your plan, bills and payments for the whole business. When a bill is due, pay it, then tap I've paid and add the sender name, mobile and transaction ID."
+        chip={
+          planBillDue ? (
+            <>
+              <span aria-hidden className="h-2 w-2 rounded-full bg-warning" />
+              Bill due
+            </>
+          ) : sub ? (
+            <>
+              <span aria-hidden className="h-2 w-2 rounded-full bg-success" />
+              {subscriptionStatusLabel(displaySubscriptionStatus(sub))}
+            </>
+          ) : undefined
+        }
+        action={
+          canView && planBillDue ? (
+            <Button
+              size="tool"
+              className="lg:min-h-[40px]"
+              aria-label={`Pay bill ${money(planBillDue.outstanding, planBillDue.currency)}`}
+              onClick={() => {
+                setTab("home");
+                scheduleScroll("how-to-pay", 80);
+              }}
+            >
+              <Wallet className="h-[18px] w-[18px] shrink-0" aria-hidden />
+              <span className="max-sm:hidden" aria-hidden>Pay bill</span>
+              <span aria-hidden><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi></span>
+            </Button>
+          ) : undefined
+        }
+      />
+      {canView ? (
+        <Tabs
+          idPrefix="subscription"
+          label="Plan and bills sections"
+          variant="app"
+          className="mb-3"
+          value={activeTabValue}
+          onChange={(next) => {
+            if (next === "history") setHistoryOpen(true);
+            setTab(next);
+          }}
+          items={[
+            { value: "home" as const, label: "Plan", icon: Layers },
+            {
+              value: "bills" as const,
+              label: "Bills",
+              icon: Receipt,
+              count: unpaidInvoices.length,
+              countTone: "action" as const,
+              countLabel: "to pay",
+            },
+            { value: "payments" as const, label: "Payment history", shortLabel: "Payments", icon: CreditCard },
+            { value: "plan" as const, label: "Plan details", shortLabel: "Details", icon: Wallet },
+            ...(showCommissionTab
+              ? [{ value: "commission" as const, label: "Commission", icon: Percent }]
+              : []),
+            { value: "history" as const, label: "History", icon: History },
+          ]}
+        />
+      ) : null}
+      {!canView ? (
+        panelSettling ? (
+          <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-4">
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="mt-2 h-5 w-3/4" />
+          </SectionCard>
+        ) : (
+          <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
+        )
+      ) : null}
+      <TabPanel idPrefix="subscription" value={activeTabValue}>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
-      {panelSettling ? (
-        <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-4">
-          <Skeleton className="h-6 w-1/2" />
-          <Skeleton className="mt-2 h-5 w-3/4" />
-        </SectionCard>
-      ) : (
-        <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
-      )}
-      {canView && (alerts.isError || unreadAlerts.length > 0) ? alertsSection : null}
-      {showConsentRecovery ? (
-        <div className="mb-4">
-          <Suspense fallback={null}>
-            <CommissionDisclosureCard />
-          </Suspense>
-        </div>
-      ) : null}
-
       {canView ? (
         <>
-          {/* Compact top (owner 2026-12-30): amount + due in one
-              line under the status panel; How to pay / I've paid
-              immediately after — no long scroll to the action.
-              Free/trial/no-bill claims wait for bills to load: an
-              unloaded or failed bills read is not "nothing due". */}
+          {/* Status/amount/due under the tabs on every tab
+              (prototype); the Plan tab carries the status panel,
+              How to pay and latest payment. Free/trial/no-bill
+              claims wait for bills to load. */}
           {sub ? (
             <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line bg-surface px-3 py-2 text-sm" aria-label="Plan and amount summary">
               <span className="font-semibold">{sub.planName}</span>
@@ -1890,38 +1946,28 @@ export default function SubscriptionPage() {
               {commissionCredit > 0 ? <span>Commission credit: <strong>{money(commissionCredit, creditCurrency)}</strong></span> : null}
             </p>
           ) : null}
-          <div className="mb-3">{howToPaySection}</div>
-          {latestSection}
-          <nav aria-label="More plan and billing sections" className="mb-3">
-            <ul className={`flex gap-1 border-b border-line max-md:grid max-md:gap-0 max-md:rounded-control max-md:border max-md:border-line max-md:bg-surface ${showCommissionTab ? "max-md:grid-cols-5" : "max-md:grid-cols-4"}`}>
-            {(
-              [
-                ["bills", "Bills", "Bills", Receipt],
-                ["payments", "Payment history", "Payments", CreditCard],
-                ["plan", "Plan details", "Plan", Receipt],
-                ...(showCommissionTab ? [["commission", "Commission", "Fees", Percent] as const] : []),
-                ["history", "History", "History", History],
-              ] as [SubTab, string, string, typeof Receipt][]
-            ).map(([value, label, short, Icon]) => (
-              <li key={value} className="shrink-0 max-md:min-w-0">
-              <button
-                type="button"
-                aria-current={secondaryTab === value ? "true" : undefined}
-                aria-expanded={secondaryTab === value}
-                aria-label={labelInName(value === "bills" && unpaidInvoices.length > 0 ? `${label}, ${unpaidInvoices.length} to pay` : label, short)}
-                onClick={() => goToSection(value)}
-                className={`relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm lg:min-h-button max-md:min-h-[58px] max-md:flex-col max-md:gap-0.5 max-md:px-1 max-md:text-xs ${secondaryTab === value ? "-mb-px border-b-2 border-brand font-bold text-brand-deep max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-accent max-md:bg-brand-soft" : "-mb-px border-b-2 border-transparent font-medium text-muted hover:text-ink max-md:mb-0 max-md:border-b-0 max-md:border-t-[3px] max-md:border-t-transparent"}`}
-              >
-                <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                {short === label ? <span>{label}</span> : (<><span className="max-md:hidden" aria-hidden>{label}</span><span className="md:hidden" aria-hidden>{short}</span></>)}
-                {value === "bills" && unpaidInvoices.length > 0 ? (
-                  <span aria-hidden className="absolute end-1 top-1 min-w-5 rounded-badge bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white md:static md:ms-1">{unpaidInvoices.length}</span>
-                ) : null}
-              </button>
-              </li>
-            ))}
-            </ul>
-          </nav>
+          {secondaryTab === null ? (
+            <>
+              {panelSettling ? (
+                <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-4">
+                  <Skeleton className="h-6 w-1/2" />
+                  <Skeleton className="mt-2 h-5 w-3/4" />
+                </SectionCard>
+              ) : (
+                <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
+              )}
+              {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+              {showConsentRecovery ? (
+                <div className="mb-4">
+                  <Suspense fallback={null}>
+                    <CommissionDisclosureCard />
+                  </Suspense>
+                </div>
+              ) : null}
+              <div className="mb-3">{howToPaySection}</div>
+              {latestSection}
+            </>
+          ) : null}
           {secondaryTab === "plan" && !currentLoadError ? (
             sub ? (
               <div className="mb-4">
@@ -1936,7 +1982,7 @@ export default function SubscriptionPage() {
           {/* No-plan setup/renewal actions stay reachable without
               hunting: when there is no plan, Plan details content
               is the next action, so it shows by default too. */}
-          {!sub && !currentLoadError && secondaryTab !== "plan" && canView ? (
+          {!sub && !currentLoadError && secondaryTab === null && canView ? (
             <div className="mb-4">{noPlanSection}</div>
           ) : null}
         </>
@@ -2229,6 +2275,7 @@ export default function SubscriptionPage() {
         </p>
       ) : null}
 
+      </TabPanel>
       {confirmConfig ? (
         <ConfirmDialog
           open

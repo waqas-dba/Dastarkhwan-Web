@@ -383,8 +383,9 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
   it("commission/unknown bills are never offered for void, whoever asks", async () => {
     renderCard(true);
     chooseAction("void-invoice");
-    const select = (await screen.findByLabelText(/^Invoice/)) as HTMLSelectElement;
-    const labels = [...select.options].map((o) => o.textContent ?? "");
+    const select = await screen.findByLabelText(/^Invoice/);
+    fireEvent.click(select);
+    const labels = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     expect(labels.some((l) => l.includes("INV-PLAN") && l.includes("Plan bill"))).toBe(true);
     expect(labels.some((l) => l.includes("INV-COMM"))).toBe(false);
     expect(labels.some((l) => l.includes("INV-UNK"))).toBe(false);
@@ -394,15 +395,19 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
   it("without commission key, credit on commission/unknown bills is disabled and named", async () => {
     renderCard(false);
     chooseAction("credit");
-    const select = (await screen.findByLabelText(/^Invoice/)) as HTMLSelectElement;
-    const byValue = new Map([...select.options].map((o) => [o.value, o]));
-    expect(byValue.get("inv-plan")!.disabled).toBe(false);
-    expect(byValue.get("inv-plan")!.textContent).toMatch(/Plan bill — renewal/);
-    expect(byValue.get("inv-comm")!.disabled).toBe(true);
-    expect(byValue.get("inv-comm")!.textContent).toMatch(/Commission bill/);
-    expect(byValue.get("inv-comm")!.textContent).toMatch(/needs the commission permission/);
-    expect(byValue.get("inv-unk")!.disabled).toBe(true);
-    expect(byValue.get("inv-unk")!.textContent).toMatch(/Purpose not shown/);
+    const select = await screen.findByLabelText(/^Invoice/);
+    fireEvent.click(select);
+    const opts = screen.getAllByRole("option");
+    const plan = opts.find((o) => o.textContent?.includes("INV-PLAN"))!;
+    const comm = opts.find((o) => o.textContent?.includes("INV-COMM"))!;
+    const unk = opts.find((o) => o.textContent?.includes("INV-UNK"))!;
+    expect(plan.getAttribute("aria-disabled")).not.toBe("true");
+    expect(plan.textContent).toMatch(/Plan bill — renewal/);
+    expect(comm.getAttribute("aria-disabled")).toBe("true");
+    expect(comm.textContent).toMatch(/Commission bill/);
+    expect(comm.textContent).toMatch(/needs the commission permission/);
+    expect(unk.getAttribute("aria-disabled")).toBe("true");
+    expect(unk.textContent).toMatch(/Purpose not shown/);
     expect(screen.getByText(/missing the commission permission \(platform\.commission\.manage\)/)).toBeTruthy();
     // §6.3 double-credit distinction in plain words.
     expect(screen.getByText(/never use both for the same mistake, or the shop is credited twice/i)).toBeTruthy();
@@ -411,9 +416,10 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
   it("with both keys, credit on a commission bill is offered", async () => {
     renderCard(true);
     chooseAction("credit");
-    const select = (await screen.findByLabelText(/^Invoice/)) as HTMLSelectElement;
-    const comm = [...select.options].find((o) => o.value === "inv-comm")!;
-    expect(comm.disabled).toBe(false);
+    const select = await screen.findByLabelText(/^Invoice/);
+    fireEvent.click(select);
+    const comm = screen.getAllByRole("option").find((o) => o.textContent?.includes("INV-COMM"))!;
+    expect(comm.getAttribute("aria-disabled")).not.toBe("true");
     expect(screen.queryByText(/missing the commission permission/)).toBeNull();
   });
 
@@ -421,14 +427,16 @@ describe("MoneyCorrectionCard SoD mirror (P1.3)", () => {
     renderCard(false);
     for (const action of ["void-payment", "refund"]) {
       chooseAction(action);
-      const select = (await screen.findByLabelText(/^Payment/)) as HTMLSelectElement;
-      await waitFor(() => expect(select.options.length).toBeGreaterThan(2));
-      const byValue = new Map([...select.options].map((o) => [o.value, o]));
-      expect(byValue.get("pay-plan")!.disabled).toBe(false);
-      expect(byValue.get("pay-plan")!.textContent).toMatch(/Plan bill/);
-      expect(byValue.get("pay-comm")!.disabled).toBe(true);
-      expect(byValue.get("pay-comm")!.textContent).toMatch(/Commission bill/);
-      expect(byValue.get("pay-comm")!.textContent).toMatch(/needs the commission permission/);
+      const select = await screen.findByLabelText(/^Payment/);
+      fireEvent.click(select);
+      await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(2));
+      const opts = screen.getAllByRole("option");
+      const plan = opts.find((o) => /Plan bill/.test(o.textContent ?? ""))!;
+      const comm = opts.find((o) => /Commission bill/.test(o.textContent ?? ""))!;
+      expect(plan.getAttribute("aria-disabled")).not.toBe("true");
+      expect(comm.getAttribute("aria-disabled")).toBe("true");
+      expect(comm.textContent).toMatch(/needs the commission permission/);
+      fireEvent.keyDown(screen.getByLabelText(/Search/), { key: "Escape" });
     }
   });
 });
@@ -454,11 +462,12 @@ describe("record-cash purpose labels (P1.3)", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Billing" }));
     fireEvent.click(await screen.findByRole("button", { name: "Record cash payment" }));
     const dialog = await screen.findByRole("dialog");
-    const select = within(dialog).getByLabelText(/^Invoice/) as HTMLSelectElement;
-    const labels = [...select.options].map((o) => o.textContent ?? "");
+    const select = within(dialog).getByLabelText(/^Invoice/);
+    fireEvent.click(select);
+    const labels = within(dialog).getAllByRole("option").map((o) => o.textContent ?? "");
     expect(labels.some((l) => l.includes("INV-PLAN") && l.includes("Plan bill"))).toBe(true);
     expect(labels.some((l) => l.includes("INV-COMM") && l.includes("Commission bill"))).toBe(true);
-    fireEvent.change(select, { target: { value: "inv-comm" } });
+    fireEvent.click(within(dialog).getByRole("option", { name: /INV-COMM/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: /Check and record/ }));
     expect(await within(dialog).findByText("Bill type")).toBeTruthy();
     expect(within(dialog).getByText("Commission bill")).toBeTruthy();
