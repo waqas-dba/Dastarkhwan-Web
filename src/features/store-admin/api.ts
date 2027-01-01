@@ -79,6 +79,8 @@ export interface BranchDto {
    *  instant = auto-resume then. Absent on older backends. */
   pausedAtUtc?: string | null;
   pausedUntilUtc?: string | null;
+  /** Operator note for the pause; never shown to customers. */
+  pauseReason?: string | null;
   isPaused?: boolean;
   // Branch printer policy is NOT on the branch — the Printing
   // module owns it (features/printing, GET
@@ -285,10 +287,10 @@ export const storeApi = {
     apiRequest<BranchDto>(`${base}/branches/${id}/${action}`, { method: "POST", body: {} }),
   /** Pause orders on an open branch (OB-14). pausedUntilUtc null =
    *  until resumed by hand; an ISO instant = auto-resume then. */
-  pauseBranch: (id: string, pausedUntilUtc: string | null) =>
+  pauseBranch: (id: string, pausedUntilUtc: string | null, reason?: string | null) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/pause`, {
       method: "POST",
-      body: { pausedUntilUtc },
+      body: { pausedUntilUtc, reason: reason?.trim() ? reason.trim() : null },
     }),
   resumeBranch: (id: string) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/resume`, { method: "POST", body: {} }),

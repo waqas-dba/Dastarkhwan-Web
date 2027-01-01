@@ -101,3 +101,31 @@ describe("focus ring on dark surfaces (DS-01)", () => {
     expect(contrast(white, [34, 153, 119])).toBeGreaterThanOrEqual(3); // dark active brand 3.56
   });
 });
+
+describe("minimum shadow + motion tokens (owner 2027-01-01)", () => {
+  it("management cards have no shadow in light and dark; floating stays subtle", () => {
+    for (const selector of [":root", ".dark"]) {
+      const scope = block(selector);
+      expect(scope, selector).toContain("--shadow-card: none;");
+      const float = scope.match(/--shadow-float:\s*([^;]+);/)?.[1] ?? "";
+      expect(float, selector).not.toBe("");
+      expect(float, selector).not.toContain("48px");
+      expect(float, selector).not.toContain("60px");
+    }
+  });
+
+  it("storefront scope preserves its polished card shadow", () => {
+    expect(block(".storefront-shell")).toContain("--shadow-card: 0 1px 2px");
+    expect(block(".sf-root")).toContain("--shadow-card: 0 1px 2px");
+  });
+
+  it("motion tokens are 120/160/200ms ease-out and zero under reduced motion", () => {
+    const root = block(":root");
+    expect(root).toContain("--motion-fast: 120ms;");
+    expect(root).toContain("--motion: 160ms;");
+    expect(root).toContain("--motion-slow: 200ms;");
+    expect(root).toContain("--motion-ease: cubic-bezier(0, 0, 0.2, 1);");
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toContain("--motion-fast: 0ms; --motion: 0ms; --motion-slow: 0ms;");
+  });
+});

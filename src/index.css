@@ -24,6 +24,13 @@
    first paint matches provider paint; SURFACES there mirrors bg/surface.
    One elevation system: --shadow-card / --shadow-float / --shadow-bar,
    also exposed as Tailwind shadow-card/pop/bar (tailwind.config.ts).
+   Minimum elevation (owner 2027-01-01): management cards carry NO
+   shadow (the border separates them); only floating surfaces
+   (dropdown/dialog/sheet/toast/sticky bar) get one subtle shadow.
+   The storefront keeps its polished card shadow under
+   .storefront-shell/.sf-root below. Motion is tokenised too:
+   --motion-fast/--motion/--motion-slow (120/160/200ms) with one
+   ease-out curve; prefers-reduced-motion zeroes all three.
    Radius (density standard 2026-12-16): control/menu 6, option/badge 4,
    dialog/card 8, table 6, tab 5. Touch: 44px min
    (touch), 48 (touchlg), 56 (touchxl). Status = icon + word + colour,
@@ -87,9 +94,13 @@
   --color-status-refused-bg: 251 227 222; /* fg on bg 7.29:1 */
   --color-status-cancelled: 69 75 82;
   --color-status-cancelled-bg: 232 235 238; /* fg on bg 7.37:1 */
-  --shadow-card: 0 1px 2px rgb(27 36 32 / .05), 0 10px 28px -18px rgb(15 68 53 / .28);
-  --shadow-float: 0 18px 48px -20px rgb(15 68 53 / .38);
-  --shadow-bar: 0 10px 30px -10px rgb(15 68 53 / .55);
+  --shadow-card: none;
+  --shadow-float: 0 2px 6px rgb(27 36 32 / .08), 0 12px 28px -16px rgb(15 68 53 / .28);
+  --shadow-bar: 0 2px 6px rgb(27 36 32 / .08), 0 10px 24px -14px rgb(15 68 53 / .32);
+  --motion-fast: 120ms;
+  --motion: 160ms;
+  --motion-slow: 200ms;
+  --motion-ease: cubic-bezier(0, 0, 0.2, 1); /* ease-out */
   --radius-card: 8px;
   --radius-sheet: 8px; /* compat alias of dialog */
   --radius-dialog: 8px;
@@ -176,9 +187,9 @@
   --color-status-refused-bg: 61 26 20; /* fg on bg 9.09:1 */
   --color-status-cancelled: 201 205 211;
   --color-status-cancelled-bg: 42 46 51; /* fg on bg 8.56:1 */
-  --shadow-card: 0 2px 8px rgb(0 0 0 / .22), 0 20px 52px -36px rgb(0 0 0 / .6);
-  --shadow-float: 0 22px 60px -24px rgb(0 0 0 / .72);
-  --shadow-bar: 0 12px 32px -12px rgb(0 0 0 / .8);
+  --shadow-card: none;
+  --shadow-float: 0 2px 6px rgb(0 0 0 / .3), 0 14px 32px -18px rgb(0 0 0 / .55);
+  --shadow-bar: 0 2px 6px rgb(0 0 0 / .3), 0 10px 24px -14px rgb(0 0 0 / .5);
 }
 
 /* VIS flicker root fix: reserve the scrollbar gutter on the root
@@ -210,7 +221,7 @@ img { max-width: 100%; }
 ::selection { background: rgb(var(--color-accent) / .58); color: rgb(var(--color-ink)); }
 
 /* Shared interaction language: visible status, strong controls, quiet panels. */
-.theme-toggle { border: 1px solid rgb(var(--color-line)); background: rgb(var(--color-surface)); color: rgb(var(--color-ink)); transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+.theme-toggle { border: 1px solid rgb(var(--color-line)); background: rgb(var(--color-surface)); color: rgb(var(--color-ink)); transition: background var(--motion) var(--motion-ease), border-color var(--motion) var(--motion-ease), transform var(--motion) var(--motion-ease); }
 .theme-toggle:hover { border-color: rgb(var(--color-strong)); background: rgb(var(--color-brand-soft)); }
 .theme-toggle:active { transform: scale(.98); }
 .theme-toggle-dark { border-color: rgb(255 255 255 / .18); background: rgb(255 255 255 / .06); color: white; }
@@ -237,7 +248,7 @@ img { max-width: 100%; }
 .workspace-sidebar > div:first-child { min-height: 56px; }
 .workspace-sidebar nav { scrollbar-width: thin; scrollbar-color: rgb(var(--color-strong) / .35) transparent; }
 .workspace-sidebar nav p { margin-top: .5rem; letter-spacing: .11em; font-size: .72rem; }
-.workspace-nav-link { position: relative; transition: color .16s ease, background .16s ease, transform .16s ease; }
+.workspace-nav-link { position: relative; transition: color var(--motion) var(--motion-ease), background var(--motion) var(--motion-ease), transform var(--motion) var(--motion-ease); }
 /* No hover translate: rail tooltips must not jitter (management shell). */
 .workspace-nav-link.is-active { box-shadow: inset 3px 0 0 rgb(var(--color-brand)); }
 .workspace-topbar { background: rgb(var(--color-surface) / .96); backdrop-filter: blur(18px); }
@@ -258,7 +269,7 @@ img { max-width: 100%; }
 .platform-content input, .platform-content select, .platform-content textarea { border-color: rgb(var(--color-strong)); background-color: rgb(var(--color-surface)); color: rgb(var(--color-ink)); }
 .workspace-main input:focus, .workspace-main select:focus, .workspace-main textarea:focus,
 .platform-content input:focus, .platform-content select:focus, .platform-content textarea:focus { border-color: rgb(var(--color-brand)); box-shadow: 0 0 0 3px rgb(var(--color-brand) / .16); }
-.workspace-main button.inline-flex, .platform-content button.inline-flex { transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
+.workspace-main button.inline-flex, .platform-content button.inline-flex { transition: background-color var(--motion) var(--motion-ease), border-color var(--motion) var(--motion-ease), color var(--motion) var(--motion-ease), transform var(--motion) var(--motion-ease); }
 .workspace-main button.inline-flex:active:not(:disabled), .platform-content button.inline-flex:active:not(:disabled) { transform: scale(.985); }
 .workspace-main table, .platform-content table { border-collapse: separate; border-spacing: 0; overflow: hidden; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-table); }
 .workspace-main thead, .platform-content thead { background: rgb(var(--color-bg)); }
@@ -300,7 +311,7 @@ img { max-width: 100%; }
   font-weight: 600;
   box-shadow: 0 1px 2px rgb(27 36 32 / .05);
   cursor: pointer;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 .dk-context-picker:hover:not(:disabled) { border-color: rgb(var(--color-brand) / .55); }
 .dk-context-picker:focus-visible {
@@ -446,6 +457,11 @@ img { max-width: 100%; }
   --color-on-danger: 255 255 255; --color-info: 23 92 211; --focus-ring: #145a46;
   --color-success-soft: 232 239 230; --color-warning-soft: 243 237 223;
   --color-danger-soft: 248 231 226; --color-info-soft: 232 237 244;
+  /* Storefront polish preserved: its cards keep the soft shadow
+     management dropped. */
+  --shadow-card: 0 1px 2px rgb(27 36 32 / .05), 0 10px 28px -18px rgb(15 68 53 / .28);
+  --shadow-float: 0 18px 48px -20px rgb(15 68 53 / .38);
+  --shadow-bar: 0 10px 30px -10px rgb(15 68 53 / .55);
 }
 /* Storefront stays light even when the app is in Dark. */
 .dark .storefront-shell { background: #f7f6f2; color: #17211c; }
@@ -476,6 +492,9 @@ img { max-width: 100%; }
   --color-success-soft: 232 239 230; --color-warning-soft: 243 237 223;
   --color-danger-soft: 248 231 226; --color-info-soft: 232 237 244;
   --focus-ring: var(--sf-primary);
+  --shadow-card: 0 1px 2px rgb(27 36 32 / .05), 0 10px 28px -18px rgb(15 68 53 / .28);
+  --shadow-float: 0 18px 48px -20px rgb(15 68 53 / .38);
+  --shadow-bar: 0 10px 30px -10px rgb(15 68 53 / .55);
 }
 .sf-root {
   --color-status-new: 122 74 0;
@@ -638,6 +657,7 @@ img { max-width: 100%; }
    press-scale micro-feedback. Loading spinners keep a text
    equivalent ("Loading…") so state stays obvious without motion. */
 @media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion: 0ms; --motion-slow: 0ms; }
   html { scroll-behavior: auto !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }

@@ -202,7 +202,7 @@ export function StickyActionBar({
         // Sticky: flush surface, top border + upward shadow.
         // Static (sticky=false): normal-flow card at the form end.
         sticky
-          ? "sticky z-bar flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-2.5 shadow-[0_-10px_28px_-16px_rgb(0_0_0/0.35)]"
+          ? "sticky z-bar flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-2.5 shadow-bar"
           : "static mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface py-3 shadow-card",
         inset === "card"
           ? "-mx-[0.875rem] px-[0.875rem] sm:-mx-4 sm:px-4"

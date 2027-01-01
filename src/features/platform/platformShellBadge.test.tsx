@@ -19,6 +19,10 @@ vi.mock("./api", () => ({
   getPlatformAttention: vi.fn(async () => ({ pendingPayments: 0, ageingPendingPayments: 0 })),
   listPendingPayments: vi.fn(async () => ({ items: [], totalCount: 0 })),
   listSubscriptions: vi.fn(async () => ({ items: [], totalCount: 0 })),
+  listTenantSubscriptions: vi.fn(async () => ({ items: [], totalCount: 0 })),
+  getPlatformNotificationReadState: vi.fn(async () => ({ readKeys: [] })),
+  markPlatformNotificationRead: vi.fn(async () => undefined),
+  markAllPlatformNotificationsRead: vi.fn(async () => undefined),
   getPlatformMe: vi.fn(async () => ({
     id: "me1", email: "a@b.c", displayName: "A", mobile: null,
   })),

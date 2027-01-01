@@ -620,6 +620,42 @@ export function updatePlatformProfile(displayName: string) {
   });
 }
 
+/** Platform notifications read state (owner 2027-01-01): server
+ *  truth per platform user, so read marks follow the person across
+ *  devices. Keys are the notification keys the bell derives
+ *  (notif:payment:{id} / notif:plan:{tenantId}). */
+export interface PlatformNotificationReadState {
+  readKeys: string[];
+}
+
+export async function getPlatformNotificationReadState(): Promise<PlatformNotificationReadState> {
+  const raw = await apiRequest<Partial<PlatformNotificationReadState> | null>(
+    "/platform/notifications/read-state",
+    { auth: "platform" },
+  );
+  return {
+    readKeys: Array.isArray(raw?.readKeys)
+      ? raw.readKeys.filter((k): k is string => typeof k === "string")
+      : [],
+  };
+}
+
+export function markPlatformNotificationRead(key: string) {
+  return apiRequest<unknown>("/platform/notifications/read", {
+    auth: "platform",
+    method: "POST",
+    body: { key },
+  });
+}
+
+export function markAllPlatformNotificationsRead(keys: string[]) {
+  return apiRequest<unknown>("/platform/notifications/read-all", {
+    auth: "platform",
+    method: "POST",
+    body: { keys },
+  });
+}
+
 /** Platform logout: cookie-based, generation-invalidating, retried
  *  once on transient failure, local sign-out always. Returns whether
  *  the server confirmed — false must be surfaced and leaves the

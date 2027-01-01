@@ -32,7 +32,7 @@ import { SessionServerDown } from "@/app/shells";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
-import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformAttention, getPlatformMe, listPendingPayments, listTenantSubscriptions, platformLogout, updatePlatformProfile } from "./api";
+import { countDues, countPendingPayments, getCommissionQueueCounts, getPlatformAttention, getPlatformMe, getPlatformNotificationReadState, listPendingPayments, listTenantSubscriptions, markAllPlatformNotificationsRead, markPlatformNotificationRead, platformLogout, updatePlatformProfile } from "./api";
 import { buildNotifications, buildRequests, isTodayUtc, loadReadNotifications, saveReadNotifications } from "./requests";
 import { Sheet } from "@/components/ui/sheet";
 import { money } from "@/lib/format";
@@ -177,8 +177,9 @@ export default function PlatformShell() {
   });
   // Requests inbox + bell (owner 2027-01-01): derived from the
   // real pending-payment and plan-change queues (shared query keys
-  // with the inbox page). No platform notifications contract exists
-  // yet, so read state is device-local per platform user.
+  // with the inbox page). Read state is server-persisted per
+  // platform user; the device-local copy is only a fallback cache
+  // when the read-state endpoint fails, and the bell says so.
   const requestsPayments = useQuery({
     queryKey: ["platform", "payments", "pending"],
     queryFn: listPendingPayments,
@@ -201,18 +202,64 @@ export default function PlatformShell() {
   const requestsNeedsCount = platformRequests.filter((r) => r.needsAction).length;
   const notifications = buildNotifications(platformRequests, (a, c) => money(a, c));
   const [bellOpen, setBellOpen] = useState(false);
-  const [readNotifs, setReadNotifs] = useState<Set<string>>(new Set());
+  const [localRead, setLocalRead] = useState<Set<string>>(new Set());
+  const [readSyncFailed, setReadSyncFailed] = useState(false);
   const meIdForRead = me.data?.id;
   useEffect(() => {
-    setReadNotifs(loadReadNotifications(meIdForRead));
+    setLocalRead(loadReadNotifications(meIdForRead));
   }, [meIdForRead]);
+  const readState = useQuery({
+    queryKey: ["platform", "notifications", "read-state"],
+    queryFn: getPlatformNotificationReadState,
+    enabled: canMoney,
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
+    refetchOnWindowFocus: true,
+  });
+  const serverRead = new Set(readState.data?.readKeys ?? []);
+  const readNotifs = new Set([...serverRead, ...localRead]);
+  // Marks made while the endpoint was unreachable (or before server
+  // sync existed) are pushed up once the server answers, so the
+  // fallback cache converges instead of being silently dropped.
+  const pushedUpRef = useRef("");
+  useEffect(() => {
+    if (!readState.isSuccess) return;
+    const extra = [...localRead].filter((k) => !serverRead.has(k));
+    const stamp = extra.slice().sort().join(",");
+    if (extra.length === 0 || pushedUpRef.current === stamp) return;
+    pushedUpRef.current = stamp;
+    markAllPlatformNotificationsRead(extra)
+      .then(() => {
+        setReadSyncFailed(false);
+        void queryClient.invalidateQueries({
+          queryKey: ["platform", "notifications", "read-state"],
+        });
+      })
+      .catch(() => setReadSyncFailed(true));
+    // serverRead is rebuilt each render; its content is in `stamp`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readState.isSuccess, localRead, queryClient]);
   const unreadCount = notifications.filter((n) => !readNotifs.has(n.key)).length;
-  const markRead = (keys: string[]) => {
-    setReadNotifs((prev) => {
+  const markRead = (keys: string[], all = false) => {
+    if (keys.length === 0) return;
+    setLocalRead((prev) => {
       const next = new Set([...prev, ...keys]);
       saveReadNotifications(meIdForRead, next);
       return next;
     });
+    const send =
+      all || keys.length > 1
+        ? markAllPlatformNotificationsRead(keys)
+        : markPlatformNotificationRead(keys[0]!);
+    send
+      .then(() => {
+        setReadSyncFailed(false);
+        void queryClient.invalidateQueries({
+          queryKey: ["platform", "notifications", "read-state"],
+        });
+      })
+      .catch(() => setReadSyncFailed(true));
   };
   const badgeParts = (): { n: number; title: string }[] => {
     const parts: { n: number; title: string }[] = [];
@@ -771,10 +818,24 @@ export default function PlatformShell() {
         <Sheet open={bellOpen} onClose={() => setBellOpen(false)} title="Notifications" initialFocusContainer>
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm text-muted">
-              {unreadCount > 0 ? `${unreadCount} unread` : "All read"} · read marks stay on this device
+              {unreadCount > 0 ? `${unreadCount} unread` : "All read"} ·{" "}
+              {readState.isError || readSyncFailed
+                ? "read marks could not sync — saved on this device only"
+                : readState.isLoading
+                  ? "checking read marks…"
+                  : "read marks sync across your devices"}
             </p>
             {unreadCount > 0 ? (
-              <Button variant="outline" size="sm" onClick={() => markRead(notifications.map((n) => n.key))}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  markRead(
+                    notifications.filter((n) => !readNotifs.has(n.key)).map((n) => n.key),
+                    true,
+                  )
+                }
+              >
                 Mark all read
               </Button>
             ) : null}

@@ -4,11 +4,12 @@ import type { PaymentDto, TenantSubscriptionDto } from "./api";
  * Platform Requests inbox + notifications (owner 2027-01-01).
  * Requests are derived from REAL queues only: pending manual
  * payments and plan changes (awaiting acceptance / scheduled).
- * There is no platform notifications inbox contract on the backend
- * yet (only push device/preference endpoints), so notifications
- * are derived from the same real requests and read state is kept
- * on this device, per platform user — never claimed as
- * server-persisted or cross-device. See final report contract gap.
+ * Notifications are derived from the same real requests; read
+ * state is server-persisted per platform user
+ * (GET /platform/notifications/read-state, POST .../read,
+ * POST .../read-all — see api.ts). The device-local copy below is
+ * only an honest fallback cache for when that endpoint fails, and
+ * the bell says so while it is in use.
  */
 
 export type RequestKind = "payment" | "plan-accept" | "plan-scheduled";
@@ -152,7 +153,8 @@ export function requestMatches(r: PlatformRequest, query: string): boolean {
 }
 
 /* Notifications: derived from real requests (see header). Read
- * state is device-local, keyed by platform user id. */
+ * state syncs to the server; the localStorage copy is the
+ * fallback cache, keyed by platform user id. */
 
 export interface PlatformNotification {
   key: string;

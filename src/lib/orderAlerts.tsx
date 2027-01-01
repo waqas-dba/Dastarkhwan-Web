@@ -393,7 +393,7 @@ export function OrderAlertToasts({
     <div className="pointer-events-none fixed bottom-20 end-3 z-[90] flex w-[min(92vw,360px)] flex-col gap-2 md:bottom-4">
       <div aria-live="polite" className="flex flex-col gap-2">
         {toasts.map((toast) => (
-          <SectionCard key={toast.id} role="alert" className="pointer-events-auto flex items-start gap-2 mb-0">
+          <SectionCard key={toast.id} role="alert" className="pointer-events-auto flex items-start gap-2 mb-0 shadow-pop">
             <Bell className="mt-0.5 h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
             <button
               type="button"
@@ -421,7 +421,7 @@ export function OrderAlertToasts({
         <button
           type="button"
           onClick={() => setSound("on")}
-          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-4 text-base font-extrabold text-on-brand shadow-card"
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-4 text-base font-extrabold text-on-brand shadow-pop"
         >
           <Bell className="h-5 w-5" aria-hidden /> Enable sound for new orders
         </button>
@@ -430,7 +430,7 @@ export function OrderAlertToasts({
         <button
           type="button"
           onClick={() => setSound("muted")}
-          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-base font-bold text-ink shadow-card"
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-base font-bold text-ink shadow-pop"
         >
           <BellOff className="h-5 w-5" aria-hidden /> Mute order sound
         </button>

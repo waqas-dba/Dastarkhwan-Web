@@ -68,7 +68,7 @@ describe("platform requests derivation", () => {
     expect(isOverdueRequest(reqs[0]!, now)).toBe(false);
   });
 
-  it("notifications carry request key; read marks device-local per user", () => {
+  it("notifications carry request key; fallback read cache is per user", () => {
     const reqs = buildRequests([payment(), payment({ id: "pay9", submittedAtUtc: iso(1) })], []);
     const notes = buildNotifications(reqs, (a, c) => `${c} ${a}`);
     expect(notes.map((n) => n.requestKey)).toEqual(["payment:pay1", "payment:pay9"]);

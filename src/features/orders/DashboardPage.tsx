@@ -86,6 +86,7 @@ import {
   todayTools,
   type TodayToolId,
 } from "./todayDashboard";
+import PauseOrdersShortcut from "./PauseOrdersShortcut";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -905,6 +906,8 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      <PauseOrdersShortcut planBlocked={planBlockedKnown} knownBranches={branches.data?.items} />
 
       {tools.length > 0 ? (
         <nav aria-label="Frequent tools" className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
