@@ -390,7 +390,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
     expect(container.firstElementChild?.className).toContain("pb-52");
   });
 
-  it("session count resets when switching menus", async () => {
+  it("single menu: no menu dropdown in the builder (legacy menus under the layer)", async () => {
     const m2 = { ...menu(false), id: "m2", name: "Second menu", isDefault: false };
     state.listAllMenus.mockResolvedValue([menu(false), m2]);
     state.getDefaultMenu.mockResolvedValue(menu(false));
@@ -400,10 +400,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("switch", { name: /Burger: available/ }));
     expect(await screen.findByText("1 change not live yet")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Which menu are you changing?"), { target: { value: "m2" } });
-    await waitFor(() =>
-      expect(screen.queryByText("1 change not live yet")).not.toBeInTheDocument(),
-    );
+    expect(screen.queryByLabelText("Which menu are you changing?")).toBeNull();
   });
 
   it("bulk edit counts the affected foods, not 1", async () => {
@@ -445,15 +442,14 @@ describe("exact compact header (owner 2026-12-31)", () => {
       expect(b.className).toContain("min-h-touch");
     }
     expect(screen.queryByRole("button", { name: "Add existing food" })).toBeNull();
-    // Menu + Branch dropdowns ALWAYS (owner 2027-01-01), left
-    // under the title: menu picker present even with one menu.
+    // Single menu (owner 2027-01-01): NO menu dropdown; only the
+    // branch view picker, left under the title.
     const branchPick = screen.getByLabelText("Which branch is this menu for?");
     expect(branchPick).toBeInTheDocument();
     fireEvent.click(branchPick);
     expect(screen.getByRole("option", { name: /All branches/ })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText(/Search Which branch/), { key: "Escape" });
-    const menuPick = screen.getByLabelText("Which menu are you changing?") as HTMLSelectElement;
-    expect(menuPick.value).toBe("m1");
+    expect(screen.queryByLabelText("Which menu are you changing?")).toBeNull();
     expect(
       screen.getByRole("heading", { level: 1, name: "Your menu" }).compareDocumentPosition(branchPick) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -474,7 +470,7 @@ describe("exact compact header (owner 2026-12-31)", () => {
     expect(edit.className).toContain("min-h-touch");
   });
 
-  it("1 menu / 1 branch: both dropdowns show the one real name, no All branches fake choice", async () => {
+  it("1 menu / 1 branch: no menu dropdown, branch picker shows the one real name, no All branches fake choice", async () => {
     const { storeApi } = await import("@/features/store-admin/api");
     vi.mocked(storeApi.listBranchSummaries).mockResolvedValueOnce([
       { id: "b1", name: "Main branch" },
@@ -484,7 +480,7 @@ describe("exact compact header (owner 2026-12-31)", () => {
     state.getMenu.mockResolvedValue(detail(true));
     renderPage(<MenuBuilderPage />);
     await screen.findByRole("switch", { name: /Burger: available/ });
-    expect(screen.getByLabelText("Which menu are you changing?")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which menu are you changing?")).toBeNull();
     const branchPick2 = screen.getByLabelText("Which branch is this menu for?");
     fireEvent.click(branchPick2);
     expect(screen.getByRole("option", { name: /Main branch/ })).toBeInTheDocument();

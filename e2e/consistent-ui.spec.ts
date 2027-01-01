@@ -61,8 +61,12 @@ test("foods arranged + dropdown + tabs fit-or-More, resize sweep no flicker (moc
   await expect(page.getByRole("link", { name: /See as customer/ })).toBeVisible();
   await shot(page, "consistent-foods-mock-1280");
 
-  // Consistent dropdown: search always on top.
-  const branchPick = page.getByLabel("Which branch are you editing?");
+  // Single menu, single branch: no menu dropdown, no Prices-for.
+  await expect(page.getByLabel("Which menu are you changing?")).toHaveCount(0);
+  await expect(page.getByLabel("Prices for which branch?")).toHaveCount(0);
+  // Consistent dropdown (builder branch view): search always on top.
+  await page.goto("/app/menu/builder");
+  const branchPick = page.getByLabel("Which branch is this menu for?");
   await branchPick.click();
   await expect(page.getByLabel(/Search Which branch/)).toBeVisible();
   await shot(page, "consistent-dropdown-mock-1280");

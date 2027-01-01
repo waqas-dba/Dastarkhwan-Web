@@ -178,7 +178,6 @@ export default function ImportPage() {
     setImportResult(null);
     setImported(false);
   };
-  const [exportMenuId, setExportMenuId] = useState<string>("");
   const [rowDrafts, setRowDrafts] = useState<Record<string, ImportRowDraft>>(
     restored?.rowDrafts ?? {},
   );
@@ -612,20 +611,9 @@ export default function ImportPage() {
   const reviewRows = session?.rows ?? [];
   const reviewPageRows = reviewRows.slice((reviewPage - 1) * REVIEW_PAGE_SIZE, reviewPage * REVIEW_PAGE_SIZE);
 
-  const targetMenuSelect = (
-    <Field label="Add these foods to which menu?" htmlFor="importTargetMenu">
-      <Select id="importTargetMenu" disabled={planBlocked || bulkBusy} value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-72">
-        <option value="">Main menu</option>
-        {(menus.data ?? [])
-          .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
-          .map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-      </Select>
-    </Field>
-  );
+  // Single menu (owner 2027-01-01): import always lands in the one
+  // menu — no menu picker. Legacy extra menus stay under the layer.
+  const targetMenuSelect = null;
 
   return (
     <div>
@@ -1269,27 +1257,9 @@ export default function ImportPage() {
             : "Download your menu as a file you can keep or open in Excel. It carries groups, foods, prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts, deals, branch prices and which foods are on or off do not come back when the file is brought in again. (A file you make yourself can carry discount and deal columns — see the starter file.)"}
         </p>
         <div className="flex flex-wrap items-end gap-2">
-          {!singleBranch ? (
-          <Field label="Which menu?" htmlFor="exportMenuPick">
-            <Select
-              id="exportMenuPick"
-              value={exportMenuId}
-              disabled={menus.isLoading || menus.isError}
-              onChange={(e) => setExportMenuId(e.target.value)}
-              className="max-w-64"
-            >
-              <option value="">Main menu</option>
-              {(menus.data ?? [])
-                .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
-                .map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-            </Select>
-          </Field>
-          ) : null}
           <ExportMenuButton
             backup={singleBranch}
-            menuId={singleBranch ? null : exportMenuId || null}
+            menuId={null}
             disabled={menus.isLoading || menus.isError}
             onDone={(message) => { setMsg(message); setErr(null); }}
             onError={(message) => setErr(message)}

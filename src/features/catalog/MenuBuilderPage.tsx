@@ -5,7 +5,7 @@ import { PERM } from "@/lib/permissions";
 import { useTimers } from "@/lib/useTimers";
 import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Copy, GripVertical, MapPin, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, GripVertical, MapPin, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Chip, SkeletonPage } from "@/components/ui/misc";
@@ -354,42 +354,18 @@ export default function MenuBuilderPage() {
           ) : undefined
         }
         below={
-          /* Menu + Branch dropdowns ALWAYS (owner 2027-01-01),
-             even one menu / one branch: the owner always sees
-             which menu + branch he is editing. One branch = that
-             branch's name on the shared view (value ""); the
-             branch-only choice appears only with 2+ branches. */
+          /* Single menu (owner 2027-01-01): NO menu dropdown —
+             the serving menu opens automatically (legacy menus
+             under the layer, deep link only). Only the branch
+             view picker remains, left under the title. */
           <>
-            <ContextPicker
-              icon={BookOpen}
-              ariaLabel="Which menu are you changing?"
-              value={menuId ?? ""}
-              disabled={menuList.length === 0}
-              onChange={(v) => {
-                if (builderDirty && v !== menuId) setPendingMenuId(v);
-                else setSelectedId(v);
-              }}
-              className="sm:max-w-[8.75rem]"
-            >
-              {menuList.length === 0 ? (
-                <option value="">No menu yet</option>
-              ) : (
-                menuList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                    {menuList.length > 1 && m.isDefault && !/main/i.test(m.name) ? " (main menu)" : ""}
-                    {isArchivedMenu(m.status) ? " (closed)" : ""}
-                  </option>
-                ))
-              )}
-            </ContextPicker>
             <ContextPicker
               icon={MapPin}
               ariaLabel="Which branch is this menu for?"
               value={effectiveBranchViewId ?? ""}
               disabled={branches.isError || branchOptions.length === 0}
               onChange={(v) => setBranchViewId(v || null)}
-              className="sm:max-w-[8.75rem]"
+              className="sm:min-w-[10rem] sm:max-w-[14rem] sm:flex-none"
             >
               {branches.isError ? (
                 <option value="">Branches could not be loaded</option>

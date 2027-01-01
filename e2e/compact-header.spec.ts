@@ -24,8 +24,8 @@ async function shot(page: Page, name: string) {
 
 test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
   test.setTimeout(180_000);
-  // 1 branch / 1 menu, Deals IN plan (owner correction context):
-  // both dropdowns + Deals tab must show.
+  // 1 branch / 1 menu, Deals IN plan: single menu — NO menu
+  // dropdown, NO Prices-for, NO Prices tab; Deals tab shows.
   const world = b11World();
   (world.subscription as { entitlements: unknown[] }).entitlements.push({
     featureKey: "catalog.deals",
@@ -82,45 +82,48 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     // Logical tab sequence: Foods, Extras, Deals, Menu (Prices 2+ branches).
     const tabLabels = await page.getByLabel("Menu sections").getByRole("link").allInnerTexts();
     const cleaned = tabLabels.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
-    const order = ["Foods", "Extra choices", "Extras", "Deals", "Menu", "Prices"];
+    const order = ["Foods", "Extra choices", "Extras", "Deals", "Prices"];
     const positions = cleaned.map((t) => order.indexOf(t)).filter((n) => n >= 0);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(cleaned[0]).toBe("Foods");
-    // One-bar desktop: title + tabs share the bar (heading within
-    // one tab height of the tabs); below lg stacked slim rows.
+    // Exact order: title row, then tabs below it (no one-bar merge).
     const hBox = await heading.boundingBox();
     const navBox = await page.getByLabel("Menu sections").boundingBox();
     expect(hBox && navBox).toBeTruthy();
-    if (width >= 1024) {
-      expect(Math.abs(navBox!.y - hBox!.y)).toBeLessThan(60);
-    } else {
-      expect(hBox!.y).toBeLessThan(navBox!.y);
-      expect(navBox!.y - hBox!.y).toBeLessThan(170);
-    }
+    expect(hBox!.y).toBeLessThan(navBox!.y);
+    expect(navBox!.y - hBox!.y).toBeLessThan(170);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
     await shot(page, "menu");
 
-    // Products (Foods): compact one-bar, always Menu+Branch
-    // dropdowns, tools in order, no duplicates, no overlap.
+    // Products (Foods) exact order: title > (no dropdowns, 1 branch)
+    // > tabs > Add tools > filters > groups. Header: branch chip
+    // (no dropdown) + New order + Alerts.
     await page.goto("/app/menu/products");
     await expect(page.getByRole("heading", { level: 1, name: "Your menu" })).toBeVisible();
     await expect(page.locator("[data-header-chip]")).toContainText("Live");
-    const menuPick = page.getByLabel("Which menu are you changing?");
-    const branchPick = page.getByLabel("Which branch are you editing?");
-    await expect(menuPick).toBeVisible();
-    await expect(branchPick).toBeVisible();
-    await expect(menuPick).toHaveAttribute("value", "menu1");
-    await expect(branchPick).toHaveAttribute("value", "b1");
+    await expect(page.getByLabel("Which menu are you changing?")).toHaveCount(0);
+    await expect(page.getByLabel("Prices for which branch?")).toHaveCount(0);
+    await expect(page.locator("[data-prices-for]")).toHaveCount(0);
+    await expect(page.locator("[data-branch-chip]:visible").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /New order/ }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /Alerts/ }).filter({ visible: true }).first()).toBeVisible();
+    // Add tools under tabs, filters under tools.
+    const tabsBox = await page.getByLabel("Menu sections").boundingBox();
+    const toolsBox = await page.locator("[data-add-tools]").boundingBox();
+    const filtersBox = await page.locator("[data-products-filters]").boundingBox();
+    expect(tabsBox && toolsBox && filtersBox).toBeTruthy();
+    expect(toolsBox!.y).toBeGreaterThanOrEqual(tabsBox!.y + tabsBox!.height - 2);
+    expect(filtersBox!.y).toBeGreaterThanOrEqual(toolsBox!.y + toolsBox!.height - 2);
     await expect(page.getByLabel("Menu sections").getByRole("link", { name: "Deals" })).toBeVisible();
     const addFood = page.getByRole("link", { name: "Add food", exact: true });
     await expect(addFood).toBeVisible();
-    await expect(page.getByRole("link", { name: "Add group" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add group" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Add deal" })).toBeVisible();
     await expect(page.getByRole("link", { name: "See as customer" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Import & export" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Import and export" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Bring in a list" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save a copy of this menu" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);

@@ -200,11 +200,11 @@ function SavedNoteProbe() {
   return <div>All foods page {(loc.state as { savedNote?: string } | null)?.savedNote ?? ""}</div>;
 }
 
-function renderPage(ui: React.ReactNode) {
+function renderPage(ui: React.ReactNode, entry = "/app/menu/builder") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/app/menu/builder"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/app/menu/builder" element={ui} />
           <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
@@ -740,8 +740,9 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
         ? detailFor(menu2, [section("s2", "m2", "Eggs")])
         : detailFor(menu(true), [section("s1", "m1", "Burgers")]));
     state.createProduct.mockResolvedValue({ id: "p9", name: "Omelette", isActive: true });
-    renderPage(<MenuBuilderPage />);
-    fireEvent.change(await screen.findByLabelText(/Which menu/), { target: { value: "m2" } });
+    // Single menu: no menu dropdown; legacy menu opens by deep link only.
+    renderPage(<MenuBuilderPage />, "/app/menu/builder?menuId=m2");
+    expect(screen.queryByLabelText(/Which menu/)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
     await screen.findByRole("heading", { name: "Add food" });
     expect(document.getElementById("pgroup")).toHaveValue("s2");
@@ -1014,7 +1015,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     expect(screen.queryByText(/Already added a food/)).toBeNull();
   });
 
-  it("builder bulk ticks are unsaved work: switching menus warns", async () => {
+  it("builder bulk ticks are unsaved work; no menu dropdown to switch away (single menu)", async () => {
     state.listAllMenus.mockResolvedValue([menu(true), menu2]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockImplementation(async (id: string) =>
@@ -1025,8 +1026,7 @@ describe("food editor review fixes (multi-menu, publish scope, wording, already-
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByText("Change many foods at once"));
     fireEvent.click(await screen.findByLabelText(/Tick Burger/));
-    fireEvent.change(screen.getByLabelText(/Which menu/), { target: { value: "m2" } });
-    expect(await screen.findByText("Leave this menu without saving?")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Which menu/)).toBeNull();
   });
 });
 
@@ -1093,7 +1093,8 @@ describe("single branch: no copy-the-menu UI (owner 2027-01-01)", () => {
     state.listBranchSummaries.mockResolvedValue([branch("b1", "Main Branch"), branch("b2", "City Branch")]);
     renderPage(<ImportPage />);
     expect(await screen.findByRole("heading", { name: "Save a copy of your menu" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Which menu?")).toBeInTheDocument();
+    // Single menu: no menu picker at any branch count.
+    expect(screen.queryByLabelText("Which menu?")).toBeNull();
   });
 
   it("Builder: 1 branch hides Copy this menu, backup download stays; 2 branches show copy", async () => {

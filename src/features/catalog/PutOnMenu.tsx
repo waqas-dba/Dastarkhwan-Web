@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ErrorState, Field, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { catalogApi, publishOutcomeNote, type PublishOutcome } from "./api";
@@ -11,8 +10,9 @@ import { isArchivedMenu, nextDisplayOrder, shouldAutoPublish, sortByDisplayOrder
 import { invalidateCatalogAndStorefront, useBusyGuard } from "./catalogUi";
 
 /**
- * "Put on my menu" (FE-09): completes the products-first flow. Pick a menu
- * and a group, add the food there with existing endpoints. Publication
+ * "Put on my menu" (FE-09): completes the products-first flow. Pick a
+ * group in the one menu (single menu, owner 2027-01-01 — no menu
+ * picker), add the food there with existing endpoints. Publication
  * honesty (FE-01): a live menu is republished straight away; a draft menu
  * stays not live until "Put live now" in the builder.
  */
@@ -27,7 +27,7 @@ export function PutOnMenu({
 }) {
   const queryClient = useQueryClient();
   const { busy, guard } = useBusyGuard();
-  const [menuId, setMenuId] = useState<string>("");
+  const [menuId] = useState<string>("");
   const [groupId, setGroupId] = useState<string>("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -114,7 +114,7 @@ export function PutOnMenu({
       {alreadyOn.length > 0 ? (
         <p className="mb-3 text-sm text-muted">
           Already on: {alreadyOn.map((m) => `${m.name}${m.isPublished ? " (live)" : " (not live yet)"}`).join(", ")}.
-          You can also put it in another group or menu below.
+          You can also put it in another group below.
         </p>
       ) : (
         <p className="mb-3 text-sm text-muted">
@@ -135,25 +135,6 @@ export function PutOnMenu({
         <ErrorState message="Your menus could not be loaded." onRetry={() => void menus.refetch()} />
       ) : (
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Menu" htmlFor="putOnMenuMenu">
-            <Select
-              id="putOnMenuMenu"
-              value={chosenMenu?.id ?? ""}
-              onChange={(e) => {
-                setMenuId(e.target.value);
-                setGroupId("");
-              }}
-              className="max-w-60"
-            >
-              {usableMenus.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.isDefault ? " (main menu)" : ""}
-                  {m.isPublished ? " — live" : " — not live yet"}
-                </option>
-              ))}
-            </Select>
-          </Field>
           <div className="w-full max-w-60">
             <Field label="Group" htmlFor="putOnMenuGroup" error={groupError ?? undefined}>
               {/* Groups can be a long list: searchable picker (§17). */}

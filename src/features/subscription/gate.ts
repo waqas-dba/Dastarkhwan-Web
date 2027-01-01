@@ -111,6 +111,15 @@ export function setupPlanSatisfied(state: PlanGateState): boolean | null {
   return state === "entitled" || state === "restricted";
 }
 
+/** Header/phone-bar New order (role x subscription matrix, owner
+ *  2027-01-01): permission-true AND plan-true. A known no-plan /
+ *  pending / suspended / ended state removes it (ordering is an
+ *  entitlement operation; existing orders stay viewable, Alerts
+ *  stays). Loading/unknown never hides — the server still refuses. */
+export function newOrderVisible(state: PlanGateState, canCreate: boolean): boolean {
+  return canCreate && (state === "loading" || state === "entitled");
+}
+
 /** Plain words for why operations are paused, per gate state. */
 export const PLAN_GATE_MESSAGE: Record<Exclude<PlanGateState, "loading" | "entitled">, string> = {
   "no-plan":

@@ -15,8 +15,10 @@ import { createPortal } from "react-dom";
  */
 interface HeaderSlots {
   headerEl: HTMLElement | null;
+  preTabsEl: HTMLElement | null;
   toolsEl: HTMLElement | null;
   setHeaderEl: (el: HTMLElement | null) => void;
+  setPreTabsEl: (el: HTMLElement | null) => void;
   setToolsEl: (el: HTMLElement | null) => void;
 }
 
@@ -24,9 +26,10 @@ const HeaderSlotContext = createContext<HeaderSlots | null>(null);
 
 export function HeaderSlotProvider({ children }: { children: ReactNode }) {
   const [headerEl, setHeaderEl] = useState<HTMLElement | null>(null);
+  const [preTabsEl, setPreTabsEl] = useState<HTMLElement | null>(null);
   const [toolsEl, setToolsEl] = useState<HTMLElement | null>(null);
   return (
-    <HeaderSlotContext.Provider value={{ headerEl, toolsEl, setHeaderEl, setToolsEl }}>
+    <HeaderSlotContext.Provider value={{ headerEl, preTabsEl, toolsEl, setHeaderEl, setPreTabsEl, setToolsEl }}>
       {children}
     </HeaderSlotContext.Provider>
   );
@@ -42,6 +45,24 @@ export function PageHeaderSlot() {
   const slots = useHeaderSlots();
   if (!slots) return null;
   return <div ref={slots.setHeaderEl} data-page-header-slot />;
+}
+
+/** Shell mount point between the title row and the tabs: the Foods
+ *  exact order (owner 2027-01-01) is title > dropdowns/status >
+ *  tabs > Add tools > filters, so the Prices-for picker + status
+ *  chip portal here, never into the tab row. Empty on other pages. */
+export function PreTabsSlot() {
+  const slots = useHeaderSlots();
+  if (!slots) return null;
+  return <div ref={slots.setPreTabsEl} data-pre-tabs-slot />;
+}
+
+/** Page-side row between title and tabs (dropdowns + status).
+ *  Falls back to an inline row without a shell slot. */
+export function PreTabs({ children }: { children: ReactNode }) {
+  const slots = useHeaderSlots();
+  if (slots?.preTabsEl) return createPortal(children, slots.preTabsEl);
+  return <div className="mb-2 flex min-w-0 max-w-full flex-wrap items-center gap-2">{children}</div>;
 }
 
 /** Shell mount point at the right end of the tab row (Row 2 tools). */

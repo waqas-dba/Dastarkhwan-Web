@@ -3,7 +3,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, PageHeader, problemMessage } from "@/components/shared";
@@ -23,7 +22,6 @@ import {
   builderHasVariants,
   builderPriceLeg,
   discountDraftOf,
-  isArchivedMenu,
   previewCardPrice,
   previewFoodPrice,
   previewGroupProblem,
@@ -39,7 +37,7 @@ import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
  * only a look — ordering, cart and checkout do not exist here.
  */
 export default function PreviewPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
   const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
@@ -206,29 +204,8 @@ export default function PreviewPage() {
       ) : null}
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        {(menus.data ?? []).filter((m) => !isArchivedMenu(m.status)).length > 1 ? (
-          <div>
-            <label htmlFor="previewMenuPick" className="mb-1 block text-sm font-medium">Which menu?</label>
-            <Select
-              id="previewMenuPick"
-              value={menuId ?? ""}
-              onChange={(e) => {
-                const next = new URLSearchParams(params);
-                next.set("menuId", e.target.value);
-                setParams(next);
-              }}
-              className="max-w-60"
-            >
-              {(menus.data ?? [])
-                .filter((m) => !isArchivedMenu(m.status) || m.id === menuId)
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}{m.isDefault ? " (main menu)" : ""}{isArchivedMenu(m.status) ? " (closed)" : m.isPublished ? "" : " (not live)"}
-                  </option>
-                ))}
-            </Select>
-          </div>
-        ) : null}
+        {/* Single menu: no menu picker — preview is the one menu,
+            per branch (owner 2027-01-01). */}
         {(branches.data ?? []).length > 1 ? (
           <div>
             <p className="mb-1 text-sm font-medium" id="previewBranchLabel">See prices at</p>

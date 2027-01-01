@@ -168,6 +168,12 @@ export interface MenuSectionDto {
   name: string;
   displayOrder: number;
   isActive: boolean;
+  /** Seasonal group window (single menu, owner 2027-01-01): a group
+   *  like "Ramadan foods" shows to customers only between these
+   *  dates (ISO yyyy-mm-dd, shop timezone; null/absent = always).
+   *  Additive — absent on older backends = no window known. */
+  showFrom?: string | null;
+  showTo?: string | null;
   concurrencyStamp?: string;
 }
 export interface MenuItemDto {
@@ -408,7 +414,7 @@ export interface ModifierGroupCreateWrite extends ModifierGroupWrite {
 }
 export interface ModifierWrite { name: string; priceDelta: number; displayOrder: number; concurrencyStamp?: string | null }
 export interface MenuWrite { name: string; description: string | null; displayOrder: number; concurrencyStamp?: string | null }
-export interface SectionWrite { name: string; displayOrder: number; concurrencyStamp?: string | null }
+export interface SectionWrite { name: string; displayOrder: number; showFrom?: string | null; showTo?: string | null; concurrencyStamp?: string | null }
 export interface MenuItemWrite {
   productId?: string;
   sectionId: string | null;

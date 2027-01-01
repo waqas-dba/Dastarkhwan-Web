@@ -29,18 +29,18 @@ const tabs = (perms: string[], tenant?: string[]) =>
   mobileBarTabs(canFor(perms), tenant ? canFor(tenant) : canFor(perms));
 
 describe("mobile bottom bar tabs", () => {
-  it("owner gets Today / Orders / New order (centre, prominent) / Menu (builder)", () => {
+  it("owner gets Today / Orders / New order (centre, prominent) / Menu (Foods, single menu)", () => {
     const bar = mobileBarTabs(() => true);
     expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
-    expect(bar.map((i) => i.to)).toEqual(["/app", "/app/orders", "/app/orders/new", "/app/menu/builder"]);
+    expect(bar.map((i) => i.to)).toEqual(["/app", "/app/orders", "/app/orders/new", "/app/menu/products"]);
     expect(bar[2]?.prominent).toBe(true);
     expect(bar.filter((i) => i.prominent)).toHaveLength(1);
   });
 
-  it("manager gets the same four, Menu opening the builder", () => {
+  it("manager gets the same four, Menu opening Foods", () => {
     const bar = tabs(MANAGER);
     expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
-    expect(bar[3]?.to).toBe("/app/menu/builder");
+    expect(bar[3]?.to).toBe("/app/menu/products");
   });
 
   it("kitchen staff get Kitchen in the prominent centre slot, then Delivery fills", () => {

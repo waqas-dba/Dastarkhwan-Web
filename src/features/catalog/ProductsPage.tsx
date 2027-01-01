@@ -4,27 +4,44 @@ import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronDown, ChevronUp, Download, LayoutGrid, List, MapPin, Pencil, Plus, Search, Soup, Table2, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, Download, LayoutGrid, List, MapPin, Pencil, Plus, Search, Soup, Table2, Trash2, Upload } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, Pager, Alert } from "@/components/shared";
+import { PageHeader, PreTabs, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, Pager, Alert, Field } from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/misc";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { catalogApi, productWriteBody, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
+import { catalogApi, productWriteBody, publishAffectedMenusForProduct, publishOutcomeNote, type MenuSectionDto, type ProductDto } from "./api";
 import { buildReorderPayload, onePricePlan, sortByDisplayOrder } from "./menuLogic";
 import { useTimers } from "@/lib/useTimers";
 import { isArchivedMenu, primaryPublishedMenuId } from "./menuLogic";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { isClosedBranchStatus } from "@/lib/branch/branchState";
 import { PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
-import { TabTools } from "@/components/shared";
 import { ContextPicker, invalidateCatalogAndStorefront, SeeAsCustomerLink, useZeroPriceConfirm } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { extraChoiceNamesByProduct } from "./extraChoices";
 import { BranchChangeFeedback, BranchPriceCell, BranchSellingCell, PriceBox, SellingCell, SizedPriceCell, isLargePriceJump, useBranchChange } from "./branchMenu";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 
+
+/** "18 Feb" from an ISO yyyy-mm-dd seasonal date; plain fallback. */
+function shortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+function seasonalLabel(sec: MenuSectionDto): string | null {
+  const from = shortDate(sec.showFrom);
+  const to = shortDate(sec.showTo);
+  if (from && to) return `Show ${from} – ${to}`;
+  if (from) return `Show from ${from}`;
+  if (to) return `Show until ${to}`;
+  return null;
+}
 
 export default function ProductsPage() {
   const t = useT(workflowMessages);
@@ -101,59 +118,46 @@ export default function ProductsPage() {
     placeholderData: keepPreviousData,
   });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
-  // Editing context (owner 2027-01-01: Menu + Branch dropdowns
-  // ALWAYS shown, even 1 menu / 1 branch). The foods list itself is
-  // shop-wide (the API has no menu/branch filter and this page does
-  // not claim one); the selected menu is the real placement context
-  // for Add group / Add food / Add deal (editor menuId = groups,
-  // placement and publish scope) and for the export-only Save a
-  // copy. The branch picker is the workspace working branch — the
-  // same context the shell selector shows, never a second truth.
+  // Single-menu management (owner 2027-01-01, approved prototype):
+  // ONE "Your menu" — no menu dropdown, no Menu tab, no menu name.
+  // Under the layer the serving/default menu is opened automatically;
+  // legacy extra menus stay in the database, their foods already list
+  // here (shop-wide list), Add lands in the default menu and Put
+  // live now publishes every menu with waiting changes. The only
+  // selector is "Prices for": owner = All branches + every branch;
+  // manager/staff = assigned branches only, never All, never an
+  // unassigned branch; one assigned branch = plain chip, no choice.
+  // Single-branch shop (whole-business access, one branch): no
+  // selector and no Prices tab at all.
   const branchCtx = useBranch();
-  // Owner 2027-01-01: single branch = no copy-the-menu UI anywhere.
-  // Only a known count of one hides it; unknown/loading stays visible.
-  const singleBranch = !branchCtx.isLoading && branchCtx.branches.length === 1;
-  // Branch context (owner 2027-01-01 shared menu): default "All
-  // branches" = shared editing. Picking a branch shows that
-  // branch's truth (its price, Not sold there) with Selling here /
-  // Price here controls. Options are only branches this person may
-  // access; All branches only when their role spans all — a branch
-  // manager lands on their own branch with no All. Single-branch
-  // shops show the one branch and no branch controls at all.
+  const singleBranch = !branchCtx.isLoading && branchCtx.hasTenantWideAccess && branchCtx.branches.length === 1;
   const [lookingAtId, setLookingAtId] = useState<string | null>(params.get("branchId"));
   const multiBranch = branchCtx.branches.length > 1;
   const lookingAt = multiBranch
     ? (branchCtx.branches.find((b) => b.branchId === lookingAtId) ??
       (!branchCtx.hasTenantWideAccess ? branchCtx.branches[0] : undefined))
     : !branchCtx.hasTenantWideAccess && branchCtx.branches.length === 1
-      ? // Branch manager in a multi-branch shop: one accessible
-        // branch is their branch context, not a single-branch shop.
-        branchCtx.branches[0]
+      ? branchCtx.branches[0]
       : undefined;
+  const showPricesFor = multiBranch || (!!lookingAt && !branchCtx.hasTenantWideAccess);
+  const pricesForChoice = multiBranch; // 2+ assigned/all = real dropdown; 1 assigned = chip
   const chooseBranch = (branchId: string) => {
     setLookingAtId(branchId || null);
     const next = new URLSearchParams(params);
     if (branchId) next.set("branchId", branchId);
     else next.delete("branchId");
+    next.delete("menuId");
     setParams(next, { replace: true });
   };
   const branchChange = useBranchChange();
   const [addWarn, setAddWarn] = useState<string | null>(null);
-  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(params.get("menuId"));
   const menuList = menus.data ?? [];
   const effectiveMenuId =
-    (selectedMenuId && menuList.some((m) => m.id === selectedMenuId) ? selectedMenuId : null) ??
     menuList.find((m) => m.isDefault && !isArchivedMenu(m.status))?.id ??
     menuList.find((m) => !isArchivedMenu(m.status))?.id ??
     menuList[0]?.id ??
     null;
-  const chooseMenu = (menuId: string) => {
-    setSelectedMenuId(menuId);
-    const next = new URLSearchParams(params);
-    if (menuId) next.set("menuId", menuId);
-    else next.delete("menuId");
-    setParams(next, { replace: true });
-  };
+  const waitingMenus = menuList.filter((m) => !isArchivedMenu(m.status) && m.hasUnpublishedChanges);
   // Truthful Live chip from the primary published menu (the one
   // customers are served first): clean = Live, published with
   // unpublished changes = Changes not live yet, none published =
@@ -269,7 +273,7 @@ export default function ProductsPage() {
           sizeCount={p.variantCount}
           subject={p.name}
           to={lookingAt ? `/app/menu/branch-prices?branchId=${lookingAt.branchId}&menuId=${effectiveMenuId ?? ""}&q=${encodeURIComponent(p.name)}` : `/app/menu/products/${p.id}#sizes`}
-          note={lookingAt && branchState?.kind === "not-on-menu" ? <span className="text-muted">Not on this menu yet</span> : undefined}
+          note={lookingAt && branchState?.kind === "not-on-menu" ? <span className="text-muted">Not showing yet</span> : undefined}
         />
       );
     }
@@ -283,7 +287,7 @@ export default function ProductsPage() {
         onCommit={(value) => commitSharedPrice(p, value)}
         note={
           lookingAt && branchState?.kind === "not-on-menu" ? (
-            <span className="text-muted">Not on this menu yet</span>
+            <span className="text-muted">Not showing yet</span>
           ) : lookingAt && branchState?.kind === "loading" ? (
             <span className="text-muted">Loading {lookingAt.name} price…</span>
           ) : lookingAt && branchState?.kind === "error" ? (
@@ -507,6 +511,97 @@ export default function ProductsPage() {
     saveSharedPrice(p, value);
   }
 
+  // Put live now (single menu): publish every menu with waiting
+  // changes under the layer — the owner never picks a menu.
+  const putLiveNow = async () => {
+    if (busyRef.current || waitingMenus.length === 0) return;
+    busyRef.current = true; setBusy(true); setErr(null);
+    try {
+      for (const m of waitingMenus) await catalogApi.publishMenu(m.id);
+      setMsg("Your menu is live. Customers see it now.");
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setErr(`Could not put your menu live. ${problemMessage(e)}`);
+    } finally { busyRef.current = false; setBusy(false); }
+  };
+  // Legacy narrowed menu: one plain fix, no menu/branch ticking UI.
+  const showAtBranch = async () => {
+    if (!effectiveMenuId || !lookingAt || !menuDetail.data || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setErr(null);
+    try {
+      await catalogApi.setMenuBranches(effectiveMenuId, [...menuDetail.data.branchIds, lookingAt.branchId], menuDetail.data.menu.concurrencyStamp ?? null);
+      await catalogApi.publishMenu(effectiveMenuId);
+      setMsg(`Your menu now shows at ${lookingAt.name}. Customers there see it now.`);
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setErr(`Could not show your menu at ${lookingAt.name}. ${problemMessage(e)}`);
+    } finally { busyRef.current = false; setBusy(false); }
+  };
+  // Add group in the one menu (+ optional seasonal show dates, e.g.
+  // Ramadan foods). A live menu republishes straight away.
+  const [addGroupOpen, setAddGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupFrom, setGroupFrom] = useState("");
+  const [groupTo, setGroupTo] = useState("");
+  const [groupErr, setGroupErr] = useState<string | null>(null);
+  const saveGroup = async () => {
+    const name = groupName.trim();
+    if (!name) { setGroupErr("Write the group name, like Burgers or Ramadan foods."); return; }
+    if (groupFrom && groupTo && groupFrom > groupTo) { setGroupErr("The last show day is before the first. Check the dates."); return; }
+    if (!effectiveMenuId || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setGroupErr(null);
+    try {
+      await catalogApi.createSection(effectiveMenuId, {
+        name,
+        displayOrder: sections.length,
+        showFrom: groupFrom || null,
+        showTo: groupTo || null,
+      });
+      if (selectedMenu?.isPublished) await catalogApi.publishMenu(effectiveMenuId);
+      setAddGroupOpen(false); setGroupName(""); setGroupFrom(""); setGroupTo("");
+      setMsg(`${name} group added. Add foods in it below.`);
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setGroupErr(`Could not add the group. ${problemMessage(e)}`);
+    } finally { busyRef.current = false; setBusy(false); }
+  };
+  // Seasonal group dates + showing on/off (Ramadan foods card in the
+  // prototype, as a group row action here — same one menu).
+  const [seasonTarget, setSeasonTarget] = useState<MenuSectionDto | null>(null);
+  const [seasonFrom, setSeasonFrom] = useState("");
+  const [seasonTo, setSeasonTo] = useState("");
+  const [seasonOn, setSeasonOn] = useState(true);
+  const [seasonErr, setSeasonErr] = useState<string | null>(null);
+  const openSeason = (sec: MenuSectionDto) => {
+    setSeasonTarget(sec);
+    setSeasonFrom(sec.showFrom?.slice(0, 10) ?? "");
+    setSeasonTo(sec.showTo?.slice(0, 10) ?? "");
+    setSeasonOn(sec.isActive);
+    setSeasonErr(null);
+  };
+  const saveSeason = async () => {
+    if (!seasonTarget || !effectiveMenuId || busyRef.current) return;
+    if (seasonFrom && seasonTo && seasonFrom > seasonTo) { setSeasonErr("The last show day is before the first. Check the dates."); return; }
+    busyRef.current = true; setBusy(true); setSeasonErr(null);
+    try {
+      await catalogApi.updateSection(effectiveMenuId, seasonTarget.id, {
+        name: seasonTarget.name,
+        displayOrder: seasonTarget.displayOrder,
+        showFrom: seasonFrom || null,
+        showTo: seasonTo || null,
+        concurrencyStamp: seasonTarget.concurrencyStamp ?? null,
+      });
+      if (seasonOn !== seasonTarget.isActive)
+        await catalogApi.toggleSection(effectiveMenuId, seasonTarget.id, seasonOn);
+      if (selectedMenu?.isPublished) await catalogApi.publishMenu(effectiveMenuId);
+      setSeasonTarget(null);
+      setMsg(seasonOn ? `${seasonTarget.name} will show to customers${seasonFrom || seasonTo ? " on the dates you picked" : ""}.` : `${seasonTarget.name} is not showing to customers now.`);
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setSeasonErr(`Could not save. ${problemMessage(e)}`);
+    } finally { busyRef.current = false; setBusy(false); }
+  };
+
   const exportCsv = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -538,106 +633,78 @@ export default function ProductsPage() {
         compact
         title={t("catalog.menuTitle")}
         subtitle={
-          multiBranch || lookingAt
-            ? "One shared menu for all branches. Pick a branch below to change only that branch — Selling here and Price here go live straight away."
-            : "Your foods in their groups. Selling and Price changes go live straight away."
+          showPricesFor
+            ? "One shared menu for all branches. Pick a branch in Prices for to change only that branch — Selling here and Price here go live straight away. Ramadan or seasonal foods are a group with show dates, never a second menu."
+            : "Your foods in their groups. Selling and Price changes go live straight away. Ramadan or seasonal foods are a group with show dates."
         }
         chip={menuChip}
         action={<SeeAsCustomerLink shortOnPhone size="tool" className="[&_svg]:max-sm:hidden" />}
       />
-      <TabTools>
-        {/* Slim second row (owner 2027-01-01): Menu + Branch
-            dropdowns ALWAYS, even one menu / one branch — the
-            owner always sees which menu + branch he is editing.
-            Single option = the one real name, no fake choices. */}
-        <div data-pickers className="me-auto flex min-w-0 flex-1 flex-wrap items-center gap-2 pe-1 max-sm:w-full max-sm:basis-full">
-          <ContextPicker
-            className="max-sm:min-w-0 max-sm:flex-1 sm:w-auto sm:min-w-[9rem] sm:max-w-[16rem] sm:flex-none"
-            icon={BookOpen}
-            ariaLabel="Which menu are you changing?"
-            value={effectiveMenuId ?? ""}
-            disabled={menus.isLoading || menus.isError || menuList.length === 0}
-            onChange={chooseMenu}
-          >
-            {menuList.length === 0 ? (
-              <option value="">{menus.isError ? "Menus could not be loaded" : "Loading menus…"}</option>
-            ) : (
-              menuList.map((m) => (
-                <option
-                  key={m.id}
-                  value={m.id}
-                  data-sub={
-                    isArchivedMenu(m.status)
-                      ? "Closed"
-                      : m.isPublished && !m.hasUnpublishedChanges
-                        ? "Live for customers"
-                        : m.isPublished
-                          ? "Changes not live yet"
-                          : "Not live yet"
-                  }
-                >
-                  {m.name}
-                  {menuList.length > 1 && m.isDefault && !/main/i.test(m.name) ? " (main menu)" : ""}
-                  {isArchivedMenu(m.status) ? " (closed)" : ""}
-                </option>
-              ))
-            )}
-          </ContextPicker>
-          <ContextPicker
-            className="max-sm:min-w-0 max-sm:flex-1 sm:w-auto sm:min-w-[9rem] sm:max-w-[16rem] sm:flex-none"
-            icon={MapPin}
-            ariaLabel="Which branch are you editing?"
-            value={
-              branchCtx.branches.length === 1
-                ? branchCtx.branches[0]!.branchId
-                : (lookingAt?.branchId ?? "")
-            }
-            disabled={branchCtx.isLoading || branchCtx.branches.length === 0}
-            onChange={chooseBranch}
-          >
-            {branchCtx.branches.length === 0 ? (
-              <option value="">{branchCtx.isLoading ? "Loading branches…" : "No branch yet"}</option>
-            ) : (
+      {/* Exact order (owner 2027-01-01): title/Live/info/See as
+          customer > Prices-for dropdown + status (this PreTabs row)
+          > tabs (shell) > Add tools (below, in page body) > filters
+          > groups. No menu dropdown anywhere. */}
+      {showPricesFor || waitingMenus.length > 0 ? (
+        <PreTabs>
+          <div data-prices-for className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+            {showPricesFor ? (
               <>
-                {branchCtx.branches.length > 1 && branchCtx.hasTenantWideAccess ? (
-                  <option value="">All branches</option>
-                ) : null}
-                {branchCtx.branches.map((b) => (
-                  <option
-                    key={b.branchId}
-                    value={b.branchId}
-                    disabled={isClosedBranchStatus(b.status)}
-                    data-sub={isClosedBranchStatus(b.status) ? "Closed" : b.isMain && branchCtx.branches.length > 1 ? "Main branch" : undefined}
+                <span className="text-sm font-semibold text-muted" aria-hidden>Prices for</span>
+                {pricesForChoice ? (
+                  <ContextPicker
+                    className="max-sm:min-w-0 max-sm:flex-1 sm:w-auto sm:min-w-[10rem] sm:max-w-[17rem] sm:flex-none"
+                    icon={MapPin}
+                    ariaLabel="Prices for which branch?"
+                    value={lookingAt?.branchId ?? ""}
+                    disabled={branchCtx.isLoading || branchCtx.branches.length === 0}
+                    onChange={chooseBranch}
                   >
-                    {b.name}
-                    {branchCtx.branches.length > 1 && b.isMain ? " (main)" : ""}
-                  </option>
-                ))}
+                    {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
+                    {branchCtx.branches.map((b) => (
+                      <option
+                        key={b.branchId}
+                        value={b.branchId}
+                        disabled={isClosedBranchStatus(b.status)}
+                        data-sub={isClosedBranchStatus(b.status) ? "Closed" : b.isMain ? "Main branch" : undefined}
+                      >
+                        {b.name}
+                      </option>
+                    ))}
+                  </ContextPicker>
+                ) : (
+                  <span data-prices-for-chip role="status" className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-sm font-semibold text-ink lg:min-h-control">
+                    <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                    {lookingAt?.name}
+                  </span>
+                )}
+                <span className="inline-flex shrink-0 items-center rounded-control border border-brand/30 bg-brand-soft px-2.5 py-1 text-[12.5px] font-bold text-brand-deep">
+                  {lookingAt ? `${lookingAt.name} only · changes live now` : "Shared menu · changes live now"}
+                </span>
+                <span className="text-[12.5px] font-medium text-muted">
+                  {branchCtx.hasTenantWideAccess
+                    ? "You manage: all branches"
+                    : `${canChangeBranch ? "You manage" : "You can see"}: ${branchCtx.branches.map((b) => b.name).join(" + ")}`}
+                </span>
               </>
-            )}
-          </ContextPicker>
-          {multiBranch || lookingAt ? (
-            <span className="inline-flex shrink-0 items-center rounded-control border border-brand/30 bg-brand-soft px-2.5 py-1 text-[12.5px] font-bold text-brand-deep">
-              {lookingAt ? `${lookingAt.name} only · changes live now` : "All branches · shared menu"}
-            </span>
-          ) : null}
-        </div>
-        {/* Tools in logical order: Add group, Add food (the ONE
-            green primary), Add deal — compact, phone +Group/+Food/
-            +Deal; shell Import & export follows last. See as
-            customer sits top-right of Your menu (PageHeader). */}
-        {canManage ? (
-          <Link
-            to={`/app/menu/builder?addGroup=1${effectiveMenuId ? `&menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`}
-            aria-label="Add group"
-            className={buttonClasses({ variant: "outline", size: "tool", className: "px-2 text-[13.5px] lg:min-h-[36px]" })}
-          >
+            ) : null}
+            {canManage && waitingMenus.length > 0 ? (
+              <Button size="tool" disabled={busy} onClick={() => void putLiveNow()} className="ms-auto">
+                {busy ? "Putting live…" : "Put live now"}
+              </Button>
+            ) : null}
+          </div>
+        </PreTabs>
+      ) : null}
+      {/* Add tools UNDER the tabs, above filters (exact order).
+          Owner/whole-business only: branch manager and staff see no
+          add/import tools (prototype role rules). */}
+      {canManage ? (
+        <div data-add-tools role="group" aria-label="Add to your menu" className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 [&>*]:max-sm:flex-1 [&>*]:max-sm:justify-center">
+          <Button variant="outline" size="tool" aria-label="Add group" onClick={() => { setGroupErr(null); setAddGroupOpen(true); }} className="px-2 text-[13.5px] lg:min-h-[36px]">
             <Plus className="h-4 w-4 shrink-0" aria-hidden />
             <span className="max-sm:hidden" aria-hidden>Add group</span>
             <span className="sm:hidden" aria-hidden>Group</span>
-          </Link>
-        ) : null}
-        {canManage ? (
+          </Button>
           <Link
             to={`/app/menu/products/new${effectiveMenuId ? `?menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`}
             aria-label="Add food"
@@ -653,43 +720,51 @@ export default function ProductsPage() {
             <span className="max-sm:hidden" aria-hidden>Add food</span>
             <span className="sm:hidden" aria-hidden>Food</span>
           </Link>
-        ) : null}
-        {canManage && !dealsNotEntitled ? (
+          {!dealsNotEntitled ? (
+            <Link
+              to={`/app/menu/products/new?deal=1${effectiveMenuId ? `&menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`}
+              aria-label="Add deal"
+              onClick={(e) => {
+                if (lookingAt) {
+                  e.preventDefault();
+                  setAddWarn(`/app/menu/products/new?deal=1${effectiveMenuId ? `&menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`);
+                }
+              }}
+              className={buttonClasses({ variant: "outline", size: "tool", className: "px-2 text-[13.5px] lg:min-h-[36px]" })}
+            >
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="max-sm:hidden" aria-hidden>Add deal</span>
+              <span className="sm:hidden" aria-hidden>Deal</span>
+            </Link>
+          ) : null}
           <Link
-            to={`/app/menu/products/new?deal=1${effectiveMenuId ? `&menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`}
-            aria-label="Add deal"
-            onClick={(e) => {
-              if (lookingAt) {
-                e.preventDefault();
-                setAddWarn(`/app/menu/products/new?deal=1${effectiveMenuId ? `&menuId=${encodeURIComponent(effectiveMenuId)}` : ""}`);
-              }
-            }}
-            className={buttonClasses({ variant: "outline", size: "tool", className: "px-2 text-[13.5px] lg:min-h-[36px]" })}
+            to="/app/menu/import"
+            aria-label="Import and export"
+            className={buttonClasses({ variant: "ghost", size: "tool", className: "px-2 text-[13.5px] lg:min-h-[36px]" })}
           >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="max-sm:hidden" aria-hidden>Add deal</span>
-            <span className="sm:hidden" aria-hidden>Deal</span>
+            <Upload className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="max-sm:hidden" aria-hidden>Import &amp; export</span>
+            <span className="sm:hidden" aria-hidden>Import</span>
           </Link>
-        ) : null}
-        {/* Contract exception: view/export-only users cannot open
-            Import & export (catalog.manage), so Save a copy stays
-            here for them only — of the menu picked above. Single
-            branch hides it too (owner: do not copy the menu); the
-            backup download then lives only behind Import & export. */}
-        {canExport && !canTenant(PERM.catalogManage) && !singleBranch ? (
+        </div>
+      ) : canExport && (!canTenant(PERM.catalogManage) || planBlocked) && !singleBranch ? (
+        <div data-add-tools className="mb-2 flex flex-wrap items-center gap-1.5">
           <Button variant="ghost" size="tool" disabled={busy || menus.isLoading} onClick={() => void exportCsv()}>
             <Download className="h-4 w-4 shrink-0" aria-hidden /> {t("catalog.saveMenuCopy")}
           </Button>
-        ) : null}
-      </TabTools>
+        </div>
+      ) : null}
       <PlanMenuNote />
       {lookingAt && !menuShownHere ? (
         <p className="mb-2 flex flex-wrap items-center gap-2" role="note">
-          {lookingAt && !menuShownHere ? (
-            <span className="text-sm font-medium text-warning">
-              This menu is not shown at {lookingAt.name}, so its customers do not see these
-              foods. Tick {lookingAt.name} in Menu → Change which branches show this menu.
-            </span>
+          <span className="text-sm font-medium text-warning">
+            Your menu is not showing at {lookingAt.name} yet, so customers there do not see
+            these foods.
+          </span>
+          {canManage ? (
+            <Button size="tool" disabled={busy} onClick={() => void showAtBranch()}>
+              Show at {lookingAt.name}
+            </Button>
           ) : null}
         </p>
       ) : null}
@@ -792,12 +867,12 @@ export default function ProductsPage() {
       </div>
       {menus.isError ? (
         <div className="mb-4">
-          <ErrorState message="Your menus could not be loaded, so the menu picker and Live state cannot be shown. Your foods below are still correct." onRetry={() => void menus.refetch()} />
+          <ErrorState message="Your menu could not be loaded, so the Live state cannot be shown. Your foods below are still correct." onRetry={() => void menus.refetch()} />
         </div>
       ) : null}
-      {!canManage && !planBlocked ? (
+      {!canManage && !canChangeBranch && !planBlocked ? (
         <Alert tone="info" className="mb-2">
-          You can look here. Changing needs menu permission.
+          You can see this menu. Ask your manager to change price or selling.
         </Alert>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -865,15 +940,17 @@ export default function ProductsPage() {
         const sellingHeader = lookingAt ? "Selling here" : "Selling";
         const priceHeader = lookingAt ? "Price here" : multiBranch ? "Price · all branches" : "Price";
         const gridCls =
-          "grid grid-cols-[minmax(0,1fr)_168px_200px_176px] items-start gap-x-3.5 px-3.5 max-lg:grid-cols-[minmax(0,1fr)_152px_184px_164px] max-lg:gap-x-2.5 max-sm:grid-cols-2 max-sm:gap-x-2.5 max-sm:gap-y-2 max-sm:px-3 max-sm:[grid-template-areas:'food_food'_'sell_price'_'actions_actions']";
+          "grid grid-cols-[minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-2 max-md:gap-x-2.5 max-md:gap-y-2 max-md:px-3 max-md:[grid-template-areas:'food_food'_'sell_price'_'actions_actions']";
         // Order column (arrows) only for tenant managers on the
         // grouped list: 76px desktop (36+4+36), 92px tablet/phone
         // targets, phone order sits beside the food.
-        const showOrder = canManage && view !== "grid" && groupingKnown;
+        const showOrder = view !== "grid" && groupingKnown;
+        // Arrows responsive (prototype): 36px desktop, 40px tablet,
+        // 44px phone stacked in one narrow column beside the food.
         const gridOrderCls =
-          "grid grid-cols-[76px_minmax(0,1fr)_168px_200px_176px] items-start gap-x-3.5 px-3.5 max-lg:grid-cols-[92px_minmax(0,1fr)_152px_184px_164px] max-lg:gap-x-2.5 max-sm:grid-cols-[46px_46px_1fr_1fr] max-sm:gap-x-2.5 max-sm:gap-y-2 max-sm:px-3 max-sm:[grid-template-areas:'order_order_food_food'_'sell_sell_price_price'_'actions_actions_actions_actions']";
+          "grid grid-cols-[76px_minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[84px_minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-[44px_1fr_1fr] max-md:gap-x-2.5 max-md:gap-y-2 max-md:px-3 max-md:[grid-template-areas:'order_food_food'_'order_sell_price'_'order_actions_actions']";
         const orderBtnCls =
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-brand transition hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:bg-warm disabled:text-muted disabled:opacity-40 max-lg:h-11 max-lg:w-11";
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-brand transition hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:bg-warm disabled:text-muted disabled:opacity-40 max-lg:h-10 max-lg:w-10 max-md:h-11 max-md:w-11";
         const orderCell = (
           key: string,
           labelUp: string,
@@ -882,12 +959,12 @@ export default function ProductsPage() {
           atEnd: boolean,
           onMove: (dir: -1 | 1) => void,
         ) => (
-          <span className="flex items-center gap-1 [grid-area:order] sm:[grid-area:auto]">
+          <span data-order-cell className="flex items-center gap-1 [grid-area:order] max-md:flex-col md:[grid-area:auto]">
             <button
               type="button"
               data-move-btn={`${key}:-1`}
               aria-label={labelUp}
-              title={moveEnabled ? undefined : "Pick Group order and clear the search/filter to move"}
+              title={moveEnabled ? undefined : planBlocked ? "Order changes are paused while your plan is not active" : canManage ? "Pick Group order and clear the search/filter to move" : "Only the shop owner can change the order"}
               disabled={!moveEnabled || atStart || branchChange.busy}
               onClick={() => onMove(-1)}
               className={orderBtnCls}
@@ -898,7 +975,7 @@ export default function ProductsPage() {
               type="button"
               data-move-btn={`${key}:1`}
               aria-label={labelDown}
-              title={moveEnabled ? undefined : "Pick Group order and clear the search/filter to move"}
+              title={moveEnabled ? undefined : planBlocked ? "Order changes are paused while your plan is not active" : canManage ? "Pick Group order and clear the search/filter to move" : "Only the shop owner can change the order"}
               disabled={!moveEnabled || atEnd || branchChange.busy}
               onClick={() => onMove(1)}
               className={orderBtnCls}
@@ -921,8 +998,10 @@ export default function ProductsPage() {
           if (sizes > 0) parts.push(`${sizes} ${sizes === 1 ? "size" : "sizes"}`);
           if (extra && extra.length > 0) parts.push(`Extra choices: ${extra.join(", ")}`);
           else if (groups > 0) parts.push(`${groups} extra choices`);
-          if (parts.length === 0)
-            return <span aria-hidden className="block min-h-[26px] max-lg:min-h-[44px]" />;
+          // No meta: name centres against the picture (item
+          // centred, owner 2027-01-01) instead of sitting high
+          // over an empty reserved line.
+          if (parts.length === 0) return null;
           return (
             <Link
               to={`/app/menu/products/${p.id}#sizes`}
@@ -942,7 +1021,7 @@ export default function ProductsPage() {
           );
         };
         const foodCell = (p: ProductDto) => (
-          <div className="flex min-w-0 items-start gap-2.5 ps-5 max-sm:ps-1.5 [grid-area:food] sm:[grid-area:auto]">
+          <div className="flex min-w-0 items-center gap-2.5 ps-5 max-lg:ps-1.5 [grid-area:food] md:[grid-area:auto]">
             {p.imageUrl ? (
               <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="88px" alt="" className="h-11 w-11 shrink-0 rounded-control object-cover max-sm:h-10 max-sm:w-10" loading="lazy" decoding="async" width={44} height={44} referrerPolicy="no-referrer" />
             ) : (
@@ -951,7 +1030,7 @@ export default function ProductsPage() {
               </span>
             )}
             <div className="min-w-0">
-              <Link to={`/app/menu/products/${p.id}`} className="flex flex-wrap items-center gap-1.5 text-[16px] font-bold leading-snug text-ink [overflow-wrap:anywhere]">
+              <Link to={`/app/menu/products/${p.id}`} className="flex flex-wrap items-center gap-1.5 text-[16px] font-bold leading-snug text-ink break-words">
                 {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
               </Link>
               {metaFor(p)}
@@ -959,7 +1038,7 @@ export default function ProductsPage() {
           </div>
         );
         const actionsCell = (p: ProductDto) => (
-          <div className="grid grid-cols-2 items-start gap-1.5 [grid-area:actions] sm:[grid-area:auto]">
+          <div className="grid grid-cols-2 items-center gap-1.5 [grid-area:actions] md:[grid-area:auto]">
             <Link
               to={`/app/menu/products/${p.id}`}
               className={buttonClasses({ variant: "outline", size: "tool", className: `px-2 text-[14px] lg:min-h-[36px] ${canManage ? "" : "col-span-2"}` })}
@@ -1002,18 +1081,18 @@ export default function ProductsPage() {
                     (dir) => moveFood(p, order.sectionName, dir),
                   )
                 ) : (
-                  <span aria-hidden className="[grid-area:order] sm:[grid-area:auto]" />
+                  <span aria-hidden className="[grid-area:order] md:[grid-area:auto]" />
                 )
               ) : null}
               <div className={off ? "opacity-60" : undefined}>{foodCell(p)}</div>
-              <div className="min-w-0 [grid-area:sell] sm:[grid-area:auto]">{sellingCellFor(p)}</div>
-              <div className={`min-w-0 [grid-area:price] sm:[grid-area:auto] ${off ? "opacity-60" : ""}`}>{priceCellFor(p)}</div>
+              <div className="min-w-0 [grid-area:sell] md:[grid-area:auto]">{sellingCellFor(p)}</div>
+              <div className={`min-w-0 [grid-area:price] md:[grid-area:auto] ${off ? "opacity-60" : ""}`}>{priceCellFor(p)}</div>
               {actionsCell(p)}
             </div>
           );
         };
         const headerRow = (
-          <div aria-hidden className={`${showOrder ? gridOrderCls : gridCls} min-h-[38px] items-center border-b border-line bg-warm/70 max-sm:hidden`}>
+          <div aria-hidden className={`${showOrder ? gridOrderCls : gridCls} min-h-[38px] items-center border-b border-line bg-warm/70 max-md:hidden`}>
             {showOrder ? (
               <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Order</span>
             ) : null}
@@ -1048,11 +1127,12 @@ export default function ProductsPage() {
           name: string,
           count: number,
           sectionId: string | null,
+          section?: MenuSectionDto,
         ) => {
           const closed = !!collapsedGroups[key];
           const sectionIndex = sectionId ? sections.findIndex((sec) => sec.id === sectionId) : -1;
           return (
-            <div className="flex min-h-[46px] items-center gap-2 border-b border-brand/15 bg-brand-soft/50 px-3.5 py-1 max-sm:px-3">
+            <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-b border-brand/15 bg-brand-soft/50 px-3.5 py-1 max-sm:px-3">
               {showOrder && sectionId && sectionIndex >= 0
                 ? orderCell(
                     `group:${sectionId}`,
@@ -1068,14 +1148,31 @@ export default function ProductsPage() {
                 aria-expanded={!closed}
                 aria-label={`${closed ? "Show" : "Hide"} ${name} foods`}
                 onClick={() => setCollapsedGroups((g) => ({ ...g, [key]: !g[key] }))}
-                className="flex min-h-[36px] min-w-0 items-center gap-2 rounded-control px-1 text-start max-lg:min-h-[44px]"
+                className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-start max-lg:min-h-[44px] max-md:min-w-[9rem]"
               >
                 <ChevronDown className={`h-[17px] w-[17px] shrink-0 text-brand transition-transform ${closed ? "-rotate-90" : ""}`} aria-hidden />
-                <span className="text-[16px] font-extrabold leading-snug text-brand-deep [overflow-wrap:anywhere]">{name}</span>
+                <span className="text-[16px] font-extrabold leading-snug text-brand-deep break-words">{name}</span>
                 <span className="shrink-0 whitespace-nowrap rounded-control border border-brand/25 bg-brand-soft px-2 py-0.5 text-[12.5px] font-bold text-brand-deep">
                   {count} {count === 1 ? "food" : "foods"}
                 </span>
               </button>
+              {section && (!section.isActive || seasonalLabel(section)) ? (
+                <span data-seasonal-label className="shrink-0 whitespace-nowrap rounded-control border border-accent/40 bg-accent/10 px-2 py-0.5 text-[12.5px] font-bold text-ink">
+                  {!section.isActive ? "Not showing" : seasonalLabel(section)}
+                </span>
+              ) : null}
+              {canManage && section ? (
+                <button
+                  type="button"
+                  aria-label={`Show dates for ${name} group`}
+                  onClick={() => openSeason(section)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-control px-2 text-[13.5px] font-bold text-brand hover:bg-brand-soft max-lg:min-h-[44px]"
+                >
+                  <CalendarDays className="h-[15px] w-[15px]" aria-hidden />
+                  <span className="max-sm:hidden" aria-hidden>Show dates</span>
+                  <span className="sm:hidden" aria-hidden>Dates</span>
+                </button>
+              ) : null}
               {canManage && sectionId ? addInGroup(sectionId, name) : null}
             </div>
           );
@@ -1098,7 +1195,7 @@ export default function ProductsPage() {
                       </Link>
                       {metaFor(p)}
                     </div>
-                    <div className="grid grid-cols-2 items-start gap-2">
+                    <div className="grid grid-cols-2 items-center gap-2">
                       <div className="min-w-0">{sellingCellFor(p)}</div>
                       <div className="min-w-0">{priceCellFor(p)}</div>
                     </div>
@@ -1118,7 +1215,7 @@ export default function ProductsPage() {
             <div className="space-y-3">
               {groupsToShow.map(({ section, foods: groupFoods }) => (
                 <section key={section.id} aria-label={`${section.name} foods`} className="overflow-hidden rounded-card border border-line bg-surface">
-                  {groupHeader(section.id, section.name, groupFoods.length, section.id)}
+                  {groupHeader(section.id, section.name, groupFoods.length, section.id, section)}
                   {collapsedGroups[section.id] ? null : groupFoods.length === 0 ? (
                     <p className="px-3.5 py-3 ps-10 text-[13.5px] text-muted">No foods in this group yet.</p>
                   ) : (
@@ -1129,8 +1226,8 @@ export default function ProductsPage() {
                 </section>
               ))}
               {notOnMenu.length > 0 ? (
-                <section aria-label="Foods not on this menu yet" className="overflow-hidden rounded-card border border-line bg-surface">
-                  {groupHeader("__not-on-menu", "Not on this menu yet", notOnMenu.length, null)}
+                <section aria-label="Foods not showing yet" className="overflow-hidden rounded-card border border-line bg-surface">
+                  {groupHeader("__not-on-menu", "Not showing yet", notOnMenu.length, null)}
                   {collapsedGroups["__not-on-menu"] ? null : (
                     <ul className="grid grid-cols-1 gap-3 p-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
                       {notOnMenu.map(card)}
@@ -1157,7 +1254,7 @@ export default function ProductsPage() {
               <>
                 {groupsToShow.map(({ section, foods: groupFoods }) => (
                   <section key={section.id} aria-label={`${section.name} foods`}>
-                    {groupHeader(section.id, section.name, groupFoods.length, section.id)}
+                    {groupHeader(section.id, section.name, groupFoods.length, section.id, section)}
                     {collapsedGroups[section.id] ? null : groupFoods.length === 0 ? (
                       <p className="border-b border-line/60 px-3.5 py-3 ps-10 text-[13.5px] text-muted">
                         No foods in this group yet.
@@ -1168,9 +1265,9 @@ export default function ProductsPage() {
                   </section>
                 ))}
                 {notOnMenu.length > 0 ? (
-                  <section aria-label="Foods not on this menu yet">
-                    {groupHeader("__not-on-menu", "Not on this menu yet", notOnMenu.length, null)}
-                    {collapsedGroups["__not-on-menu"] ? null : notOnMenu.map((p) => foodRow(p, { sectionName: "Not on this menu yet" }))}
+                  <section aria-label="Foods not showing yet">
+                    {groupHeader("__not-on-menu", "Not showing yet", notOnMenu.length, null)}
+                    {collapsedGroups["__not-on-menu"] ? null : notOnMenu.map((p) => foodRow(p, { sectionName: "Not showing yet" }))}
                   </section>
                 ) : null}
                 {groupsToShow.length === 0 && notOnMenu.length === 0 && foods.length > 0
@@ -1237,6 +1334,70 @@ export default function ProductsPage() {
         }}
       />
       {zeroPriceDialog}
+      <Dialog
+        open={addGroupOpen}
+        onClose={() => setAddGroupOpen(false)}
+        title="Add group"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setAddGroupOpen(false)}>Cancel</Button>
+            <Button disabled={busy} onClick={() => void saveGroup()}>{busy ? "Adding…" : "Add group"}</Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Group name" htmlFor="newGroupName">
+            <Input id="newGroupName" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Burgers, Drinks, Ramadan foods…" autoFocus />
+          </Field>
+          <p className="text-sm text-muted">
+            Seasonal foods (like Ramadan) are a group in your one menu. Pick show dates and
+            customers see this group only on those days. Leave dates empty to show always.
+          </p>
+          <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+            <Field label="First show day (optional)" htmlFor="newGroupFrom">
+              <Input id="newGroupFrom" type="date" value={groupFrom} onChange={(e) => setGroupFrom(e.target.value)} />
+            </Field>
+            <Field label="Last show day (optional)" htmlFor="newGroupTo">
+              <Input id="newGroupTo" type="date" value={groupTo} onChange={(e) => setGroupTo(e.target.value)} />
+            </Field>
+          </div>
+          {groupErr ? <p role="alert" className="text-sm font-medium text-danger">{groupErr}</p> : null}
+        </div>
+      </Dialog>
+      <Dialog
+        open={seasonTarget != null}
+        onClose={() => setSeasonTarget(null)}
+        title={seasonTarget ? `${seasonTarget.name} — show dates` : "Show dates"}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setSeasonTarget(null)}>Cancel</Button>
+            <Button disabled={busy} onClick={() => void saveSeason()}>{busy ? "Saving…" : "Save"}</Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted">
+            This group is inside your one menu — no second menu. Turn it on for Ramadan, turn
+            it off after, or pick the days customers see it.
+          </p>
+          <Switch
+            checked={seasonOn}
+            onChange={setSeasonOn}
+            label="Showing to customers"
+            wordAfter={seasonOn ? "Showing" : "Not showing"}
+            layout="label-track-word"
+          />
+          <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+            <Field label="First show day (optional)" htmlFor="seasonFrom">
+              <Input id="seasonFrom" type="date" value={seasonFrom} onChange={(e) => setSeasonFrom(e.target.value)} />
+            </Field>
+            <Field label="Last show day (optional)" htmlFor="seasonTo">
+              <Input id="seasonTo" type="date" value={seasonTo} onChange={(e) => setSeasonTo(e.target.value)} />
+            </Field>
+          </div>
+          {seasonErr ? <p role="alert" className="text-sm font-medium text-danger">{seasonErr}</p> : null}
+        </div>
+      </Dialog>
       <DeleteProductDialog
         product={deleteTarget}
         onClose={() => setDeleteTarget(null)}

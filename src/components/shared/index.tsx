@@ -1162,4 +1162,4 @@ export function SaveStatus({
 }
 
 export { HelpPopover } from "./help";
-export { HeaderSlotProvider, PageHeaderSlot, TabTools, TabToolsSlot } from "./headerSlot";
+export { HeaderSlotProvider, PageHeaderSlot, PreTabs, PreTabsSlot, TabTools, TabToolsSlot } from "./headerSlot";

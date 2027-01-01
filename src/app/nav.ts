@@ -293,9 +293,14 @@ export const NAV: NavItem[] = [
     synonyms: ["offers", "bundles", "discount deals"],
   },
   {
+    // Single-menu management (owner 2027-01-01): no Menu tab and no
+    // menu dropdown — Foods is the one menu (groups, order, Put
+    // live now, seasonal dates all live there). The builder route
+    // stays reachable by search/deep link only, under the layer.
     to: "/app/menu/builder",
     entitlement: "store.digital_menu",
     label: "Menu",
+    actionOnly: true,
     icon: BookOpen,
     home: "menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
@@ -395,7 +400,7 @@ export interface NavHome {
 export const NAV_HOMES: NavHome[] = [
   { key: "today", label: "Today", description: "Shop status, new orders and today's money", icon: CalendarCheck, landings: ["/app"] },
   { key: "orders", label: "Orders", description: "Take orders — kitchen, delivery and tables", icon: ReceiptText, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
-  { key: "menu", label: "Menu", description: "Foods, extra choices, deals and your live menu", icon: BookOpen, landings: ["/app/menu/products", "/app/menu/builder"] },
+  { key: "menu", label: "Menu", description: "Foods, extra choices, deals and your live menu", icon: BookOpen, landings: ["/app/menu/products"] },
   { key: "shop", label: "Shop", description: "Branches, delivery, tables and shop setup", icon: StoreIcon, landings: ["/app/store?tab=branches", "/app/store?tab=delivery", "/app/store?tab=tables-qr"] },
   { key: "reports", label: "Reports & customers", description: "Sales reports and your customer book", icon: ChartColumn, landings: ["/app/reports", "/app/customers"] },
   { key: "team", label: "Team", description: "Employees, roles and who may do what", icon: Users, landings: ["/app/team"] },
@@ -421,8 +426,8 @@ export function childNav(
 }
 
 /** Visible tab children of one home, in tab order (Menu =
- *  Foods/Extra choices/Deals/Menu/Prices — make it, then put it
- *  live, owner 2026-12-31; Orders =
+ *  Foods/Extra choices/Deals/Prices — one menu, no Menu tab
+ *  (owner 2027-01-01); Orders =
  *  Orders/Kitchen/Delivery/Tables). Alerts is excluded (topbar bell)
  *  and actionOnly items are excluded (shell header / beside-tab
  *  actions, never tabs). Prices carries hideWhenSingleBranch, so it
@@ -548,7 +553,8 @@ export function mobileBarTabs(
     visible.get("/app/delivery"),
     visible.get("/app/notifications"),
   ];
-  const menu = visible.get("/app/menu/builder") ?? visible.get("/app/menu/products");
+  // Single menu: phone Menu opens Foods (the one menu) for everyone.
+  const menu = visible.get("/app/menu/products");
   // Stable centre (deep review): the role's main job stays in the
   // centre slot (third of five with More) even when Orders/Menu are
   // absent — fillers take the empty side slots first, never pushing

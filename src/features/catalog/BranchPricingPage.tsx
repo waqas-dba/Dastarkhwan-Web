@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ConfirmDialog, EmptyState, ErrorState, FilterBar, FilterField, InlineField, PageHeader, problemMessage, ListCard, Alert } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
@@ -26,7 +26,6 @@ import {
   builderPriceLeg,
   discountDraftOf,
   discountedPreview,
-  isArchivedMenu,
   overrideDiffers,
   parseMoney,
   sortByDisplayOrder,
@@ -49,8 +48,9 @@ import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 export default function BranchPricingPage() {
   // One authoritative home for branch differences (Phase 4 D5a/D5c):
   // sold-here + branch price (food, size and choice legs) live here.
-  // Menu builder / food editor link here with ?branchId=&menuId=&q=
-  // so the owner lands on the exact branch, menu and food.
+  // Foods / food editor link here with ?branchId=&q= so the owner
+  // lands on the exact branch and food. Single menu: the serving
+  // menu is opened automatically, never picked (owner 2027-01-01).
   const [searchParams] = useSearchParams();
   const { canInBranch } = usePermissions();
   const branchCtx = useBranch();
@@ -58,8 +58,7 @@ export default function BranchPricingPage() {
   const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
-  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(searchParams.get("menuId"));
-  const menuId = selectedMenuId ?? defaultMenu.data?.id ?? null;
+  const menuId = defaultMenu.data?.id ?? null;
   const detail = useQuery({
     queryKey: ["catalog", "menu", menuId],
     queryFn: () => catalogApi.getMenu(menuId as string),
@@ -120,7 +119,7 @@ export default function BranchPricingPage() {
       <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
         Four different offs, by place: <span className="font-semibold">Selling</span> (customers can
         order) · <span className="font-semibold">Not selling</span> (off everywhere) ·{" "}
-        <span className="font-semibold">Sold out today</span> (on the menu, cannot order, in Menu) ·{" "}
+        <span className="font-semibold">Sold out today</span> (on the menu, cannot order, in Foods) ·{" "}
         <span className="font-semibold">Not sold at a branch</span> (hidden at that branch only, here).
       </p>
       <PlanMenuNote />
@@ -134,7 +133,7 @@ export default function BranchPricingPage() {
       {menus.isError || defaultMenu.isError ? (
         <div className="mb-4">
           <ErrorState
-            message={`Your menus could not be loaded, so branch food prices cannot be shown. ${problemMessage(menus.error ?? defaultMenu.error)}`}
+            message={`Your menu could not be loaded, so branch food prices cannot be shown. ${problemMessage(menus.error ?? defaultMenu.error)}`}
             onRetry={() => { void menus.refetch(); void defaultMenu.refetch(); }}
           />
         </div>
@@ -152,10 +151,10 @@ export default function BranchPricingPage() {
         <EmptyState
           kind="waiting"
           title={shopBranchCount === 0 ? "No branches yet" : "You have one branch"}
-          body="With one branch, every food has one price. Change prices in Menu."
+          body="With one branch, every food has one price. Change prices in Foods."
           action={
-            <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
-              Open Menu
+            <Link to="/app/menu/products" className={buttonClasses({ size: "compact" })}>
+              Open Foods
             </Link>
           }
         />
@@ -187,25 +186,6 @@ export default function BranchPricingPage() {
                 ))}
               </div>
             </div>
-            {(menus.data ?? []).filter((m) => !isArchivedMenu(m.status)).length > 1 ? (
-              <div>
-                <label htmlFor="branchMenuPick" className="mb-1 block text-sm font-medium">Which menu?</label>
-                <Select
-                  id="branchMenuPick"
-                  value={menuId ?? ""}
-                  onChange={(e) => setSelectedMenuId(e.target.value)}
-                  className="max-w-60"
-                >
-                  {(menus.data ?? [])
-                    .filter((m) => !isArchivedMenu(m.status))
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}{m.isDefault ? " (main menu)" : ""}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-            ) : null}
           </div>
 
           <FilterBar label="Find branch prices">

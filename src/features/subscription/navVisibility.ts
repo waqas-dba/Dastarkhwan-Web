@@ -61,8 +61,16 @@ export function useNavVisibility(): NavVisibilityContext {
   return {
     entitlementsKnown: known,
     hasEntitlement,
+    // Prices tab exists only with a real branch choice for THIS
+    // person (single-menu prototype, owner 2027-01-01): owner of a
+    // multi-branch shop, or a manager assigned 2+ branches. Owner
+    // single-branch and manager assigned one branch get no Prices
+    // tab — Foods "Prices for" (chip) already does that branch.
+    // Unknown branch facts never hide.
     branchCount:
-      branchCtx.isLoading || branchCtx.branchesUnavailable ? null : (branchCtx.branches?.length ?? null),
+      branchCtx.isLoading || branchCtx.branchesUnavailable
+        ? null
+        : (branchCtx.branches?.length ?? null),
     flagsKnown: flags.loaded,
     isFlagOn: flags.isEnabled,
     kitchenBoardState: kitchen.state,

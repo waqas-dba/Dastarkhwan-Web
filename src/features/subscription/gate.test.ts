@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { planGateState, setupPlanSatisfied, usePlanGate } from "./gate";
+import { newOrderVisible, planGateState, setupPlanSatisfied, usePlanGate } from "./gate";
 import type { CurrentSubscription } from "./api";
 import { setTenantSession } from "@/lib/auth/session";
 
@@ -166,5 +166,17 @@ describe("J-08 expiry vs suspension copy stays separated", () => {
     expect(PLAN_GATE_MESSAGE.ended).toContain("plan has ended");
     expect(PLAN_GATE_MESSAGE.ended).toContain("already placed can still be finished");
     expect(PLAN_GATE_MESSAGE.ended).toContain("cash collected");
+  });
+});
+
+describe("newOrderVisible (header role x subscription matrix)", () => {
+  it("owner/manager/cashier/waiter with orders.create see it on an entitled plan; kitchen (no create) never", () => {
+    expect(newOrderVisible("entitled", true)).toBe(true);
+    expect(newOrderVisible("entitled", false)).toBe(false);
+  });
+  it("known no-plan/pending/suspended/ended removes New order; loading never false-hides", () => {
+    for (const s of ["no-plan", "pending-payment", "suspended", "ended"] as const)
+      expect(newOrderVisible(s, true), s).toBe(false);
+    expect(newOrderVisible("loading", true)).toBe(true);
   });
 });

@@ -209,9 +209,9 @@ describe("navigation state and active location", () => {
 });
 
 describe("P1 Menu/Orders tabs and actions", () => {
-  it("Menu tabs are Foods/Extra choices/Deals/Menu/Prices (make it, then put it live); Import is the only beside-tab action, Preview stays search/deep-link", () => {
+  it("Menu tabs are Foods/Extra choices/Deals/Prices (single menu, no Menu tab); Import is the only beside-tab action, Preview stays search/deep-link", () => {
     expect(homeChildren(() => true, () => true, undefined, "menu").map((i) => i.label))
-      .toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices"]);
+      .toEqual(["Foods", "Extra choices", "Deals", "Prices"]);
     expect(homeActions(() => true, () => true, undefined, "menu").map((i) => i.label))
       .toEqual(["Import & export"]);
     expect(homeActions(() => true, () => true, undefined, "orders")).toEqual([]);
@@ -336,5 +336,76 @@ describe("J-06 entitlement-true ordinary nav (five states)", () => {
     const labels = barWithCtx(() => true, () => true, ctx).map((i) => i.label);
     expect(labels).not.toContain("Delivery");
     expect(labels.length).toBeGreaterThan(0);
+  });
+});
+
+describe("role x subscription contextual absence (owner 2027-01-01 matrix)", () => {
+  // Basic (J-01): deals + phone alerts included, NO Kitchen board,
+  // no advanced reports, 1 branch. Premium: everything, 3 branches.
+  // No-plan: entitlements unknown to nav (data stays viewable);
+  // write/New-order absence is the plan gate's job (gate.test).
+  const basic = {
+    entitlementsKnown: true,
+    hasEntitlement: (k: string) =>
+      ["store.digital_menu", "catalog.deals", "notifications.push_alerts", "ordering.delivery", "ordering.dine_in"].includes(k),
+    flagsKnown: true,
+    isFlagOn: (k: string) => k === "notifications.push_delivery",
+    kitchenBoardState: "not_included",
+    branchCount: 1,
+    hasGrandfathered: () => false as boolean | undefined,
+  };
+  const premium = {
+    entitlementsKnown: true,
+    hasEntitlement: () => true,
+    flagsKnown: true,
+    isFlagOn: () => true,
+    kitchenBoardState: "included",
+    branchCount: 3,
+    hasGrandfathered: () => false as boolean | undefined,
+  };
+  const menuTabs = (perms: string[] | null, ctx: object, tenant?: string[]) =>
+    homeChildren(
+      perms ? canFor(perms) : () => true,
+      tenant ? canFor(tenant) : perms ? canFor(perms) : () => true,
+      ctx,
+      "menu",
+    ).map((i) => i.label);
+
+  it("owner Basic: Foods/Extra/Deals, no Prices (1 branch), no Kitchen/Advanced, Phone alerts present", () => {
+    expect(menuTabs(null, basic)).toEqual(["Foods", "Extra choices", "Deals"]);
+    const all = childNav(() => true, () => true, basic).map((i) => i.label);
+    expect(all).not.toContain("Kitchen");
+    expect(all).not.toContain("Advanced reports");
+    expect(all).toContain("Phone alerts");
+    // Born-dark push flag off hides Phone alerts even though Basic includes it.
+    const dark = childNav(() => true, () => true, { ...basic, isFlagOn: () => false }).map((i) => i.label);
+    expect(dark).not.toContain("Phone alerts");
+  });
+  it("owner Premium multi-branch: Prices + Kitchen + Advanced + Phone all present, still no Menu tab", () => {
+    expect(menuTabs(null, premium)).toEqual(["Foods", "Extra choices", "Deals", "Prices"]);
+    const all = childNav(() => true, () => true, premium).map((i) => i.label);
+    for (const label of ["Kitchen", "Advanced reports", "Phone alerts"]) expect(all).toContain(label);
+  });
+  it("manager assigned 1 branch: no Prices tab; assigned 2+: Prices; never Extra/Deals/Import (tenant-only)", () => {
+    // Branch-scoped manager: can() sees branch catalog.manage, canTenant does not.
+    expect(menuTabs(MANAGER, { ...premium, branchCount: 1 }, [])).toEqual(["Foods"]);
+    expect(menuTabs(MANAGER, { ...premium, branchCount: 2 }, [])).toEqual(["Foods", "Prices"]);
+    expect(homeActions(canFor(MANAGER), canFor([]), premium, "menu")).toEqual([]);
+  });
+  it("cashier/waiter: Foods only in Menu, no Prices/Extra/Deals/Import at any plan", () => {
+    for (const role of [CASHIER, WAITER]) {
+      expect(menuTabs(role, premium)).toEqual(["Foods"]);
+      expect(menuTabs(role, basic)).toEqual(["Foods"]);
+      expect(homeActions(canFor(role), canFor(role), premium, "menu")).toEqual([]);
+    }
+  });
+  it("kitchen role: no Menu home foods tab (no catalog permission), Kitchen only when plan includes it", () => {
+    expect(menuTabs(KITCHEN, premium)).toEqual([]);
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), premium, "orders").map((i) => i.label)).toContain("Kitchen");
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), basic, "orders").map((i) => i.label)).not.toContain("Kitchen");
+  });
+  it("no-plan/unknown verdicts never false-hide nav (writes pause instead)", () => {
+    expect(menuTabs(null, { branchCount: 3 })).toEqual(["Foods", "Extra choices", "Deals", "Prices"]);
+    expect(childNav(() => true, () => true, {}).map((i) => i.label)).toContain("Kitchen");
   });
 });
