@@ -310,7 +310,7 @@ export function PriceBox({
   };
 
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <label
         className={`flex w-full items-center gap-1.5 rounded-control border border-strong/50 bg-surface px-2.5 text-[14px] font-semibold text-muted ${cellControlCls} ${
           canChange ? "focus-within:border-brand focus-within:shadow-[0_0_0_3px_rgb(var(--color-brand)/.2)]" : "bg-warm/60"
@@ -342,7 +342,7 @@ export function PriceBox({
       </label>
       {/* Reserved note slot: different-price / error words swap in
           place, the row height never jumps. */}
-      <div className="mt-0.5 flex min-h-[20px] flex-wrap items-center gap-x-2 text-[13px] font-semibold leading-snug">
+      <div className="absolute left-0 top-[calc(100%+2px)] flex min-h-[18px] flex-wrap items-center gap-x-2 text-[13px] font-semibold leading-snug">
         {error ? (
           <span role="alert" className="text-danger">{error}</span>
         ) : (
@@ -371,7 +371,7 @@ export function SizedPriceCell({
   note?: ReactNode;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <Link
         to={to}
         aria-label={`Size prices for ${subject}${fromPrice != null ? `, from ${money(fromPrice, currency)}` : ""}${sizeCount ? `, ${sizeCount} sizes` : ""}`}
@@ -389,7 +389,7 @@ export function SizedPriceCell({
           Sizes <ChevronRight className="h-3.5 w-3.5" aria-hidden />
         </span>
       </Link>
-      <div className="mt-0.5 flex min-h-[20px] flex-wrap items-center gap-x-2 text-[13px] font-semibold leading-snug">
+      <div className="absolute left-0 top-[calc(100%+2px)] flex min-h-[18px] flex-wrap items-center gap-x-2 text-[13px] font-semibold leading-snug">
         {note}
       </div>
     </div>

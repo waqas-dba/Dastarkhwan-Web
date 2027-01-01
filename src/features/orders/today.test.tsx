@@ -230,7 +230,7 @@ describe("Today home", () => {
      expect(screen.getAllByText(/Delivery/).length).toBeGreaterThan(0);
     expect(await screen.findByText(/3 items/)).toBeInTheDocument();
     expect(screen.getAllByText(/1,450/).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText("Working branch: Main Branch")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Working branch: Main Branch")).toBeNull(); // single branch: no selector in title
     expect(screen.getByText("Open")).toBeInTheDocument();
   });
 
@@ -305,7 +305,7 @@ describe("Today home", () => {
     state.permissions = ["orders.view", "orders.update"];
     renderToday();
     expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
-    expect(screen.getByText(/checks for new orders every 30 seconds/)).toBeInTheDocument();
+    expect(screen.getByText(/Checks every 30 seconds/)).toBeInTheDocument();
   });
 
   it("hides sales (and never calls summary) without billing/manager permission", async () => {
@@ -330,7 +330,7 @@ describe("Today home", () => {
   it("filters counts, list and sales to the selected branch named in the header", async () => {
     state.permissions = [...state.permissions, "billing.view"];
     renderToday();
-    expect(await screen.findByLabelText("Working branch: Main Branch")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Working branch/)).toBeNull(); // single branch: no selector
     await waitFor(() => expect(state.listCalls.length).toBeGreaterThan(0));
     expect(state.listCalls.every((f) => f.branchId === "b1")).toBe(true);
     await waitFor(() => expect(state.summary).toHaveBeenCalled());
@@ -385,11 +385,11 @@ describe("Today home", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("frequent tools row carries New order once (approved Today prototype)", async () => {
+  it("frequent tools row never duplicates New order (shell header/centre owns the one)", async () => {
     renderToday();
     await screen.findAllByText("A-101");
     const tools = screen.getByLabelText("Frequent tools");
-    expect(tools.querySelectorAll('a[href="/app/orders/new"]')).toHaveLength(1);
+    expect(tools.querySelectorAll('a[href="/app/orders/new"]')).toHaveLength(0);
   });
 
   it("hides Accept/Refuse without orders.update", async () => {

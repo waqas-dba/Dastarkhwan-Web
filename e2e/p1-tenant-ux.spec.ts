@@ -94,12 +94,12 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
     if (mobile) {
       // App tabs: icon+word one row — no selector, no hidden scroll.
       const menuNav = page.getByLabel("Menu sections");
-      await expect(menuNav.getByRole("link")).toHaveCount(3);
+      await expect(menuNav.getByRole("link")).toHaveCount(2); // Foods/Extras: Prices single-branch absent, Deals not in plan
       await expect(menuNav.getByRole("link", { name: "Extras — Extra choices" })).toBeVisible();
       await expect(menuNav.getByText("Extras")).toBeVisible();
     } else {
       const menuNav = page.getByLabel("Menu sections");
-      await expect(menuNav.getByRole("link")).toHaveCount(3);
+      await expect(menuNav.getByRole("link")).toHaveCount(2); // Foods/Extras (single branch, no Deals)
     }
     // Deals not included: no banner, no Deals filter chip ordinarily.
     await expect(page.getByText(/Your plan does not include deals/)).toHaveCount(0);

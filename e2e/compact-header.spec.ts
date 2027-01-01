@@ -107,7 +107,7 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     await expect(page.getByLabel("Which menu are you changing?")).toHaveCount(0);
     await expect(page.getByLabel("Prices for which branch?")).toHaveCount(0);
     await expect(page.locator("[data-prices-for]")).toHaveCount(0);
-    await expect(page.locator("[data-branch-chip]:visible").first()).toBeVisible();
+    await expect(page.locator("[data-branch-chip]")).toHaveCount(0); // no branch chip/dropdown in top header
     await expect(page.getByRole("link", { name: /New order/ }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: /Alerts/ }).filter({ visible: true }).first()).toBeVisible();
     // Add tools under tabs, filters under tools.
@@ -123,7 +123,7 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Add group" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Add deal" })).toBeVisible();
     await expect(page.getByRole("link", { name: "See as customer" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Import and export" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Import & export" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Bring in a list" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save a copy of this menu" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);

@@ -166,7 +166,8 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
     await expect(page.getByText(/Premium · active/)).toBeVisible();
     await expect(page.getByRole("link", { name: /Pay bill/ })).toBeVisible();
     const tools = page.getByLabel("Frequent tools");
-    await expect(tools.getByText("New order")).toBeVisible();
+    await expect(tools.getByText("New order")).toHaveCount(0); // shell header/centre owns the one New order
+    await expect(page.locator('a[href="/app/orders/new"]:visible')).toHaveCount(1);
     await expect(tools.getByText("Kitchen ready")).toBeVisible();
     await expect(tools.getByText("Collect cash")).toBeVisible();
     await expect(tools.getByText("Share menu")).toBeVisible();

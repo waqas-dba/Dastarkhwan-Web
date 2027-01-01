@@ -100,7 +100,7 @@ export function averageOrder(salesTotal: number, totalOrders: number): number | 
   return Math.round(salesTotal / totalOrders);
 }
 
-export type TodayToolId = "new-order" | "kitchen-ready" | "pickup-ready" | "collect-cash" | "share-menu";
+export type TodayToolId = "kitchen-ready" | "pickup-ready" | "collect-cash" | "share-menu";
 
 export interface TodayToolFacts {
   /** Plan known to block operations (no plan / unpaid / paused / ended). */
@@ -116,14 +116,15 @@ export interface TodayToolFacts {
 }
 
 /**
- * Frequent tools, max five, fixed priority order. Contextual absence
+ * Frequent tools, max five, fixed priority order. New order is
+ * deliberately absent: the shell header (tablet/desktop) / phone
+ * bottom centre owns exactly one. Contextual absence
  * is the rule: a tool the person's job or plan does not include is
  * not rendered at all (never disabled, never an upsell in the row).
  */
 export function todayTools(facts: TodayToolFacts): TodayToolId[] {
   if (facts.planBlocked) return [];
   const tools: TodayToolId[] = [];
-  if (facts.canCreateOrder) tools.push("new-order");
   if (facts.canKitchen) tools.push("kitchen-ready");
   if (facts.canSeeOrders) tools.push("pickup-ready");
   if (facts.canCollectCash) tools.push("collect-cash");

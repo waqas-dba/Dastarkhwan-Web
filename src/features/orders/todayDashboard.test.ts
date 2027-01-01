@@ -53,9 +53,8 @@ describe("todayTools contextual absence", () => {
     canCollectCash: true,
     canShareMenu: true,
   };
-  it("owner/premium gets the five frequent tools in priority order", () => {
+  it("owner/premium gets the frequent tools in priority order (New order lives in the shell header/centre, never duplicated here)", () => {
     expect(todayTools(all)).toEqual([
-      "new-order",
       "kitchen-ready",
       "pickup-ready",
       "collect-cash",
@@ -64,7 +63,7 @@ describe("todayTools contextual absence", () => {
   });
   it("Basic (no kitchen board) drops Kitchen ready only", () => {
     expect(todayTools({ ...all, canKitchen: false })).not.toContain("kitchen-ready");
-    expect(todayTools({ ...all, canKitchen: false })).toHaveLength(4);
+    expect(todayTools({ ...all, canKitchen: false })).toHaveLength(3);
   });
   it("waiter shape: pickup only; kitchen shape: kitchen only", () => {
     expect(

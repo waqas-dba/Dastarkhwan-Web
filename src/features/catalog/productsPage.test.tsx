@@ -173,7 +173,7 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     const group = screen.getByRole("button", { name: "Add group" });
     const food = screen.getByRole("link", { name: "Add food" });
     const deal = screen.getByRole("link", { name: "Add deal" });
-    const imp = screen.getByRole("link", { name: "Import and export" });
+    const imp = screen.getByRole("link", { name: "Import & export" });
     const filters = screen.getByLabelText("Find a food");
     for (const [a, b] of [[see, group], [group, food], [food, deal], [deal, imp], [imp, filters]] as const) {
       expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

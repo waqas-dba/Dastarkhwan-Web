@@ -7,7 +7,7 @@ import { PERM } from "@/lib/permissions";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown, MapPin, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -650,7 +650,6 @@ function TenantShellInner() {
     .find(Boolean);
   // B3 (UX-029): business + working-branch context is always visible,
   // on every screen — not only where the selector changes the list.
-  const showBranch = branchCtx.branches.length > 0;
   // Plain-text form for title attributes; the rendered form below
   const workingBranchLabel = branchCtx.selectedBranch
     ? `${t("shell.workingBranch")} ${branchCtx.selectedBranch.name}`
@@ -664,27 +663,6 @@ function TenantShellInner() {
   ) : (
     workingBranchLabel
   );
-  // Header branch chip (owner 2027-01-01): plain chip, NO branch
-  // dropdown in the header. Branch choice lives where it changes
-  // work (Foods "Prices for", Orders filters); the chip only says
-  // where this person is working: their branch, or All branches.
-  const branchChip = showBranch ? (
-    <span
-      data-branch-chip
-      role="status"
-      aria-label={workingBranchLabel ?? undefined}
-      className="inline-flex min-h-touch min-w-0 shrink items-center gap-1.5 rounded-control border border-line bg-warm/60 px-2.5 text-sm font-semibold text-ink lg:min-h-control"
-    >
-      <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-      <span className="min-w-0 truncate">
-        {branchCtx.selectedBranch
-          ? branchCtx.selectedBranch.name
-          : branchCtx.branches.length === 1
-            ? branchCtx.branches[0]!.name
-            : "All branches"}
-      </span>
-    </span>
-  ) : null;
   // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
   // focusContainer (F-1): opening More must not focus its search field
   // and raise the phone keyboard over the pinned Plan & bills; the
@@ -928,13 +906,17 @@ function TenantShellInner() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label={`${t("shell.findScreen")} (Ctrl+K)`}
-              className="ms-auto flex min-h-touch items-center gap-2 rounded-control border border-line px-3 text-sm text-muted hover:bg-brand-soft lg:ms-0 lg:min-h-control"
+              className="flex min-h-touch shrink-0 items-center gap-2 rounded-control border border-line px-3 text-sm text-muted hover:bg-brand-soft lg:min-h-control"
             >
               <Search className="h-4 w-4" aria-hidden />
               <span className="hidden xl:inline">{t("shell.findScreen")}</span>
               <kbd className="hidden rounded border border-line px-1 text-caption font-normal xl:inline">Ctrl K</kbd>
             </button>
-            {branchChip}
+            {/* No branch chip/dropdown in the top header (owner
+                2027-01-01): branch choice lives where it changes
+                work. Find a screen left; New order + Alerts far
+                right. */}
+            <span aria-hidden className="flex-1" />
             {showNewOrder ? (
               <Link to="/app/orders/new" className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-brand px-3 text-sm font-semibold text-on-brand shadow-card transition hover:bg-brand-deep lg:min-h-control">
                 <Plus className="h-4 w-4" aria-hidden /> {t("shell.newOrder")}
@@ -964,12 +946,9 @@ function TenantShellInner() {
               >
                 <Search className="h-5 w-5" aria-hidden />
               </button>
-              {showNewOrder ? (
-                <Link to="/app/orders/new" aria-label={t("shell.newOrder")} className="inline-flex min-h-touch shrink-0 items-center gap-1 rounded-control bg-brand px-2 text-sm font-semibold text-on-brand">
-                  <Plus className="h-4 w-4" aria-hidden />
-                  <span className="max-[380px]:hidden" aria-hidden>{t("shell.newOrder")}</span>
-                </Link>
-              ) : null}
+              {/* No phone-header New order: the bottom-bar centre
+                  owns it on phone (exactly one visible); the header
+                  button above owns tablet/desktop. */}
               {can(PERM.ordersView) ? (
                 <Link to="/app/notifications" aria-label={unreadCount > 0 ? t("shell.alertsUnread", { count: unreadCount }) : t("shell.alerts")} className="relative inline-flex min-h-touch min-w-touch items-center justify-center gap-1 rounded-control px-2 text-sm font-semibold sm:min-w-0">
                   <Bell className="h-5 w-5 shrink-0" aria-hidden />
@@ -979,9 +958,6 @@ function TenantShellInner() {
               ) : null}
             </div>
           </div>
-          {branchChip ? (
-            <div className="flex items-center gap-2 border-t border-line px-3 py-1">{branchChip}</div>
-          ) : null}
         </header>
         <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-[1400px] flex-1 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-4 sm:pb-6 sm:pt-4 lg:px-6">
           {bootstrapExhausted && !location.pathname.startsWith("/app/settings") ? (

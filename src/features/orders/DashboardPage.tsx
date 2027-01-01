@@ -30,6 +30,7 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Store as StoreIcon,
   Tag,
   Users,
@@ -748,7 +749,6 @@ export default function DashboardPage() {
     TodayToolId,
     { label: string; icon: typeof Plus; to: string; badge?: string; external?: boolean }
   > = {
-    "new-order": { label: "New order", icon: Plus, to: "/app/orders/new" },
     "kitchen-ready": {
       label: "Kitchen ready",
       icon: ChefHat,
@@ -865,8 +865,8 @@ export default function DashboardPage() {
             {openChip}
           </span>
         ) : null}
-        <div className="w-full sm:ml-auto sm:w-48">
-          {branchCtx.branches.length > 1 ? (
+        {branchCtx.branches.length > 1 ? (
+        <div className="w-full sm:ml-auto sm:w-56">
             <SearchableSelect
               id="today-branch"
               listLabel={tc("shell.workingBranch")}
@@ -885,32 +885,14 @@ export default function DashboardPage() {
               placeholder="All branches"
               icon={MapPin}
             />
-          ) : (
-            <p
-              className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-medium lg:min-h-[42px]"
-              aria-label={
-                selectedBranch
-                  ? `${tc("shell.workingBranch")} ${selectedBranch.name}`
-                  : tc("shell.workingBranchAll")
-              }
-            >
-              <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-              <span className="min-w-0 truncate">
-                {selectedBranch
-                  ? selectedBranch.name
-                  : store.data?.name
-                    ? t("dash.wholeShopNamed", { name: store.data.name })
-                    : t("dash.wholeShop")}
-              </span>
-            </p>
-          )}
         </div>
+        ) : null}
       </div>
 
+      <div className="mb-4 flex flex-wrap items-center gap-2">
       <PauseOrdersShortcut planBlocked={planBlockedKnown} knownBranches={branches.data?.items} />
-
       {tools.length > 0 ? (
-        <nav aria-label="Frequent tools" className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <nav aria-label="Frequent tools" className="flex flex-wrap items-center gap-2 max-sm:flex-1">
           {tools.map((id) => {
             const def = toolDefs[id];
             const Icon = def.icon;
@@ -943,6 +925,7 @@ export default function DashboardPage() {
           })}
         </nav>
       ) : null}
+      </div>
 
       {msg ? (
         <div className="mb-4" aria-live="polite">
@@ -970,11 +953,11 @@ export default function DashboardPage() {
         </SectionCard>
       ) : null}
 
-      <div className="grid items-start gap-4 md:grid-cols-[1.35fr_1fr] lg:grid-cols-[1.55fr_1fr]">
+      <div className="grid items-stretch gap-3.5 md:grid-cols-2 lg:grid-cols-[1.55fr_1fr]">
         {showDoNow ? (
           <section
             aria-label="Do now"
-            className={`${cardCls} border-t-danger ${showIncome ? "" : "md:col-span-2"}`}
+            className={`${cardCls} border-t-danger`}
           >
             <h2 className={headCls}>
               <Zap className="h-[18px] w-[18px] text-brand" aria-hidden /> Do now
@@ -999,12 +982,14 @@ export default function DashboardPage() {
                 <Skeleton className="h-32 w-full" />
               </div>
             ) : newCount === 0 ? (
-              <div className="flex items-center gap-3">
-                <CheckCircle2 className="h-8 w-8 shrink-0 text-success" aria-hidden />
+              <div className="flex flex-1 items-center gap-3 py-1">
+                <span aria-hidden className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-success-soft">
+                  <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
+                </span>
                 <div>
-                  <p className="text-sm font-bold">No new orders right now</p>
-                  <p className="text-sm text-muted">
-                    This page checks for new orders every 30 seconds.
+                  <p className="text-sm font-semibold">No new orders right now</p>
+                  <p className="text-[13px] text-muted">
+                    New orders appear here. Checks every 30 seconds.
                   </p>
                 </div>
               </div>
@@ -1138,7 +1123,7 @@ export default function DashboardPage() {
             </h2>
             {income ? (
               <>
-                <p className="text-[26px] font-semibold leading-tight">{pkr(income.salesTotal)}</p>
+                <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="text-[22px] font-semibold leading-tight">{pkr(income.salesTotal)}</span>{graph.bars.length === 0 && !hourly.isError ? <span className="text-[13px] text-muted">No sales yet today — first order starts the graph.</span> : null}</p>
                 {graph.bars.length > 0 ? (
                   <div>
                     {graph.peak ? (
@@ -1180,9 +1165,9 @@ export default function DashboardPage() {
                     </button>
                   </p>
                 ) : (
-                  <p className="text-sm text-muted">No sales yet today.</p>
+                  <span aria-hidden className="flex-1" />
                 )}
-                <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 xl:grid-cols-4">
+                <div className="mt-auto grid grid-cols-2 gap-2 border-t border-line pt-3 xl:grid-cols-4">
                   {(
                     [
                       { label: "Orders", icon: ReceiptText, value: String(income.totalOrders) },
@@ -1231,7 +1216,7 @@ export default function DashboardPage() {
         {showOrdersNow ? (
           <section
             aria-label="Orders now"
-            className={`${cardCls} border-t-accent ${topFoodsVisible ? "" : "md:col-span-2"}`}
+            className={`${cardCls} border-t-accent`}
           >
             <h2 className={headCls}>
               <ReceiptText className="h-[18px] w-[18px] text-brand" aria-hidden /> Orders now
@@ -1244,20 +1229,19 @@ export default function DashboardPage() {
               </span>
             </h2>
             {countsKnown ? (
-              <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
-                <Link to={`/app/orders?status=1${branchParam}`} className="font-medium text-brand">
-                  Accepted {counts.data!.confirmed}
-                </Link>
-                <Link
-                  to={can(PERM.kitchenView) && !kitchenAccess.notIncluded ? "/app/kitchen" : `/app/orders?status=2${branchParam}`}
-                  className="font-medium text-brand"
-                >
-                  Preparing {counts.data!.preparing}
-                </Link>
-                <Link to={`/app/orders?status=3${branchParam}`} className="font-medium text-brand">
-                  Ready {counts.data!.ready}
-                </Link>
-              </p>
+              <div className="order-last mt-auto flex gap-2">
+                {([
+                  { label: "Accepted", value: counts.data!.confirmed, to: `/app/orders?status=1${branchParam}`, icon: Check },
+                  { label: "Preparing", value: counts.data!.preparing, to: can(PERM.kitchenView) && !kitchenAccess.notIncluded ? "/app/kitchen" : `/app/orders?status=2${branchParam}`, icon: ChefHat },
+                  { label: "Ready", value: counts.data!.ready, to: `/app/orders?status=3${branchParam}`, icon: ShoppingBag },
+                ] as const).map((c) => (
+                  <Link key={c.label} to={c.to} aria-label={`${c.label} ${c.value}`} className="flex min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-bg/40 px-2.5 py-2 hover:bg-brand-soft/60">
+                    <c.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                    <b className="text-base font-semibold">{c.value}</b>
+                    <span className="truncate text-xs font-medium text-muted">{c.label}</span>
+                  </Link>
+                ))}
+              </div>
             ) : null}
             {ordersNowError && ordersNow.length === 0 ? (
               <p className="text-sm" role="alert">
@@ -1279,7 +1263,15 @@ export default function DashboardPage() {
                 <Skeleton className="h-24 w-full" />
               </div>
             ) : ordersNow.length === 0 ? (
-              <p className="text-sm text-muted">No orders being made now.</p>
+              <div className="flex flex-1 items-center gap-3 py-1">
+                <span aria-hidden className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-warning-soft">
+                  <ShoppingBag className="h-5 w-5 text-warning" aria-hidden />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold">No orders being made</p>
+                  <p className="text-[13px] text-muted">Accepted, preparing and ready counts show here.</p>
+                </div>
+              </div>
             ) : (
               <ul className="divide-y divide-line">
                 {ordersNow.map((o) => {
@@ -1344,7 +1336,15 @@ export default function DashboardPage() {
                 <Skeleton className="h-24 w-full" />
               </div>
             ) : (topFoods.data ?? []).length === 0 ? (
-              <p className="text-sm text-muted">No foods sold yet today.</p>
+              <div className="flex flex-1 items-center gap-3 py-1">
+                <span aria-hidden className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-warning-soft">
+                  <Star className="h-5 w-5 text-warning" aria-hidden />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold">No foods sold yet</p>
+                  <p className="text-[13px] text-muted">Best sellers appear after the first orders.</p>
+                </div>
+              </div>
             ) : (
               <ul className="divide-y divide-line">
                 {(topFoods.data ?? []).slice(0, 3).map((food) => (
@@ -1373,7 +1373,7 @@ export default function DashboardPage() {
         ) : null}
 
         {showMenuCard ? (
-          <section aria-label="Menu" className={`${cardCls} border-t-brand md:col-span-2`}>
+          <section aria-label="Menu" className={`${cardCls} border-t-brand`}>
             <h2 className={headCls}>
               <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Menu
               {menu.data ? (
@@ -1466,7 +1466,7 @@ export default function DashboardPage() {
         ) : null}
 
         {showShopPlan ? (
-          <section aria-label="Shop and plan" className={`${cardCls} border-t-brand md:col-span-2`}>
+          <section aria-label="Shop and plan" className={`${cardCls} border-t-brand`}>
             <h2 className={headCls}>
               <StoreIcon className="h-[18px] w-[18px] text-brand" aria-hidden /> Shop &amp; plan
               {!canTenant(PERM.subscriptionView) ? (
@@ -1663,7 +1663,7 @@ export default function DashboardPage() {
         {showSetupChecklist || onboardingIncomplete || menuNotLive ? (
           <section
             aria-label="Shop setup"
-            className={`${cardCls} border-t-accent md:col-span-2`}
+            className={`${cardCls} border-t-accent`}
           >
             <div id="today-setup">
               <h2 className={headCls}>
@@ -1688,6 +1688,11 @@ export default function DashboardPage() {
                   ? " Your menu is not live yet — customers cannot see it."
                   : ""}
               </p>
+              {setupTasks.length > 0 ? (
+                <div className="mb-3 h-2 overflow-hidden rounded-full bg-line/60" role="progressbar" aria-label="Shop setup progress" aria-valuemin={0} aria-valuemax={setupTasks.length} aria-valuenow={setupDoneCount}>
+                  <span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round((setupDoneCount / setupTasks.length) * 100)}%` }} />
+                </div>
+              ) : null}
               {showSetupChecklist ? (
                 <Checklist
                   label="Setup checklist"

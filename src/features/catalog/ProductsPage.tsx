@@ -739,7 +739,7 @@ export default function ProductsPage() {
           ) : null}
           <Link
             to="/app/menu/import"
-            aria-label="Import and export"
+            aria-label="Import & export"
             className={buttonClasses({ variant: "ghost", size: "tool", className: "px-2 text-[13.5px] lg:min-h-[36px]" })}
           >
             <Upload className="h-4 w-4 shrink-0" aria-hidden />
@@ -940,7 +940,7 @@ export default function ProductsPage() {
         const sellingHeader = lookingAt ? "Selling here" : "Selling";
         const priceHeader = lookingAt ? "Price here" : multiBranch ? "Price · all branches" : "Price";
         const gridCls =
-          "grid grid-cols-[minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-2 max-md:gap-x-2.5 max-md:gap-y-2 max-md:px-3 max-md:[grid-template-areas:'food_food'_'sell_price'_'actions_actions']";
+          "grid grid-cols-[minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-2 max-md:gap-x-2.5 max-md:gap-y-6 max-md:px-3 max-md:[grid-template-areas:'food_food'_'sell_price'_'actions_actions']";
         // Order column (arrows) only for tenant managers on the
         // grouped list: 76px desktop (36+4+36), 92px tablet/phone
         // targets, phone order sits beside the food.
@@ -948,7 +948,7 @@ export default function ProductsPage() {
         // Arrows responsive (prototype): 36px desktop, 40px tablet,
         // 44px phone stacked in one narrow column beside the food.
         const gridOrderCls =
-          "grid grid-cols-[76px_minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[84px_minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-[44px_1fr_1fr] max-md:gap-x-2.5 max-md:gap-y-2 max-md:px-3 max-md:[grid-template-areas:'order_food_food'_'order_sell_price'_'order_actions_actions']";
+          "grid grid-cols-[76px_minmax(0,1fr)_168px_200px_176px] items-center gap-x-3.5 px-3.5 max-lg:grid-cols-[84px_minmax(0,1fr)_124px_140px_150px] max-lg:gap-x-2 max-md:grid-cols-[44px_1fr_1fr] max-md:gap-x-2.5 max-md:gap-y-6 max-md:px-3 max-md:[grid-template-areas:'order_food_food'_'order_sell_price'_'order_actions_actions']";
         const orderBtnCls =
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-brand transition hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:bg-warm disabled:text-muted disabled:opacity-40 max-lg:h-10 max-lg:w-10 max-md:h-11 max-md:w-11";
         const orderCell = (
@@ -959,7 +959,7 @@ export default function ProductsPage() {
           atEnd: boolean,
           onMove: (dir: -1 | 1) => void,
         ) => (
-          <span data-order-cell className="flex items-center gap-1 [grid-area:order] max-md:flex-col md:[grid-area:auto]">
+          <span data-order-cell className="flex w-[76px] shrink-0 items-center gap-1 [grid-area:order] max-lg:w-[84px] max-md:w-[44px] max-md:flex-col md:[grid-area:auto]">
             <button
               type="button"
               data-move-btn={`${key}:-1`}
@@ -987,7 +987,7 @@ export default function ProductsPage() {
         const metaFor = (p: ProductDto) => {
           if (p.isDeal)
             return (
-              <span className="flex min-h-[26px] items-center text-[13.5px] text-muted max-lg:min-h-[44px]">
+              <span className="flex min-h-[26px] items-center text-[13.5px] text-muted">
                 <DealComponentsLine product={p} />
               </span>
             );
@@ -1006,7 +1006,7 @@ export default function ProductsPage() {
             <Link
               to={`/app/menu/products/${p.id}#sizes`}
               aria-label={`Sizes and extra choices for ${p.name}`}
-              className="flex min-h-[26px] flex-wrap items-center gap-1 text-[13.5px] text-muted max-lg:min-h-[44px]"
+              className="flex min-h-[26px] flex-wrap items-center gap-1 text-[13.5px] text-muted"
             >
               <span>
                 {parts.map((part, i) => (
@@ -1021,7 +1021,7 @@ export default function ProductsPage() {
           );
         };
         const foodCell = (p: ProductDto) => (
-          <div className="flex min-w-0 items-center gap-2.5 ps-5 max-lg:ps-1.5 [grid-area:food] md:[grid-area:auto]">
+          <div className="flex min-w-0 items-center gap-2.5 [grid-area:food] md:[grid-area:auto]">
             {p.imageUrl ? (
               <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="88px" alt="" className="h-11 w-11 shrink-0 rounded-control object-cover max-sm:h-10 max-sm:w-10" loading="lazy" decoding="async" width={44} height={44} referrerPolicy="no-referrer" />
             ) : (
@@ -1069,7 +1069,7 @@ export default function ProductsPage() {
             : [];
           const itemIndex = item ? sectionItems.findIndex((i) => i.id === item.id) : -1;
           return (
-            <div key={p.id} data-food-row={p.id} className={`${showOrder && order ? gridOrderCls : gridCls} border-b border-line/60 py-2.5 last:border-b-0`}>
+            <div key={p.id} data-food-row={p.id} className={`${showOrder && order ? gridOrderCls : gridCls} min-h-[92px] border-b border-line/60 py-2 last:border-b-0 max-lg:min-h-[104px] max-md:min-h-0`}>
               {showOrder && order ? (
                 item && itemIndex >= 0 ? (
                   orderCell(
@@ -1096,7 +1096,7 @@ export default function ProductsPage() {
             {showOrder ? (
               <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Order</span>
             ) : null}
-            <span className="ps-5 text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Food</span>
+            <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Food</span>
             <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">{sellingHeader}</span>
             <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">{priceHeader}</span>
             <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Actions</span>
@@ -1132,7 +1132,7 @@ export default function ProductsPage() {
           const closed = !!collapsedGroups[key];
           const sectionIndex = sectionId ? sections.findIndex((sec) => sec.id === sectionId) : -1;
           return (
-            <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-b border-brand/15 bg-brand-soft/50 px-3.5 py-1 max-sm:px-3">
+            <div className="flex min-h-[52px] flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-brand/15 bg-brand-soft/50 px-3.5 py-1 max-lg:gap-x-2 max-md:px-3">
               {showOrder && sectionId && sectionIndex >= 0
                 ? orderCell(
                     `group:${sectionId}`,
@@ -1157,7 +1157,7 @@ export default function ProductsPage() {
                 </span>
               </button>
               {section && (!section.isActive || seasonalLabel(section)) ? (
-                <span data-seasonal-label className="shrink-0 whitespace-nowrap rounded-control border border-accent/40 bg-accent/10 px-2 py-0.5 text-[12.5px] font-bold text-ink">
+                <span data-seasonal-label className="shrink-0 whitespace-nowrap rounded-control border border-warning/50 bg-warning-soft px-2 py-0.5 text-[12.5px] font-bold text-ink">
                   {!section.isActive ? "Not showing" : seasonalLabel(section)}
                 </span>
               ) : null}

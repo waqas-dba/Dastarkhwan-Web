@@ -123,7 +123,7 @@ export default function PauseOrdersShortcut({
   };
 
   return (
-    <div className="mb-4">
+    <div className="contents">
       <div className="flex flex-wrap items-center gap-2">
         {pausedRows.map((b) => {
           const back = pauseBackLabel(b.pausedUntilUtc, b.timezone);
@@ -157,7 +157,7 @@ export default function PauseOrdersShortcut({
         {openRows.length > 0 ? (
           <button
             type="button"
-            className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-brand-soft/60 lg:min-h-[42px]"
+            className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-warning/50 bg-warning-soft/50 px-3 text-sm font-medium text-ink hover:bg-warning-soft lg:min-h-[42px]"
             onClick={() => {
               setErr(null);
               setPickedBranchId(
@@ -168,7 +168,7 @@ export default function PauseOrdersShortcut({
               setDialogOpen(true);
             }}
           >
-            <PauseCircle className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+            <PauseCircle className="h-[18px] w-[18px] shrink-0 text-warning" aria-hidden />
             Pause orders
           </button>
         ) : null}
