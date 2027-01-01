@@ -129,6 +129,8 @@ vi.mock("./api", () => ({
     })),
     unreadCount: vi.fn(async () => 0),
     summary: vi.fn(async () => ({})),
+    hourlyIncome: vi.fn(async () => ({ salesTotal: 0, totalOrders: 0, collectedAmount: 0, outstandingAmount: 0, hours: [] })),
+    topProducts: vi.fn(async () => []),
   },
 }));
 
@@ -164,6 +166,7 @@ vi.mock("@/features/store-admin/api", () => ({
 vi.mock("@/features/catalog/api", () => ({
   catalogApi: {
     getDefaultMenu: vi.fn(async () => state.menu),
+    publishCheck: vi.fn(async () => ({ problems: [], warnings: [], sectionCount: 1, itemCount: 1, dealCount: 0, hasUnpublishedChanges: false, isPublished: true })),
     getMenu: vi.fn(async () => ({
       menu: state.menu,
       sections: [{ id: "sec1", name: "Menu", isActive: true, displayOrder: 0 }],

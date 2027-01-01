@@ -100,7 +100,7 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
   await expect(page.getByRole("heading", { name: "Add food" })).toBeVisible();
   await page.getByLabel(/Food name/).fill("Zinger Burger");
   await page.locator("#pprice").fill("450");
-  await expect(page.locator("#pgroup")).toHaveValue("s1");
+  await expect(page.locator("#pgroup")).toHaveAttribute("value", "s1");
 
   // Discount: equal semantic radio cards + genuine-saving equation.
   await page.locator("label", { hasText: "Fixed amount" }).click();
@@ -224,7 +224,7 @@ test("food editor Concept A: add, discount, photo link, sizes, save live and new
   expect(calls).toContain("POST /catalog/products/p9/variants");
   expect(calls).toContain("POST /catalog/menus/m1/publish");
   await expect(page.getByLabel(/Food name/)).toHaveValue("");
-  await expect(page.locator("#pgroup")).toHaveValue("s1");
+  await expect(page.locator("#pgroup")).toHaveAttribute("value", "s1");
   await page.screenshot({ path: `${SHOTS}/mock-food-editor-live-success-${label}.png`, fullPage: true });
 
   // Cancel with unsaved typing warns before leaving.

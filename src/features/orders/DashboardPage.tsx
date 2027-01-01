@@ -7,27 +7,43 @@ import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BellRing,
+  Banknote,
+  Bell,
+  Bike,
+  CalendarDays,
+  ChartColumn,
   Check,
   CheckCircle2,
   ChefHat,
   ChevronRight,
-  ClipboardCheck,
+  CircleCheck,
+  ClipboardList,
   Clock,
-  ConciergeBell,
   CreditCard,
+  Layers,
+  ListChecks,
+  MapPin,
   OctagonX,
+  Percent,
   Plus,
+  ReceiptText,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
   Store as StoreIcon,
+  Tag,
+  Users,
   UtensilsCrossed,
+  Zap,
 } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, PageHeader, SectionCard, SuccessNote, problemMessage, ListCard } from "@/components/shared";
+import { Skeleton, SkeletonPage } from "@/components/ui/misc";
+import { ErrorState, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, formatDate, pkr } from "@/lib/format";
 import { isEscalated } from "./urgency";
-import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
+import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { shopStatusWords } from "@/lib/shopStatus";
@@ -58,6 +74,18 @@ import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
 import { Checklist } from "@/components/shared/guidance";
 import { todaySetupComplete, todaySetupTasks } from "./todaySetup";
 import { branchAddressComplete, lifecycleState } from "@/features/onboarding/resume";
+import { employeeApi } from "@/features/team/api";
+import { whatsAppShareUrl } from "@/features/store-admin/shopAddress";
+import {
+  averageOrder,
+  daysLeft,
+  daysLeftWords,
+  hourLabel,
+  hourWords,
+  hourlyGraph,
+  todayTools,
+  type TodayToolId,
+} from "./todayDashboard";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -203,7 +231,7 @@ export default function DashboardPage() {
   const setupMenuDetail = useQuery({
     queryKey: ["catalog", "menus", "detail", menu.data?.id],
     queryFn: () => catalogApi.getMenu(menu.data!.id),
-    enabled: checklistReadsNeeded && !!menu.data && can(PERM.catalogView),
+    enabled: (checklistReadsNeeded || canSeeShopCard) && !!menu.data && can(PERM.catalogView),
     retry: false,
   });
   const unread = useQuery({
@@ -247,6 +275,26 @@ export default function DashboardPage() {
     queryFn: () => ordersApi.summary(from, to, scopeBranchId),
     enabled: canSeeSales,
   });
+  // Income today (approved prototype): hourly buckets drive the
+  // graph; summary above stays the honest fallback for totals when
+  // the hourly read fails (older backend), never a fake graph.
+  const shopTimeZone =
+    selectedBranchRow?.timezone || branches.data?.items[0]?.timezone || "Asia/Karachi";
+  const shopToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: shopTimeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const hourly = useQuery({
+    queryKey: ["orders", "hourly-income", shopToday, scopeBranchId ?? "all"],
+    queryFn: () => ordersApi.hourlyIncome(shopToday, scopeBranchId),
+    enabled: canSeeSales,
+    retry: false,
+  });
+  // Top foods today: reports.advanced only. Entitlement is read from
+  // the subscription below; the query itself is gated further down
+  // once that verdict is known (see topFoodsEnabled).
   const subAlerts = useQuery({
     queryKey: ["subscription", "alerts", "unread"],
     queryFn: subscriptionApi.alertsUnread,
@@ -257,13 +305,69 @@ export default function DashboardPage() {
   // bills, compact. Only for subscription.view holders.
   const planSummaryGate = usePlanGate(canTenant(PERM.subscriptionView));
   const kitchenAccess = useKitchenBoardAccess();
+  // reports.advanced verdict from the pinned subscription's own
+  // entitlements. Known-absent = card absent and no query fired.
+  // Unknown (no subscription.view, e.g. cashier) = query runs and
+  // the card appears only on success; a server refusal stays absent.
+  const planEntitlements = planSummaryGate.subscription?.entitlements;
+  const advancedKnown = Array.isArray(planEntitlements);
+  const advancedIncluded =
+    advancedKnown &&
+    planEntitlements.some(
+      (e) => e.featureKey === "reports.advanced" && (e.booleanValue === true || e.unlimited === true),
+    );
+  const topFoods = useQuery({
+    queryKey: ["orders", "reports", "top-products", "today", from, to, scopeBranchId ?? "all"],
+    queryFn: () => ordersApi.topProducts(from, to, scopeBranchId, 3),
+    // Wait for the plan verdict when this person may read it, so a
+    // known-absent feature never fires (or flashes) before it lands.
+    enabled:
+      canSeeSales &&
+      (!canTenant(PERM.subscriptionView) || planSummaryGate.state !== "loading") &&
+      (!advancedKnown || advancedIncluded),
+    retry: false,
+  });
+  // Orders now: oldest active orders (accepted / preparing / ready),
+  // merged with the waiting queue below. Counts stay the one grouped
+  // query; these bounded oldest-first lists only name the orders.
+  const activeLists = useQueries({
+    queries: ["1", "2", "3"].map((status) => ({
+      queryKey: ["orders", "list", "dashboard-active", status, scopeBranchId ?? "all"],
+      queryFn: () =>
+        ordersApi.list({ status, page: 1, branchId: scopeBranchId, oldestFirst: true }),
+      enabled: can(PERM.ordersView),
+      refetchInterval: visibleRefetchInterval(30_000),
+    })),
+  });
+  // Menu card counts: publish-check carries foods/groups/deals;
+  // sold-out is derived from menu detail items (isAvailable=false).
+  const publishCheck = useQuery({
+    queryKey: ["catalog", "menus", "publish-check", menu.data?.id],
+    queryFn: () => catalogApi.publishCheck(menu.data!.id),
+    enabled: canSeeShopCard && !!menu.data && canTenant(PERM.catalogManage),
+    retry: false,
+  });
+  // Header open chip: backend hours verdict for the working branch
+  // (withinHours + nextClosingUtc), never recomputed in the browser.
+  const branchHours = useQuery({
+    queryKey: ["store", "branches", scopeBranchId, "hours"],
+    queryFn: () => storeApi.getHours(scopeBranchId!),
+    enabled: !!scopeBranchId && can(PERM.storeView),
+    retry: false,
+  });
+  // Employees used vs limit for the working branch (Shop & plan).
+  const employeeUsage = useQuery({
+    queryKey: ["access", "branch-employee-usage", scopeBranchId],
+    queryFn: () => employeeApi.employeeUsage(scopeBranchId!),
+    enabled:
+      !!scopeBranchId &&
+      (can(PERM.accessAssignmentsRead) || canTenant(PERM.tenantsMembersRead)),
+    retry: false,
+  });
   const planInvoices = useQuery({
     queryKey: ["subscription", "invoices"],
     queryFn: subscriptionApi.invoices,
-    enabled:
-      canTenant(PERM.subscriptionView) &&
-      (planSummaryGate.state === "pending-payment" ||
-        !!planSummaryGate.subscription?.pendingPlanChangeStatus),
+    enabled: canTenant(PERM.subscriptionView),
     retry: false,
   });
   const [planRetryBusy, setPlanRetryBusy] = useState(false);
@@ -492,15 +596,9 @@ export default function DashboardPage() {
   const noWorkAssigned =
     !!access && effectivePermissions.size === 0 && !onboardingIncomplete && !noTenantYet;
 
-  const countTile = (value: number | undefined) => ({
-    loading: counts.isLoading,
-    failed: counts.isError,
-    value,
-  });
   const newCount = newOrders.data?.totalCount;
   const escalatedCount = (newOrders.data?.items ?? []).filter((o) => isEscalated(o)).length;
   const s = (summary.data ?? {}) as Record<string, unknown>;
-  const kitchenTo = can(PERM.kitchenView) ? "/app/kitchen" : null;
   // Sold-out shortcut follows the route rules exactly: the builder needs
   // whole-business catalog.manage; catalog.view alone can look at products.
   const soldOutTo = canTenant(PERM.catalogManage)
@@ -510,273 +608,354 @@ export default function DashboardPage() {
       : null;
   const branchParam = scopeBranchId ? `&branchId=${scopeBranchId}` : "";
   const selectedBranch = branchCtx.selectedBranch;
-  // One status vocabulary (UX-010): hours are not read for the badge,
-  // so Active stays the plain "Open" — never a faked "Open now". The
-  // plan gate above is reused only when it has already answered for
-  // the setup derivation; while it is loading/disabled the plan axis
-  // stays unknown rather than assumed (the shell PlanGateBanner still
-  // names plan-paused for everyone).
+  // One status vocabulary (UX-010). The plan gate is reused only when
+  // it has already answered; while loading the plan axis stays unknown
+  // rather than assumed. Hours come from the backend verdict
+  // (branchHours.status) — Active with hours unknown stays plain
+  // "Open", never a faked "Open now".
+  const planPausedKnown =
+    canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading"
+      ? planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted"
+      : setupPlanOn === null
+        ? undefined
+        : !setupPlanOn;
+  const upgradeWaiting =
+    planSummaryGate.state === "restricted" || setupGate.state === "restricted";
   const branchWords = selectedBranch
     ? shopStatusWords({
         status: selectedBranch.status,
-        // Restricted is "Upgrade waiting", never "Paused — plan
-        // needed": the plan is on (D1).
-        planPaused:
-          canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading"
-            ? planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted"
-            : setupPlanOn === null
-              ? undefined
-              : !setupPlanOn,
-        upgradeRestricted:
-          planSummaryGate.state === "restricted" || setupGate.state === "restricted",
+        planPaused: planPausedKnown,
+        upgradeRestricted: upgradeWaiting,
+        withinHours: branchHours.data?.status ? branchHours.data.status.withinHours : undefined,
         subject: "branch",
       })
     : null;
-
-  // P1 attention-first facts: shop state, new/active orders,
-  // payment/subscription issue, incomplete setup — each real and
-  // permission-true, unknown named as Could not check with retry.
-  const activeParts = counts.data
-    ? [counts.data.confirmed, counts.data.preparing, counts.data.ready]
-    : [];
-  const activeCount =
-    activeParts.length === 3 && activeParts.every((n) => typeof n === "number" && Number.isFinite(n))
-      ? activeParts.reduce((a, b) => a + b, 0)
-      : undefined;
-  const planIssue =
-    canTenant(PERM.subscriptionView) &&
-    planSummaryGate.state !== "loading" &&
-    planSummaryGate.state !== "entitled";
-  const shopAttention = selectedBranch && branchWords
-    ? `${selectedBranch.name}: ${branchWords.label}`
-    : branchCtx.branches.length > 1
-      ? `${branchCtx.branches.length} branches: ${branchCtx.branches.filter((b) => b.status === "Active" || String(b.status) === "1").length} open`
-      : store.data?.name
-        ? `${store.data.name}: ${shopStatusWords({ status: store.data.status, planPaused: planSummaryGate.state === "loading" || !canTenant(PERM.subscriptionView) ? undefined : planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted", upgradeRestricted: planSummaryGate.state === "restricted" }).label}`
-        : null;
-  // Duplication reduce: the attention row names only what needs an
-  // answer. Shop-open already sits in the header badge + Your shop
-  // card; setup progress sits in the checklist card right below;
-  // known order totals sit in Needs you now / Working orders.
   const shopWords =
     branchWords ??
     (store.data
       ? shopStatusWords({
           status: store.data.status,
-          planPaused:
-            planSummaryGate.state === "loading" || !canTenant(PERM.subscriptionView)
-              ? undefined
-              : planSummaryGate.state !== "entitled" && planSummaryGate.state !== "restricted",
-          upgradeRestricted: planSummaryGate.state === "restricted",
+          planPaused: planPausedKnown,
+          upgradeRestricted: upgradeWaiting,
         })
       : null);
-  const openBranchCount = branchCtx.branches.filter(
-    (b) => b.status === "Active" || String(b.status) === "1",
-  ).length;
-  const shopNeedsAttention =
-    !shopAttention ||
-    (!selectedBranch && branchCtx.branches.length > 1
-      ? openBranchCount < branchCtx.branches.length
-      : shopWords === null ||
-        (shopWords.key !== "open-now" && shopWords.key !== "open-hours-unknown"));
-  const newNeedsAttention =
-    can(PERM.ordersView) && (newOrders.isError || newOrders.isLoading || (newCount ?? 0) > 0);
-  const activeNeedsAttention =
-    can(PERM.ordersView) &&
-    (counts.isError || counts.isLoading || (!counts.isLoading && activeCount === undefined));
-  const planNeedsAttention =
-    planIssue || (canTenant(PERM.subscriptionView) && (subAlerts.data ?? 0) > 0);
-  const anythingNeedsAttention =
-    shopNeedsAttention || newNeedsAttention || activeNeedsAttention || planNeedsAttention || showSetupChecklist;
+  const closingClock = branchHours.data?.status?.nextClosingUtc
+    ? new Intl.DateTimeFormat("en-PK", {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: branchHours.data.timezone || shopTimeZone,
+      }).format(new Date(branchHours.data.status.nextClosingUtc))
+    : null;
+  const openChip =
+    branchWords?.key === "open-now" && closingClock
+      ? `Open till ${closingClock}`
+      : (branchWords?.label ?? shopWords?.label ?? null);
+
+  // No-plan / unpaid / paused / ended (known via subscription.view):
+  // Today is pay + setup only — operational cards and tools are
+  // absent, not disabled. Staff who cannot read the plan keep the
+  // operational view (existing orders can still be finished; the
+  // server and shell banner name the plan state).
+  const planBlockedKnown =
+    canTenant(PERM.subscriptionView) &&
+    (planSummaryGate.state === "no-plan" ||
+      planSummaryGate.state === "pending-payment" ||
+      planSummaryGate.state === "suspended" ||
+      planSummaryGate.state === "ended");
+
   const salesKnown =
     summary.data != null &&
     ["salesTotal", "totalOrders", "collectedAmount", "outstandingAmount"].every(
       (k) => typeof s[k] === "number" && Number.isFinite(s[k] as number),
     );
+  const hourlyKnown =
+    hourly.data != null &&
+    ["salesTotal", "totalOrders", "collectedAmount", "outstandingAmount"].every(
+      (k) =>
+        typeof (hourly.data as unknown as Record<string, unknown>)[k] === "number" &&
+        Number.isFinite((hourly.data as unknown as Record<string, unknown>)[k] as number),
+    ) &&
+    Array.isArray(hourly.data.hours);
+  const income = hourlyKnown
+    ? {
+        salesTotal: hourly.data!.salesTotal,
+        totalOrders: hourly.data!.totalOrders,
+        collectedAmount: hourly.data!.collectedAmount,
+        outstandingAmount: hourly.data!.outstandingAmount,
+      }
+    : salesKnown
+      ? {
+          salesTotal: Number(s.salesTotal),
+          totalOrders: Number(s.totalOrders),
+          collectedAmount: Number(s.collectedAmount),
+          outstandingAmount: Number(s.outstandingAmount),
+        }
+      : null;
+  const graph = hourlyGraph(hourlyKnown ? hourly.data!.hours : undefined);
+  const incomeAverage = income ? averageOrder(income.salesTotal, income.totalOrders) : null;
+
+  const countsKnown =
+    counts.data != null &&
+    [counts.data.pendingConfirmation, counts.data.confirmed, counts.data.preparing, counts.data.ready].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    );
+  const activeTotal = countsKnown
+    ? counts.data!.pendingConfirmation + counts.data!.confirmed + counts.data!.preparing + counts.data!.ready
+    : undefined;
+  const ordersNow = (() => {
+    const seen = new Set<string>();
+    return [...(newOrders.data?.items ?? []), ...activeLists.flatMap((q) => q.data?.items ?? [])]
+      .filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)))
+      .sort((a, b) => a.createdAtUtc.localeCompare(b.createdAtUtc))
+      .slice(0, 4);
+  })();
+  const ordersNowLoading = newOrders.isLoading || activeLists.some((q) => q.isLoading);
+  const ordersNowError = newOrders.isError || activeLists.some((q) => q.isError);
+
+  const topFoodsVisible =
+    canSeeSales && !planBlockedKnown && (advancedIncluded || (!advancedKnown && topFoods.isSuccess));
+  const topFoodsMax = Math.max(0, ...(topFoods.data ?? []).map((p) => p.revenue || 0));
+
+  const menuDetail = setupMenuDetail.data;
+  const foodsCount = publishCheck.data?.itemCount ?? menuDetail?.items.length;
+  const groupsCount = publishCheck.data?.sectionCount ?? menuDetail?.sections.length;
+  const dealsKnownAbsent =
+    advancedKnown &&
+    !planEntitlements!.some(
+      (e) => e.featureKey === "catalog.deals" && (e.booleanValue === true || e.unlimited === true),
+    );
+  const dealsCount = publishCheck.data?.dealCount;
+  const soldOutCount = menuDetail
+    ? menuDetail.items.filter((i) => i.isAvailable === false).length
+    : undefined;
+  const menuLive = menu.data?.isPublished === true;
+  const menuDraft = !!menu.data && (!menu.data.isPublished || menu.data.hasUnpublishedChanges);
+
+  const tools = todayTools({
+    planBlocked: planBlockedKnown,
+    canCreateOrder: can(PERM.ordersCreate),
+    canKitchen: can(PERM.kitchenView) && kitchenAccess.settled && !kitchenAccess.notIncluded,
+    canSeeOrders: can(PERM.ordersView),
+    canCollectCash: can(PERM.paymentsConfirm) && (income?.outstandingAmount ?? 0) > 0,
+    canShareMenu:
+      !!store.data?.slug &&
+      store.data.isPublic === true &&
+      menuLive &&
+      (canTenant(PERM.storeManage) || canTenant(PERM.catalogManage)),
+  });
+  const toolDefs: Record<
+    TodayToolId,
+    { label: string; icon: typeof Plus; to: string; badge?: string; external?: boolean }
+  > = {
+    "new-order": { label: "New order", icon: Plus, to: "/app/orders/new" },
+    "kitchen-ready": {
+      label: "Kitchen ready",
+      icon: ChefHat,
+      to: "/app/kitchen",
+      badge: countsKnown && counts.data!.preparing > 0 ? String(counts.data!.preparing) : undefined,
+    },
+    "pickup-ready": {
+      label: "Pickup ready",
+      icon: ShoppingBag,
+      to: `/app/orders?status=3${branchParam}`,
+      badge: countsKnown && counts.data!.ready > 0 ? String(counts.data!.ready) : undefined,
+    },
+    "collect-cash": {
+      label: "Collect cash",
+      icon: Banknote,
+      to: `/app/orders?paymentStatus=0${branchParam}`,
+      badge: income ? pkr(income.outstandingAmount) : undefined,
+    },
+    "share-menu": {
+      label: "Share menu",
+      icon: Share2,
+      to:
+        store.data?.slug && typeof window !== "undefined"
+          ? whatsAppShareUrl(window.location.origin, store.data.slug, store.data.name)
+          : "#",
+      external: true,
+    },
+  };
+
+  // Shop & plan facts.
+  const sub = planSummaryGate.subscription;
+  const outstandingInvoices = (planInvoices.data ?? []).filter((i) => Number(i.outstanding) > 0);
+  const amountDue = planInvoices.data
+    ? outstandingInvoices.reduce((n, i) => n + Number(i.outstanding), 0)
+    : undefined;
+  const dueInvoice = [...outstandingInvoices].sort((a, b) =>
+    String(a.dueAtUtc).localeCompare(String(b.dueAtUtc)),
+  )[0];
+  const dueDateIso =
+    dueInvoice?.dueAtUtc ?? sub?.currentPeriodEndsAtUtc ?? sub?.trialEndsAtUtc ?? null;
+  const dueDays = daysLeft(dueDateIso);
+  const planStatusWord =
+    planSummaryGate.state === "pending-payment"
+      ? "payment pending"
+      : planSummaryGate.state === "entitled"
+        ? sub?.pendingPlanChangeStatus &&
+          (sub.pendingChangeDirection ?? "").trim().toLowerCase() === "upgrade"
+          ? "active — upgrade waiting"
+          : sub?.agreedPrice === 0
+            ? "active, no payment due for this plan"
+            : "active"
+        : planSummaryGate.state === "restricted"
+          ? "active — upgrade waiting"
+          : planSummaryGate.state === "suspended"
+            ? "paused by Dastarkhwan"
+            : planSummaryGate.state === "no-plan"
+              ? "being set up"
+              : "ended";
+  const pendingWord = sub?.pendingPlanChangeStatus
+    ? `${(sub.pendingChangeDirection ?? "").trim().toLowerCase() === "downgrade" ? "Plan change" : "Upgrade"} to ${sub.pendingPlanName ?? "another plan"}${sub.pendingChangeAwaitingAdminAcceptance ? " · waiting for Dastarkhwan to accept" : (amountDue ?? 0) > 0 ? " · payment under review" : " · starts at renewal"}`
+    : planSummaryGate.state === "pending-payment" && (amountDue ?? 0) > 0
+      ? "Payment waiting to be checked"
+      : "Nothing pending";
+  const branchLimitEnt = planEntitlements?.find((e) => e.featureKey === "store.max_branches");
+  const branchesUsed = branches.data?.branchCount ?? branches.data?.items.length;
+  const branchesLimitWord = branches.data?.isUnlimited || branchLimitEnt?.unlimited
+    ? "unlimited"
+    : branches.data?.branchLimit != null
+      ? String(branches.data.branchLimit)
+      : branchLimitEnt?.numericValue != null
+        ? String(branchLimitEnt.numericValue)
+        : null;
+  const usage = employeeUsage.data;
+  const employeesWord = usage
+    ? usage.isUnlimited
+      ? `${usage.used} · unlimited per branch`
+      : usage.isConfigured && usage.limit != null
+        ? `${usage.used} of ${usage.limit} per branch`
+        : `${usage.used} · limit not set in plan`
+    : null;
+  const showShopPlan =
+    canSeeShopCard || canTenant(PERM.subscriptionView) || can(PERM.ordersView);
+  const showMenuCard = canSeeShopCard && !planBlockedKnown && !!store.data;
+  const showIncome = canSeeSales && !planBlockedKnown;
+  const showDoNow = can(PERM.ordersView) && !planBlockedKnown;
+  const showOrdersNow = can(PERM.ordersView) && !planBlockedKnown;
+  const setupRemaining = setupTasks.filter((task) => task.state === "blocked").length;
+
+  const cardCls =
+    "flex min-w-0 flex-col gap-3 rounded-card border border-line border-t-[3px] bg-surface p-4 shadow-card";
+  const headCls = "flex flex-wrap items-center gap-2 text-base font-bold text-ink";
+  const hintCls = "ml-auto text-xs font-medium text-muted";
+  const cellCls = "min-w-0 rounded-control border border-line bg-bg/40 px-3 py-2";
+  const cellLabelCls = "flex items-center gap-1.5 text-xs font-medium text-muted";
+  const cellValueCls = "mt-0.5 break-words text-sm font-semibold text-ink";
+  const toolCls =
+    "flex min-h-touch items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-brand-soft/60 lg:min-h-[42px]";
 
   return (
-    <div>
-      {/* No page-level New order button here (owner, 2026-12-17): the
-          shell owns the one persistent action. */}
-      <PageHeader
-        title={t("dash.title")}
-        scope={
-          selectedBranch ? (
-            <>
-              {tc("shell.workingBranch")} {selectedBranch.name}
-              {selectedBranch.status && branchWords ? (
-                <Badge tone={branchWords.tone}>{branchWords.label}</Badge>
-              ) : null}
-            </>
-          ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
-            tc("shell.workingBranchAll")
-          ) : store.data?.name ? (
-            t("dash.wholeShopNamed", { name: store.data.name })
-          ) : (
-            t("dash.wholeShop")
-          )
-        }
-      />
-
-      <section aria-label="Needs attention" className="mb-3">
-        <h2 className="mb-1.5 text-base font-bold text-ink">Needs your attention</h2>
-        <ul className="flex flex-wrap gap-1.5">
-          {!anythingNeedsAttention ? (
-            <li className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-button">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
-              Nothing needs your answer right now.
-            </li>
-          ) : null}
-          {shopNeedsAttention ? (
-          <li className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-button">
-            <StoreIcon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-            {shopAttention ?? (
-              <>
-                Shop status: could not check{" "}
-                <button type="button" className="font-semibold text-brand underline" onClick={() => { void store.refetch(); branchCtx.refetch?.(); }}>
-                  Try again
-                </button>
-              </>
-            )}
-          </li>
-          ) : null}
-          {newNeedsAttention ? (
-            <li>
-              <Link to={`/app/orders?status=0${branchParam}`} className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
-                <BellRing className="h-4 w-4 shrink-0 text-warning" aria-hidden />
-                {newOrders.isError
-                  ? "New orders: could not check"
-                  : newOrders.isLoading || newCount === undefined
-                    ? "Checking new orders…"
-                    : newCount === 0
-                      ? "No new orders waiting"
-                      : `${newCount} new order${newCount === 1 ? "" : "s"} waiting for your answer`}
-              </Link>
-            </li>
-          ) : null}
-          {activeNeedsAttention ? (
-            <li>
-              <Link to={`/app/orders${branchParam ? `?branchId=${scopeBranchId}` : ""}`} className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
-                <ClipboardCheck className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-                {counts.isError || (!counts.isLoading && activeCount === undefined)
-                  ? "Orders being made: could not check"
-                  : counts.isLoading || activeCount === undefined
-                    ? "Checking orders being made…"
-                    : activeCount === 0
-                      ? "No orders being made now"
-                      : `${activeCount} order${activeCount === 1 ? "" : "s"} being made or ready`}
-              </Link>
-            </li>
-          ) : null}
-          {planIssue ? (
-            <li>
-              <Link to="/app/subscription" className="flex min-h-touch items-center gap-2 rounded-control border border-warning/60 bg-warning/10 px-3 text-sm font-bold text-warning lg:min-h-button">
-                <CreditCard className="h-4 w-4 shrink-0" aria-hidden />
-                {planSummaryGate.state === "pending-payment"
-                  ? "Plan payment waiting — see Plan & bills"
-                  : planSummaryGate.state === "restricted"
-                    ? "Upgrade bill waiting — see Plan & bills"
-                    : planSummaryGate.state === "suspended"
-                      ? "Plan paused — see Plan & bills"
-                      : planSummaryGate.state === "no-plan"
-                        ? "Plan being set up — see Plan & bills"
-                        : "Plan ended — see Plan & bills"}
-              </Link>
-            </li>
-          ) : canTenant(PERM.subscriptionView) && (subAlerts.data ?? 0) > 0 ? (
-            <li>
-              <Link to="/app/subscription" className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-button">
-                <CreditCard className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-                Plan &amp; bills: {subAlerts.data} message{subAlerts.data === 1 ? "" : "s"} not read
-              </Link>
-            </li>
-          ) : null}
-        </ul>
-        {can(PERM.ordersView) && (newOrders.isError || counts.isError) ? (
-          <p className="mt-1 text-sm text-muted" role="note">
-            Some order counts could not be checked.{" "}
-            <button type="button" className="font-semibold text-brand underline" onClick={() => { void newOrders.refetch(); void counts.refetch(); }}>
-              Try again
-            </button>
-          </p>
+    <div className="text-sm">
+      {/* Header: Today + open chip + working-branch dropdown (the one
+          shell branch context; searchable consistent dropdown). */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold text-ink">{t("dash.title")}</h1>
+        {openChip ? (
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+              branchWords?.tone === "success" || shopWords?.tone === "success"
+                ? "border-success/40 bg-success-soft text-success"
+                : "border-warning/50 bg-warning-soft text-warning"
+            }`}
+          >
+            <span className="h-2 w-2 shrink-0 rounded-full bg-current" aria-hidden />
+            {openChip}
+          </span>
         ) : null}
-      </section>
+        <div className="w-full sm:ml-auto sm:w-48">
+          {branchCtx.branches.length > 1 ? (
+            <SearchableSelect
+              id="today-branch"
+              listLabel={tc("shell.workingBranch")}
+              value={branchCtx.selectedBranchId ?? "all"}
+              options={[
+                ...(branchCtx.hasTenantWideAccess
+                  ? [{ value: "all", label: "All branches", icon: MapPin }]
+                  : []),
+                ...branchCtx.branches.map((b) => ({
+                  value: b.branchId,
+                  label: b.name,
+                  icon: MapPin,
+                })),
+              ]}
+              onChange={(v) => branchCtx.selectBranch(v === "all" ? null : v)}
+              placeholder="All branches"
+              icon={MapPin}
+            />
+          ) : (
+            <p
+              className="flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm font-medium lg:min-h-[42px]"
+              aria-label={
+                selectedBranch
+                  ? `${tc("shell.workingBranch")} ${selectedBranch.name}`
+                  : tc("shell.workingBranchAll")
+              }
+            >
+              <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+              <span className="min-w-0 truncate">
+                {selectedBranch
+                  ? selectedBranch.name
+                  : store.data?.name
+                    ? t("dash.wholeShopNamed", { name: store.data.name })
+                    : t("dash.wholeShop")}
+              </span>
+            </p>
+          )}
+        </div>
+      </div>
 
-      {showSetupChecklist ? (
-        <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
-          <div id="today-setup">
-          <h2 className="mb-1 text-base font-bold">{t("dash.finishSetup")}</h2>
-          <p className="mb-2 text-sm text-muted" role="status">
-            {setupDoneCount} of {setupTasks.length} done. Do these in any order — each one opens
-            the exact place to finish it.
-            {onboardingIncomplete && setupStep !== null
-              ? ` Guided setup is at Step ${setupStep} of ${ONBOARDING_TOTAL_STEPS} — ${ONBOARDING_STEP_NAMES[setupStep - 1]}.`
-              : ""}
-            {readinessNextLabel ? ` Next task: ${readinessNextLabel}.` : ""}
-          </p>
-          <Checklist
-            label="Setup checklist"
-            items={setupTasks.map((task) => ({
-              id: task.id,
-              label: task.label,
-              state: task.state === "done" ? "done" : task.state === "unknown" ? "unknown" : "blocked",
-              consequence: task.why,
-              action:
-                task.state !== "done" && task.to && taskActionAllowed(task.id) ? (
-                  <Link
-                    to={task.id === "open" && menu.data?.isPublished ? "/onboarding" : task.to}
-                    className={buttonClasses({ variant: "outline", size: "compact" })}
+      {tools.length > 0 ? (
+        <nav aria-label="Frequent tools" className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {tools.map((id) => {
+            const def = toolDefs[id];
+            const Icon = def.icon;
+            const inner = (
+              <>
+                <Icon className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+                <span>{def.label}</span>
+                {def.badge ? (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+                      id === "collect-cash"
+                        ? "bg-warning-soft text-warning"
+                        : "bg-brand-soft text-brand-deep"
+                    }`}
                   >
-                    {task.id === "open" && menu.data?.isPublished ? "Open shop" : task.actionLabel}
-                  </Link>
-                ) : task.state === "unknown" ? (
-                  <Button variant="outline" size="compact" onClick={() => { void onboardingStatus.refetch(); void store.refetch(); void branches.refetch(); void setupHours.refetch(); void setupDelivery.refetch(); void setupMenuDetail.refetch(); }}>
-                    Try again
-                  </Button>
-                ) : undefined,
-            }))}
-          />
-          {onboardingIncomplete ? (
-            <Link to="/onboarding" className={buttonClasses({ size: "lg", className: "mt-3 min-h-touchxl" })}>
-              Continue setup
-            </Link>
-          ) : null}
-          </div>
-        </SectionCard>
-      ) : onboardingIncomplete || menuNotLive ? (
-        <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
-          <h2 className="mb-2 text-base font-bold">{t("dash.finishSetup")}</h2>
-          <ul className="mb-3 space-y-1 text-base">
-            {onboardingIncomplete && setupStep !== null ? (
-              <li>
-                Step {setupStep} of {ONBOARDING_TOTAL_STEPS} — {ONBOARDING_STEP_NAMES[setupStep - 1]}.
-                {readinessNextLabel && readinessNextLabel !== ONBOARDING_STEP_NAMES[setupStep - 1]
-                  ? ` Next task: ${readinessNextLabel}.`
-                  : ""}{" "}
-                Finish this before customers can order.
-              </li>
-            ) : null}
-            {menuNotLive ? <li>Your menu is not live yet — customers cannot see it.</li> : null}
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            {onboardingIncomplete ? (
-              <Link to="/onboarding" className={buttonClasses({ size: "lg", className: "min-h-touchxl" })}>
-                Continue setup
+                    {def.badge}
+                  </span>
+                ) : null}
+              </>
+            );
+            return def.external ? (
+              <a key={id} href={def.to} target="_blank" rel="noreferrer" className={toolCls}>
+                {inner}
+              </a>
+            ) : (
+              <Link key={id} to={def.to} className={toolCls}>
+                {inner}
               </Link>
-            ) : null}
-            {menuNotLive && canTenant(PERM.catalogManage) ? (
-              <Link to="/app/menu/builder" className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touchxl" })}>
-                Put menu live
-              </Link>
-            ) : null}
-          </div>
-        </SectionCard>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      {msg ? (
+        <div className="mb-4" aria-live="polite">
+          <SuccessNote>{msg}</SuccessNote>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+        </div>
       ) : null}
 
       {noWorkAssigned ? (
-        <SectionCard ariaLabel="No work assigned" className="mb-3">
+        <SectionCard ariaLabel="No work assigned" className="mb-4">
           <h2 className="text-base font-bold">No work is assigned to your account yet</h2>
-          <p className="mt-1 text-base text-muted">
+          <p className="mt-1 text-sm text-muted">
             Your sign-in worked, but this business has not given your account any job yet, so
             there is nothing to show here. Ask the owner to check your role and branch on the
             Team page. If you are the owner, tap Try again — if this stays, the
@@ -788,421 +967,664 @@ export default function DashboardPage() {
         </SectionCard>
       ) : null}
 
-      {msg ? (
-        <div className="mb-3" aria-live="polite">
-          <SuccessNote>{msg}</SuccessNote>
-        </div>
-      ) : null}
-      {err ? (
-        <div className="mb-3">
-          <ErrorState message={err} />
-        </div>
-      ) : null}
-
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_336px] lg:gap-4">
-        <div className="min-w-0">
-          {can(PERM.ordersView) ? (
-            <section aria-label="Needs you now">
-              <h2 className="mb-2 flex items-center gap-2 text-section"><BellRing className="h-6 w-6 text-warning" aria-hidden /> {t("dash.needsYouNow")}</h2>
-              {newOrders.isError ? (
-                <ErrorState
-                  message={problemMessage(newOrders.error)}
-                  onRetry={() => void newOrders.refetch()}
-                />
-              ) : newCount === undefined ? (
-                <div role="status" aria-label="Loading new orders">
-                  <Skeleton className="h-36 w-full" />
+      <div className="grid items-start gap-4 md:grid-cols-[1.35fr_1fr] lg:grid-cols-[1.55fr_1fr]">
+        {showDoNow ? (
+          <section
+            aria-label="Do now"
+            className={`${cardCls} border-t-danger ${showIncome ? "" : "md:col-span-2"}`}
+          >
+            <h2 className={headCls}>
+              <Zap className="h-[18px] w-[18px] text-brand" aria-hidden /> Do now
+              {newCount !== undefined ? (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    newCount > 0 ? "bg-danger text-on-danger" : "bg-success-soft text-success"
+                  }`}
+                >
+                  {newCount > 0 ? `${newCount} waiting` : "All clear"}
+                </span>
+              ) : null}
+              <span className={hintCls}>Oldest first</span>
+            </h2>
+            {newOrders.isError ? (
+              <ErrorState
+                message={problemMessage(newOrders.error)}
+                onRetry={() => void newOrders.refetch()}
+              />
+            ) : newCount === undefined ? (
+              <div role="status" aria-label="Loading new orders">
+                <Skeleton className="h-32 w-full" />
+              </div>
+            ) : newCount === 0 ? (
+              <div className="flex items-center gap-3">
+                <CheckCircle2 className="h-8 w-8 shrink-0 text-success" aria-hidden />
+                <div>
+                  <p className="text-sm font-bold">No new orders right now</p>
+                  <p className="text-sm text-muted">
+                    This page checks for new orders every 30 seconds.
+                  </p>
                 </div>
-              ) : newCount === 0 ? (
-                <SectionCard variant="stat" className="flex items-center gap-3 mb-0">
-                  <CheckCircle2 className="h-9 w-9 shrink-0 text-success" aria-hidden />
-                  <div>
-                    <p className="text-base font-bold">No new orders right now</p>
-                    <p className="text-base text-muted">
-                      This page checks for new orders every 30 seconds.
-                    </p>
-                  </div>
-                </SectionCard>
-              ) : (
-                <>
-                  {escalatedCount > 0 ? (
-                    <p className="mb-3 bg-danger/10 px-3 py-2 text-base font-bold text-danger rounded-control" role="alert">
-                      {escalatedCount} order(s) waiting too long to be accepted — please answer them now.
-                    </p>
-                  ) : null}
-                  {!canAnswer ? (
-                    <p className="mb-3 bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep rounded-control" role="note">
-                      You can see new orders, but your job does not include accepting or
-                      refusing them.
-                    </p>
-                  ) : null}
-                  <ul className="space-y-2.5">
-                    {answerable.map((o, i) => {
-                      const detail = answerableDetails[i];
-                      const itemCount = detail?.data
-                        ? detail.data.items.reduce((n, item) => n + item.quantity, 0)
-                        : undefined;
-                      const busy = busyId === o.id;
-                      const detailReady = !!detail?.data;
-                      const detailFailed = !!detail?.isError;
-                      return (
-                        <li
-                          key={o.id}
-                          className="border-2 border-warning/60 bg-surface px-4 py-3 rounded-card"
-                        >
+              </div>
+            ) : (
+              <>
+                {!canAnswer ? (
+                  <p className="rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+                    You can see new orders, but your job does not include accepting or
+                    refusing them.
+                  </p>
+                ) : null}
+                <ul className="divide-y divide-line">
+                  {answerable.map((o, i) => {
+                    const detail = answerableDetails[i];
+                    const itemCount = detail?.data
+                      ? detail.data.items.reduce((n, item) => n + item.quantity, 0)
+                      : undefined;
+                    const busy = busyId === o.id;
+                    const detailReady = !!detail?.data;
+                    const detailFailed = !!detail?.isError;
+                    const late = isEscalated(o);
+                    return (
+                      <li key={o.id} className="py-3 first:pt-0 last:pb-0">
+                        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                           <Link
                             to={`/app/orders/${o.id}`}
-                            className="block min-h-touch lg:min-h-control"
+                            className="min-w-[150px] flex-1"
                             aria-label={`Open order ${o.orderNumber}`}
                           >
-                            <span className="flex flex-wrap items-baseline justify-between gap-2">
-                              <span className="text-base font-bold">
-                                Order <bdi>{o.orderNumber}</bdi>
-                              </span>
-                              <span className="font-extrabold text-price">
-                                {pkr(o.total)}
-                              </span>
+                            <span className="block text-sm">
+                              <strong>
+                                #<bdi>{o.orderNumber}</bdi>
+                              </strong>{" "}
+                              · {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} ·{" "}
+                              {o.customerName}
                             </span>
-                            <span className="mt-1 block break-words text-base text-muted">
-                              {o.customerName} ·{" "}
-                              <span className="font-bold text-ink">
-                                {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
-                              </span>
-                              {itemCount !== undefined
-                                ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`
-                                : detail?.isError
-                                  ? ""
-                                  : " · … items"}
-                            </span>
-                            <span className="mt-2 flex flex-wrap items-center gap-2">
-                              <OrderStatusBadge status={o.status} />
-                              <FulfillmentBadge status={o.fulfillmentStatus} />
-                              <PaymentStatusBadge status={o.paymentStatus} />
-                              <span className="flex items-center gap-1 text-base font-medium text-warning">
-                                <Clock className="h-5 w-5" aria-hidden />
+                            <span className="mt-0.5 block text-sm">
+                              <span className={late ? "font-semibold text-danger" : "text-muted"}>
                                 Waiting {elapsedLabel(o.createdAtUtc)}
+                                {late ? " · late" : ""}
+                              </span>
+                              <span className="text-muted">
+                                {itemCount !== undefined
+                                  ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`
+                                  : detail?.isError
+                                    ? ""
+                                    : " · … items"}
                               </span>
                             </span>
                           </Link>
+                          <span className="text-sm font-semibold">{pkr(o.total)}</span>
                           {canAnswer ? (
-                            <>
-                              <div className="mt-2.5 flex gap-2">
-                                <Button
-                                  size="lg"
-                                  className="flex-1 text-base min-h-touchxl"
-                                  disabled={busyId !== null || !detailReady}
-                                  aria-label={`Accept order ${o.orderNumber}`}
-                                  onClick={() =>
-                                    void answer(o, 1, null, `Order ${o.orderNumber} accepted.`)
-                                  }
-                                >
-                                  <Check className="h-6 w-6" aria-hidden />
-                                  {busy || !detailReady ? "Please wait…" : "Accept"}
-                                </Button>
-                                <Button
-                                  size="lg"
-                                  variant="outline"
-                                  className="flex-1 border-danger text-base text-danger min-h-touchxl"
-                                  disabled={busyId !== null || !detailReady}
-                                  aria-label={`Refuse order ${o.orderNumber}`}
-                                  onClick={() => {
-                                    setErr(null);
-                                    setRefuseChoice("");
-                                    setRefuseText("");
-                                    setRefusing(o);
-                                  }}
-                                >
-                                  <OctagonX className="h-6 w-6" aria-hidden />
-                                  {busy || !detailReady ? "Please wait…" : "Refuse"}
-                                </Button>
-                              </div>
-                              {!detailReady ? (
-                                detailFailed ? (
-                                  <p className="mt-2 text-base text-muted" role="note">
-                                    Order details could not be loaded, so this order cannot be
-                                    answered yet.{" "}
-                                    <button
-                                      type="button"
-                                      className="font-semibold text-brand underline min-h-touch lg:min-h-control"
-                                      onClick={() => void detail?.refetch()}
-                                    >
-                                      Try again
-                                    </button>
-                                  </p>
-                                ) : (
-                                  <p className="mt-2 text-base text-muted" role="status">
-                                    Loading order details…
-                                  </p>
-                                )
-                              ) : null}
-                            </>
+                            <span className="flex gap-2 max-sm:w-full">
+                              <Button
+                                className="min-h-touch flex-1 px-4 text-sm lg:min-h-[40px] sm:flex-none"
+                                disabled={busyId !== null || !detailReady}
+                                aria-label={`Accept order ${o.orderNumber}`}
+                                onClick={() =>
+                                  void answer(o, 1, null, `Order ${o.orderNumber} accepted.`)
+                                }
+                              >
+                                {busy || !detailReady ? "Please wait…" : "Accept"}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                className="min-h-touch flex-1 px-4 text-sm lg:min-h-[40px] sm:flex-none"
+                                disabled={busyId !== null || !detailReady}
+                                aria-label={`Refuse order ${o.orderNumber}`}
+                                onClick={() => {
+                                  setErr(null);
+                                  setRefuseChoice("");
+                                  setRefuseText("");
+                                  setRefusing(o);
+                                }}
+                              >
+                                {busy || !detailReady ? "Please wait…" : "Refuse"}
+                              </Button>
+                            </span>
                           ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <Link
-                    to={`/app/orders?status=0${branchParam}`}
-                    className="mt-2.5 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch lg:min-h-control rounded-control"
-                  >
-                    {newCount > answerable.length
-                      ? `Showing ${answerable.length} of ${newCount} new orders — see all`
-                      : "See all new orders"}
-                    <ChevronRight className="h-5 w-5" aria-hidden />
-                  </Link>
-                </>
-              )}
-            </section>
-          ) : null}
-        </div>
+                        </div>
+                        {canAnswer && !detailReady ? (
+                          detailFailed ? (
+                            <p className="mt-2 text-sm text-muted" role="note">
+                              Order details could not be loaded, so this order cannot be
+                              answered yet.{" "}
+                              <button
+                                type="button"
+                                className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                                onClick={() => void detail?.refetch()}
+                              >
+                                Try again
+                              </button>
+                            </p>
+                          ) : (
+                            <p className="mt-2 text-sm text-muted" role="status">
+                              Loading order details…
+                            </p>
+                          )
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <Link
+                  to={`/app/orders?status=0${branchParam}`}
+                  className="flex min-h-touch items-center gap-1 self-start text-sm font-semibold text-brand lg:min-h-[40px]"
+                >
+                  {newCount > answerable.length
+                    ? `+${newCount - answerable.length} more · View all orders`
+                    : "View all orders"}
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                </Link>
+                {escalatedCount > 0 ? (
+                  <p className="text-sm font-semibold text-danger" role="alert">
+                    {escalatedCount} order{escalatedCount === 1 ? "" : "s"} waiting too long —
+                    please answer now.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </section>
+        ) : null}
 
-        <div className="min-w-0 space-y-3">
-          {can(PERM.ordersView) ? (
-            <section aria-label="Working orders">
-              <h2 className="mb-2 text-section">{t("dash.workingOrders")}</h2>
-              <ListCard divide={false} className="grid grid-cols-3 divide-x divide-line">
-                {(
-                  [
-                    { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
-                    { label: "Preparing", icon: ChefHat, value: counts.data?.preparing, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
-                    { label: "Ready", icon: ConciergeBell, value: counts.data?.ready, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
-                  ] as const
-                ).map((tile) => {
-                  const c = countTile(tile.value);
-                  return (
-                    <Link
-                      key={tile.label}
-                      to={tile.to}
-                      className="flex min-h-[84px] min-w-0 flex-col items-center justify-center px-2 py-3 text-center hover:bg-brand-soft"
-                      aria-label={`${tile.label}: ${shownCount(c.loading, c.failed, c.value)} orders`}
+        {showIncome ? (
+          <section aria-label="Income today" className={`${cardCls} border-t-brand`}>
+            <h2 className={headCls}>
+              <ChartColumn className="h-[18px] w-[18px] text-brand" aria-hidden /> Income today
+              <Link to="/app/reports" className={`${hintCls} font-semibold text-brand`}>
+                Reports
+              </Link>
+            </h2>
+            {income ? (
+              <>
+                <p className="text-[26px] font-semibold leading-tight">{pkr(income.salesTotal)}</p>
+                {graph.bars.length > 0 ? (
+                  <div>
+                    {graph.peak ? (
+                      <p className="mb-1 text-right text-xs font-semibold text-warning">
+                        Peak {hourWords(graph.peak.hour)} · {pkr(graph.peak.salesTotal)}
+                      </p>
+                    ) : null}
+                    <div
+                      className="flex h-28 items-end gap-[3px] border-b border-line"
+                      role="img"
+                      aria-label={`Income by hour. Total ${pkr(income.salesTotal)}.${graph.peak ? ` Peak ${pkr(graph.peak.salesTotal)} at ${hourWords(graph.peak.hour)}.` : ""}`}
                     >
-                      <span className="text-[28px] font-extrabold leading-none">
-                        {shownCount(c.loading, c.failed, c.value)}
+                      {graph.bars.map((bar) => (
+                        <div
+                          key={bar.hour}
+                          title={`${hourWords(bar.hour)} · ${pkr(bar.salesTotal)}`}
+                          className={`min-w-0 flex-1 rounded-t ${bar.isPeak ? "bg-accent" : "bg-brand"}`}
+                          style={{ height: `${Math.max(bar.heightPct, bar.salesTotal > 0 ? 4 : 1)}%` }}
+                        />
+                      ))}
+                    </div>
+                    <div className="mt-1 flex gap-[3px] text-[11px] text-muted" aria-hidden>
+                      {graph.bars.map((bar, i) => (
+                        <span key={bar.hour} className="min-w-0 flex-1 text-center">
+                          {i % 2 === 0 ? hourLabel(bar.hour) : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : hourly.isError ? (
+                  <p className="text-sm text-muted" role="note">
+                    Hourly graph could not be checked.{" "}
+                    <button
+                      type="button"
+                      className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                      onClick={() => void hourly.refetch()}
+                    >
+                      Try again
+                    </button>
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted">No sales yet today.</p>
+                )}
+                <div className="grid grid-cols-2 gap-2 border-t border-line pt-3 xl:grid-cols-4">
+                  {(
+                    [
+                      { label: "Orders", icon: ReceiptText, value: String(income.totalOrders) },
+                      {
+                        label: "Average",
+                        icon: Percent,
+                        value: incomeAverage === null ? "—" : pkr(incomeAverage),
+                      },
+                      { label: "Collected", icon: CircleCheck, value: pkr(income.collectedAmount) },
+                      { label: "To collect", icon: Clock, value: pkr(income.outstandingAmount) },
+                    ] as const
+                  ).map((stat) => (
+                    <div key={stat.label} className="min-w-0">
+                      <span className={cellLabelCls}>
+                        <stat.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                        {stat.label}
                       </span>
-                      <span className="mt-1.5 flex flex-col items-center gap-0.5 text-center text-xs leading-tight text-muted sm:flex-row sm:gap-1 sm:text-sm">
-                        <tile.icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden /> {tile.label}
-                      </span>
-                    </Link>
+                      <span className="mt-0.5 block truncate text-sm font-semibold">{stat.value}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : hourly.isLoading || summary.isLoading ? (
+              <div role="status" aria-label="Loading income">
+                <Skeleton className="h-40 w-full" />
+                <p className="mt-2 text-sm text-muted">Checking today&apos;s sales…</p>
+              </div>
+            ) : (
+              <p className="text-sm" role="alert">
+                Could not check today&apos;s sales.{" "}
+                <button
+                  type="button"
+                  className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                  onClick={() => {
+                    void hourly.refetch();
+                    void summary.refetch();
+                  }}
+                >
+                  Try again
+                </button>
+              </p>
+            )}
+          </section>
+        ) : null}
+
+        {showOrdersNow ? (
+          <section
+            aria-label="Orders now"
+            className={`${cardCls} border-t-accent ${topFoodsVisible ? "" : "md:col-span-2"}`}
+          >
+            <h2 className={headCls}>
+              <ReceiptText className="h-[18px] w-[18px] text-brand" aria-hidden /> Orders now
+              <span className={hintCls}>
+                {counts.isError
+                  ? "could not check"
+                  : activeTotal === undefined
+                    ? "checking…"
+                    : `${activeTotal} active`}
+              </span>
+            </h2>
+            {countsKnown ? (
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
+                <Link to={`/app/orders?status=1${branchParam}`} className="font-medium text-brand">
+                  Accepted {counts.data!.confirmed}
+                </Link>
+                <Link
+                  to={can(PERM.kitchenView) && !kitchenAccess.notIncluded ? "/app/kitchen" : `/app/orders?status=2${branchParam}`}
+                  className="font-medium text-brand"
+                >
+                  Preparing {counts.data!.preparing}
+                </Link>
+                <Link to={`/app/orders?status=3${branchParam}`} className="font-medium text-brand">
+                  Ready {counts.data!.ready}
+                </Link>
+              </p>
+            ) : null}
+            {ordersNowError && ordersNow.length === 0 ? (
+              <p className="text-sm" role="alert">
+                Orders now could not be checked.{" "}
+                <button
+                  type="button"
+                  className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                  onClick={() => {
+                    void newOrders.refetch();
+                    activeLists.forEach((q) => void q.refetch());
+                    void counts.refetch();
+                  }}
+                >
+                  Try again
+                </button>
+              </p>
+            ) : ordersNowLoading && ordersNow.length === 0 ? (
+              <div role="status" aria-label="Loading orders now">
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : ordersNow.length === 0 ? (
+              <p className="text-sm text-muted">No orders being made now.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {ordersNow.map((o) => {
+                  const type = dineInTableLabel(o) ?? orderTypeLabel(o.orderType);
+                  const Icon =
+                    type === "Delivery" ? Bike : type.startsWith("Dine-in") ? UtensilsCrossed : ShoppingBag;
+                  return (
+                    <li key={o.id}>
+                      <Link
+                        to={`/app/orders/${o.id}`}
+                        className="flex min-h-touch flex-wrap items-center gap-x-3 gap-y-1 py-2 lg:min-h-[44px]"
+                        aria-label={`Open order ${o.orderNumber}`}
+                      >
+                        <span className="flex min-w-[140px] flex-1 items-center gap-2">
+                          <Icon className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+                          <span className="min-w-0">
+                            <strong>
+                              #<bdi>{o.orderNumber}</bdi>
+                            </strong>{" "}
+                            · {type}{" "}
+                            <span className="text-muted">· {elapsedLabel(o.createdAtUtc)}</span>
+                          </span>
+                        </span>
+                        <span className="font-semibold">{pkr(o.total)}</span>
+                        <OrderStatusBadge status={o.status} />
+                      </Link>
+                    </li>
                   );
                 })}
-              </ListCard>
-              {(counts.data?.needsCheck ?? 0) > 0 ? (
-                <Link
-                  to={`/app/orders?needsCheck=1${branchParam}`}
-                  className="mt-2 flex min-h-touch items-center rounded-control bg-warning/10 px-3 py-2 text-base font-semibold text-ink lg:min-h-control"
+              </ul>
+            )}
+            {(counts.data?.needsCheck ?? 0) > 0 ? (
+              <Link
+                to={`/app/orders?needsCheck=1${branchParam}`}
+                className="flex min-h-touch items-center rounded-control bg-warning-soft px-3 py-2 text-sm font-semibold lg:min-h-control"
+              >
+                {counts.data!.needsCheck} order{counts.data!.needsCheck === 1 ? "" : "s"} need
+                {counts.data!.needsCheck === 1 ? "s" : ""} a check before cooking — tap to see them
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
+
+        {topFoodsVisible ? (
+          <section aria-label="Top foods today" className={`${cardCls} border-t-accent`}>
+            <h2 className={headCls}>
+              <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Top foods today
+            </h2>
+            {topFoods.isError ? (
+              <p className="text-sm" role="alert">
+                Top foods could not be checked.{" "}
+                <button
+                  type="button"
+                  className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                  onClick={() => void topFoods.refetch()}
                 >
-                  {counts.data!.needsCheck} order{counts.data!.needsCheck === 1 ? "" : "s"} need
-                  {counts.data!.needsCheck === 1 ? "s" : ""} a check before cooking — tap to see them
+                  Try again
+                </button>
+              </p>
+            ) : topFoods.isLoading ? (
+              <div role="status" aria-label="Loading top foods">
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : (topFoods.data ?? []).length === 0 ? (
+              <p className="text-sm text-muted">No foods sold yet today.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {(topFoods.data ?? []).slice(0, 3).map((food) => (
+                  <li key={`${food.menuItemId}-${food.variantName ?? ""}`} className="py-2 first:pt-0 last:pb-0">
+                    <div className="flex items-baseline gap-3">
+                      <span className="min-w-0 flex-1 break-words">
+                        {food.productName}
+                        {food.variantName ? ` · ${food.variantName}` : ""}{" "}
+                        <span className="text-muted">· {food.quantitySold} sold</span>
+                      </span>
+                      <span className="font-semibold">{pkr(food.revenue)}</span>
+                    </div>
+                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded bg-line/60" aria-hidden>
+                      <span
+                        className="block h-full rounded bg-accent"
+                        style={{
+                          width: `${topFoodsMax > 0 ? Math.max(4, Math.round((food.revenue / topFoodsMax) * 100)) : 0}%`,
+                        }}
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
+
+        {showMenuCard ? (
+          <section aria-label="Menu" className={`${cardCls} border-t-brand md:col-span-2`}>
+            <h2 className={headCls}>
+              <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Menu
+              {menu.data ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    menuLive && !menu.data.hasUnpublishedChanges
+                      ? "bg-success-soft text-success"
+                      : "bg-warning-soft text-warning"
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden />
+                  {menuLive
+                    ? menu.data.hasUnpublishedChanges
+                      ? "Draft changes not live"
+                      : "Live"
+                    : "Not live yet"}
+                </span>
+              ) : null}
+              <span className={hintCls}>
+                {menu.isError
+                  ? "Menu state could not be loaded"
+                  : menuLive && menu.data?.hasUnpublishedChanges
+                    ? "Customers see the old menu"
+                    : menuLive
+                      ? "Customers see this menu"
+                      : menu.data
+                        ? "Customers cannot see it yet"
+                        : "Checking…"}
+              </span>
+            </h2>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              {(
+                [
+                  { label: "Foods", icon: UtensilsCrossed, value: foodsCount },
+                  { label: "Groups", icon: Layers, value: groupsCount },
+                  { label: "Sold out", icon: OctagonX, value: soldOutCount },
+                  ...(dealsKnownAbsent
+                    ? []
+                    : [{ label: "Deals", icon: Tag, value: dealsCount }]),
+                ] as const
+              ).map((stat) => (
+                <div key={stat.label} className={cellCls}>
+                  <span className={cellLabelCls}>
+                    <stat.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                    {stat.label}
+                  </span>
+                  <span className="mt-0.5 block text-base font-semibold">
+                    {shownCount(
+                      publishCheck.isLoading && setupMenuDetail.isLoading,
+                      publishCheck.isError && setupMenuDetail.isError,
+                      stat.value,
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {menuDraft && canTenant(PERM.catalogManage) ? (
+                <Link to="/app/menu/builder" className={buttonClasses({ className: "min-h-touch lg:min-h-[42px]" })}>
+                  Put live now
                 </Link>
               ) : null}
-              {counts.isError ? (
-                <p className="mt-2 text-base text-muted" role="note">
-                  Some counts could not be loaded.{" "}
-                  <button
-                    type="button"
-                    className="font-semibold text-brand underline min-h-touch lg:min-h-control"
-                    onClick={() => void counts.refetch()}
-                  >
-                    Try again
-                  </button>
-                </p>
+              {canTenant(PERM.catalogManage) ? (
+                <Link to="/app/menu/products/new" className={toolCls}>
+                  <Plus className="h-[18px] w-[18px] text-brand" aria-hidden /> Add food
+                </Link>
               ) : null}
-            </section>
-          ) : null}
+              {soldOutTo ? (
+                <Link to={soldOutTo} className={toolCls}>
+                  <OctagonX className="h-[18px] w-[18px] text-brand" aria-hidden /> Mark sold out
+                </Link>
+              ) : null}
+              {store.data?.slug && store.data.isPublic && menuLive ? (
+                <a href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer" className={toolCls}>
+                  See as customer
+                </a>
+              ) : can(PERM.catalogView) ? (
+                <Link to="/app/menu/preview" className={toolCls}>
+                  See as customer
+                </Link>
+              ) : null}
+            </div>
+            {planBlocked && soldOutTo === "/app/menu/builder" ? (
+              <p className="text-sm text-muted" role="note">
+                Menu changes are paused by your plan, so sold-out cannot be marked right now.
+                You can still look at the menu.
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
-          {soldOutTo ? (
-            <Link
-              to={soldOutTo}
-              className="flex min-h-[64px] items-center gap-3 border border-line bg-surface px-4 py-3 hover:border-brand rounded-card"
-            >
-              <UtensilsCrossed className="h-7 w-7 shrink-0 text-brand" aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="block text-base font-bold">Something sold out?</span>
-                <span className="block text-base text-muted">
-                  {planBlocked && soldOutTo === "/app/menu/builder"
-                    ? "Menu changes are paused by your plan, so sold-out cannot be marked right now. You can still look at the menu."
-                    : soldOutTo === "/app/menu/builder"
-                      ? "Mark it sold out so customers stop ordering it."
-                      : "Check what is on the menu."}
+        {showShopPlan ? (
+          <section aria-label="Shop and plan" className={`${cardCls} border-t-brand md:col-span-2`}>
+            <h2 className={headCls}>
+              <StoreIcon className="h-[18px] w-[18px] text-brand" aria-hidden /> Shop &amp; plan
+              {!canTenant(PERM.subscriptionView) ? (
+                <span className={hintCls}>Plan &amp; money: owner only</span>
+              ) : null}
+            </h2>
+            {storeNotSetUp && canSeeShopCard ? (
+              <p className="text-sm text-muted">
+                <strong className="text-ink">No shop yet.</strong> Finish setup to open your shop.
+              </p>
+            ) : store.isError && canSeeShopCard ? (
+              <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
+            ) : null}
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              {canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading" ? (
+                <>
+                  <div className={cellCls}>
+                    <span className={cellLabelCls}>
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Plan
+                    </span>
+                    <span className={cellValueCls}>
+                      {sub ? `${sub.planName} · ${planStatusWord}` : "No plan yet"}
+                    </span>
+                  </div>
+                  <div className={cellCls}>
+                    <span className={cellLabelCls}>
+                      <CalendarDays className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Due date
+                    </span>
+                    <span className={cellValueCls}>
+                      {dueDateIso
+                        ? `${formatDate(dueDateIso)}${daysLeftWords(dueDays) ? ` · ${daysLeftWords(dueDays)}` : ""}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className={cellCls}>
+                    <span className={cellLabelCls}>
+                      <Banknote className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Amount due
+                    </span>
+                    <span className={cellValueCls}>
+                      {planInvoices.isError
+                        ? "—"
+                        : amountDue === undefined
+                          ? "…"
+                          : pkr(amountDue)}
+                    </span>
+                  </div>
+                  <div className={cellCls}>
+                    <span className={cellLabelCls}>
+                      <Clock className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Pending
+                    </span>
+                    <span className={cellValueCls}>{pendingWord}</span>
+                  </div>
+                </>
+              ) : null}
+              {canSeeShopCard ? (
+                <div className={cellCls}>
+                  <span className={cellLabelCls}>
+                    <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Branches
+                  </span>
+                  <span className={cellValueCls}>
+                    {branches.isError
+                      ? "—"
+                      : branchesUsed === undefined
+                        ? "…"
+                        : branchesLimitWord
+                          ? `${branchesUsed} of ${branchesLimitWord}`
+                          : String(branchesUsed)}
+                  </span>
+                </div>
+              ) : null}
+              {employeesWord || employeeUsage.isLoading ? (
+                <div className={cellCls}>
+                  <span className={cellLabelCls}>
+                    <Users className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Employees
+                  </span>
+                  <span className={cellValueCls}>{employeesWord ?? "…"}</span>
+                </div>
+              ) : null}
+              <div className={cellCls}>
+                <span className={cellLabelCls}>
+                  <StoreIcon className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Shop
                 </span>
-              </span>
-              <ChevronRight className="h-6 w-6 shrink-0 text-muted" aria-hidden />
-            </Link>
-          ) : null}
+                <span className={cellValueCls}>
+                  {shopWords
+                    ? `${openChip ?? shopWords.label}${store.data?.name ? ` · ${store.data.name}` : ""}`
+                    : store.data?.name ?? "…"}
+                </span>
+              </div>
+              {canSeeShopCard ? (
+                <div className={cellCls}>
+                  <span className={cellLabelCls}>
+                    <ClipboardList className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Menu
+                  </span>
+                  <span className={cellValueCls}>
+                    {menu.isError
+                      ? "—"
+                      : !menu.data
+                        ? "…"
+                        : menuLive
+                          ? menu.data.hasUnpublishedChanges
+                            ? "Live · draft changes"
+                            : "Live"
+                          : "Not live yet"}
+                  </span>
+                </div>
+              ) : null}
+              {can(PERM.ordersView) ? (
+                <Link to="/app/notifications" className={`${cellCls} hover:bg-brand-soft/60`}>
+                  <span className={cellLabelCls}>
+                    <Bell className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Alerts
+                  </span>
+                  <span className={cellValueCls}>
+                    {shownCount(unread.isLoading, unread.isError, unread.data)} unread
+                  </span>
+                </Link>
+              ) : null}
+            </div>
 
-          {canSeeSales ? (
-            <SectionCard ariaLabel="Today's money">
-              <h2 className="mb-1 text-section">{t("dash.todaysMoney")}</h2>
-              {summary.isError || (summary.data && !salesKnown) ? (
-                <p className="text-base" role="alert">
-                  Could not check today&apos;s sales.{" "}
-                  <button
-                    type="button"
-                    className="font-semibold text-brand underline min-h-touch lg:min-h-control"
-                    onClick={() => void summary.refetch()}
-                  >
-                    Try again
-                  </button>
-                </p>
-              ) : salesKnown ? (
+            {canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading" ? (
+              sub ? (
                 <>
-                  <p className="text-base">
-                    Today so far:{" "}
-                    <span className="font-extrabold text-price">
-                      {pkr(Number(s.salesTotal))}
-                    </span>{" "}
-                    · {String(s.totalOrders)} order
-                    {Number(s.totalOrders) === 1 ? "" : "s"}
-                  </p>
-                  <p className="mt-1 text-base text-muted">
-                    Collected {pkr(Number(s.collectedAmount))} · still to collect{" "}
-                    {pkr(Number(s.outstandingAmount))}
-                  </p>
-                </>
-              ) : (
-                <p className="text-base text-muted" role="status">
-                  Checking today&apos;s sales…
-                </p>
-              )}
-            </SectionCard>
-          ) : null}
-
-          {canSeeShopCard ? (
-            <SectionCard ariaLabel="Your shop">
-              {storeNotSetUp ? (
-                <>
-                  <p className="flex items-center gap-2 text-base font-bold">
-                    <StoreIcon className="h-6 w-6 text-brand" aria-hidden /> No shop yet
-                  </p>
-                  <p className="mt-1 text-base text-muted">Finish setup to open your shop.</p>
-                </>
-              ) : store.isError ? (
-                <ErrorState
-                  message={problemMessage(store.error)}
-                  onRetry={() => void store.refetch()}
-                />
-              ) : (
-                <>
-                  <p className="flex items-center gap-2 text-base font-bold">
-                    <StoreIcon className="h-6 w-6 shrink-0 text-brand" aria-hidden />
-                    <span className="min-w-0 truncate">{store.data?.name ?? "…"}</span>
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
-                    {branches.isError ? (
-                      <span>
-                        Branches could not be loaded.{" "}
-                        <button type="button" className="font-semibold text-brand underline" onClick={() => void branches.refetch()}>
-                          Try again
-                        </button>
-                      </span>
-                    ) : (branches.data?.items ?? []).length > 0 ? (
-                      <span>
-                        {(branches.data?.items ?? []).length} branch
-                        {(branches.data?.items ?? []).length === 1 ? "" : "es"}
-                      </span>
-                    ) : null}
-                    {menu.data ? (
-                      menu.data.isPublished ? (
-                        <Badge tone="success">Menu is live</Badge>
-                      ) : (
-                        <Badge tone="warning">Menu not live yet</Badge>
-                      )
-                    ) : menu.isError ? (
-                      <span>Menu state could not be loaded.</span>
-                    ) : can(PERM.catalogView) ? (
-                      <span>Menu…</span>
-                    ) : null}
-                  </p>
-                  {store.data?.slug ? (
-                    <a
-                      href={`/s/${store.data.slug}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-1 flex items-center font-semibold text-brand min-h-touch lg:min-h-control"
-                    >
-                      See my shop as customers see it
-                    </a>
-                  ) : null}
-                </>
-              )}
-            </SectionCard>
-          ) : null}
-
-          {can(PERM.ordersView) ? (
-            <Link
-              to="/app/notifications"
-              className="flex items-center gap-3 border border-line bg-surface px-4 py-2 hover:border-brand min-h-touchxl rounded-card"
-            >
-              <BellRing className="h-6 w-6 shrink-0 text-brand" aria-hidden />
-              <span className="flex-1 text-base">
-                Order alerts not seen yet:{" "}
-                <strong>{shownCount(unread.isLoading, unread.isError, unread.data)}</strong>
-              </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
-            </Link>
-          ) : null}
-
-          {canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading" ? (
-            <SectionCard ariaLabel="Your plan">
-              <h2 className="mb-2 flex items-center gap-2 text-base font-bold">
-                <CreditCard className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Your plan
-              </h2>
-              {planSummaryGate.subscription ? (
-                <>
-                  <p className="text-base">
-                    <strong>{planSummaryGate.subscription.planName}</strong>
-                    {" — "}
-                    {planSummaryGate.state === "pending-payment"
-                      ? "payment pending (being given the plan is not the same as paying for it)"
-                      : planSummaryGate.state === "entitled"
-                        ? planSummaryGate.subscription.pendingPlanChangeStatus &&
-                          (planSummaryGate.subscription.pendingChangeDirection ?? "").trim().toLowerCase() === "upgrade"
-                          ? "active — upgrade waiting"
-                          : planSummaryGate.subscription.agreedPrice === 0
-                            ? "active, no payment due for this plan"
-                            : "active"
-                        : planSummaryGate.state === "restricted"
-                          ? "active — upgrade waiting"
-                          : planSummaryGate.state === "suspended"
-                            ? "paused by Dastarkhwan"
-                            : "ended"}
-                    {planSummaryGate.subscription.currentPeriodEndsAtUtc
-                      ? `. This plan period ends on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}.`
-                      : ""}
-                  </p>
                   {planSummaryGate.state === "pending-payment" ? (
-                    <p className="mt-1 text-sm text-muted">
-                      {(planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)
-                        ? `${money(
-                            Number(
-                              (planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)!
-                                .outstanding,
-                            ),
-                            (planInvoices.data ?? []).find((i) => Number(i.outstanding) > 0)!
-                              .currency,
-                          )} is due. `
+                    <p className="text-sm text-muted">
+                      {dueInvoice
+                        ? `${money(Number(dueInvoice.outstanding), dueInvoice.currency)} is due. `
                         : ""}
                       Pay by bank transfer, JazzCash or Easypaisa in Plan &amp; bills and tell us;
                       opening your shop and putting your menu live wait until we confirm it.
+                      Being given the plan is not the same as paying for it.
                     </p>
                   ) : null}
-                  {planSummaryGate.subscription.pendingPlanChangeStatus ? (
-                    <p className="mt-1 text-sm font-medium" role="status">
-                      {/* Pending upgrade (2027-01-01): current plan keeps
-                          working normally; new plan waits for confirmed
-                          payment. Downgrade starts at renewal. */}
-                      {(planSummaryGate.subscription.pendingChangeDirection ?? "")
-                        .trim()
-                        .toLowerCase() === "upgrade"
-                        ? planSummaryGate.subscription.pendingChangeAwaitingAdminAcceptance
-                          ? `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${planSummaryGate.subscription.planName} — nothing is left to pay, and the new plan starts as soon as Dastarkhwan accepts your request. You can cancel the upgrade in Plan & bills before it is accepted.`
-                          : `Upgrade to ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${planSummaryGate.subscription.planName} — the new plan starts as soon as we confirm the difference payment. You can cancel the upgrade in Plan & bills before we confirm.`
-                        : `Plan change waiting: ${planSummaryGate.subscription.pendingPlanName ?? "another plan"} starts at renewal${planSummaryGate.subscription.currentPeriodEndsAtUtc ? ` on ${formatDate(planSummaryGate.subscription.currentPeriodEndsAtUtc)}` : ""}. ${planSummaryGate.subscription.planName} keeps working normally until then. One plan change at a time — you can cancel it in Plan & bills.`}
+                  {sub.pendingPlanChangeStatus ? (
+                    <p className="text-sm" role="status">
+                      {(sub.pendingChangeDirection ?? "").trim().toLowerCase() === "upgrade"
+                        ? sub.pendingChangeAwaitingAdminAcceptance
+                          ? `Upgrade to ${sub.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${sub.planName} — nothing is left to pay, and the new plan starts as soon as Dastarkhwan accepts your request. You can cancel the upgrade in Plan & bills before it is accepted.`
+                          : `Upgrade to ${sub.pendingPlanName ?? "another plan"} is not active yet. Your shop is working normally on ${sub.planName} — the new plan starts as soon as we confirm the difference payment. You can cancel the upgrade in Plan & bills before we confirm.`
+                        : `Plan change waiting: ${sub.pendingPlanName ?? "another plan"} starts at renewal${sub.currentPeriodEndsAtUtc ? ` on ${formatDate(sub.currentPeriodEndsAtUtc)}` : ""}. ${sub.planName} keeps working normally until then. One plan change at a time — you can cancel it in Plan & bills.`}
                     </p>
+                  ) : null}
+                  {canTenant(PERM.subscriptionPaymentsSubmit) && (amountDue ?? 0) > 0 ? (
+                    <Link
+                      to="/app/subscription"
+                      className="flex min-h-touch flex-wrap items-center gap-2 rounded-control bg-brand px-4 py-2 text-sm font-semibold text-on-brand lg:min-h-[48px]"
+                    >
+                      <CreditCard className="h-[18px] w-[18px] shrink-0" aria-hidden />
+                      Pay bill
+                      <span className="ml-auto text-[13px] font-medium">
+                        {pkr(amountDue!)}
+                        {dueDateIso ? ` · Due ${formatDate(dueDateIso)}` : ""}
+                      </span>
+                    </Link>
+                  ) : planSummaryGate.state === "entitled" && amountDue === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-success/40 bg-success-soft px-2.5 py-1 text-xs font-semibold text-success">
+                      <Check className="h-3.5 w-3.5" aria-hidden />
+                      Paid{dueDateIso ? ` · next due ${formatDate(dueDateIso)}` : ""}
+                    </span>
                   ) : null}
                   <Link
                     to="/app/subscription"
-                    className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-control"
+                    className="inline-flex min-h-touch items-center self-start font-semibold text-brand underline lg:min-h-control"
                   >
                     See Plan &amp; bills
                   </Link>
@@ -1212,49 +1634,131 @@ export default function DashboardPage() {
                   <AssignedPlanNotice
                     facts={{ assignmentState: "setup_pending" }}
                     onRetry={
-                      canTenant(PERM.subscriptionManage)
-                        ? () => void retryPlanSetup()
-                        : undefined
+                      canTenant(PERM.subscriptionManage) ? () => void retryPlanSetup() : undefined
                     }
                     retryBusy={planRetryBusy}
                     showPayLink={false}
                   />
                   {planRetryNote ? (
-                    <p className="mt-2 text-sm font-medium" role="status">{planRetryNote}</p>
+                    <p className="text-sm font-medium" role="status">
+                      {planRetryNote}
+                    </p>
                   ) : null}
                 </>
-              )}
-            </SectionCard>
-          ) : null}
-
-          {canTenant(PERM.subscriptionView) &&
-          (subAlerts.isError || (subAlerts.data ?? 0) > 0) ? (
-            <Link
-              to="/app/subscription"
-              className="flex items-center gap-3 border border-line bg-surface px-4 py-2 hover:border-brand min-h-touchxl rounded-card"
-            >
-              <CreditCard className="h-6 w-6 shrink-0 text-brand" aria-hidden />
-              <span className="flex-1 text-base">
+              )
+            ) : null}
+            {canTenant(PERM.subscriptionView) && (subAlerts.isError || (subAlerts.data ?? 0) > 0) ? (
+              <Link to="/app/subscription" className="flex min-h-touch items-center gap-2 text-sm font-medium lg:min-h-control">
+                <CreditCard className="h-5 w-5 shrink-0 text-brand" aria-hidden />
                 Plan &amp; bills: messages not read:{" "}
-                <strong>
-                  {shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
-                </strong>
-              </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
-            </Link>
-          ) : null}
+                <strong>{shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}</strong>
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
 
-          {can(PERM.kitchenView) && !kitchenAccess.notIncluded ? (
-            <Link to="/app/kitchen" className={buttonClasses({ variant: "outline", size: "lg", className: "w-full min-h-touchxl" })}>
-              Open kitchen screen
-            </Link>
-          ) : null}
-          {canTenant(PERM.catalogManage) ? (
-            <Link to="/app/menu/products/new" className={buttonClasses({ variant: "outline", size: "lg", className: "w-full min-h-touchxl" })}>
-              <Plus className="h-5 w-5" aria-hidden /> Add a menu item
-            </Link>
-          ) : null}
-        </div>
+        {showSetupChecklist || onboardingIncomplete || menuNotLive ? (
+          <section
+            aria-label="Shop setup"
+            className={`${cardCls} border-t-accent md:col-span-2`}
+          >
+            <div id="today-setup">
+              <h2 className={headCls}>
+                <ListChecks className="h-[18px] w-[18px] text-brand" aria-hidden /> Shop setup
+                {setupRemaining > 0 ? (
+                  <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
+                    {setupRemaining} left
+                  </span>
+                ) : null}
+                <span className={hintCls}>
+                  {setupDoneCount} of {setupTasks.length} done
+                </span>
+              </h2>
+              <p className="mb-3 mt-1 text-sm text-muted" role="status">
+                {t("dash.finishSetup")}. Do these in any order — each one opens the exact place
+                to finish it.
+                {onboardingIncomplete && setupStep !== null
+                  ? ` Guided setup is at Step ${setupStep} of ${ONBOARDING_TOTAL_STEPS} — ${ONBOARDING_STEP_NAMES[setupStep - 1]}.`
+                  : ""}
+                {readinessNextLabel ? ` Next task: ${readinessNextLabel}.` : ""}
+                {menuNotLive && !showSetupChecklist
+                  ? " Your menu is not live yet — customers cannot see it."
+                  : ""}
+              </p>
+              {showSetupChecklist ? (
+                <Checklist
+                  label="Setup checklist"
+                  items={setupTasks.map((task) => ({
+                    id: task.id,
+                    label: task.label,
+                    state:
+                      task.state === "done"
+                        ? "done"
+                        : task.state === "unknown"
+                          ? "unknown"
+                          : "blocked",
+                    consequence: task.why,
+                    action:
+                      task.state !== "done" && task.to && taskActionAllowed(task.id) ? (
+                        <Link
+                          to={task.id === "open" && menu.data?.isPublished ? "/onboarding" : task.to}
+                          className={buttonClasses({ variant: "outline", size: "compact" })}
+                        >
+                          {task.id === "open" && menu.data?.isPublished
+                            ? "Open shop"
+                            : task.actionLabel}
+                        </Link>
+                      ) : task.state === "unknown" ? (
+                        <Button
+                          variant="outline"
+                          size="compact"
+                          onClick={() => {
+                            void onboardingStatus.refetch();
+                            void store.refetch();
+                            void branches.refetch();
+                            void setupHours.refetch();
+                            void setupDelivery.refetch();
+                            void setupMenuDetail.refetch();
+                          }}
+                        >
+                          Try again
+                        </Button>
+                      ) : undefined,
+                  }))}
+                />
+              ) : null}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {onboardingIncomplete ? (
+                  <Link
+                    to="/onboarding"
+                    className={buttonClasses({ size: "lg", className: "min-h-touch flex-1 sm:flex-none" })}
+                  >
+                    Continue setup
+                  </Link>
+                ) : showSetupChecklist ? (
+                  <Link
+                    to="/onboarding"
+                    className={buttonClasses({ size: "lg", className: "min-h-touch flex-1 sm:flex-none" })}
+                  >
+                    Continue setup
+                  </Link>
+                ) : null}
+                {menuNotLive && canTenant(PERM.catalogManage) ? (
+                  <Link
+                    to="/app/menu/builder"
+                    className={buttonClasses({
+                      variant: "outline",
+                      size: "lg",
+                      className: "min-h-touch",
+                    })}
+                  >
+                    Put menu live
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          </section>
+        ) : null}
       </div>
 
       <Dialog

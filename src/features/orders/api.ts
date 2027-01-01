@@ -234,6 +234,40 @@ export interface ReceiptDto {
   paymentIntent?: string | number | null;
 }
 
+/** One shop-local hour bucket of GET /orders/hourly-income. */
+export interface HourlyIncomeHour {
+  hour: number;
+  totalOrders: number;
+  completedOrders: number;
+  salesTotal: number;
+  collectedAmount: number;
+  outstandingAmount: number;
+}
+
+/** GET /orders/hourly-income — day totals + exactly 24 hour buckets. */
+export interface HourlyIncome {
+  date: string;
+  branchId: string | null;
+  timeZoneId: string;
+  currency: string;
+  totalOrders: number;
+  completedOrders: number;
+  salesTotal: number;
+  collectedAmount: number;
+  outstandingAmount: number;
+  hours: HourlyIncomeHour[];
+}
+
+/** One row of GET /orders/reports/top-products. */
+export interface TopProductRow {
+  menuItemId: string;
+  productName: string;
+  variantName?: string | null;
+  quantitySold: number;
+  revenue: number;
+  orderCount: number;
+}
+
 const base = "/orders";
 
 export interface OrderFilters {
@@ -398,6 +432,19 @@ export const ordersApi = {
   summary: (fromUtc: string, toUtc: string, branchId?: string) =>
     apiRequest<Record<string, unknown>>(
       `${base}/summary?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,
+    ),
+  /** GET /orders/hourly-income?date=&branchId= — Today income graph.
+   *  Same gate as summary (orders.view AND billing.view OR
+   *  tenants.members.read), Basic-visible; 24 shop-local hour buckets. */
+  hourlyIncome: (date: string, branchId?: string) =>
+    apiRequest<HourlyIncome>(
+      `${base}/hourly-income?date=${encodeURIComponent(date)}${branchId ? `&branchId=${branchId}` : ""}`,
+    ),
+  /** GET /orders/reports/top-products?limit=3 — Top foods today.
+   *  reports.advanced-entitled; the server refuses without it. */
+  topProducts: (fromUtc: string, toUtc: string, branchId?: string, limit = 3) =>
+    apiRequest<TopProductRow[]>(
+      `${base}/reports/top-products?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}&limit=${limit}`,
     ),
   report: (kind: string, fromUtc: string, toUtc: string, branchId?: string, limit?: number) =>
     apiRequest<unknown>(

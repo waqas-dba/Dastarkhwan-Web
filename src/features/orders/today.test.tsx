@@ -39,6 +39,11 @@ const state = vi.hoisted(() => ({
   storeCalls: 0,
   selectedBranchId: "b1",
   unreadCalls: [] as (string | undefined)[],
+  hourlyFails: false,
+  hourlyCalls: [] as unknown[][],
+  topCalls: 0,
+  planEntitlements: [] as unknown[],
+  kitchenState: "included",
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -107,6 +112,23 @@ vi.mock("./api", () => ({
       return branchId === "b2" ? 7 : 1;
     }),
     summary: (...args: unknown[]) => state.summary(...(args as [])),
+    hourlyIncome: vi.fn(async (...args: unknown[]) => {
+      state.hourlyCalls.push(args);
+      if (state.hourlyFails) throw new Error("hourly down");
+      return {
+        date: args[0], branchId: args[1] ?? null, timeZoneId: "Asia/Karachi", currency: "PKR",
+        totalOrders: 9, completedOrders: 8, salesTotal: 8200, collectedAmount: 7000, outstandingAmount: 1200,
+        hours: Array.from({ length: 24 }, (_, h) => ({
+          hour: h, totalOrders: h === 20 ? 4 : 0, completedOrders: h === 20 ? 4 : 0,
+          salesTotal: h === 19 ? 2000 : h === 20 ? 3500 : h === 21 ? 2700 : 0,
+          collectedAmount: 0, outstandingAmount: 0,
+        })),
+      };
+    }),
+    topProducts: vi.fn(async () => {
+      state.topCalls += 1;
+      return [{ menuItemId: "m1", productName: "Chicken Biryani", quantitySold: 18, revenue: 6300, orderCount: 15 }];
+    }),
   },
 }));
 
@@ -116,6 +138,7 @@ vi.mock("@/features/store-admin/api", () => ({
       state.storeCalls += 1;
       return { id: "s1", name: "Test Foods", slug: "test-foods", isPublic: true, status: 1 };
     }),
+    getHours: vi.fn(async () => ({ timezone: "Asia/Karachi", weekly: [], specialDates: [], status: null })),
     listBranches: vi.fn(async () => ({
       items: [{ id: "b1", name: "Main Branch", timezone: "Asia/Karachi", status: 1 }],
       totalCount: 1,
@@ -129,7 +152,17 @@ vi.mock("@/features/store-admin/api", () => ({
 
 vi.mock("@/features/catalog/api", () => ({
   catalogApi: {
-    getDefaultMenu: vi.fn(async () => ({ id: "menu1", name: "Main", isPublished: true, status: 1 })),
+    getDefaultMenu: vi.fn(async () => ({ id: "menu1", name: "Main", isPublished: true, hasUnpublishedChanges: false, status: 1 })),
+    getMenu: vi.fn(async () => ({
+      menu: { id: "menu1", isPublished: true },
+      sections: [{ id: "sec1", name: "Mains" }],
+      items: [
+        { id: "i1", productName: "Burger", isAvailable: true },
+        { id: "i2", productName: "Fries", isAvailable: false },
+      ],
+      branchIds: ["b1"],
+    })),
+    publishCheck: vi.fn(async () => ({ problems: [], warnings: [], sectionCount: 1, itemCount: 2, dealCount: 1, hasUnpublishedChanges: false, isPublished: true })),
   },
 }));
 
@@ -142,8 +175,13 @@ vi.mock("@/features/subscription/api", () => ({
     alertsUnread: vi.fn(async () => 0),
     // Continue-setup derivation reads the plan gate (UX-003).
     current: vi.fn(async () => ({
-      id: "sub1", planId: "plan1", planName: "Starter", status: 1, entitlements: [],
+      id: "sub1", planId: "plan1", planName: "Starter", status: 1,
+      agreedPrice: 2000, currency: "PKR",
+      currentPeriodEndsAtUtc: new Date(Date.now() + 27 * 86400000).toISOString(),
+      entitlements: state.planEntitlements,
     })),
+    invoices: vi.fn(async () => []),
+    kitchenBoardAccess: vi.fn(async () => ({ state: state.kitchenState })),
     operationsEntitled: vi.fn(async () => null),
   },
 }));
@@ -173,22 +211,26 @@ beforeEach(() => {
   state.storeCalls = 0;
   state.selectedBranchId = "b1";
   state.unreadCalls = [];
+  state.hourlyFails = false;
+  state.hourlyCalls = [];
+  state.topCalls = 0;
+  state.planEntitlements = [];
+  state.kitchenState = "included";
 });
 
 describe("Today home", () => {
   it("renders a new order inline with type, item count and total", async () => {
     renderToday();
     expect(
-      await screen.findByText((_, el) => el?.tagName === "BDI" && el.textContent === "A-101"),
-    ).toBeInTheDocument();
+      (await screen.findAllByText((_, el) => el?.tagName === "BDI" && el.textContent === "A-101")).length,
+    ).toBeGreaterThan(0);
     // Customer · type · item count (type is its own bold span since the
     // dine-in table label landed, so match the parts, not one string).
     expect(await screen.findByText(/Ali Raza/)).toBeInTheDocument();
-    expect(screen.getByText("Delivery")).toBeInTheDocument();
+     expect(screen.getAllByText(/Delivery/).length).toBeGreaterThan(0);
     expect(await screen.findByText(/3 items/)).toBeInTheDocument();
-    expect(screen.getByText(/1,450/)).toBeInTheDocument();
-    expect(screen.getByText(/Working branch:/)).toBeInTheDocument();
-    expect(screen.getByText(/Working branch: Main Branch/)).toBeInTheDocument();
+    expect(screen.getAllByText(/1,450/).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Working branch: Main Branch")).toBeInTheDocument();
     expect(screen.getByText("Open")).toBeInTheDocument();
   });
 
@@ -268,30 +310,34 @@ describe("Today home", () => {
 
   it("hides sales (and never calls summary) without billing/manager permission", async () => {
     renderToday();
-    await screen.findByText("A-101");
-    expect(screen.queryByText(/Today so far/)).not.toBeInTheDocument();
+    await screen.findAllByText("A-101");
+    expect(screen.queryByText(/Income today/)).not.toBeInTheDocument();
     expect(state.summary).not.toHaveBeenCalled();
+    expect(state.hourlyCalls).toHaveLength(0);
   });
 
-  it("shows one sales line with billing permission", async () => {
+  it("shows income today with hourly graph and stats with billing permission", async () => {
     state.permissions = [...state.permissions, "billing.view"];
     renderToday();
     expect(await screen.findByText(/8,200/)).toBeInTheDocument();
-    expect(screen.getByText(/Today so far/)).toBeInTheDocument();
-    expect(
-      screen.getByText((_, el) => el?.tagName === "P" && /9 orders/.test(el.textContent ?? "")),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Income today/)).toBeInTheDocument();
+    expect(screen.getByText(/Peak 8 pm/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Income by hour/ })).toBeInTheDocument();
+    expect(screen.getByText("Collected")).toBeInTheDocument();
+    expect(screen.getByText("To collect")).toBeInTheDocument();
   });
 
   it("filters counts, list and sales to the selected branch named in the header", async () => {
     state.permissions = [...state.permissions, "billing.view"];
     renderToday();
-    expect(await screen.findByText(/Working branch:/)).toBeInTheDocument();
-    expect(screen.getByText(/Working branch: Main Branch/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Working branch: Main Branch")).toBeInTheDocument();
     await waitFor(() => expect(state.listCalls.length).toBeGreaterThan(0));
     expect(state.listCalls.every((f) => f.branchId === "b1")).toBe(true);
     await waitFor(() => expect(state.summary).toHaveBeenCalled());
     expect(state.summary.mock.calls[0]?.[2]).toBe("b1");
+    await waitFor(() => expect(state.hourlyCalls.length).toBeGreaterThan(0));
+    expect(state.hourlyCalls[0]?.[1]).toBe("b1");
+    expect(String(state.hourlyCalls[0]?.[0])).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it("keeps Accept/Refuse disabled with a retry note when order details fail to load", async () => {
@@ -313,14 +359,14 @@ describe("Today home", () => {
     expect(screen.queryByText(/Mark it sold out so customers stop ordering it/)).not.toBeInTheDocument();
   });
 
-  it("tiles come from the one counts query, not three filtered lists (PERF-04)", async () => {
+  it("orders-now counts come from the one counts query (PERF-04)", async () => {
     renderToday();
-    expect(await screen.findByRole("link", { name: "Accepted: 4 orders" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Preparing: 5 orders" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ready: 6 orders" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Accepted 4" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Preparing 5" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ready 6" })).toBeInTheDocument();
     expect(state.countsCalls).toEqual(["b1"]);
-    // Only the new-orders list (status 0) is fetched; 1/2/3 lists are gone.
-    expect(state.listCalls.every((f) => f.status === "0")).toBe(true);
+    // Waiting queue (0) + bounded oldest-first active lists (1/2/3).
+    expect(new Set(state.listCalls.map((f) => f.status))).toEqual(new Set(["0", "1", "2", "3"]));
   });
 
   it("does not fire GET /store before access is known (02 §4.9)", async () => {
@@ -339,56 +385,53 @@ describe("Today home", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("has no page-level New order button — the shell owns the one action (owner 2026-12-17)", async () => {
+  it("frequent tools row carries New order once (approved Today prototype)", async () => {
     renderToday();
-    await screen.findByText("A-101");
-    expect(screen.queryByRole("link", { name: /^New order$/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^New order$/ })).not.toBeInTheDocument();
+    await screen.findAllByText("A-101");
+    const tools = screen.getByLabelText("Frequent tools");
+    expect(tools.querySelectorAll('a[href="/app/orders/new"]')).toHaveLength(1);
   });
 
   it("hides Accept/Refuse without orders.update", async () => {
     state.permissions = ["orders.view"];
     renderToday();
-    await screen.findByText("A-101");
+    await screen.findAllByText("A-101");
     expect(screen.queryByRole("button", { name: "Accept order A-101" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refuse order A-101" })).not.toBeInTheDocument();
     expect(screen.getByText(/does not include accepting or refusing/)).toBeInTheDocument();
   });
 });
 
-describe("Today P1 attention and honest sales", () => {
-  it("attention first: only what needs an answer, no duplicated totals", async () => {
+describe("Today Do-now queue and honest sales", () => {
+  it("do now first: waiting badge, oldest queue, no attention duplication", async () => {
     renderToday();
-    const attention = await screen.findByLabelText("Needs attention");
-    await waitFor(() => expect(attention.textContent).toContain("1 new order waiting for your answer"));
-    // Shop-open sits in the header badge; active totals sit in
-    // Working orders — neither repeats in the attention row.
-    expect(attention.textContent).not.toContain("Main Branch: Open");
-    expect(attention.textContent).not.toContain("being made or ready");
+    const doNow = await screen.findByLabelText("Do now");
+    await waitFor(() => expect(doNow.textContent).toContain("1 waiting"));
+    expect(screen.queryByLabelText("Needs attention")).not.toBeInTheDocument();
   });
 
-  it("nothing waiting: one plain line instead of duplicated zero chips", async () => {
+  it("nothing waiting: All clear instead of duplicated zero chips", async () => {
     state.pending = [];
     // Orders-only job: no shop/setup cards, shop open, nothing waiting.
     state.permissions = ["orders.view", "orders.update"];
     renderToday();
-    const attention = await screen.findByLabelText("Needs attention");
-    await waitFor(() =>
-      expect(attention.textContent).toContain("Nothing needs your answer right now."),
-    );
-    expect(attention.textContent).not.toContain("No new orders waiting");
+    const doNow = await screen.findByLabelText("Do now");
+    await waitFor(() => expect(doNow.textContent).toContain("All clear"));
+    expect(doNow.textContent).toContain("No new orders right now");
   });
 
   it("sales summary with missing fields is Could not check, never fake zero", async () => {
     state.permissions = [...state.permissions, "billing.view"];
+    state.hourlyFails = true;
     state.summary.mockResolvedValueOnce({ salesTotal: 0 } as never);
     renderToday();
     expect(await screen.findByText(/Could not check today's sales/)).toBeInTheDocument();
-    expect(screen.queryByText(/Today so far/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Peak/)).not.toBeInTheDocument();
   });
 
   it("sales failure is Could not check with retry", async () => {
     state.permissions = [...state.permissions, "billing.view"];
+    state.hourlyFails = true;
     state.summary.mockRejectedValueOnce(new Error("down"));
     renderToday();
     expect(await screen.findByText(/Could not check today's sales/)).toBeInTheDocument();
@@ -407,11 +450,82 @@ describe("Today unread alerts branch scope (regression hardening)", () => {
       </QueryClientProvider>
     );
     const { rerender } = render(tree());
-    expect(await screen.findByText(/Order alerts not seen yet:/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 unread/)).toBeInTheDocument();
     await waitFor(() => expect(state.unreadCalls).toContain("b1"));
     state.selectedBranchId = "b2";
     rerender(tree());
     await waitFor(() => expect(state.unreadCalls).toContain("b2"));
-    expect(await screen.findByText("7")).toBeInTheDocument();
+    expect(await screen.findByText(/7 unread/)).toBeInTheDocument();
+  });
+});
+
+describe("Today prototype contextual cards", () => {
+  it("queue shows 3 oldest with +more View all, late in red words", async () => {
+    state.pending = [30, 20, 10, 5, 1].map((mins, i) => ({
+      ...pendingOrder,
+      id: `o${i + 1}`,
+      orderNumber: `A-10${i + 1}`,
+      createdAtUtc: new Date(Date.now() - mins * 60_000).toISOString(),
+    }));
+    renderToday();
+    const doNow = await screen.findByLabelText("Do now");
+    await waitFor(() => expect(doNow.textContent).toContain("5 waiting"));
+    expect(doNow.textContent).toContain("+2 more · View all orders");
+    expect(doNow.textContent).toContain("late");
+    expect(screen.getAllByRole("button", { name: /^Accept order/ })).toHaveLength(3);
+  });
+
+  it("top foods absent when reports.advanced known-absent; present when included", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    renderToday();
+    await screen.findByText(/Income today/);
+    expect(screen.queryByText(/Top foods today/)).not.toBeInTheDocument();
+    expect(state.topCalls).toBe(0);
+  });
+
+  it("top foods shows sold count and revenue when advanced included", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    state.planEntitlements = [{ featureKey: "reports.advanced", booleanValue: true }];
+    renderToday();
+    expect(await screen.findByText(/Top foods today/)).toBeInTheDocument();
+    expect(await screen.findByText(/Chicken Biryani/)).toBeInTheDocument();
+    expect(screen.getByText(/18 sold/)).toBeInTheDocument();
+    expect(screen.getByText(/6,300/)).toBeInTheDocument();
+  });
+
+  it("Basic: kitchen tool absent when kitchen board not included; collect/share contextual", async () => {
+    state.permissions = [...state.permissions, "kitchen.view", "billing.view"];
+    state.kitchenState = "not_included";
+    renderToday();
+    const tools = await screen.findByLabelText("Frequent tools");
+    await waitFor(() => expect(tools.textContent).toContain("Share menu"));
+    expect(tools.textContent).not.toContain("Kitchen ready");
+    // No payments.confirm -> no Collect cash even with outstanding.
+    expect(tools.textContent).not.toContain("Collect cash");
+    expect(tools.textContent).toContain("Pickup ready");
+  });
+
+  it("collect cash appears with payments.confirm and outstanding money", async () => {
+    state.permissions = [...state.permissions, "billing.view", "payments.confirm"];
+    renderToday();
+    const tools = await screen.findByLabelText("Frequent tools");
+    await waitFor(() => expect(tools.textContent).toContain("Collect cash"));
+    expect(tools.textContent).toContain("1,200");
+  });
+
+  it("menu and shop-plan cards show real counts, plan and alerts", async () => {
+    state.permissions = [...state.permissions, "subscription.view"];
+    renderToday();
+    const menu = await screen.findByLabelText("Menu");
+    await waitFor(() => expect(menu.textContent).toContain("Live"));
+    expect(menu.textContent).toContain("Foods");
+    expect(menu.textContent).toContain("Sold out");
+    expect(menu.textContent).toContain("Add food");
+    expect(menu.textContent).toContain("Mark sold out");
+    expect(menu.textContent).toContain("See as customer");
+    const shopPlan = screen.getByLabelText("Shop and plan");
+    await waitFor(() => expect(shopPlan.textContent).toContain("Starter · active"));
+    expect(shopPlan.textContent).toContain("27 days left");
+    expect(shopPlan.textContent).toContain("1 unread");
   });
 });

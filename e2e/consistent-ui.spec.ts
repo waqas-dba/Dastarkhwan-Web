@@ -45,7 +45,18 @@ test("foods arranged + dropdown + tabs fit-or-More, resize sweep no flicker (moc
   await signInOwner(page);
 
   // Foods arranged by group with order arrows + See as customer.
+  // Owner live defect: an old persisted table view flattened the
+  // list (no groups/arrows) — the v2 preference resets to list.
+  await page.evaluate(() => localStorage.setItem("dk.productsView", "table"));
   await page.goto("/app/menu/products");
+  await expect(page.locator("[data-foods-arranged]")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Move .* group (up|down)/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Move .* (up|down)$/ }).nth(2)).toBeVisible();
+  // Picture view keeps group headers too.
+  await page.getByRole("button", { name: "Picture view" }).click();
+  await expect(page.locator("section[aria-label$='foods']").first()).toBeVisible();
+  await page.getByRole("button", { name: "List view" }).click();
+  await expect(page.locator("[data-foods-arranged]")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Your menu" })).toBeVisible();
   await expect(page.getByRole("link", { name: /See as customer/ })).toBeVisible();
   await shot(page, "consistent-foods-mock-1280");

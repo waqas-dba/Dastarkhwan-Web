@@ -50,14 +50,11 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
     const mobile = width < 768;
 
     await page.goto("/app");
-    await expect(page.getByRole("heading", { name: "Needs your attention" })).toBeVisible();
-    // Attention row: only what needs an answer (no duplicated
-    // shop-open / being-made totals — header badge + tiles own those).
-    await expect(page.getByLabel("Needs attention")).toContainText(
-      /new orders? waiting|Nothing needs your answer/,
-    );
-    await expect(page.getByLabel("Needs attention")).not.toContainText(/being made/);
-    await expect(page.getByText(/Today so far/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Do now" })).toBeVisible();
+    // Do-now queue owns waiting orders (approved Today prototype;
+    // no duplicated attention row).
+    await expect(page.getByLabel("Do now")).toContainText(/waiting|All clear/);
+    await expect(page.getByRole("heading", { name: "Income today" })).toBeVisible();
     await expect(page.getByText(/8,200/)).toBeVisible();
     await expect(page.getByLabel("Setup checklist")).toHaveCount(0);
     await shot(page, "today");

@@ -67,7 +67,7 @@ export default function ProductsPage() {
   type ViewMode = "list" | "grid" | "table";
   const [view, setView] = useState<ViewMode>(() => {
     try {
-      const raw = localStorage.getItem("dk.productsView");
+      const raw = localStorage.getItem("dk.productsView.v2");
       return raw === "grid" || raw === "table" ? raw : "list";
     } catch {
       return "list";
@@ -76,7 +76,7 @@ export default function ProductsPage() {
   const chooseView = (next: ViewMode) => {
     setView(next);
     try {
-      localStorage.setItem("dk.productsView", next);
+      localStorage.setItem("dk.productsView.v2", next);
     } catch {
       /* preference only */
     }
@@ -550,8 +550,9 @@ export default function ProductsPage() {
             dropdowns ALWAYS, even one menu / one branch — the
             owner always sees which menu + branch he is editing.
             Single option = the one real name, no fake choices. */}
-        <div data-pickers className="me-auto flex min-w-0 flex-1 items-start gap-2 pe-1 max-sm:w-full max-sm:basis-full sm:max-w-[36rem]">
+        <div data-pickers className="me-auto flex min-w-0 flex-1 flex-wrap items-center gap-2 pe-1 max-sm:w-full max-sm:basis-full">
           <ContextPicker
+            className="max-sm:min-w-0 max-sm:flex-1 sm:w-auto sm:min-w-[9rem] sm:max-w-[16rem] sm:flex-none"
             icon={BookOpen}
             ariaLabel="Which menu are you changing?"
             value={effectiveMenuId ?? ""}
@@ -583,6 +584,7 @@ export default function ProductsPage() {
             )}
           </ContextPicker>
           <ContextPicker
+            className="max-sm:min-w-0 max-sm:flex-1 sm:w-auto sm:min-w-[9rem] sm:max-w-[16rem] sm:flex-none"
             icon={MapPin}
             ariaLabel="Which branch are you editing?"
             value={
@@ -614,6 +616,11 @@ export default function ProductsPage() {
               </>
             )}
           </ContextPicker>
+          {multiBranch || lookingAt ? (
+            <span className="inline-flex shrink-0 items-center rounded-control border border-brand/30 bg-brand-soft px-2.5 py-1 text-[12.5px] font-bold text-brand-deep">
+              {lookingAt ? `${lookingAt.name} only · changes live now` : "All branches · shared menu"}
+            </span>
+          ) : null}
         </div>
         {/* Tools in logical order: Add group, Add food (the ONE
             green primary), Add deal — compact, phone +Group/+Food/
@@ -676,11 +683,8 @@ export default function ProductsPage() {
         ) : null}
       </TabTools>
       <PlanMenuNote />
-      {multiBranch || lookingAt ? (
+      {lookingAt && !menuShownHere ? (
         <p className="mb-2 flex flex-wrap items-center gap-2" role="note">
-          <span className="inline-flex items-center rounded-control border border-brand/30 bg-brand-soft px-2.5 py-1 text-[12.5px] font-bold text-brand-deep">
-            {lookingAt ? `${lookingAt.name} only · changes live now` : "All branches · shared menu"}
-          </span>
           {lookingAt && !menuShownHere ? (
             <span className="text-sm font-medium text-warning">
               This menu is not shown at {lookingAt.name}, so its customers do not see these
@@ -706,7 +710,7 @@ export default function ProductsPage() {
         role="group"
         aria-label="Find foods"
         data-products-filters
-        className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 [grid-template-areas:'search_search'_'show_show'_'sort_view'] min-[360px]:[grid-template-areas:'search_view'_'show_sort'] min-[820px]:grid-cols-[minmax(150px,1fr)_auto_150px_auto] min-[820px]:[grid-template-areas:'search_show_sort_view']"
+        className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 [grid-template-areas:'search_search'_'show_show'_'sort_view'] min-[360px]:[grid-template-areas:'search_view'_'show_sort'] min-[900px]:grid-cols-[minmax(150px,1fr)_auto_184px_auto] min-[900px]:[grid-template-areas:'search_show_sort_view']"
       >
         <div className="relative min-w-0 [grid-area:search]">
           <Search className="absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden />
@@ -725,7 +729,7 @@ export default function ProductsPage() {
         <div
           role="group"
           aria-label="Show"
-          className="flex overflow-hidden rounded-control border border-line bg-surface [grid-area:show] max-[819px]:grid max-[819px]:grid-flow-col max-[819px]:auto-cols-fr"
+          className="flex overflow-hidden rounded-control border border-line bg-surface [grid-area:show] max-[899px]:grid max-[899px]:grid-flow-col max-[899px]:auto-cols-fr"
         >
           {[
             { value: "", label: "All foods" },
@@ -865,7 +869,7 @@ export default function ProductsPage() {
         // Order column (arrows) only for tenant managers on the
         // grouped list: 76px desktop (36+4+36), 92px tablet/phone
         // targets, phone order sits beside the food.
-        const showOrder = canManage && view === "list" && groupingKnown;
+        const showOrder = canManage && view !== "grid" && groupingKnown;
         const gridOrderCls =
           "grid grid-cols-[76px_minmax(0,1fr)_168px_200px_176px] items-start gap-x-3.5 px-3.5 max-lg:grid-cols-[92px_minmax(0,1fr)_152px_184px_164px] max-lg:gap-x-2.5 max-sm:grid-cols-[46px_46px_1fr_1fr] max-sm:gap-x-2.5 max-sm:gap-y-2 max-sm:px-3 max-sm:[grid-template-areas:'order_order_food_food'_'sell_sell_price_price'_'actions_actions_actions_actions']";
         const orderBtnCls =
@@ -1078,9 +1082,7 @@ export default function ProductsPage() {
         };
 
         if (view === "grid") {
-          return (
-            <ul className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
-              {foods.map((p) => (
+          const card = (p: ProductDto) => (
                 <li key={p.id} className={`overflow-hidden rounded-card border border-line bg-surface ${p.isActive && !branchDimmed(p) ? "" : "opacity-75"}`}>
                   {p.imageUrl ? (
                     <img src={resolveMediaUrl(p.imageUrl) ?? undefined} srcSet={mediaSrcSet(p.imageUrl)} sizes="320px" alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
@@ -1103,23 +1105,55 @@ export default function ProductsPage() {
                     {actionsCell(p)}
                   </div>
                 </li>
-              ))}
-            </ul>
           );
-        }
-        if (view === "table") {
+          // Picture view keeps group headers (prototype toggles
+          // never un-group); arrows live in list/table.
+          if (!groupingKnown)
+            return (
+              <ul className="grid grid-cols-1 gap-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+                {foods.map(card)}
+              </ul>
+            );
           return (
-            <div className="overflow-hidden rounded-card border border-line bg-surface">
-              {headerRow}
-              {foods.map((p) => foodRow(p))}
+            <div className="space-y-3">
+              {groupsToShow.map(({ section, foods: groupFoods }) => (
+                <section key={section.id} aria-label={`${section.name} foods`} className="overflow-hidden rounded-card border border-line bg-surface">
+                  {groupHeader(section.id, section.name, groupFoods.length, section.id)}
+                  {collapsedGroups[section.id] ? null : groupFoods.length === 0 ? (
+                    <p className="px-3.5 py-3 ps-10 text-[13.5px] text-muted">No foods in this group yet.</p>
+                  ) : (
+                    <ul className="grid grid-cols-1 gap-3 p-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+                      {groupFoods.map(card)}
+                    </ul>
+                  )}
+                </section>
+              ))}
+              {notOnMenu.length > 0 ? (
+                <section aria-label="Foods not on this menu yet" className="overflow-hidden rounded-card border border-line bg-surface">
+                  {groupHeader("__not-on-menu", "Not on this menu yet", notOnMenu.length, null)}
+                  {collapsedGroups["__not-on-menu"] ? null : (
+                    <ul className="grid grid-cols-1 gap-3 p-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+                      {notOnMenu.map(card)}
+                    </ul>
+                  )}
+                </section>
+              ) : null}
             </div>
           );
         }
+        // Table view = the same grouped arranged panel as list
+        // (headers + arrows); it never flattens the menu.
         // List view: grouped arranged panel.
         return (
           <div className="overflow-hidden rounded-card border border-line bg-surface" data-foods-arranged>
             {headerRow}
-            {groupingKnown ? (
+            {menuDetail.isLoading && effectiveMenuId ? (
+              <div className="space-y-2 px-3.5 py-3" role="status" aria-label="Loading food groups">
+                <div className="h-5 w-40 animate-pulse rounded-control bg-warm" />
+                <div className="h-11 w-full animate-pulse rounded-control bg-warm" />
+                <div className="h-11 w-full animate-pulse rounded-control bg-warm" />
+              </div>
+            ) : groupingKnown ? (
               <>
                 {groupsToShow.map(({ section, foods: groupFoods }) => (
                   <section key={section.id} aria-label={`${section.name} foods`}>

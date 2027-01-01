@@ -642,6 +642,15 @@ export default function SubscriptionPage() {
   const panelSettling = noSubscription && history.isLoading;
 
   const scrollTo = (id: string) => {
+    // How-to-pay / latest-payment live on the Plan (home) tab only:
+    // from a secondary tab (e.g. Plan details "See how to pay")
+    // switch home first, then scroll once it renders — otherwise
+    // the tap is dead (top-tabs change, owner 2027-01-01).
+    if (secondaryTab) {
+      setTab("home");
+      scheduleScroll(id, 80);
+      return;
+    }
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
   const retrySetup = () =>

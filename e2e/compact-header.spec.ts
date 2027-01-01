@@ -112,10 +112,10 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     const branchPick = page.getByLabel("Which branch are you editing?");
     await expect(menuPick).toBeVisible();
     await expect(branchPick).toBeVisible();
-    await expect(menuPick).toHaveValue("menu1");
-    await expect(branchPick).toHaveValue("b1");
+    await expect(menuPick).toHaveAttribute("value", "menu1");
+    await expect(branchPick).toHaveAttribute("value", "b1");
     await expect(page.getByLabel("Menu sections").getByRole("link", { name: "Deals" })).toBeVisible();
-    const addFood = page.getByRole("link", { name: "Add food" });
+    const addFood = page.getByRole("link", { name: "Add food", exact: true });
     await expect(addFood).toBeVisible();
     await expect(page.getByRole("link", { name: "Add group" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Add deal" })).toBeVisible();
@@ -214,7 +214,7 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "More — All shop sections" }).click();
   await expect(page.getByRole("dialog", { name: "All shop sections" })).toBeVisible();
   await shot(page, "shop-more-sheet");
-  await page.getByRole("button", { name: /Business account/ }).click();
+  await page.getByRole("option", { name: /Business account/ }).click();
   await expect.poll(() => page.url()).toContain("tab=business");
   // Current section promoted into the phone row.
   await expect(page.getByRole("tab", { name: /Business/ })).toHaveAttribute("aria-selected", "true");

@@ -98,11 +98,13 @@ test("owner: upgrade difference, pay, pending — shop keeps working (mock)", as
 
   await page.goto(`/login?returnTo=${encodeURIComponent("/app/subscription")}`);
   await signIn(page);
-  await page.getByRole("button", { name: /^Plan details/ }).click();
+  await page.getByRole("tab", { name: /Plan details/ }).click();
   await page.getByRole("button", { name: "Change to Premium" }).click();
   await expect(page.getByText("Upgrade to Premium?")).toBeVisible();
   await expect(page.getByText(/You pay only the difference for the days left/)).toBeVisible();
-  await expect(page.getByText(/1,500/).first()).toBeVisible();
+  // Dialog estimate is date-dependent (days left / days in the
+  // current month); the server bill below is the exact Rs 1,500.
+  await expect(page.getByRole("dialog").getByText(/1,[0-9]{3}/).first()).toBeVisible();
   await expect(page.getByText(/keeps working on Basic/).first()).toBeVisible();
   await expect(page.getByText(/Renewal date stays/).first()).toBeVisible();
   await expect(page.getByText(/restricted/)).toHaveCount(0);
@@ -115,7 +117,7 @@ test("owner: upgrade difference, pay, pending — shop keeps working (mock)", as
 
   // Pay the difference bill with sender + mobile + transaction ID.
   await page.getByRole("button", { name: /See how to pay/ }).first().click();
-  await expect(page.getByLabel("Which bill?")).toHaveValue("inv-up");
+  await expect(page.getByLabel("Which bill?")).toHaveAttribute("value", "inv-up");
   await page.getByLabel("Transaction ID").fill("TID-E2E-1");
   await page.getByLabel("Sender name").fill("Ahmed Khan");
   await page.getByLabel("Sender mobile number").fill("0300 1234567");

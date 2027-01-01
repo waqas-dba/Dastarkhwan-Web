@@ -62,11 +62,21 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   await expect(page.getByRole("heading", { name: "Branches", level: 1 })).toBeVisible();
   await expect(page.getByText(/Editing branch:/)).toBeVisible();
   const shopTabs = page.getByRole("tablist", { name: "Shop sections" });
+  // Fit-or-More (owner 2027-01-01): desktop shows first 8 folder
+  // tabs + More; the rest are in the searchable More sheet, in the
+  // same final order, never overlapping or scrolling sideways.
   await expect(shopTabs.getByRole("tab")).toHaveText([
     /Branch/, /Delivery/, /Tables/, /Details/, /Online/, /Look/,
-    /Policy/, /Tax/, /Area/, /Domain/, /Business/,
+    /Policy/, /Tax/,
   ]);
   await expect(shopTabs.getByRole("tab", { name: /Overview/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /More — All shop sections/ }).click();
+  const shopMore = page.getByRole("dialog", { name: "All shop sections" });
+  await expect(shopMore.getByRole("option", { name: /Building area/ })).toBeVisible();
+  await expect(shopMore.getByRole("option", { name: /Own web address|Domain/ })).toBeVisible();
+  await expect(shopMore.getByRole("option", { name: /Business/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shopMore).toBeHidden();
   await shot(page, "wave1-landing-mock-1280");
 
   // Branches list with readiness word.

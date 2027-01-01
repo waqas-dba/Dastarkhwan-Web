@@ -200,7 +200,7 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   } else {
     await page.getByRole("button", { name: "More — All shop sections" }).click();
     const sheet = page.getByRole("dialog", { name: "All shop sections" });
-    await expect(sheet.getByRole("button", { name: /Building area/ })).toBeVisible();
+    await expect(sheet.getByRole("option", { name: /Building area/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   }
@@ -210,8 +210,8 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   await expect(page.getByText(/The pin that shows where this branch is/)).toBeVisible();
   await expect(page.getByText("Building area (whole shop)")).toBeVisible();
   await expect(page.getByText("Delivery areas", { exact: true })).toBeVisible();
-  await expect(page.getByLabel(/When a guest sends/)).toHaveValue("check");
-  await expect(page.getByLabel("Check area")).toHaveValue("radius");
+  await expect(page.getByLabel(/When a guest sends/)).toHaveAttribute("value", "check");
+  await expect(page.getByLabel("Check area")).toHaveAttribute("value", "radius");
   await expectNoOverflow(page);
   await shot(page, "config");
 });

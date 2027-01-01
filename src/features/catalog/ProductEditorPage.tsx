@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { useTimers } from "@/lib/useTimers";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Eye, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
@@ -2198,7 +2198,7 @@ function ProductEditorInner() {
                 onClick={() => (dirty ? setLeaveConfirm(true) : navigate(backTo))}
               >
                 <span className="hidden sm:inline">Cancel</span>
-                <span aria-hidden className="text-xl leading-none sm:hidden">✕</span>
+                <X className="h-5 w-5 sm:hidden" aria-hidden />
               </Button>
               <span aria-hidden className="min-w-0 flex-1" />
               <Button

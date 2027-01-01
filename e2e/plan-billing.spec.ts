@@ -30,7 +30,7 @@ test("plan & billing: one page from amount due to waiting for confirmation", asy
 
   await expect(page.getByText(/Your payment is due/)).toBeVisible();
   await expect(page.getByText(/Pay exactly/)).toBeVisible();
-  await expect(page.getByLabel("Which bill?")).toHaveValue("inv1");
+  await expect(page.getByLabel("Which bill?")).toHaveAttribute("value", "inv1");
   await expect(page.getByText("Latest payment")).toBeVisible();
   await shot(page, "plan-billing-due");
 

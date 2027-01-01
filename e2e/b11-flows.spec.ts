@@ -188,7 +188,7 @@ test("payment submit: compact page, auto bill, submit details (not confirmed yet
   // latest payment are stacked; the bill is auto-selected.
   await expect(page.getByText("PK00TEST123").first()).toBeVisible();
   await expect(page.getByText(/Pay exactly/)).toBeVisible();
-  await expect(page.getByLabel("Which bill?")).toHaveValue("inv1");
+  await expect(page.getByLabel("Which bill?")).toHaveAttribute("value", "inv1");
 
   const submit = page.getByRole("button", { name: /Submit details/ });
   await expect(submit).toBeDisabled();
