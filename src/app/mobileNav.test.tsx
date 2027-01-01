@@ -64,8 +64,9 @@ describe("TenantShell mobile More menu (G1)", () => {
     const menuHrefs = (await screen.findAllByRole("link", { name: "Menu" })).map((l) => l.getAttribute("href"));
     expect(menuHrefs.length).toBeGreaterThan(0);
     expect(menuHrefs.every((h) => h === "/app/menu/products")).toBe(true);
-    const newOrder = await screen.findAllByRole("link", { name: /New order/ });
-    expect(newOrder.some((l) => l.getAttribute("href") === "/app/orders/new")).toBe(true);
+    // This mock business has no subscription (404 above): no-plan =
+    // New order absent everywhere, header and bottom bar alike.
+    expect(screen.queryAllByRole("link", { name: /New order/ })).toHaveLength(0);
     fireEvent.click(button);
     // Flat More (P0): homes directly, no group headers to expand;
     // Alerts stays in the topbar, never a More row.
