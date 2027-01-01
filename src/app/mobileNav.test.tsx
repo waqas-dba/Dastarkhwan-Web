@@ -59,12 +59,12 @@ describe("TenantShell mobile More menu (G1)", () => {
     const button = await screen.findByRole("button", { name: "More" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     // Bottom bar: Today / Orders / New order (centre) / Menu + More.
-    // Sidebar Menu home lands on Foods (menu sequence owner
-    // 2026-12-31); bottom-bar Menu opens the builder.
+    // Single-menu management (owner 2027-01-01): every Menu entry
+    // lands on Foods; no builder/menu-picker navigation is shown.
     const menuHrefs = (await screen.findAllByRole("link", { name: "Menu" })).map((l) => l.getAttribute("href"));
-    expect(menuHrefs).toContain("/app/menu/builder");
-    expect(menuHrefs.every((h) => h === "/app/menu/builder" || h === "/app/menu/products")).toBe(true);
-    const newOrder = screen.getAllByRole("link", { name: /New order/ });
+    expect(menuHrefs.length).toBeGreaterThan(0);
+    expect(menuHrefs.every((h) => h === "/app/menu/products")).toBe(true);
+    const newOrder = await screen.findAllByRole("link", { name: /New order/ });
     expect(newOrder.some((l) => l.getAttribute("href") === "/app/orders/new")).toBe(true);
     fireEvent.click(button);
     // Flat More (P0): homes directly, no group headers to expand;
