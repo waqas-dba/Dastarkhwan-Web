@@ -125,10 +125,13 @@ test("branch Printers tab: turning kitchen printing off hides the board action",
   await mockApi(page, { permissions: OWNER_PERMS, placedOrders: [], b11: world });
   await loginTo(page, "/app/kitchen");
 
-  // Board card print action present while policy allows it.
+  // Print lives in the card … sheet (kitchen prototype); present
+  // there while policy allows it.
+  await page.getByRole("button", { name: /More for order DK-main-101/ }).click();
   await expect(
     page.getByRole("button", { name: /Print kitchen ticket for order DK-main-101/ }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).last().click();
   // Main cooking action is unshrunk beside it (44px touch target at
   // phone/tablet widths, compact 38px at desktop by design).
   const start = page.getByRole("button", { name: /Start cooking order DK-main-101/ });
@@ -155,6 +158,7 @@ test("branch Printers tab: turning kitchen printing off hides the board action",
   // The toggle is proven at the consuming surface, not just saved.
   await page.goto("/app/kitchen");
   await expect(page.getByText("DK-main-101", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /More for order DK-main-101/ }).click();
   await expect(
     page.getByRole("button", { name: /Print kitchen ticket/ }),
   ).toHaveCount(0);

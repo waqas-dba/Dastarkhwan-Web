@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   permissions: ["kitchen.view", "kitchen.update", "orders.view", "store.view", "subscription.view"] as string[],
   verdict: { state: "included" } as Record<string, unknown> | Error,
   queueError: null as Error | null,
+  queueOrders: [] as unknown[],
   calls: [] as string[],
 }));
 
@@ -68,7 +69,7 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path.startsWith("/orders/kitchen/queue")) {
       if (state.queueError) throw state.queueError;
-      return { branchId: "b1", orders: [] };
+      return { branchId: "b1", orders: state.queueOrders };
     }
     if (path.startsWith("/orders")) return { items: [], totalCount: 0 };
     throw new Error(`unexpected ${path}`);
@@ -94,6 +95,7 @@ beforeEach(() => {
   state.permissions = ["kitchen.view", "kitchen.update", "orders.view", "store.view", "subscription.view"];
   state.verdict = { state: "included" };
   state.queueError = null;
+  state.queueOrders = [];
   state.calls = [];
 });
 
@@ -183,6 +185,48 @@ describe("Kitchen board contextual visibility", () => {
     expect(kitchenRefusalReason("included", new ApiProblem(403, "subscription.suspended", "x"))).toBe("paused");
     expect(kitchenRefusalReason(undefined, new ApiProblem(403, "orders.kitchen_not_entitled", "x"))).toBe("not-in-plan");
     expect(kitchenRefusalReason("included", new ApiProblem(403, "access.forbidden", "x"))).toBe("unavailable");
+  });
+
+  it("prototype face: exact subtitle, guide, KPIs, load, tools, columns, card and why footer", async () => {
+    const minsAgo = (m: number) => new Date(Date.now() - m * 60000).toISOString();
+    const item = (id: string, name: string, quantity: number) => ({
+      id, menuItemId: id, productName: name, quantity, unitPrice: 100, lineTotal: 100 * quantity, modifiers: [],
+    });
+    state.queueOrders = [
+      { id: "o1", orderNumber: "#1048", orderType: "DineIn", status: "Confirmed", customerName: "Hidden", tableName: "Table 4", notes: "Less spicy", createdAtUtc: minsAgo(9), items: [item("i1", "Chicken Karahi", 2), item("i2", "Naan", 4)] },
+      { id: "o2", orderNumber: "#1049", orderType: "Takeaway", status: "Confirmed", customerName: "Hidden", notes: null, createdAtUtc: minsAgo(13), items: [item("i3", "Chicken Karahi", 1)] },
+      { id: "o3", orderNumber: "#1050", orderType: "Delivery", status: "Preparing", customerName: "Hidden", notes: null, createdAtUtc: minsAgo(21), items: [item("i4", "BBQ Platter", 1)] },
+      { id: "o4", orderNumber: "#1045", orderType: "Delivery", status: "Ready", customerName: "Hidden", notes: null, createdAtUtc: minsAgo(18), items: [item("i5", "Biryani", 1)] },
+    ];
+    renderPage();
+    expect(await screen.findByText(/2 waiting to cook/)).toBeInTheDocument();
+    expect(screen.getByText("Cook only — food, notes and time. No money, no customer phone. Oldest first.")).toBeInTheDocument();
+    expect(screen.getByText(/Start cooking #1049 — waiting 13 min/)).toBeInTheDocument();
+    for (const step of ["Start cooking", "Food is ready", "Give out", "Done"])
+      expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    expect(screen.getByText("counter / rider / waiter")).toBeInTheDocument();
+    expect(screen.getByText("cook these first")).toBeInTheDocument();
+    expect(screen.getByText(/Kitchen load: Steady/)).toBeInTheDocument();
+    expect(screen.getByText("3 orders in kitchen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /New order sound: (On|Off)/ })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search food or order no…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Late only" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark sold out" })).toBeInTheDocument();
+    expect(screen.getByText(/Cook together:/)).toBeInTheDocument();
+    expect(screen.getByText(/3× Chicken Karahi in 2 orders/)).toBeInTheDocument();
+    expect(screen.getByText("Table 4")).toBeInTheDocument();
+    expect(screen.getByText("Note: Less spicy")).toBeInTheDocument();
+    expect(document.body.textContent).toContain("Accepted — pan on, tap Start.");
+    expect(document.body.textContent).toContain("Cooking — tap at the pass.");
+    expect(document.body.textContent).toContain("Ready — rider takes it.");
+    expect(screen.getByRole("link", { name: /Give out order #1045 in Orders/ })).toHaveTextContent("Given out");
+    expect(screen.getByText(/Required info only:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Hidden|Rs\./)).not.toBeInTheDocument();
+    // … sheet rows exactly as prototype.
+    fireEvent.click(screen.getByRole("button", { name: "More for order #1045" }));
+    expect(await screen.findByText("Order #1045 — Delivery")).toBeInTheDocument();
+    expect(screen.getByText(/Not ready — back to Cooking:/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Food finished \/ sold out — tell counter/ })).toBeInTheDocument();
   });
 
   it("isKitchenForbidden only matches 403 problems", () => {

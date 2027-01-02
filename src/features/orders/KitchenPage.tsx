@@ -2,11 +2,10 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, CheckCircle2, ChefHat, Clock, MoreHorizontal, ShoppingBag, UtensilsCrossed, Volume2, VolumeX } from "lucide-react";
+import { Ban, Bike, Check, Flame, MoreHorizontal, ShoppingBag, UtensilsCrossed, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { ErrorState, PageHeader, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
-import { NowLine, OpsDashboardHeader, OrderStepper, orderStage } from "@/components/shared/OpsDashboard";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS } from "@/lib/enums";
@@ -23,7 +22,6 @@ import { KitchenPrintButton } from "@/features/printing/PrintActions";
 import { Link } from "react-router-dom";
 import { ApiProblem } from "@/lib/api/problem";
 import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
-import { JobTools, JobFilterSelect, JobFilterToggle } from "@/components/shared/JobTools";
 import { Dialog } from "@/components/ui/dialog";
 import PauseOrdersShortcut from "./PauseOrdersShortcut";
 import { MarkSoldOutSheet } from "./todayExtras";
@@ -81,7 +79,6 @@ export default function KitchenPage() {
   const [jobSearch, setJobSearch] = useState("");
   const [jobKind, setJobKind] = useState("");
   const [jobLate, setJobLate] = useState(false);
-  const [jobNote, setJobNote] = useState(false);
   const gated = kitchenAccess.notIncluded || boardRefused;
   const boardMayPoll = kitchenAccess.settled && !gated;
   // Acting gates on the branch whose queue is shown, not any branch.
@@ -208,8 +205,8 @@ export default function KitchenPage() {
       await ordersApi.kitchenTransition(orderId, target, null);
       setMsg(
         target === 2
-          ? `Order ${orderNumber} — cooking started.`
-          : `Order ${orderNumber} — food is ready.`,
+          ? `✓ Start cooking — ${orderNumber}. Next step: Food is ready.`
+          : `✓ Food is ready — ${orderNumber}. Next: give out.`,
       );
       await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen", activeBranch] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
@@ -244,7 +241,6 @@ export default function KitchenPage() {
   const oldestOf = (list: typeof queueOrders) =>
     list.length ? [...list].sort((a, b) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc))[0] : undefined;
   const oldestWaiting = oldestOf(waitingOrders);
-  const oldestAny = oldestOf(queueOrders);
   const kitchenNext = !activeBranch
     ? discovering
       ? "Finding your branch…"
@@ -256,10 +252,10 @@ export default function KitchenPage() {
         : oldestWaiting
           ? `Start cooking ${oldestWaiting.orderNumber} — waiting ${elapsedLabel(oldestWaiting.createdAtUtc)}.`
           : cookingOrders.length
-            ? `Finish cooking — ${cookingOrders.length} order${cookingOrders.length === 1 ? "" : "s"} on the fire.`
+            ? `Watch the pass — ${cookingOrders.length} cooking, none waiting to start.`
             : readyOrders.length
               ? `Give out ${readyOrders.length} ready order${readyOrders.length === 1 ? "" : "s"}.`
-              : "No orders waiting. All caught up.";
+              : "All caught up. New accepted orders will appear here.";
 
   const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
 
@@ -285,11 +281,11 @@ export default function KitchenPage() {
     return (
       <div>
         <PageHeader title="Kitchen" />
-        <div className="rounded-card bg-brand-fixed p-4 text-white sm:p-6">
-        <SectionCard className="mb-0 text-ink" role="note">
+        <p className="mb-3 text-sm text-muted">Cook only — food, notes and time. No money, no customer phone. Oldest first.</p>
+        <SectionCard className="mb-0 text-center" role="note">
           <h2 className="mb-1 text-base font-semibold">{heading}</h2>
           <p className="text-sm text-muted">{body}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
             {can(PERM.ordersView) ? (
               <Link to="/app/orders">
                 <Button size="lg">Cook from Orders</Button>
@@ -305,25 +301,36 @@ export default function KitchenPage() {
             </Button>
           </div>
         </SectionCard>
-        </div>
       </div>
     );
   }
 
+  const lateCount = [...waitingOrders, ...cookingOrders, ...readyOrders].filter((o) => orderAgeMinutes(o.createdAtUtc) >= 15).length;
+  const inKitchen = waitingOrders.length + cookingOrders.length;
+  const load =
+    inKitchen >= 7
+      ? { word: "Very busy", pct: 92 }
+      : inKitchen >= 5
+        ? { word: "Busy", pct: 68 }
+        : inKitchen >= 3
+          ? { word: "Steady", pct: 42 }
+          : { word: "Quiet", pct: 18 };
+  const filtering = jobSearch.trim() !== "" || jobKind !== "" || jobLate;
+
   return (
-    // DS-05b declared island: kitchen is always-dark (brand-fixed
-    // in both themes); white text/panels inside are island colours.
     <div>
       <PageHeader
         title="Kitchen"
-        subtitle="Oldest first: tap Start cooking, then Food is ready when it is done. This board updates by itself — no need to refresh."
         chip={
-          activeBranchName
-            ? `Working branch: ${activeBranchName}`
+          queue.data
+            ? waitingOrders.length > 0
+              ? <span className="text-danger">{waitingOrders.length} waiting to cook</span>
+              : "All caught up"
             : discovering
-              ? "Working branch: finding your branch…"
-              : "Working branch: none found yet"
+              ? "Finding your branch…"
+              : "Checking…"
         }
+        fact={activeBranchName ? `Working branch: ${activeBranchName}` : undefined}
         action={
           showBranchSelector(Math.max(namedBranches.length, derivedBranchIds.length)) ? (
             <Select
@@ -346,90 +353,99 @@ export default function KitchenPage() {
           ) : undefined
         }
       />
-      <OpsDashboardHeader
-        next={kitchenNext}
-        guide={["Start cooking", "Food is ready", "Give out", "Done"]}
-        kpis={[
-          { label: "Waiting to cook", value: queue.data ? waitingOrders.length : "—", urgent: waitingOrders.length > 0, hint: oldestWaiting ? `oldest ${elapsedLabel(oldestWaiting.createdAtUtc)}` : "not started" },
-          { label: "Cooking now", value: queue.data ? cookingOrders.length : "—", hint: "on the fire" },
-          { label: "Ready — give out", value: queue.data ? readyOrders.length : "—", hint: "waiting to go out" },
-          { label: "Late (15+ min)", value: queue.data ? queueOrders.filter((o) => orderAgeMinutes(o.createdAtUtc) >= 15).length : "—", urgent: queueOrders.some((o) => orderAgeMinutes(o.createdAtUtc) >= 15), hint: oldestAny ? `oldest ${elapsedLabel(oldestAny.createdAtUtc)}` : "none late" },
-        ]}
-      />
-      {(() => {
-        const inKitchen = waitingOrders.length + cookingOrders.length;
-        const load = inKitchen <= 2 ? 0 : inKitchen <= 5 ? 1 : inKitchen <= 8 ? 2 : 3;
-        const loadWords = ["Quiet", "Steady", "Busy", "Very busy"][load];
-        return (
-          <section aria-label="Kitchen load" className="mb-3 rounded-card border border-line bg-surface p-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <b className="text-sm">Kitchen load: {queue.data ? loadWords : "—"}</b>
-              <span className="text-xs text-muted">
-                {queue.data ? `${inKitchen} order${inKitchen === 1 ? "" : "s"} waiting or cooking` : "checking…"}
-              </span>
-              <span className="ms-auto flex items-center gap-2">
-                <span className="text-xs font-semibold text-muted">New-order sound</span>
-                <button
-                  type="button"
-                  aria-pressed={soundOn}
-                  aria-label={`New-order sound ${soundOn ? "on" : "off"} — tap to turn ${soundOn ? "off" : "on"}`}
-                  onClick={() => setSound(soundOn ? "off" : "on")}
-                  className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line px-2.5 text-sm font-semibold lg:min-h-control"
-                >
-                  {soundOn ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
-                  {soundOn ? "On" : "Off"}
-                </button>
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden>
-              {[0, 1, 2, 3].map((i) => (
-                <span key={i} className={`h-2 rounded-full ${queue.data && i <= load ? (load >= 3 ? "bg-danger" : load === 2 ? "bg-warning" : "bg-brand") : "bg-line"}`} />
-              ))}
-            </div>
-            <div className="mt-1 flex justify-between text-[11px] font-semibold text-muted" aria-hidden>
-              <span>Quiet</span><span>Steady</span><span>Busy</span><span>Very busy</span>
-            </div>
-            {queue.data && load >= 3 ? (
-              <div className="mt-2">
-                <p className="text-sm text-muted">Kitchen is very busy. Owner or manager can pause new orders for a short time — accepted orders keep cooking.</p>
-                <PauseOrdersShortcut planBlocked={false} knownBranches={branches.data?.items} />
-              </div>
-            ) : null}
-          </section>
-        );
-      })()}
-      <JobTools
-        job="Kitchen"
-        search={jobSearch}
-        onSearch={setJobSearch}
-        searchLabel="Search order no or food"
-        activeFilters={[
-          ...(jobKind ? [{ label: `Food for: ${jobKind}`, onRemove: () => setJobKind("") }] : []),
-          ...(jobLate ? [{ label: "Late only", onRemove: () => setJobLate(false) }] : []),
-          ...(jobNote ? [{ label: "Kitchen note", onRemove: () => setJobNote(false) }] : []),
-        ]}
-        onClearFilters={() => { setJobKind(""); setJobLate(false); setJobNote(false); setJobSearch(""); }}
-        filterFields={<>
-          <JobFilterSelect label="Food for" value={jobKind} onChange={setJobKind} options={[["", "All kinds"], ["Delivery", "Delivery"], ["Pickup", "Pickup"], ["Dine-in", "Table"]]} />
-          <JobFilterToggle label="Late only (10+ min)" on={jobLate} onToggle={() => setJobLate((v) => !v)} />
-          <JobFilterToggle label="With kitchen note" on={jobNote} onToggle={() => setJobNote((v) => !v)} />
-        </>}
-        options={[
-          { label: "Mark food sold out", note: "Tell the counter fast; customers stop ordering it.", to: "/app/menu/products" },
-          { label: "New order sound", note: "Sound when accepted food reaches the kitchen.", to: "/app/settings?section=preferences" },
-          { label: "Cook from Orders", note: "Basic-plan fallback when the Kitchen board is not included.", to: "/app/orders" },
-        ]}
-      />
-      <div className="kitchen-root min-h-[60vh] rounded-card bg-brand-fixed p-4 text-white sm:p-6">
-      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
-      {msg ? <div className="mb-4" aria-live="polite"><SuccessNote>{msg}</SuccessNote></div> : null}
+      <p className="mb-3 text-sm text-muted">Cook only — food, notes and time. No money, no customer phone. Oldest first.</p>
+      <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card bg-brand-fixed px-3.5 py-2.5 text-[15px] text-white shadow-none">
+        <b className="text-accent">Next:</b>
+        <span className="min-w-0 break-words">{kitchenNext}</span>
+      </p>
+      <ol aria-label="How this job goes" className="mb-2.5 flex flex-wrap gap-2">
+        {["Start cooking", "Food is ready", "Give out", "Done"].map((step, i) => (
+          <li key={step} className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] shadow-none">
+            <b className="text-brand-deep">{i + 1}</b> {step}
+          </li>
+        ))}
+      </ol>
+      <div className="mb-3 grid grid-cols-2 gap-2.5 min-[700px]:grid-cols-4">
+        {[
+          { label: "Waiting to cook", value: queue.data ? waitingOrders.length : "—", hint: waitingOrders.length ? `oldest ${elapsedLabel(oldestWaiting!.createdAtUtc)}` : "nothing waiting", hot: waitingOrders.length > 0 },
+          { label: "Cooking now", value: queue.data ? cookingOrders.length : "—", hint: "on the fire", hot: false },
+          { label: "Ready — give out", value: queue.data ? readyOrders.length : "—", hint: "counter / rider / waiter", hot: false },
+          { label: "Late (15+ min)", value: queue.data ? lateCount : "—", hint: "cook these first", hot: false },
+        ].map((kpi) => (
+          <div key={kpi.label} className={`min-w-0 rounded-card border p-3 shadow-none ${kpi.hot ? "border-danger/50 bg-danger-soft" : "border-line bg-surface"}`}>
+            <p className="text-xs font-semibold text-muted">{kpi.label}</p>
+            <p className={`text-[26px] font-extrabold leading-8 tabular-nums ${kpi.hot ? "text-danger" : "text-ink"}`}>{kpi.value}</p>
+            <p className="text-xs text-muted">{kpi.hint}</p>
+          </div>
+        ))}
+      </div>
+      <section aria-label="Kitchen load" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-line bg-surface px-3 py-2.5 shadow-none">
+        <b className="text-sm">Kitchen load: {queue.data ? load.word : "—"}</b>
+        <span className="text-[13px] text-muted">
+          {queue.data ? `${inKitchen} order${inKitchen === 1 ? "" : "s"} in kitchen` : "checking…"}
+        </span>
+        <span className="h-2 min-w-[120px] flex-1 overflow-hidden rounded-full bg-line" aria-hidden>
+          <span className="block h-full rounded-full bg-accent" style={{ width: queue.data ? `${load.pct}%` : "0%" }} />
+        </span>
+        {queue.data && load.word === "Very busy" ? (
+          <PauseOrdersShortcut planBlocked={false} knownBranches={branches.data?.items} />
+        ) : null}
+        <button
+          type="button"
+          aria-pressed={soundOn}
+          onClick={() => setSound(soundOn ? "off" : "on")}
+          className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-control"
+        >
+          <Volume2 className="h-4 w-4" aria-hidden />
+          New order sound: {soundOn ? "On" : "Off"}
+        </button>
+      </section>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Input
+          aria-label="Search food or order number"
+          placeholder="Search food or order no…"
+          value={jobSearch}
+          onChange={(e) => setJobSearch(e.target.value)}
+          className="min-h-touch min-w-[160px] flex-[1_1_160px] lg:min-h-control"
+        />
+        <Select
+          id="kitchenKind"
+          aria-label="Order kind"
+          value={jobKind}
+          onChange={(e) => setJobKind(e.target.value)}
+          className="min-h-touch w-auto min-w-[140px] flex-none lg:min-h-control"
+        >
+          <option value="">All kinds</option>
+          <option value="Delivery">Delivery</option>
+          <option value="Pickup">Pickup</option>
+          <option value="Table">Table</option>
+        </Select>
+        <button
+          type="button"
+          aria-pressed={jobLate}
+          onClick={() => setJobLate((v) => !v)}
+          className={`inline-flex min-h-touch items-center rounded-control border px-3 text-sm font-semibold lg:min-h-control ${jobLate ? "border-accent bg-warning-soft text-ink" : "border-line bg-surface"}`}
+        >
+          Late only
+        </button>
+        <button
+          type="button"
+          onClick={() => setSoldOutOpen(true)}
+          className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-sm font-semibold lg:min-h-control"
+        >
+          <Ban className="h-4 w-4" aria-hidden />
+          Mark sold out
+        </button>
+      </div>
+      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
+      {msg ? <div className="mb-3" aria-live="polite"><SuccessNote>{msg}</SuccessNote></div> : null}
       {branches.isError ? (
-        <div className="mb-4">
+        <div className="mb-3">
           <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
         </div>
       ) : null}
       {discoveryError ? (
-        <div className="mb-4">
+        <div className="mb-3">
           <ErrorState
             message={problemMessage(liveConfirmed.error ?? livePreparing.error)}
             onRetry={() => {
@@ -440,175 +456,220 @@ export default function KitchenPage() {
         </div>
       ) : null}
       {printPolicy.degraded ? (
-        <p className="mb-4 rounded-card bg-white/10 p-4 text-center" role="note">
+        <p className="mb-3 rounded-card border border-line bg-surface p-4 text-center" role="note">
           {PRINT_POLICY_DEGRADED_NOTE}
         </p>
       ) : null}
       <StaleDataBanner show={queue.isError && !!queue.data} />
       {queue.isError && !queue.data ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
       {activeBranch && queue.isLoading ? (
-        <p role="status" className="rounded-card bg-white/10 p-8 text-center text-xl">Loading kitchen orders…</p>
+        <p role="status" className="rounded-card border border-line bg-surface p-8 text-center text-xl">Loading kitchen orders…</p>
       ) : null}
       {!activeBranch && !discovering && !discoveryError ? (
-        <p className="rounded-card bg-white/10 p-8 text-center text-xl">
+        <p className="rounded-card border border-line bg-surface p-8 text-center text-xl">
           {canReadStore
             ? "No branch yet. Once the owner adds a branch, its kitchen orders will appear here."
             : "No branch found yet. This screen finds your branch from live orders — when an order is accepted, it will appear here. If orders are waiting and nothing shows, ask the owner to check your kitchen access."}
         </p>
       ) : null}
       {discovering && !activeBranch ? (
-        <p role="status" className="rounded-card bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
+        <p role="status" className="rounded-card border border-line bg-surface p-8 text-center text-xl">Finding your branch…</p>
       ) : null}
       {queue.data?.hasMore ? (
-        <p className="mb-4 rounded-card bg-white/10 p-4 text-center">
+        <p className="mb-3 rounded-card border border-line bg-surface p-4 text-center">
           Showing the oldest {queue.data.orders.length} of {queue.data.totalCount} orders. Finish
           some and newer orders will appear.
         </p>
       ) : null}
-      {queue.data && queue.data.orders.length === 0 ? (
-        <p className="rounded-card bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
-      ) : null}
       {!canActFor(activeBranch) && (queue.data?.orders.length ?? 0) > 0 ? (
-        <p className="mb-4 rounded-card bg-white/10 p-4 text-center">
+        <p className="mb-3 rounded-card border border-line bg-surface p-4 text-center">
           You can see the queue, but your access does not include starting or finishing orders.
         </p>
       ) : null}
-      {(() => {
-        const orders = (queue.data?.orders ?? []).filter((o) => {
+      {queue.data ? (() => {
+        const orders = queueOrders.filter((o) => {
           const q = jobSearch.trim().toLowerCase();
           if (q && !`${o.orderNumber} ${o.items.map((i) => i.productName).join(" ")}`.toLowerCase().includes(q)) return false;
-          if (jobKind && orderTypeLabel(o.orderType) !== jobKind && !(jobKind === "Dine-in" && dineInTableLabel(o))) return false;
-          if (jobLate && orderAgeMinutes(o.createdAtUtc) < 10) return false;
-          if (jobNote && !o.notes && !o.items.some((i) => i.notes || i.prepNotes)) return false;
+          if (jobKind === "Table" && !dineInTableLabel(o)) return false;
+          if (jobKind === "Pickup" && !["Takeaway", "Walk-in"].includes(orderTypeLabel(o.orderType))) return false;
+          if (jobKind === "Delivery" && orderTypeLabel(o.orderType) !== "Delivery") return false;
+          if (jobLate && orderAgeMinutes(o.createdAtUtc) < 15) return false;
           return true;
         });
         const columns = [
-          { title: "Not started", hint: "Tap Start cooking when the pan goes on.", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed") },
-          { title: "Cooking now", hint: "Tap Food is ready when it leaves the pass.", list: orders.filter((o) => !["Confirmed", "Ready"].includes(enumName(o.status, ORDER_STATUS))) },
-          { title: "Ready — give out", hint: "Counter, rider or waiter gives it out.", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Ready") },
+          { title: "Not started", hint: "Tap Start cooking when the pan goes on.", total: waitingOrders.length, list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed"), empty: <>Nothing waiting.<br />Accepted orders appear here, oldest first.</> },
+          { title: "Cooking now", hint: "Tap Food is ready when it leaves the pass.", total: cookingOrders.length, list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Preparing"), empty: <>Nothing on the fire yet.<br />Start an order from Not started.</> },
+          { title: "Ready — give out", hint: "Counter, rider or waiter gives it out. Kitchen only taps Given out.", total: readyOrders.length, list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Ready"), empty: <>Nothing ready yet.<br />Finished food waits here to go out.</> },
         ];
         return (
           <div className="grid items-start gap-3 min-[700px]:grid-cols-3">
             {columns.map((col) => (
-              <section key={col.title} aria-label={col.title} className="min-w-0 rounded-card bg-white/10 p-2.5 shadow-none">
-                <h2 className="text-base font-extrabold leading-6">
-                  {col.title} ({col.list.length})
+              <section key={col.title} aria-label={col.title} className="min-w-0 rounded-card border border-line bg-surface p-2.5 shadow-none min-[700px]:min-h-[300px]">
+                <h2 className="flex items-center gap-2 text-base font-bold leading-6">
+                  {col.title}
+                  <span className={`rounded-full px-2 py-px text-xs font-bold text-white ${col.title === "Not started" ? "bg-danger" : col.title === "Ready — give out" ? "bg-brand" : "bg-brand-fixed"}`}>
+                    {col.total}
+                  </span>
                 </h2>
-                <p className="mb-2.5 text-xs leading-4 text-white/85">{col.hint}</p>
+                <p className="mb-2.5 mt-0.5 text-xs leading-4 text-muted">{col.hint}</p>
                 {col.title === "Not started" ? (() => {
-                  const counts = new Map<string, number>();
-                  for (const o of col.list) for (const i of o.items) counts.set(i.productName, (counts.get(i.productName) ?? 0) + 1);
-                  const together = [...counts.entries()].filter(([, n]) => n >= 2);
+                  const counts = new Map<string, { qty: number; orders: number }>();
+                  for (const o of waitingOrders)
+                    for (const i of o.items) {
+                      const c = counts.get(i.productName) ?? { qty: 0, orders: 0 };
+                      c.qty += i.quantity;
+                      c.orders += 1;
+                      counts.set(i.productName, c);
+                    }
+                  const together = [...counts.entries()].filter(([, c]) => c.orders >= 2);
                   return together.length ? (
-                    <p className="mb-2 rounded-control bg-white/10 px-2 py-1.5 text-xs font-semibold" role="note">
-                      Cook together: {together.map(([name, n]) => `${name} in ${n} waiting orders`).join(" · ")}
+                    <p className="mb-2.5 rounded-control border border-dashed border-accent bg-warning-soft px-2.5 py-2 text-[13px]" role="note">
+                      <b>Cook together:</b> {together.map(([name, c]) => `${c.qty}× ${name} in ${c.orders} orders`).join(" · ")}
                     </p>
                   ) : null;
                 })() : null}
                 {col.list.length === 0 ? (
-                  <p className="rounded-card bg-white/10 p-3 text-center text-sm">Nothing here.</p>
+                  <p className="rounded-card border border-dashed border-line p-4 text-center text-sm leading-6 text-muted">
+                    {filtering && col.total > 0 ? "No orders here match your search or filters." : col.empty}
+                  </p>
                 ) : null}
-                <div className="grid gap-2">
+                <div className="grid gap-2.5">
                   {col.list.map((o) => {
                     const status = enumName(o.status, ORDER_STATUS);
-                    const stage = orderStage(o.status) ?? 2;
                     const ageMin = orderAgeMinutes(o.createdAtUtc);
                     const late = ageMin >= 15;
+                    const kind = o.tableName?.trim() || orderTypeLabel(o.orderType);
+                    const step = status === "Confirmed" ? 2 : status === "Ready" ? 4 : 3;
+                    const nextOwner =
+                      status !== "Ready"
+                        ? "Kitchen"
+                        : orderTypeLabel(o.orderType) === "Delivery"
+                          ? "Rider"
+                          : dineInTableLabel(o)
+                            ? "Waiter"
+                            : "Counter";
+                    const now =
+                      status === "Confirmed"
+                        ? "Accepted — pan on, tap Start."
+                        : status === "Ready"
+                          ? orderTypeLabel(o.orderType) === "Delivery"
+                            ? "Ready — rider takes it."
+                            : dineInTableLabel(o)
+                              ? `Ready — waiter serves ${kind}.`
+                              : "Ready — counter hands over."
+                          : "Cooking — tap at the pass.";
                     return (
                       <article
                         key={o.id}
-                        className={`min-w-0 rounded-card border border-line bg-surface p-2.5 text-ink shadow-none ${late ? "border-s-4 border-s-danger" : ""}`}
+                        className={`min-w-0 rounded-card border border-line border-s-4 bg-bg p-2.5 text-ink shadow-none ${late ? "border-s-danger" : "border-s-line"}`}
                       >
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="text-base font-extrabold leading-6">
                             <bdi>{o.orderNumber}</bdi>
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">
                             {dineInTableLabel(o) ? <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden /> : orderTypeLabel(o.orderType) === "Delivery" ? <Bike className="h-3.5 w-3.5" aria-hidden /> : <ShoppingBag className="h-3.5 w-3.5" aria-hidden />}
-                            {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                            {kind}
                           </span>
+                          {late ? (
+                            <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-danger max-[1023px]:hidden" role="alert">
+                              Late
+                            </span>
+                          ) : null}
+                          <span className={`ms-auto text-[13px] font-bold ${ageMin >= 20 ? "text-danger" : ageMin >= 12 ? "text-warning" : "text-muted"}`}>
+                            {elapsedLabel(o.createdAtUtc)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-center" aria-label={`Step ${step} of 4. Next: ${nextOwner}`}>
+                          {[1, 2, 3, 4].map((s) => (
+                            <span key={s} className={`flex min-w-0 items-center ${s > 1 ? "flex-1" : ""}`} aria-hidden>
+                              {s > 1 ? <span className={`h-0.5 min-w-[6px] flex-1 ${s < step ? "bg-brand" : "bg-line"}`} /> : null}
+                              <span
+                                className={`grid shrink-0 place-items-center rounded-full text-[10px] font-extrabold ${
+                                  s < step
+                                    ? "h-[15px] w-[15px] bg-brand text-on-brand"
+                                    : s === step
+                                      ? "h-[18px] w-[18px] bg-accent text-accent-foreground"
+                                      : "h-[15px] w-[15px] bg-brand-soft text-muted"
+                                }`}
+                              >
+                                {s < step ? "✓" : s}
+                              </span>
+                            </span>
+                          ))}
+                          <span className="ms-2.5 min-w-0 truncate text-[11px] text-muted" aria-hidden>
+                            Step {step}/4 · Next: {nextOwner}
+                          </span>
+                        </div>
+                        <ul className="mt-1 space-y-0.5 text-[15px] font-semibold leading-[21px]">
+                          {o.items.map((item) => (
+                            <li key={item.id} className="min-w-0 break-words">
+                              <span className="me-2 inline-block min-w-[30px] rounded bg-brand-soft px-1 text-center font-extrabold text-brand-deep">
+                                {item.quantity}×
+                              </span>
+                              {item.productName}
+                              {item.variantName ? ` (${item.variantName})` : ""}
+                              <DealComponentsLine item={item} mode="cook" />
+                              {item.modifiers.length > 0 ? (
+                                <span className="block ps-10 text-sm font-normal text-muted">{item.modifiers.map((m) => m.modifierName).join(", ")}</span>
+                              ) : null}
+                              {item.notes ? (
+                                <span className="mt-1 block rounded-control bg-warning-soft px-2 py-1 text-[13px] font-semibold text-ink">Note: {item.notes}</span>
+                              ) : null}
+                              {item.prepNotes ? (
+                                <span className="mt-1 block rounded-control bg-warning-soft px-2 py-1 text-[13px] font-semibold text-ink">{item.prepNotes}</span>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        {o.notes ? (
+                          <p className="mt-1.5 break-words rounded-control bg-warning-soft px-2 py-1 text-[13px] font-semibold">Note: {o.notes}</p>
+                        ) : null}
+                        <p className="mt-1.5 text-[12.5px] leading-[18px] text-muted">
+                          <b className="text-brand-deep">Now:</b> {now}
+                        </p>
+                        <div className="mt-2 flex gap-1.5">
+                          {canActFor(activeBranch) && status === "Confirmed" ? (
+                            <Button
+                              className="h-[46px] min-h-[46px] flex-1 text-[15px] font-bold"
+                              disabled={busyId !== null}
+                              aria-label={`Start cooking order ${o.orderNumber}`}
+                              onClick={() => void act(o.id, o.orderNumber, 2)}
+                            >
+                              <Flame className="h-5 w-5" aria-hidden />
+                              {busyId === o.id ? "Please wait…" : "Start cooking"}
+                            </Button>
+                          ) : canActFor(activeBranch) && status !== "Confirmed" && status !== "Ready" ? (
+                            <Button
+                              className="h-[46px] min-h-[46px] flex-1 text-[15px] font-bold"
+                              disabled={busyId !== null}
+                              aria-label={`Mark order ${o.orderNumber} ready`}
+                              onClick={() => void act(o.id, o.orderNumber, 3)}
+                            >
+                              <Check className="h-5 w-5" aria-hidden />
+                              {busyId === o.id ? "Please wait…" : "Food is ready"}
+                            </Button>
+                          ) : status === "Ready" && can(PERM.ordersView) ? (
+                            <Link
+                              to="/app/orders?stage=ready"
+                              aria-label={`Give out order ${o.orderNumber} in Orders`}
+                              className="inline-flex h-[46px] flex-1 items-center justify-center gap-1.5 rounded-control border-[1.5px] border-brand bg-surface px-3 text-[15px] font-bold text-brand-deep"
+                            >
+                              <Check className="h-5 w-5" aria-hidden />
+                              Given out
+                            </Link>
+                          ) : (
+                            <span className="flex-1" />
+                          )}
                           <button
                             type="button"
                             aria-label={`More for order ${o.orderNumber}`}
                             onClick={() => setMoreOrder(o.id)}
-                            className="inline-flex min-h-touch min-w-touch items-center justify-center rounded-control border border-line lg:min-h-control lg:min-w-control"
+                            className="inline-flex h-[46px] w-11 shrink-0 items-center justify-center rounded-control border border-line bg-surface"
                           >
                             <MoreHorizontal className="h-5 w-5" aria-hidden />
                           </button>
-                          {late ? (
-                            <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger" role="alert">
-                              {status === "Confirmed" ? "Waiting to start — long" : status === "Ready" ? "Ready — long" : "Cooking long"}
-                            </span>
-                          ) : null}
-                          <span className={`ms-auto flex items-center gap-1 text-[13px] font-semibold ${ageMin >= 20 ? "text-danger" : ageMin >= 12 ? "text-warning" : "text-muted"}`}>
-                            <Clock className="h-4 w-4 shrink-0" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
-                          </span>
                         </div>
-                        <ul className="mt-1 space-y-0.5 text-[15px] leading-[21px]">
-                          {o.items.map((item) => (
-                            <li key={item.id} className="min-w-0 break-words">
-                              <bdi className="font-bold">{item.quantity} ×</bdi> {item.productName}
-                              {item.variantName ? ` (${item.variantName})` : ""}
-                              <DealComponentsLine item={item} mode="cook" />
-                              {item.modifiers.length > 0 ? (
-                                <span className="block ps-6 text-sm text-muted">{item.modifiers.map((m) => m.modifierName).join(", ")}</span>
-                              ) : null}
-                              {item.notes ? <span className="block ps-6 text-sm text-muted">Note: {item.notes}</span> : null}
-                              {item.prepNotes ? <span className="block ps-6 text-sm font-medium text-warning">{item.prepNotes}</span> : null}
-                            </li>
-                          ))}
-                        </ul>
-                        {o.notes ? <p className="mt-1 break-words text-sm text-muted">Order note: {o.notes}</p> : null}
-                        <OrderStepper stage={stage} className="mt-1.5" />
-                        <span className="block text-[12.5px] leading-[18px] text-muted">
-                          Step {status === "Confirmed" ? 2 : status === "Ready" ? 4 : 3} of 4 · Next:{" "}
-                          {status === "Ready" ? "Counter gives out" : "Kitchen"}
-                        </span>
-                        <NowLine
-                          className="mt-0.5"
-                          text={
-                            status === "Confirmed"
-                              ? "Accepted — tap Start cooking."
-                              : status === "Ready"
-                                ? "Food is ready. Give it out now."
-                                : "Cooking now — tap Food is ready when done."
-                          }
-                        />
-                        {canActFor(activeBranch) && status === "Confirmed" ? (
-                          <Button
-                            size="lg"
-                            className="mt-2 w-full"
-                            disabled={busyId !== null}
-                            aria-label={`Start cooking order ${o.orderNumber}`}
-                            onClick={() => void act(o.id, o.orderNumber, 2)}
-                          >
-                            <ChefHat className="h-5 w-5" aria-hidden />
-                            {busyId === o.id ? "Please wait…" : "Start cooking"}
-                          </Button>
-                        ) : canActFor(activeBranch) && status !== "Confirmed" && status !== "Ready" ? (
-                          <Button
-                            variant="accent"
-                            size="lg"
-                            className="mt-2 w-full"
-                            disabled={busyId !== null}
-                            aria-label={`Mark order ${o.orderNumber} ready`}
-                            onClick={() => void act(o.id, o.orderNumber, 3)}
-                          >
-                            <CheckCircle2 className="h-5 w-5" aria-hidden />
-                            {busyId === o.id ? "Please wait…" : "Food is ready"}
-                          </Button>
-                        ) : status === "Ready" && can(PERM.ordersView) ? (
-                          <Link
-                            to="/app/orders?stage=ready"
-                            aria-label={`Give out order ${o.orderNumber} in Orders`}
-                            className="mt-2 inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-3 text-base font-semibold text-on-brand lg:min-h-control"
-                          >
-                            Give out in Orders
-                          </Link>
-                        ) : null}
-                        {canPrintKitchen ? (
-                          <KitchenPrintButton order={o} branchName={activeBranchName} onError={setErr} />
-                        ) : null}
                       </article>
                     );
                   })}
@@ -617,37 +678,46 @@ export default function KitchenPage() {
             ))}
           </div>
         );
-      })()}
-      </div>
+      })() : null}
+      <p className="mt-3.5 rounded-card border border-line bg-surface px-3.5 py-2.5 text-[13px] leading-6 text-muted shadow-none">
+        <b className="text-ink">Required info only:</b> food + quantity, note, kind/table, waiting
+        time, step and who is next. No money, customer name or phone — kitchen cannot use them
+        and they slow the board. No station routing until station data exists.
+      </p>
       {(() => {
         const o = queueOrders.find((x) => x.id === moreOrder);
         if (!o) return null;
         const status = enumName(o.status, ORDER_STATUS);
+        const kind = o.tableName?.trim() || orderTypeLabel(o.orderType);
+        const rowCls =
+          "flex min-h-[50px] w-full items-center justify-between gap-2 border-t border-line bg-transparent px-0.5 text-start text-sm font-semibold";
         return (
-          <Dialog open onClose={() => setMoreOrder(null)} title={`Order ${o.orderNumber}`} mobileSheet>
-            <div className="grid gap-2">
-              <p className="text-sm text-muted">
-                {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · waiting {elapsedLabel(o.createdAtUtc)}.
-                Kitchen sees food only — no money, no customer phone.
+          <Dialog open onClose={() => setMoreOrder(null)} title={`Order ${o.orderNumber} — ${kind}`} mobileSheet>
+            <p className="mb-2 text-sm leading-6 text-muted">
+              {o.items.map((i) => `${i.quantity}× ${i.productName}`).join(" · ")}
+              {o.notes ? <><br />Note: {o.notes}</> : null}
+            </p>
+            {canPrintKitchen ? (
+              <KitchenPrintButton order={o} branchName={activeBranchName} onError={setErr} />
+            ) : null}
+            {status === "Ready" ? (
+              <p className="mt-2 rounded-control bg-warning-soft px-3 py-2 text-sm" role="note">
+                <b>Not ready — back to Cooking:</b> tell the counter now — do not give it out.
+                There is no “back to Cooking” tap yet, so the counter handles it from Orders.
               </p>
-              <Button
-                variant="outline" size="lg" className="min-h-touch justify-start"
-                onClick={() => { setMoreOrder(null); setSoldOutOpen(true); }}
-              >
-                Food finished — tell counter
-              </Button>
-              {status === "Ready" ? (
-                <p className="rounded-control bg-warning-soft px-3 py-2 text-sm" role="note">
-                  Not ready after all? Tell the counter now — do not give it out. There is no
-                  “back to Cooking” tap yet, so the counter handles it from Orders.
-                </p>
-              ) : null}
-              {can(PERM.ordersView) ? (
-                <Link to={`/app/orders/${o.id}`} className="inline-flex min-h-touch items-center rounded-control border border-line px-3 text-sm font-semibold">
-                  Open full order
-                </Link>
-              ) : null}
-            </div>
+            ) : null}
+            <button
+              type="button"
+              className={`${rowCls} mt-2`}
+              onClick={() => { setMoreOrder(null); setSoldOutOpen(true); }}
+            >
+              <span>Food finished / sold out — tell counter</span>
+              <span aria-hidden>›</span>
+            </button>
+            <button type="button" className={rowCls} onClick={() => setMoreOrder(null)}>
+              <span>Close</span>
+              <span aria-hidden>›</span>
+            </button>
           </Dialog>
         );
       })()}
