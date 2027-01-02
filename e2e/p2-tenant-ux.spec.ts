@@ -7,7 +7,8 @@ import * as fs from "fs";
  * contextual tabs (My account / Preferences always; Printing on this
  * device when flag+permission allow; Phone alerts absent while
  * born-dark/not-in-plan, attempt explains), Reports & customers
- * primary tabs Reports/Customers with Advanced secondary, Team final
+ * folder/app tabs Reports|Customers (Basic: quiet Detailed reports
+ * button, attempt opens the Premium lock), Team final
  * tabs, mobile/a11y sweep 320/360/390/768/1280/1440 (overflow, 44px
  * targets below 1024, keyboard tabs, unsaved Back, reduced motion /
  * forced colours). SHOT_DIR captures labelled mock screenshots.
@@ -87,18 +88,37 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
     await shot(page, "settings-printing");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-    // Reports & customers: primary tabs only, Advanced secondary/absent.
+    // Reports & customers: one title, folder/app tabs Reports|Customers.
+    // This world is Basic (no reports.advanced): the summary renders
+    // and detailed reports stay a quiet button — no lock card, no old
+    // "Advanced reports are not included" copy on the ordinary page.
     await page.goto("/app/reports");
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
-    const reportsNav = page.getByLabel("Reports & customers sections");
-    await expect(reportsNav.getByRole("link")).toHaveText(["Reports", "Customers"]);
+    await expect(page.getByRole("heading", { name: "Reports & customers", exact: true })).toBeVisible();
+    const reportsTabs = page.getByRole("tablist", { name: "Reports and customers" });
+    await expect(reportsTabs.getByRole("tab")).toHaveCount(2);
+    await expect(reportsTabs.getByRole("tab", { name: "Reports", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect(reportsTabs.getByRole("tab", { name: "Customers", exact: true }))
+      .toHaveAttribute("aria-selected", "false");
+    await expect(page.getByRole("heading", { name: /Sales — last 7 days/ })).toBeVisible();
+    await expect(page.getByText(/8,200/).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Detailed reports/ })).toBeVisible();
+    await expect(page.getByText(/Detailed reports are in the Premium plan/)).toHaveCount(0);
     await expect(page.getByText(/Advanced reports are not included/)).toHaveCount(0);
     await shot(page, "reports");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     await page.goto("/app/customers");
-    await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reports & customers", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("tablist", { name: "Reports and customers" })
+        .getByRole("tab", { name: "Customers", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    // Book-summary hero + the one book row with its order count.
+    await expect(page.getByRole("heading", { name: "Your customers" })).toBeVisible();
     await expect(page.getByText(/Muhammad Abdullah Khan/)).toBeVisible();
+    await expect(page.getByText("4 orders")).toBeVisible();
+    await expect(page.getByText(/Showing 1–1 of 1 customers/)).toBeVisible();
     await shot(page, "customers");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   }
@@ -112,9 +132,15 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await shot(page, "settings-phone-alerts-attempt");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
-  // Attempt explains advanced reports (not in this plan).
+  // Attempt explains detailed reports (not in this Basic plan): the
+  // Premium lock card opens, the Basic summary stays above it.
   await page.goto("/app/reports?advanced=1");
-  await expect(page.getByText(/Advanced reports are not included in your plan/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Detailed reports are in the Premium plan" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /See plans/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Sales — last 7 days/ })).toBeVisible();
+  await expect(page.getByText(/Advanced reports are not included/)).toHaveCount(0);
   await shot(page, "reports-advanced-attempt");
 
   // Keyboard tabs (desktop): ArrowRight moves + activates.

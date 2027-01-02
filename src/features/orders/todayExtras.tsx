@@ -21,13 +21,14 @@ import { ordersApi } from "./api";
 import { dineInTableLabel, orderTypeLabel } from "./model";
 
 /**
- * Today extras (owner approved prototypes 2027-01-02): Find order
- * header search, Urgent strip (max 3, absent when quiet), Changes
- * today inside Menu (max 3 + View all drawer + Mark seen), Branches
- * today strip (attention first, searchable View all), Team today
- * strip (real members/limits only — attendance is not recorded and
- * is labelled as such, never faked), Mark sold out sheet (Today
- * only / Until I turn it on).
+ * Today extras (owner approved prototypes 2027-01-02, trimmed
+ * dashboard review same day): Find order header search, Urgent
+ * strip (max 3, absent when quiet), Changes today inside Menu
+ * (only Check rows inline; routine changes live in View all),
+ * Branches today (summary + attention branches only, searchable
+ * View all), Team today (summary only — no attendance is recorded,
+ * so none is shown or faked), Mark sold out sheet (Today only /
+ * Until I turn it on).
  */
 
 export function FindOrderButton({ branchId }: { branchId?: string }) {
@@ -176,10 +177,11 @@ const ACTIVITY_FILTERS = [
   { value: "check", label: "To check" },
 ] as const;
 
-/** Changes today inside the Menu card: max 3 grouped rows, N new
- *  (other people only, server-counted), View all drawer with search
- *  + filters, Mark seen. Absent when nothing changed; a failed read
- *  says so plainly instead of pretending quiet. */
+/** Changes today inside the Menu card: N new (other people only,
+ *  server-counted) + check count, only Check (risk) rows inline —
+ *  routine changes are one tap away in View all, not repeated on
+ *  Dashboard. Absent when nothing changed; a failed read says so
+ *  plainly instead of pretending quiet. */
 export function ChangesToday({ enabled, card = false }: { enabled: boolean; card?: boolean }) {
   // Standalone card (branch manager without the Menu card): the
   // wrapper only exists when there is something to show — empty
@@ -221,10 +223,10 @@ export function ChangesToday({ enabled, card = false }: { enabled: boolean; card
         </button>
       </p>,
     );
-  const items = (today.data?.items ?? []).slice(0, 3);
+  const items = (today.data?.items ?? []).filter((i) => i.risk).slice(0, 3);
   const unseen = today.data?.unseenCount ?? today.data?.newCount ?? 0;
   const checkCount = today.data?.checkCount ?? 0;
-  if (items.length === 0 && unseen === 0) return null;
+  if (items.length === 0 && unseen === 0 && checkCount === 0) return null;
 
   const markSeen = async () => {
     setSeenBusy(true);
@@ -368,8 +370,10 @@ export interface BranchTodayRow {
   attention: boolean;
 }
 
-/** Branches today strip: attention first, a few shown, searchable
- *  View all for many branches. Tap = Today for that branch. */
+/** Branches today: one summary line + attention branches only
+ *  (paused / not open). Normal open branches are not repeated as
+ *  cards; searchable View all covers many branches. Tap = Today
+ *  for that branch. */
 export function BranchesToday({
   branches,
   selectedBranchId,
@@ -386,7 +390,7 @@ export function BranchesToday({
     [branches],
   );
   if (branches.length <= 1) return null;
-  const shown = sorted.slice(0, 4);
+  const shown = sorted.filter((b) => b.attention);
   const needle = q.trim().toLowerCase();
   const matched = needle ? sorted.filter((b) => b.name.toLowerCase().includes(needle)) : sorted;
   const chip = (b: BranchTodayRow) => (
@@ -424,7 +428,20 @@ export function BranchesToday({
           <MapPin className="h-[18px] w-[18px] text-brand" aria-hidden /> Branches today
         </h2>
         <span className="text-xs font-medium text-muted">
-          {branches.length} branches · tap a branch to see Today for it
+          {[
+            `${branches.length} branches`,
+            branches.some((b) => b.state === "Open")
+              ? `${branches.filter((b) => b.state === "Open").length} open`
+              : null,
+            branches.some((b) => b.state === "Paused")
+              ? `${branches.filter((b) => b.state === "Paused").length} paused`
+              : null,
+            branches.some((b) => b.attention && b.state !== "Paused")
+              ? `${branches.filter((b) => b.attention && b.state !== "Paused").length} needs setup`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <button
           type="button"
@@ -434,9 +451,8 @@ export function BranchesToday({
           View all branches
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{shown.map(chip)}</div>
-      {sorted.length > shown.length ? (
-        <p className="text-xs text-muted">+{sorted.length - shown.length} more in View all branches</p>
+      {shown.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{shown.map(chip)}</div>
       ) : null}
       <Dialog
         open={open}
@@ -475,8 +491,8 @@ export function BranchesToday({
   );
 }
 
-/** Team today strip: real members/limits only. Attendance/on-duty is
- *  not recorded in Dastarkhwan yet and is labelled honestly. */
+/** Team today: summary only (real members/limit). Attendance and
+ *  on-duty are not recorded, so no role cards or absence claims. */
 export function TeamToday({
   membersWord,
   employeesWord,
@@ -516,9 +532,6 @@ export function TeamToday({
           </span>
         ) : null}
       </div>
-      <p className="text-[13px] text-muted">
-        Attendance is not recorded in Dastarkhwan yet, so on-duty and absent are not shown.
-      </p>
     </section>
   );
 }

@@ -79,3 +79,30 @@ describe("daily zero-fill", () => {
     ]);
   });
 });
+
+import { initials, lastOrderLabel, previousRange, vsLabel } from "./model";
+
+describe("prototype helpers", () => {
+  it("previous range is the equal-length range before", () => {
+    expect(previousRange("2026-12-05T19:00:00.000Z", "2026-12-12T19:00:00.000Z")).toEqual({
+      from: "2026-11-28T19:00:00.000Z",
+      to: "2026-12-05T19:00:00.000Z",
+    });
+  });
+  it("vs label compares server summaries, null without a base", () => {
+    expect(vsLabel("week", 112, 100)).toBe("+12% vs previous 7 days");
+    expect(vsLabel("today", 90, 100)).toBe("−10% vs yesterday");
+    expect(vsLabel("week", 100, 0)).toBeNull();
+  });
+  it("last order words in Pakistan days", () => {
+    const now = new Date("2026-12-11T10:00:00Z"); // 15:00 PKT
+    expect(lastOrderLabel("2026-12-11T05:00:00Z", now)).toBe("today");
+    expect(lastOrderLabel("2026-12-10T05:00:00Z", now)).toBe("yesterday");
+    expect(lastOrderLabel("2026-12-06T05:00:00Z", now)).toBe("5 days ago");
+    expect(lastOrderLabel("2026-09-11T05:00:00Z", now)).toBe("3 months ago");
+  });
+  it("initials for the avatar", () => {
+    expect(initials("Ahmad Raza")).toBe("AR");
+    expect(initials("Fatima")).toBe("F");
+  });
+});

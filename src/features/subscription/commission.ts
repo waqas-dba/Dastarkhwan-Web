@@ -44,6 +44,37 @@ export interface CommissionSummary {
   consentRecorded?: boolean;
   consentNeedsReacknowledgement?: boolean;
   isTrialing?: boolean;
+  /** Current-period breakdowns from the server (foot to
+   *  currentPeriod). Absent/null when not Live — shadow/none
+   *  never carry a breakdown or any amount. */
+  branchBreakdown?: CommissionBranchBreakdown[] | null;
+  orderTypeBreakdown?: CommissionOrderTypeBreakdown[] | null;
+}
+
+export interface CommissionBranchBreakdown {
+  branchId: string;
+  branchName?: string | null;
+  /** Single rate every counted order paid, else null. */
+  ratePercent?: number | null;
+  orderCount: number;
+  eligibleOrderTotal: number;
+  commissionAmount: number;
+}
+
+export interface CommissionOrderTypeBreakdown {
+  /** Delivery | Pickup | DineIn | WhatsApp | Other (disjoint
+   *  buckets: WhatsApp channel wins over fulfilment type). */
+  orderType: string;
+  orderCount: number;
+  eligibleOrderTotal: number;
+  commissionAmount: number;
+}
+
+export interface CommissionFilterCount {
+  key: string;
+  count: number;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface CommissionBranchRate {
@@ -140,6 +171,45 @@ export interface CommissionAccrual {
   commissionAmount: number;
   statementId?: string | null;
   isTrialAtCompletion?: boolean;
+  orderType?: string | null;
+}
+
+/** Server page of counted orders: filtered subtotals and facet
+ *  counts cover the whole filtered set, never just this page. */
+export interface CommissionAccrualPage extends Page<CommissionAccrual> {
+  filteredOrderTotal: number;
+  filteredCommission: number;
+  orderTypeCounts: CommissionFilterCount[];
+  branchCounts: CommissionFilterCount[];
+}
+
+export interface CommissionAccrualQuery {
+  page: number;
+  pageSize: number;
+  statementId?: string | null;
+  branchId?: string | null;
+  search?: string;
+  /** Bucket: Delivery | Pickup | DineIn | WhatsApp | Other. */
+  orderType?: string | null;
+  fromUtc?: string | null;
+  toUtc?: string | null;
+  sort?: "newest" | "commission-desc" | "total-desc";
+}
+
+/** Server page of past statements + filtered net + facets. */
+export interface CommissionStatementPage extends Page<CommissionStatement> {
+  filteredNetCommission: number;
+  statusCounts: CommissionFilterCount[];
+  yearCounts: CommissionFilterCount[];
+}
+
+export interface CommissionStatementQuery {
+  page: number;
+  pageSize: number;
+  search?: string;
+  /** to-pay | settled | pending-issuance | nothing-to-pay | credit */
+  status?: string | null;
+  year?: number | null;
 }
 
 const base = "/subscription/commission";
@@ -152,6 +222,26 @@ export const commissionApi = {
     apiRequest(`${base}/disclosure`, { method: "POST", body: { kind } }),
   statements: async (page: number): Promise<Page<CommissionStatement>> =>
     toPage(await apiRequest(`${base}/statements?page=${page}&pageSize=${COMMISSION_PAGE_SIZE}`)),
+  statementsPage: async (
+    query: CommissionStatementQuery,
+  ): Promise<CommissionStatementPage> => {
+    const q = new URLSearchParams({
+      page: String(query.page),
+      pageSize: String(query.pageSize),
+    });
+    if (query.search?.trim()) q.set("search", query.search.trim());
+    if (query.status) q.set("status", query.status);
+    if (query.year) q.set("year", String(query.year));
+    const raw = (await apiRequest(
+      `${base}/statements?${q.toString()}`,
+    )) as Partial<CommissionStatementPage>;
+    return {
+      ...toPage<CommissionStatement>(raw),
+      filteredNetCommission: raw.filteredNetCommission ?? 0,
+      statusCounts: raw.statusCounts ?? [],
+      yearCounts: raw.yearCounts ?? [],
+    };
+  },
   statement: (id: string) =>
     apiRequest<CommissionStatementDetail>(`${base}/statements/${id}`),
   accruals: async (
@@ -164,7 +254,64 @@ export const commissionApi = {
     if (branchId) q.set("branchId", branchId);
     return toPage(await apiRequest(`${base}/accruals?${q.toString()}`));
   },
+  accrualsPage: async (
+    query: CommissionAccrualQuery,
+  ): Promise<CommissionAccrualPage> => {
+    const q = new URLSearchParams({
+      page: String(query.page),
+      pageSize: String(query.pageSize),
+    });
+    if (query.statementId) q.set("statementId", query.statementId);
+    if (query.branchId) q.set("branchId", query.branchId);
+    if (query.search?.trim()) q.set("search", query.search.trim());
+    if (query.orderType) q.set("orderType", query.orderType);
+    if (query.fromUtc) q.set("fromUtc", query.fromUtc);
+    if (query.toUtc) q.set("toUtc", query.toUtc);
+    if (query.sort && query.sort !== "newest") q.set("sort", query.sort);
+    const raw = (await apiRequest(
+      `${base}/accruals?${q.toString()}`,
+    )) as Partial<CommissionAccrualPage>;
+    return {
+      ...toPage<CommissionAccrual>(raw),
+      filteredOrderTotal: raw.filteredOrderTotal ?? 0,
+      filteredCommission: raw.filteredCommission ?? 0,
+      orderTypeCounts: raw.orderTypeCounts ?? [],
+      branchCounts: raw.branchCounts ?? [],
+    };
+  },
 };
+
+/** Pager window: first, last and current ±1, with "…" gaps. */
+export function pageWindow(current: number, last: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  for (let i = 1; i <= last; i++) {
+    if (i === 1 || i === last || Math.abs(i - current) <= 1) out.push(i);
+    else if (out[out.length - 1] !== "…") out.push("…");
+  }
+  return out;
+}
+
+const ORDER_TYPE_LABELS: Record<string, string> = {
+  Delivery: "Delivery",
+  Pickup: "Pickup",
+  DineIn: "Dine-in",
+  WhatsApp: "WhatsApp",
+  Other: "Other orders",
+};
+
+export function orderTypeLabel(orderType: string | null | undefined): string {
+  return (orderType && ORDER_TYPE_LABELS[orderType]) || "Completed order";
+}
+
+/** Disjoint bucket for one accrual row (mirrors the server):
+ *  WhatsApp channel wins over fulfilment type. */
+export function orderTypeBucket(a: {
+  channel: string;
+  orderType?: string | null;
+}): string {
+  if (a.channel === "WhatsApp") return "WhatsApp";
+  return a.orderType && ORDER_TYPE_LABELS[a.orderType] ? a.orderType : "Other";
+}
 
 export type StatementState = "pending-issuance" | "to-pay" | "settled" | "nothing-to-pay";
 

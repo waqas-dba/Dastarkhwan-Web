@@ -23,6 +23,18 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://127.0.0.1:5173",
+    // CI-timeout fix (2027-01-02, FE d7d9df3 red): no actionTimeout was
+    // set, so Playwright defaulted every click/fill wait to the whole
+    // per-test timeout. Recent journey specs legitimately raise that
+    // ceiling (test.setTimeout 120s–900s for multi-width sweeps), which
+    // silently turned one stale selector into a 3–15 minute hang —
+    // doubled by the CI retry, across both projects, against the
+    // 30-minute job timeout. Bound each action/navigation instead:
+    // a missing element now fails in 15s with a readable error, while
+    // long journeys keep their total ceiling. expect() stays 10s
+    // (some specs already raise individual expects to 20s).
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
     trace: "retain-on-failure",
     launchOptions: executablePath ? { executablePath } : {},
   },

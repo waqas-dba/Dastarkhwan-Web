@@ -12,11 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { Dialog } from "@/components/ui/dialog";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useCurrentTenant, useMyBranches, useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, sendVerification, switchTenant, updateProfile } from "@/features/auth/api";
-import { subscriptionApi } from "@/features/subscription/api";
+import { usePlanGate } from "@/features/subscription/gate";
 import { useOrderSound } from "@/lib/orderAlerts";
 import { PasswordInput } from "@/features/auth/components";
 import {
@@ -42,69 +41,122 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
-/** My account card/row anatomy (approved prototype 2027-01-01):
- *  balanced equal-height card pairs, one Lucide icon+word system,
- *  icon box centred against its label/value block, no shadow. */
+/** My account anatomy (approved varied-cards prototype 2027-01-02):
+ *  full-width deep-green identity banner, Sign-in & safety | Your
+ *  business paired same top/bottom (7/5 desktop, halves tablet),
+ *  full-width alerts strip, Sign out | Delete paired halves. Gaps are
+ *  filled by flex-1 rows and bottom-pinned actions/notes — never
+ *  same-size empty cards, no card shadows, one Lucide icon+word system. */
 function AccountCard({
-  title, hint, icon, tone = "brand", span = false, children,
+  title, hint, icon, tone = "brand", children,
 }: {
   title: string; hint?: string; icon: React.ReactNode;
-  tone?: "brand" | "saffron" | "danger"; span?: boolean; children: React.ReactNode;
+  tone?: "brand" | "saffron"; children: React.ReactNode;
 }) {
-  const top = tone === "danger" ? "border-t-danger" : tone === "saffron" ? "border-t-accent" : "border-t-brand";
   return (
     <section
       aria-label={title}
-      className={`flex flex-col rounded-card border border-line border-t-[3px] ${top} bg-surface p-4 ${span ? "lg:col-span-2" : ""}`}
+      className={`flex flex-col rounded-card border p-3.5 sm:p-4 ${
+        tone === "saffron" ? "border-accent/50 bg-warning-soft/50" : "border-line bg-surface"
+      }`}
     >
-      <h2 className={`flex items-center gap-2 text-base font-bold ${tone === "danger" ? "text-danger" : "text-ink"}`}>
-        <span className={tone === "danger" ? "text-danger" : "text-brand"} aria-hidden>{icon}</span>
+      <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+        <span className={tone === "saffron" ? "text-warning" : "text-brand"} aria-hidden>{icon}</span>
         {title}
       </h2>
       {hint ? <p className="mb-1 mt-0.5 pl-7 text-sm text-muted">{hint}</p> : null}
-      <div className="flex flex-1 flex-col justify-center">{children}</div>
+      <div className="flex flex-1 flex-col">{children}</div>
     </section>
   );
 }
 
-function AccountRow({
-  icon, tone = "brand", label, value, action,
+function IconBox({
+  icon, tone = "brand",
 }: {
   icon: React.ReactNode; tone?: "brand" | "saffron" | "danger";
-  label: string; value: React.ReactNode; action?: React.ReactNode;
 }) {
   const box =
     tone === "danger" ? "bg-danger-soft text-danger"
-    : tone === "saffron" ? "bg-warning-soft text-warning-ink"
+    : tone === "saffron" ? "bg-warning-soft text-warning"
     : "bg-brand-soft text-brand";
   return (
-    <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 border-t border-line/70 py-2 first:border-t-0">
-      <span className={`grid h-[38px] w-[38px] flex-none place-items-center rounded-control ${box}`} aria-hidden>
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="text-sm text-muted">{label}</div>
-        <div className="break-words font-semibold text-ink">{value}</div>
-      </div>
-      {action ? <div className="flex flex-none flex-wrap items-center gap-2 max-sm:ml-[50px] max-sm:flex-1">{action}</div> : null}
-    </div>
-  );
-}
-
-function AccountChip({ icon, children, warn = false }: { icon: React.ReactNode; children: React.ReactNode; warn?: boolean }) {
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-control px-2 py-0.5 text-xs font-bold ${warn ? "bg-warning-soft text-warning-ink" : "bg-brand-soft text-brand"}`}>
-      <span aria-hidden>{icon}</span>{children}
+    <span className={`grid h-9 w-9 flex-none place-items-center rounded-control ${box}`} aria-hidden>
+      {icon}
     </span>
   );
 }
 
-function AccountNote({ children }: { children: React.ReactNode }) {
+function AccountRow({
+  icon, tone = "brand", title, sub, action, first = false, className = "",
+}: {
+  icon: React.ReactNode; tone?: "brand" | "saffron" | "danger";
+  title: string; sub?: string; action?: React.ReactNode;
+  first?: boolean; className?: string;
+}) {
   return (
-    <p className="mt-2 flex items-start gap-1.5 text-sm text-muted">
+    <div
+      className={`flex min-h-[52px] flex-wrap items-center gap-x-2.5 gap-y-2 py-2 ${
+        first ? "" : "border-t border-line/70"
+      } ${className}`}
+    >
+      <IconBox icon={icon} tone={tone} />
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold text-ink">{title}</div>
+        {sub ? <div className="text-sm text-muted">{sub}</div> : null}
+      </div>
+      {action ? (
+        <div className="flex flex-none flex-wrap items-center gap-2 max-sm:ml-[46px] max-sm:flex-1 [&>button]:max-sm:w-full">
+          {action}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AccountNote({
+  children, pinned = false,
+}: {
+  children: React.ReactNode; pinned?: boolean;
+}) {
+  return (
+    <p className={`flex items-start gap-1.5 text-sm text-muted ${pinned ? "mt-auto pt-2.5" : "mt-2"}`}>
       <Info className="mt-0.5 h-4 w-4 flex-none text-brand" aria-hidden />
       <span>{children}</span>
     </p>
+  );
+}
+
+/** Switch visual for the alerts tiles. The sound tile's switch is a
+ *  real toggle; the phone tile's opens Phone alerts settings, where
+ *  turning push on/off actually happens (browser permission + device
+ *  registration) — never a fake instant toggle. */
+function SwitchVisual({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`relative h-7 w-[50px] flex-none rounded-full transition-colors ${on ? "bg-brand" : "bg-strong/50"}`}
+    >
+      <span
+        className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white transition-all ${on ? "right-[3px]" : "left-[3px]"}`}
+      />
+    </span>
+  );
+}
+
+function AlertTile({
+  icon, title, sub, control,
+}: {
+  icon: React.ReactNode; title: string; sub: string; control: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-h-16 items-center gap-2.5 rounded-control border border-brand/20 bg-surface px-3 py-2.5">
+      <IconBox icon={icon} />
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold text-ink">{title}</div>
+        <div className="text-sm text-muted">{sub}</div>
+      </div>
+      {control}
+    </div>
   );
 }
 
@@ -200,17 +252,19 @@ export default function SettingsPage() {
     pushStatus.isError ||
     (!!push && !phoneGatedOff);
   // My account role/plan truth (approved prototype): role + assigned
-  // branches from /access/me + /access/my-branches, plan line only for
-  // subscription.view, alerts card only where phone alerts are in the
-  // plan/registered or the person receives order sound. No plan /
-  // not included = absent, never a dead control.
+  // branches from /access/me + /access/my-branches. The plan gate is
+  // the one existing reader: owners read the plan figure/renewal,
+  // staff get the entitled / ordering-off verdict through the
+  // non-billing operations check — no plan details leak to staff,
+  // and a known ordering-off state hides the alerts strip (no new
+  // orders to alert about) while unknown/loading never hides.
+  const isOwner = !!access?.isOwner;
   const canSeePlan = canTenant(PERM.subscriptionView);
-  const currentSub = useQuery({
-    queryKey: ["subscription", "current", "account-card"],
-    queryFn: () => subscriptionApi.current(),
-    enabled: canSeePlan,
-    retry: false,
-  });
+  const gate = usePlanGate();
+  const planState = gate.state;
+  const planKnownOff =
+    planState === "no-plan" || planState === "pending-payment" ||
+    planState === "suspended" || planState === "ended";
   const roleLabel = access?.isOwner
     ? "Owner"
     : access?.roles?.[0]
@@ -220,7 +274,8 @@ export default function SettingsPage() {
     const branches = myBranches.data ?? [];
     if (branches.length === 0) return null;
     if (branches.some((b) => b.accessLevel === "tenant")) return "All branches";
-    return `${branches.map((b) => b.name).join(" + ")} only`;
+    if (branches.length === 1) return `${branches[0]?.name ?? "Branch"} only`;
+    return `${branches.length} assigned branches`;
   })();
   // Entitled alone is not available: while the provider/flag is off
   // (born-dark) phone alerts stay absent from ordinary Settings —
@@ -230,18 +285,64 @@ export default function SettingsPage() {
     !!push &&
     ((push.configured && !!push.firebase && push.flagEnabled && push.entitled) ||
       push.thisDeviceRegistered);
-  const showAlertsCard = phoneAlertsAvailable || receivesOrderAlerts;
-  const planLine = (() => {
-    if (!canSeePlan) return currentTenant?.tenantName ? "The business you are working in now" : null;
-    if (currentSub.isPending) return "Checking your plan…";
-    const sub = currentSub.data;
-    if (!sub?.planName) return "No plan yet — open Plan & bills to start";
-    const ends = sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc;
-    const date = ends
-      ? new Date(ends).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+  const showAlertsCard =
+    (phoneAlertsAvailable || receivesOrderAlerts) && !planKnownOff;
+  const alertTileCount =
+    (phoneAlertsAvailable ? 1 : 0) + (receivesOrderAlerts ? 1 : 0);
+  const sub = gate.subscription;
+  const fmtPlanDate = (iso?: string | null) =>
+    iso
+      ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
       : null;
-    return date ? `${sub.planName} plan · renews ${date}` : `${sub.planName} plan`;
+  // Plan figure: Basic/Premium + renewal only where the plan is
+  // readable (subscription.view); No plan / Ordering is off for every
+  // role once the gate knows; staff on a working plan see no figure
+  // (the owner-looks-after row fills the card instead).
+  const planFigure = sub?.planName
+    ? sub.planName
+    : planKnownOff
+      ? planState === "no-plan"
+        ? "No plan"
+        : "Ordering is off"
+      : canSeePlan && planState === "loading"
+        ? "Checking your plan…"
+        : null;
+  const planFigureSub = (() => {
+    if (sub?.planName) {
+      if (planState === "entitled") {
+        // Only future dates are promised: a past trial end is history,
+        // a past period end inside grace is payment due, not a renewal.
+        const future = (iso?: string | null) =>
+          iso && new Date(iso).getTime() > Date.now() ? fmtPlanDate(iso) : null;
+        const trialEnd = future(sub.trialEndsAtUtc);
+        if (trialEnd) return `free trial · ends ${trialEnd}`;
+        const renews = future(sub.currentPeriodEndsAtUtc);
+        if (renews) return `plan · renews ${renews}`;
+        return sub.currentPeriodEndsAtUtc ? "plan · payment due" : "plan";
+      }
+      if (planState === "pending-payment") return "plan · waiting for payment";
+      if (planState === "suspended") return "plan · paused";
+      if (planState === "ended") return "plan · ended";
+      return "plan";
+    }
+    if (planState === "no-plan") return "ordering is off";
+    if (planState === "pending-payment") return "waiting for payment";
+    if (planState === "suspended") return "paused by Dastarkhwan";
+    if (planState === "ended") return "plan has ended";
+    return null;
   })();
+  const businessSub =
+    planState === "entitled"
+      ? "Ordering is on"
+      : planKnownOff
+        ? "Your details and menu stay saved"
+        : undefined;
+  const planButtonLabel =
+    planState === "no-plan" || planState === "pending-payment"
+      ? "Pay bill"
+      : "Plan & bills";
+  const showOwnerPlanRow = !isOwner && !canSeePlan && !planKnownOff;
+  const showAskOwner = !isOwner && !canSeePlan && planKnownOff;
   const settingsTabs = [
     { value: "account", label: "My account", shortLabel: "Account", icon: CircleUserRound },
     { value: "preferences", label: "Preferences", shortLabel: "Look", icon: Palette },
@@ -351,6 +452,38 @@ export default function SettingsPage() {
     navigate(confirmed ? "/login" : "/login?logoutFailed=1", { replace: true });
   };
 
+  // A waiting deletion request opens the delete half by itself so it
+  // can be cancelled; "Keep my account" collapses it again.
+  useEffect(() => {
+    if (deletionPending) setDeleteOpen(true);
+  }, [deletionPending]);
+
+  const doDeleteAccount = () => {
+    setDeleteBusy(true);
+    setDeletePwError(null);
+    void (async () => {
+      try {
+        await requestAccountDeletion(deletePw);
+        // The account is deactivated and every session revoked in the
+        // same operation — clear locally (full clear: generation,
+        // hint, scratch, other tabs) and leave.
+        endTenantSession();
+        clearClientSessionData();
+        queryClient.clear();
+        navigate("/login?deleted=1", { replace: true });
+      } catch (e) {
+        if (e instanceof ApiProblem && (e.status === 400 || e.status === 401 || e.status === 403 || e.code.includes("password"))) {
+          setDeletePwError(
+            "That password was not accepted. Check it and try again — your account has not been deleted.",
+          );
+        } else {
+          setDeletePwError(`${problemMessage(e)} Your account has not been deleted.`);
+        }
+        setDeleteBusy(false);
+      }
+    })();
+  };
+
   const doSwitch = async (tenantId: string) => {
     setErr(null);
     try {
@@ -416,181 +549,221 @@ export default function SettingsPage() {
       />
       {activeSection === "account" ? (
       <TabPanel idPrefix="settings" value="account">
-      <div className="mx-auto grid max-w-[1020px] items-stretch gap-3.5 lg:grid-cols-2">
-        {/* Identity | Sign-in & safety */}
-        <AccountCard title={t("settings.yourAccount")} icon={<CircleUserRound className="h-5 w-5" />}>
-          <div className="flex items-center gap-3 pb-2">
-            <span className="grid h-[50px] w-[50px] flex-none place-items-center rounded-full bg-brand text-xl font-bold text-white" aria-hidden>
-              {(account?.displayName ?? account?.email ?? "?").trim().charAt(0).toUpperCase() || "?"}
-            </span>
-            <div className="min-w-0">
-              <div className="break-words text-lg font-bold text-ink">{account?.displayName ?? "—"}</div>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {roleLabel ? (
-                  <AccountChip icon={<CircleUserRound className="h-3.5 w-3.5" />}>{roleLabel}</AccountChip>
-                ) : null}
-                {branchChip ? (
-                  <AccountChip icon={<MapPin className="h-3.5 w-3.5" />}>{branchChip}</AccountChip>
+      <div className="mx-auto max-w-[1040px]">
+        {/* Identity banner — full width, deep green */}
+        <section
+          aria-label={t("settings.yourAccount")}
+          className="flex flex-wrap items-center gap-3.5 rounded-card bg-brand-fixed p-3.5 text-white sm:p-4"
+        >
+          <span className="grid h-14 w-14 flex-none place-items-center rounded-full bg-accent text-[23px] font-extrabold text-accent-foreground max-sm:h-12 max-sm:w-12" aria-hidden>
+            {(account?.displayName ?? account?.email ?? "?").trim().charAt(0).toUpperCase() || "?"}
+          </span>
+          <div className="min-w-[180px] flex-1">
+            <div className="break-words text-xl font-bold">{account?.displayName ?? "—"}</div>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {roleLabel ? (
+                <span className="inline-flex items-center gap-1 rounded-[5px] bg-white/15 px-2 py-0.5 text-xs font-bold">
+                  <CircleUserRound className="h-3.5 w-3.5" aria-hidden /> {roleLabel}
+                </span>
+              ) : null}
+              {branchChip ? (
+                <span className="inline-flex items-center gap-1 rounded-[5px] bg-white/15 px-2 py-0.5 text-xs font-bold">
+                  <MapPin className="h-3.5 w-3.5" aria-hidden /> {branchChip}
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
+            <div className="min-w-[190px] flex-1 rounded-control border border-white/25 bg-white/10 px-3 py-2 max-sm:min-w-0">
+              <div className="flex items-center gap-1.5 text-xs text-white/85">
+                <Mail className="h-3.5 w-3.5" aria-hidden /> Email — you sign in with this
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 font-bold [overflow-wrap:anywhere]">
+                <bdi>{account?.email ?? "—"}</bdi>
+                {account?.emailConfirmed === true ? (
+                  <span className="inline-flex items-center gap-1 rounded-[5px] bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand-deep">
+                    <Check className="h-3.5 w-3.5" aria-hidden /> Verified
+                  </span>
+                ) : account?.emailConfirmed === false ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 rounded-[5px] bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning">
+                      Not verified
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-h-touch border-white/50 bg-white/10 text-white hover:bg-white/20"
+                      disabled={resendBusy}
+                      onClick={() => void doResendVerification()}
+                    >
+                      <Send className="h-[18px] w-[18px]" aria-hidden /> {resendBusy ? "Sending…" : "Send email again"}
+                    </Button>
+                  </>
                 ) : null}
               </div>
             </div>
+            <div className="min-w-[190px] flex-1 rounded-control border border-white/25 bg-white/10 px-3 py-2 max-sm:min-w-0">
+              <div className="flex items-center gap-1.5 text-xs text-white/85">
+                <Smartphone className="h-3.5 w-3.5" aria-hidden /> Mobile — sign in with this too
+              </div>
+              <div className="mt-0.5 font-bold [overflow-wrap:anywhere]">
+                <bdi>{account?.mobile ?? "—"}</bdi>
+              </div>
+            </div>
           </div>
-          <AccountRow
-            icon={<CircleUserRound className="h-5 w-5" />}
-            label="Your name"
-            value={account?.displayName ?? "—"}
-            action={nameDraft === null ? (
-              <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" onClick={() => setNameDraft(account?.displayName ?? "")}>
-                <Pencil className="h-[18px] w-[18px]" aria-hidden /> Change name
-              </Button>
-            ) : undefined}
-          />
-          {nameDraft !== null ? (
-            <div className="pb-2 pl-[50px] max-sm:pl-0">
-              <div className="flex flex-wrap items-center gap-2">
+          {nameDraft === null ? (
+            <Button
+              variant="outline"
+              className="min-h-touch border-white/50 bg-white/10 text-white hover:bg-white/20 max-sm:w-full"
+              onClick={() => setNameDraft(account?.displayName ?? "")}
+            >
+              <Pencil className="h-[18px] w-[18px]" aria-hidden /> Change name
+            </Button>
+          ) : (
+            <div className="w-full rounded-control border border-white/25 bg-white/10 p-3">
+              <label htmlFor="accountName" className="text-sm font-semibold">Your name</label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <Input
+                  id="accountName"
                   aria-label="Your name"
                   value={nameDraft}
                   maxLength={200}
                   onChange={(e) => setNameDraft(e.target.value)}
-                  className="min-h-touch w-full min-w-0 sm:w-56 lg:min-h-control"
+                  className="min-h-touch min-w-[200px] flex-1 bg-surface text-ink"
                 />
-                <Button size="sm" className="min-h-touch lg:min-h-control" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
+                <Button
+                  variant="accent"
+                  className="min-h-touch"
+                  disabled={nameBusy || !nameDraft.trim()}
+                  onClick={() => void doSaveName()}
+                >
                   <Check className="h-[18px] w-[18px]" aria-hidden /> {nameBusy ? "Saving…" : "Save name"}
                 </Button>
-                <Button size="sm" variant="ghost" className="min-h-touch lg:min-h-control" disabled={nameBusy} onClick={() => setNameDraft(null)}>
+                <Button
+                  variant="ghost"
+                  className="min-h-touch text-white hover:bg-white/10"
+                  disabled={nameBusy}
+                  onClick={() => setNameDraft(null)}
+                >
                   <X className="h-[18px] w-[18px]" aria-hidden /> Cancel
                 </Button>
-                <SaveStatus state={nameBusy ? "saving" : "unsaved"} what="Name" />
+                <span className="[&_span]:text-white/85">
+                  <SaveStatus state={nameBusy ? "saving" : "unsaved"} what="Name" />
+                </span>
               </div>
             </div>
-          ) : null}
-          <AccountRow
-            icon={<Mail className="h-5 w-5" />}
-            label="Email — you sign in with this"
-            value={<bdi>{account?.email ?? "—"}</bdi>}
-            action={account?.emailConfirmed === true ? (
-              <AccountChip icon={<Check className="h-3.5 w-3.5" />}>Verified</AccountChip>
-            ) : account?.emailConfirmed === false ? (
-              <>
-                <AccountChip warn icon={<Mail className="h-3.5 w-3.5" />}>Not verified</AccountChip>
-                <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" disabled={resendBusy} onClick={() => void doResendVerification()}>
-                  <Send className="h-[18px] w-[18px]" aria-hidden /> {resendBusy ? "Sending…" : "Send email again"}
-                </Button>
-              </>
-            ) : undefined}
-          />
-          <AccountRow
-            icon={<Smartphone className="h-5 w-5" />}
-            label="Mobile — you can sign in with this too"
-            value={<bdi>{account?.mobile ?? "—"}</bdi>}
-          />
-          <AccountNote>
-            Email and mobile cannot be changed here. If one is wrong, contact Dastarkhwan support.
-          </AccountNote>
-          {getSessionTenantId() && (tenants.data ?? []).length > 0
-            && !(tenants.data ?? []).some((tn) => tn.tenantId === getSessionTenantId()) ? (
-            <p className="mt-2 text-sm font-medium text-danger" role="alert">
-              You are signed in to a business that is no longer in your list. Switch business
-              below or sign out and back in — screens may show the wrong business until then.
-            </p>
-          ) : null}
-        </AccountCard>
+          )}
+        </section>
+        <AccountNote>
+          Email and mobile cannot be changed here. If one is wrong, contact Dastarkhwan support.
+        </AccountNote>
+        {getSessionTenantId() && (tenants.data ?? []).length > 0
+          && !(tenants.data ?? []).some((tn) => tn.tenantId === getSessionTenantId()) ? (
+          <p className="mt-2 text-sm font-medium text-danger" role="alert">
+            You are signed in to a business that is no longer in your list.{" "}
+            {isOwner && (tenants.data ?? []).length > 1
+              ? "Switch business below or sign out and back in"
+              : "Sign out and back in"}{" "}
+            — screens may show the wrong business until then.
+          </p>
+        ) : null}
 
-        <AccountCard title="Sign-in & safety" hint="Keep your account safe." icon={<ShieldCheck className="h-5 w-5" />}>
-          <AccountRow
-            icon={<KeyRound className="h-5 w-5" />}
-            label={account?.hasPassword === false ? "Set a password" : "Password"}
-            value={account?.hasPassword === false ? "No password yet" : "Changing it signs you out everywhere"}
-            action={account?.hasPassword === false ? undefined : (
-              <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" aria-expanded={pwOpen} onClick={() => setPwOpen((v) => !v)}>
-                <Pencil className="h-[18px] w-[18px]" aria-hidden /> Change password
-              </Button>
-            )}
-          />
-          {account?.hasPassword === false ? (
-            // Google-only account: first password only through the
-            // verified-email reset flow (security review P1-2).
-            <p className="pb-2 pl-[50px] text-base max-sm:pl-0">
-              This account signs in with Google and has no password yet. To set a
-              password, use{" "}
-              <Link className="font-semibold text-brand underline" to="/forgot-password">
-                Forgot password
-              </Link>{" "}
-              — we will email a link to your verified email address.
-            </p>
-          ) : pwOpen ? (
-            <div className="max-w-md pb-2 pl-[50px] max-sm:pl-0">
-              <Field label="Current password" htmlFor="curPw" error={pwErrors.curPw}>
-                <PasswordInput label="Current password" id="curPw" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
-              </Field>
-              <Field label="New password" htmlFor="newPw" helper={PASSWORD_HELPER} error={pwErrors.newPw}>
-                <PasswordInput label="New password" id="newPw" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
-              </Field>
-              <Field label="Write the new password again" htmlFor="confirmPw" error={pwErrors.confirmPw}>
-                <PasswordInput label="Write the new password again" id="confirmPw" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                <Button className="min-h-touch lg:min-h-control" disabled={pwBusy} onClick={() => void doChangePassword()}>
-                  <Check className="h-[18px] w-[18px]" aria-hidden /> {pwBusy ? "Please wait…" : "Change password"}
+        {/* Sign-in & safety | Your business — same top and bottom */}
+        <div className="mt-3 grid items-stretch gap-3 md:grid-cols-2 lg:grid-cols-[7fr_5fr]">
+          <AccountCard title="Sign-in & safety" hint="Keep your account safe." icon={<ShieldCheck className="h-5 w-5" />}>
+            <AccountRow
+              first
+              icon={<KeyRound className="h-5 w-5" />}
+              title={account?.hasPassword === false ? "Set a password" : "Password"}
+              sub={account?.hasPassword === false ? "No password yet" : "Changing it signs you out everywhere"}
+              action={account?.hasPassword === false ? undefined : (
+                <Button variant="outline" className="min-h-touch" aria-expanded={pwOpen} onClick={() => setPwOpen((v) => !v)}>
+                  <Pencil className="h-[18px] w-[18px]" aria-hidden /> Change password
                 </Button>
-                <Button variant="ghost" className="min-h-touch lg:min-h-control" disabled={pwBusy} onClick={() => setPwOpen(false)}>
-                  <X className="h-[18px] w-[18px]" aria-hidden /> Cancel
-                </Button>
-              </div>
-              <p className="mt-3 text-sm text-muted">
-                For your safety, changing your password signs you out everywhere — this device too. You will sign in again
-                with your new password.
+              )}
+            />
+            {account?.hasPassword === false ? (
+              // Google-only account: first password only through the
+              // verified-email reset flow (security review P1-2).
+              <p className="pb-2 pl-[46px] text-base max-sm:pl-0">
+                This account signs in with Google and has no password yet. To set a
+                password, use{" "}
+                <Link className="font-semibold text-brand underline" to="/forgot-password">
+                  Forgot password
+                </Link>{" "}
+                — we will email a link to your verified email address.
               </p>
-            </div>
-          ) : null}
-          <AccountRow
-            icon={<Lock className="h-5 w-5" />}
-            label="Stay signed in on this device"
-            value="Chosen at sign-in (“Remember me”). Sign out ends it."
-          />
-          <GoogleSection embedded />
-          <AccountNote>
-            Extra code (authenticator) is for Dastarkhwan platform admins only — there is no
-            such control for shop accounts.
-          </AccountNote>
-        </AccountCard>
+            ) : pwOpen ? (
+              <div className="max-w-md pb-2 pl-[46px] max-sm:pl-0">
+                <Field label="Current password" htmlFor="curPw" error={pwErrors.curPw}>
+                  <PasswordInput label="Current password" id="curPw" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+                </Field>
+                <Field label="New password" htmlFor="newPw" helper={PASSWORD_HELPER} error={pwErrors.newPw}>
+                  <PasswordInput label="New password" id="newPw" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+                </Field>
+                <Field label="Write the new password again" htmlFor="confirmPw" error={pwErrors.confirmPw}>
+                  <PasswordInput label="Write the new password again" id="confirmPw" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button className="min-h-touch" disabled={pwBusy} onClick={() => void doChangePassword()}>
+                    <Check className="h-[18px] w-[18px]" aria-hidden /> {pwBusy ? "Please wait…" : "Change password"}
+                  </Button>
+                  <Button variant="ghost" className="min-h-touch" disabled={pwBusy} onClick={() => setPwOpen(false)}>
+                    <X className="h-[18px] w-[18px]" aria-hidden /> Cancel
+                  </Button>
+                </div>
+                <p className="mt-3 text-sm text-muted">
+                  For your safety, changing your password signs you out everywhere — this device too. You will sign in again
+                  with your new password.
+                </p>
+              </div>
+            ) : null}
+            <AccountRow
+              icon={<Lock className="h-5 w-5" />}
+              title="Stay signed in on this device"
+              sub={'Chosen at sign-in ("Remember me"). Sign out ends it.'}
+            />
+            <GoogleSection embedded />
+            <AccountNote pinned>
+              Extra code (authenticator) is for Dastarkhwan platform admins only — there is no
+              such control for shop accounts.
+            </AccountNote>
+          </AccountCard>
 
-        {/* Your business | Alerts on this phone */}
-        <AccountCard
-          title="Your business"
-          hint="The business you are working in now."
-          icon={<Store className="h-5 w-5" />}
-          tone="saffron"
-          span={!showAlertsCard}
-        >
-          <AccountRow
+          <AccountCard
+            title="Your business"
+            hint="The business you are working in now."
             icon={<Store className="h-5 w-5" />}
             tone="saffron"
-            label={planLine ?? "Your business"}
-            value={currentTenant?.tenantName ?? (tenants.data ?? []).find((tn) => tn.tenantId === getSessionTenantId())?.tenantName ?? "—"}
-            action={canSeePlan ? (
-              <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" onClick={() => navigate("/app/subscription")}>
-                <Wallet className="h-[18px] w-[18px]" aria-hidden /> Plan &amp; bills
-                <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
-              </Button>
-            ) : undefined}
-          />
-          {(tenants.data ?? []).length > 1 ? (
-            <div className="py-2">
-              <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="grid h-[38px] w-[38px] flex-none place-items-center rounded-control bg-warning-soft text-warning-ink" aria-hidden>
-                  <Repeat className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
+          >
+            {planFigure ? (
+              <div className="flex flex-wrap items-baseline gap-x-2 pb-1">
+                <span className="text-[26px] font-extrabold leading-tight text-ink">{planFigure}</span>
+                {planFigureSub ? (
+                  <span className="text-sm font-bold text-warning">{planFigureSub}</span>
+                ) : null}
+              </div>
+            ) : null}
+            <AccountRow
+              first={!planFigure}
+              className="flex-1"
+              icon={<Store className="h-5 w-5" />}
+              tone="saffron"
+              title={currentTenant?.tenantName ?? (tenants.data ?? []).find((tn) => tn.tenantId === getSessionTenantId())?.tenantName ?? "—"}
+              sub={businessSub}
+            />
+            {isOwner && (tenants.data ?? []).length > 1 ? (
+              <div className="flex flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-line/70 py-2">
+                <IconBox icon={<Repeat className="h-5 w-5" />} tone="saffron" />
+                <div className="min-w-[130px] flex-1">
                   <div className="font-semibold text-ink">Switch business</div>
                   <div className="text-sm text-muted">Work in another of your businesses</div>
                 </div>
-              </div>
-              <div className="mt-1 max-w-sm pl-[50px] max-sm:pl-0">
-                <Field label="Switch business" htmlFor="switchTenant">
+                <div className="min-w-[170px] flex-1 max-lg:ml-[46px] max-lg:basis-[calc(100%-46px)]">
                   <Select
                     id="switchTenant"
+                    aria-label="Switch business"
+                    className="min-h-touch w-full"
                     value={getSessionTenantId() ?? tenants.data?.find((tn) => tn.isDefault)?.tenantId ?? ""}
                     onChange={(e) => void doSwitch(e.target.value)}
                   >
@@ -600,90 +773,170 @@ export default function SettingsPage() {
                       </option>
                     ))}
                   </Select>
-                </Field>
+                </div>
               </div>
-            </div>
-          ) : null}
-        </AccountCard>
-
-        {showAlertsCard ? (
-          <AccountCard
-            title={phoneAlertsAvailable ? "Alerts on this phone" : "Order alerts in this browser"}
-            hint={phoneAlertsAvailable ? "New-order alerts for this business." : "Sound while Dastarkhwan is open in this browser."}
-            icon={<Bell className="h-5 w-5" />}
-            tone="saffron"
-          >
-            {phoneAlertsAvailable ? (
+            ) : null}
+            {showOwnerPlanRow ? (
               <AccountRow
-                icon={<Bell className="h-5 w-5" />}
+                className="flex-1"
+                icon={<Wallet className="h-5 w-5" />}
                 tone="saffron"
-                label="Phone alerts"
-                value={push?.thisDeviceRegistered ? "This phone gets new-order alerts" : "Not set up on this phone yet"}
-                action={showPhoneTab ? (
-                  <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" onClick={() => setSection("phone-alerts")}>
-                    <Bell className="h-[18px] w-[18px]" aria-hidden /> Phone alerts
-                    <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
-                  </Button>
-                ) : undefined}
+                title="Plan & bills"
+                sub="The owner looks after the plan and bills"
               />
             ) : null}
-            {receivesOrderAlerts ? (
-              <AccountRow
-                icon={<Volume2 className="h-5 w-5" />}
-                tone="saffron"
-                label="New order sound"
-                value={soundMode === "on" ? "Sound on in this browser" : "Sound off in this browser"}
-                action={(
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="min-h-touch lg:min-h-control"
-                    aria-pressed={soundMode === "on"}
-                    onClick={() => setSound(soundMode === "on" ? "muted" : "on")}
-                  >
-                    <Volume2 className="h-[18px] w-[18px]" aria-hidden />
-                    {soundMode === "on" ? "Turn sound off" : "Turn sound on"}
-                  </Button>
-                )}
-              />
+            {showAskOwner ? (
+              <AccountNote pinned>
+                Ask the owner to pay the bill to start ordering again.
+              </AccountNote>
             ) : null}
-          </AccountCard>
-        ) : null}
-
-        {/* Sign out | Delete my account */}
-        <AccountCard title="Sign out" hint="You will need email or mobile and password to sign in again." icon={<LogOut className="h-5 w-5" />}>
-          <Button variant="outline" className="mt-auto min-h-touch w-full text-danger lg:min-h-control" onClick={() => void doLogout()}>
-            <LogOut className="h-[18px] w-[18px]" aria-hidden /> Sign out
-          </Button>
-        </AccountCard>
-
-        <AccountCard title="Delete my account" hint="Closes your account straight away. You cannot undo this yourself." icon={<Trash2 className="h-5 w-5" />} tone="danger">
-          <details open={deletionPending}>
-            <summary className="flex min-h-touch cursor-pointer items-center gap-2 font-semibold text-danger">
-              <Trash2 className="h-[18px] w-[18px]" aria-hidden /> Delete my account
-              <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
-            </summary>
-            <p className="mb-3 mt-2 text-sm text-muted">
-              This asks for your account to be deleted and closes it straight away: you will be
-              signed out now and will not be able to sign back in. The Dastarkhwan team then
-              completes the deletion. You cannot undo this yourself.
-            </p>
-            {deletionPending ? (
-              <div className="mb-3 rounded-control bg-warning-soft px-3 py-2 text-sm font-medium text-ink" role="note">
-                <p className="mb-2">
-                  A request to delete this account is waiting. If you did not ask for this, or you
-                  changed your mind, cancel it now — cancelling stops the deletion.
-                </p>
-                <Button variant="outline" onClick={() => setCancelOpen(true)}>
-                  <ShieldCheck className="h-[18px] w-[18px]" aria-hidden /> Cancel the deletion request
+            {canSeePlan ? (
+              <div className="mt-auto pt-2.5">
+                <Button className="min-h-touch w-full" onClick={() => navigate("/app/subscription")}>
+                  <Wallet className="h-[18px] w-[18px]" aria-hidden /> {planButtonLabel}
+                  <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
                 </Button>
               </div>
             ) : null}
-            <Button variant="destructive" className="min-h-touch lg:min-h-control" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
-              <Trash2 className="h-[18px] w-[18px]" aria-hidden /> Delete my account
+          </AccountCard>
+        </div>
+
+        {/* Alerts strip — full width, absent when ordering is off */}
+        {showAlertsCard ? (
+          <section
+            aria-label={phoneAlertsAvailable ? "Alerts on this phone" : "Order alerts in this browser"}
+            className="mt-3 flex flex-col gap-3 rounded-card border border-brand/25 bg-brand-soft/50 p-3.5 sm:p-4 lg:flex-row lg:items-stretch"
+          >
+            <div className="flex flex-col justify-center lg:flex-1">
+              <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                <Bell className="h-5 w-5 text-brand" aria-hidden />
+                {phoneAlertsAvailable ? "Alerts on this phone" : "Order alerts in this browser"}
+              </h2>
+              <p className="mt-0.5 pl-7 text-sm text-muted">
+                {phoneAlertsAvailable
+                  ? "New-order alerts for this business."
+                  : "Sound while Dastarkhwan is open in this browser."}
+              </p>
+            </div>
+            <div className={`grid flex-[2] gap-2.5 ${alertTileCount === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}>
+              {phoneAlertsAvailable ? (
+                <AlertTile
+                  icon={<Bell className="h-5 w-5" />}
+                  title="Phone alerts"
+                  sub={push?.thisDeviceRegistered ? "This phone gets new-order alerts" : "Not set up on this phone yet"}
+                  control={(
+                    <button
+                      type="button"
+                      className="grid min-h-touch min-w-[56px] flex-none place-items-center rounded-control"
+                      aria-label={`Phone alerts ${push?.thisDeviceRegistered ? "on" : "off"} — open phone alerts settings`}
+                      onClick={() => setSection("phone-alerts")}
+                    >
+                      <SwitchVisual on={!!push?.thisDeviceRegistered} />
+                    </button>
+                  )}
+                />
+              ) : null}
+              {receivesOrderAlerts ? (
+                <AlertTile
+                  icon={<Volume2 className="h-5 w-5" />}
+                  title="New order sound"
+                  sub="Sound in this browser"
+                  control={(
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={soundMode === "on"}
+                      aria-label="New order sound"
+                      className="grid min-h-touch min-w-[56px] flex-none place-items-center rounded-control"
+                      onClick={() => setSound(soundMode === "on" ? "muted" : "on")}
+                    >
+                      <SwitchVisual on={soundMode === "on"} />
+                    </button>
+                  )}
+                />
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Sign out | Delete — paired halves, actions pinned bottom */}
+        <section
+          aria-label="Sign out and delete"
+          className="mt-3 grid overflow-hidden rounded-card border border-line bg-surface md:grid-cols-2"
+        >
+          <div className="flex flex-col gap-2 p-3.5 sm:p-4">
+            <div className="flex items-center gap-2.5">
+              <IconBox icon={<LogOut className="h-5 w-5" />} />
+              <div className="min-w-0">
+                <div className="font-semibold text-ink">Sign out</div>
+                <div className="text-sm text-muted">You will need email or mobile and password to sign in again.</div>
+              </div>
+            </div>
+            <Button variant="outlineDanger" className="mt-auto min-h-touch w-full" onClick={() => void doLogout()}>
+              <LogOut className="h-[18px] w-[18px]" aria-hidden /> Sign out
             </Button>
-          </details>
-        </AccountCard>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-line/70 p-3.5 sm:p-4 md:border-l md:border-t-0">
+            <div className="flex items-center gap-2.5">
+              <IconBox icon={<Trash2 className="h-5 w-5" />} tone="danger" />
+              <div className="min-w-0">
+                <div className="font-semibold text-danger">Delete my account</div>
+                <div className="text-sm text-muted">Closes your account straight away. You cannot undo this yourself.</div>
+              </div>
+            </div>
+            {deleteOpen ? (
+              <div className="mt-auto" role="region" aria-label="Confirm deleting your account">
+                <p className="mb-3 text-sm text-muted">
+                  This asks for your account to be deleted and closes it straight away: you will be
+                  signed out now, on every device, and will not be able to sign back in. The
+                  Dastarkhwan team then completes the deletion. You cannot undo this yourself.
+                </p>
+                {deletionPending ? (
+                  <div className="mb-3 rounded-control bg-warning-soft px-3 py-2 text-sm font-medium text-ink" role="note">
+                    <p className="mb-2">
+                      A request to delete this account is waiting. If you did not ask for this, or you
+                      changed your mind, cancel it now — cancelling stops the deletion.
+                    </p>
+                    <Button variant="outline" className="min-h-touch" onClick={() => setCancelOpen(true)}>
+                      <ShieldCheck className="h-[18px] w-[18px]" aria-hidden /> Cancel the deletion request
+                    </Button>
+                  </div>
+                ) : null}
+                <Field label="Write your password to prove it is you" htmlFor="deletePw" error={deletePwError ?? undefined}>
+                  <PasswordInput label="Write your password to prove it is you" id="deletePw" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    className="min-h-touch flex-1"
+                    disabled={deleteBusy}
+                    onClick={() => { setDeleteOpen(false); setDeletePw(""); setDeletePwError(null); }}
+                  >
+                    <ShieldCheck className="h-[18px] w-[18px]" aria-hidden /> Keep my account
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="min-h-touch flex-1"
+                    disabled={deleteBusy || !deletePw}
+                    onClick={doDeleteAccount}
+                  >
+                    <Trash2 className="h-[18px] w-[18px]" aria-hidden /> {deleteBusy ? "Please wait…" : "Yes, delete my account"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant="outlineDanger"
+                className="mt-auto min-h-touch w-full"
+                aria-expanded={false}
+                onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}
+              >
+                <Trash2 className="h-[18px] w-[18px]" aria-hidden /> Delete my account
+                <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
+              </Button>
+            )}
+          </div>
+        </section>
       </div>
       </TabPanel>
       ) : null}
@@ -730,64 +983,6 @@ export default function SettingsPage() {
       </TabPanel>
       ) : null}
 
-      <Dialog
-        open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
-        title="Ask to delete your account?"
-        footer={
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" disabled={deleteBusy} onClick={() => setDeleteOpen(false)}>
-            Keep my account
-          </Button>
-          <Button
-            variant="destructive"
-            className="flex-1"
-            disabled={deleteBusy || !deletePw}
-            onClick={() => {
-              setDeleteBusy(true);
-              setDeletePwError(null);
-              void (async () => {
-                try {
-                  await requestAccountDeletion(deletePw);
-                  // The account is deactivated and every session revoked
-                  // in the same operation — clear locally (full clear:
-                  // generation, hint, scratch, other tabs) and leave.
-                  endTenantSession();
-                  clearClientSessionData();
-                  queryClient.clear();
-                  navigate("/login?deleted=1", { replace: true });
-                } catch (e) {
-                  if (e instanceof ApiProblem && (e.status === 400 || e.status === 401 || e.status === 403 || e.code.includes("password"))) {
-                    setDeletePwError(
-                      "That password was not accepted. Check it and try again — your account has not been deleted.",
-                    );
-                  } else {
-                    setDeletePwError(
-                      `${problemMessage(e)} Your account has not been deleted.`,
-                    );
-                  }
-                  setDeleteBusy(false);
-                }
-              })();
-            }}
-          >
-            {deleteBusy ? "Please wait…" : "Yes, delete my account"}
-          </Button>
-        </div>
-        }
-      >
-        <p className="mb-3 text-base text-ink">
-          Your account will be closed straight away and a deletion request will be sent. You
-          will be signed out now, on every device, and you will not be able to sign back in.
-          The Dastarkhwan team completes the deletion; you cannot undo this yourself.
-        </p>
-        <p className="mb-3 text-sm text-muted">
-          Write your password to prove it is really you asking.
-        </p>
-        <Field label="Your password" htmlFor="deletePw" error={deletePwError ?? undefined}>
-          <PasswordInput label="Your password" id="deletePw" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
-        </Field>
-      </Dialog>
 
       <ConfirmDialog
         open={cancelOpen}

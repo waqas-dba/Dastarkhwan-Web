@@ -4,20 +4,26 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "./ReportsPage";
 import { ApiProblem } from "@/lib/api/problem";
+import { PERM } from "@/lib/permissions";
 
 const state = vi.hoisted(() => ({
   planKnown: true,
   planHasAdvanced: true,
+  gateState: "entitled" as string,
+  perms: null as string[] | null, // null = all
   summary: vi.fn(),
   report: vi.fn(),
+  paged: vi.fn(),
 }));
 
-vi.mock("./ReportCharts", () => ({ default: () => null }));
 vi.mock("@/features/orders/api", () => ({
   ordersApi: {
     summary: (...args: unknown[]) => state.summary(...args),
     report: (...args: unknown[]) => state.report(...args),
   },
+}));
+vi.mock("@/lib/api/client", () => ({
+  apiRequest: (...args: unknown[]) => state.paged(...args),
 }));
 vi.mock("@/features/store-admin/api", () => ({
   downloadCsv: vi.fn(),
@@ -36,23 +42,35 @@ vi.mock("@/features/store-admin/planEntitlements", () => ({
     has: (key: string) => key === "reports.advanced" && state.planHasAdvanced,
   }),
 }));
+vi.mock("@/features/subscription/gate", () => ({
+  usePlanGate: () => ({
+    state: state.gateState,
+    entitled: state.gateState === "entitled",
+    subscription: state.gateState === "entitled" ? { planName: "Premium" } : null,
+    refetch: vi.fn(),
+  }),
+}));
 vi.mock("@/features/team/api", () => ({
   teamApi: { members: vi.fn(async () => ({ items: [] })) },
 }));
 vi.mock("@/lib/auth/useSession", () => ({
-  usePermissions: () => ({ can: () => true, canTenant: () => true }),
-  useCurrentTenant: () => ({ tenantId: "11111111-1111-1111-1111-111111111111" }),
+  usePermissions: () => {
+    const can = (p: string) => state.perms === null || state.perms.includes(p);
+    return { can, canTenant: can };
+  },
+  useCurrentTenant: () => ({ tenantId: "11111111-1111-1111-1111-111111111111", isOwner: true }),
+  useHasTenantScope: () => true,
 }));
 vi.mock("@/lib/branch/BranchContext", () => ({
   useBranch: () => ({
-    hasTenantWideAccess: true,
-    isBranchOnly: false,
+    hasTenantWideAccess: state.perms === null || state.perms.includes(PERM.tenantsMembersRead),
+    isBranchOnly: !(state.perms === null || state.perms.includes(PERM.tenantsMembersRead)),
     branches: [
       { branchId: "b1", name: "Main" },
       { branchId: "b2", name: "City" },
     ],
-    selectedBranchId: null,
-    selectedBranch: null,
+    selectedBranchId: "b1",
+    selectedBranch: { branchId: "b1", name: "Main" },
   }),
 }));
 
@@ -70,9 +88,9 @@ const summaryDto = {
   taxAmountTotal: 0,
   deliveryChargeTotal: 0,
   serviceChargeAmountTotal: 0,
-  countByStatus: [],
-  countByType: [],
-  countByChannel: [],
+  countByStatus: { Completed: 3 },
+  countByType: { Delivery: 2, Takeaway: 1 },
+  countByChannel: { Website: 3 },
 };
 
 function wrap(path = "/app/reports") {
@@ -89,87 +107,98 @@ function wrap(path = "/app/reports") {
 beforeEach(() => {
   state.planKnown = true;
   state.planHasAdvanced = true;
+  state.gateState = "entitled";
+  state.perms = null;
   state.summary.mockReset().mockResolvedValue(summaryDto);
   state.report.mockReset().mockResolvedValue([]);
+  state.paged.mockReset().mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 5 });
 });
 
-describe("advanced reports entitlement (reports.advanced)", () => {
-  it("entitled: detailed sections render and all five reports are fetched", async () => {
+describe("Reports & customers prototype anatomy", () => {
+  it("entitled: hero, breakdown, daily, food, branch and staff cards render", async () => {
     wrap();
+    expect(await screen.findByText("Sales — last 7 days")).toBeTruthy();
+    expect(screen.getByText("Reports & customers")).toBeTruthy();
+    expect(screen.getByText("Where the sales money came from")).toBeTruthy();
+    expect(screen.getByText("How customers ordered")).toBeTruthy();
     expect(await screen.findByText("Sales each day")).toBeTruthy();
-    expect(screen.getByText("Best-selling food (top 10)")).toBeTruthy();
-    await waitFor(() => expect(state.report).toHaveBeenCalledTimes(5));
+    expect(screen.getByText("Best-selling food")).toBeTruthy();
+    expect(screen.getByText("By branch")).toBeTruthy();
+    expect(screen.getByText("Staff work")).toBeTruthy();
+    // daily + payment-methods via ordersApi, three paged cards via apiRequest
+    await waitFor(() => expect(state.report).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(state.paged).toHaveBeenCalledTimes(3));
     expect(state.summary).toHaveBeenCalled();
   });
 
-  it("known not entitled, ordinary page: upsell card absent, summary + download stay", async () => {
+  it("basic, ordinary page: quiet Detailed reports button, no lock, summary + download stay", async () => {
     state.planHasAdvanced = false;
     wrap();
-    expect(await screen.findByText("Orders")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Advanced reports below/ })).toBeNull();
-    expect(screen.queryByText(/Advanced reports are not included in your plan/)).toBeNull();
+    expect(await screen.findByText("Sales — last 7 days")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Detailed reports/ })).toBeTruthy();
+    expect(screen.queryByText(/Detailed reports are in the Premium plan/)).toBeNull();
     expect(screen.queryByText("Sales each day")).toBeNull();
     expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
     expect(state.report).not.toHaveBeenCalled();
+    expect(state.paged).not.toHaveBeenCalled();
   });
 
-  it("known not entitled, attempt deep link: explains with the upgrade path", async () => {
+  it("basic, attempt: Premium lock card with See plans", async () => {
     state.planHasAdvanced = false;
     wrap("/app/reports?advanced=1");
-    expect(await screen.findByText(/Advanced reports are not included in your plan/)).toBeTruthy();
-    expect(screen.getByText(/basic summary above and downloading your orders keep working/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "See plans" })).toBeTruthy();
+    expect(await screen.findByText(/Detailed reports are in the Premium plan/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /See plans/ })).toBeTruthy();
     expect(screen.queryByText("Sales each day")).toBeNull();
-    expect(screen.queryByText("Team activity")).toBeNull();
-    // Summary (basic) still loads; download button untouched.
-    expect(await screen.findByText("Orders")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
-    expect(state.summary).toHaveBeenCalled();
+    expect(await screen.findByText("Sales — last 7 days")).toBeTruthy();
     expect(state.report).not.toHaveBeenCalled();
   });
 
-  it("no advanced link before the verdict; link appears once included is known", async () => {
-    state.planKnown = false;
-    let releaseReports: (rows: unknown[]) => void = () => undefined;
-    state.report.mockImplementation(
-      () => new Promise((resolve) => { releaseReports = resolve; }),
-    );
-    wrap();
-    // Basic summary settles, but the advanced verdict is still unknown:
-    // no link to a section that may be about to vanish.
-    expect(await screen.findByText("Orders")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Advanced reports below/ })).toBeNull();
-    releaseReports([]);
-    expect(
-      await screen.findByRole("link", { name: /Advanced reports below/ }),
-    ).toBeTruthy();
-  });
-
-  it("attempt deep link focuses the advanced heading once only", async () => {
-    // Fresh summary object per fetch, so a refetch really is new data.
-    state.summary.mockImplementation(async () => ({ ...summaryDto }));
-    wrap("/app/reports?advanced=1");
-    const heading = await screen.findByRole("heading", { name: "Advanced reports" });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
-    // A later filter change refetches the summary; focus must stay
-    // where the person put it, never be stolen back to the heading.
-    const preset = screen.getByLabelText("Time period");
-    preset.focus();
-    fireEvent.change(preset, { target: { value: "today" } });
-    await waitFor(() => expect(state.summary.mock.calls.length).toBeGreaterThan(1));
-    await screen.findByText("Orders");
-    expect(document.activeElement).toBe(preset);
-  });
-
-  it("plan unreadable + server 403: same plain note instead of five error boxes", async () => {
+  it("plan unreadable + server 403: same lock card instead of error boxes", async () => {
     state.planKnown = false;
     state.report.mockRejectedValue(
       new ApiProblem(403, "orders.reports_not_entitled", "Advanced reports are not included."),
     );
+    state.paged.mockRejectedValue(
+      new ApiProblem(403, "orders.reports_not_entitled", "Advanced reports are not included."),
+    );
     wrap();
-    expect(await screen.findByText(/Advanced reports are not included in your plan/)).toBeTruthy();
+    expect(await screen.findByText(/Detailed reports are in the Premium plan/)).toBeTruthy();
     expect(screen.queryByText("Sales each day")).toBeNull();
-    expect(await screen.findByText("Orders")).toBeTruthy();
-    expect(state.summary).toHaveBeenCalled();
+    expect(await screen.findByText("Sales — last 7 days")).toBeTruthy();
+  });
+
+  it("cashier: no download, no branch comparison, My work only", async () => {
+    state.perms = [PERM.ordersView, PERM.billingView, PERM.storeView];
+    wrap();
+    expect(await screen.findByText("My work")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Download orders/ })).toBeNull();
+    expect(screen.queryByText("By branch")).toBeNull();
+    expect(screen.queryByText("Staff work")).toBeNull();
+  });
+
+  it("waiter: role lock card, no numbers fetched", async () => {
+    state.perms = [PERM.ordersView];
+    wrap();
+    expect(
+      await screen.findByText(/Reports & customers are for the owner, managers and cashiers/),
+    ).toBeTruthy();
+    expect(state.summary).not.toHaveBeenCalled();
+  });
+
+  it("no active plan: paused lock with Pay bill for the owner", async () => {
+    state.gateState = "no-plan";
+    wrap();
+    expect(await screen.findByText("Pay the bill to see reports again")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Pay bill/ })).toBeTruthy();
+    expect(state.summary).not.toHaveBeenCalled();
+  });
+
+  it("period segmented control refetches the summary", async () => {
+    wrap();
+    expect(await screen.findByText("Sales — last 7 days")).toBeTruthy();
+    const before = state.summary.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    await waitFor(() => expect(state.summary.mock.calls.length).toBeGreaterThan(before));
+    expect(await screen.findByText("Sales — today")).toBeTruthy();
   });
 });

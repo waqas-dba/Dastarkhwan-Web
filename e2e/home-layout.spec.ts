@@ -2,10 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockApi, signIn } from "./mockApi";
 import * as fs from "fs";
 
-/** Today dashboard (approved prototype, mock API): Do now queue,
- *  hourly Income graph, Orders now, Top foods, Menu, Shop & plan,
- *  frequent tools — no horizontal overflow at 320/390/834/1280.
- *  Screenshots land in SHOT_DIR. */
+/** Dashboard trimmed (review 2027-01-02, mock API): Do now queue
+ *  max 3, Orders now pipeline, Income total/Cash/Bank/still due +
+ *  top-food line, owner commission strip, Menu 3 figures, Shop &
+ *  plan, frequent tools max 5 — no hourly graph/Top foods card,
+ *  no horizontal overflow at 320/390/834/1280. Screenshots SHOT_DIR. */
 const OUT = process.env.SHOT_DIR || "";
 const PERMS = [
   "orders.view", "orders.create", "orders.update", "catalog.view", "catalog.manage",
@@ -75,10 +76,20 @@ async function overrides(page: Page, empty = false) {
         ],
         branchIds: ["b1"],
       });
+    if (path === "/catalog/activity/today")
+      return json({
+        items: [{
+          id: "a1", branchName: "Gojra", actorName: "Ali", actorRole: "Manager",
+          category: "prices", title: "Price changed — Chicken Karahi",
+          oldValue: "Rs 800", newValue: "Rs 1,300", isLive: true, risk: true,
+          occurredAtUtc: new Date().toISOString(),
+        }],
+        unseenCount: 6, checkCount: 1,
+      });
     if (path === "/orders/counts")
       return json(empty ? { pendingConfirmation: 0, confirmed: 0, preparing: 0, ready: 0, completed: 0, rejected: 0, cancelled: 0, needsCheck: 0 } : { pendingConfirmation: 5, confirmed: 1, preparing: 1, ready: 1, completed: 18, rejected: 1, cancelled: 0, needsCheck: 0 });
     if (path === "/orders/summary")
-      return json(empty ? { salesTotal: 0, totalOrders: 0, collectedAmount: 0, outstandingAmount: 0 } : { salesTotal: 18450, totalOrders: 32, collectedAmount: 17200, outstandingAmount: 1250 });
+      return json(empty ? { salesTotal: 0, totalOrders: 0, completedOrders: 0, collectedAmount: 0, outstandingAmount: 0 } : { salesTotal: 18450, totalOrders: 32, completedOrders: 26, collectedAmount: 17200, outstandingAmount: 1250 });
     if (path === "/orders/hourly-income")
       return json({
         date: url.searchParams.get("date"), branchId: url.searchParams.get("branchId"),
@@ -99,6 +110,33 @@ async function overrides(page: Page, empty = false) {
         { menuItemId: "i2", productName: "Beef Burger", quantitySold: 12, revenue: 4800, orderCount: 11 },
         { menuItemId: "i3", productName: "Mint Margarita", quantitySold: 10, revenue: 2000, orderCount: 9 },
       ]);
+    if (path === "/orders/today-live-summary")
+      return json({ deliveryToSend: 0, deliveryOnWay: 0, tablesEating: 0, tablesBillAsked: 0, cashCollected: 15900, bankCollected: 1300 });
+    if (path === "/subscription/commission/summary")
+      return json({
+        enablementMode: "Live", hasCommissionHistory: false, openExceptionCount: 0,
+        currency: "PKR", effectiveRatePercent: 2, consentRecorded: true,
+        accruedUnbilled: 4280, outstandingCommission: 0, commissionCreditBalance: 0,
+        nextStatementAtUtc: new Date(Date.now() + 20 * 86400000).toISOString(),
+        currentPeriod: {
+          periodStartUtc: new Date().toISOString(),
+          periodEndUtc: new Date(Date.now() + 20 * 86400000).toISOString(),
+          eligibleOrderTotal: 214000, orderCount: 312, accruedCommission: 4280,
+        },
+      });
+    if (path === "/onboarding/status")
+      return json({
+        readiness: {
+          scope: "tenant", tenantId: "t1", setupComplete: true, nextStep: null,
+          requirements: [
+            "business.created", "store.created", "store.contact", "plan.entitled",
+            "branch.exists", "branch.address", "branch.pin", "branch.contact", "branch.hours",
+            "branch.channel", "branch.delivery_coverage", "branch.payment_method",
+            "menu.category", "menu.sellable_item", "menu.published", "store.active",
+            "branch.active", "storefront.visible",
+          ].map((key) => ({ key, state: "satisfied", label: key })),
+        },
+      });
     if (path === "/orders/notifications/unread-count") return json(3);
     if (path === "/subscription/alerts/unread-count") return json(0);
     if (path === "/subscription/current")
@@ -146,7 +184,7 @@ async function overrides(page: Page, empty = false) {
 
 test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async ({ page }) => {
   test.setTimeout(120_000);
-  await mockApi(page, { permissions: PERMS, placedOrders: [] });
+  await mockApi(page, { permissions: PERMS, placedOrders: [], isOwner: true });
   await overrides(page);
   await page.goto("/login?returnTo=%2Fapp");
   await signIn(page);
@@ -156,12 +194,17 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
     await page.goto("/app");
     await expect(page.getByRole("heading", { name: "Do now" })).toBeVisible();
     await expect(page.getByText("5 waiting")).toBeVisible();
-    await expect(page.getByText(/\+2 more · View all orders/)).toBeVisible();
+    await expect(page.getByText(/\+2 more · See all/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Income today" })).toBeVisible();
-    await expect(page.getByText(/Peak 8 pm/)).toBeVisible();
+    await expect(page.getByText("26 finished of 32 orders")).toBeVisible();
+    await expect(page.getByText(/Peak/)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Orders now" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Top foods today" })).toBeVisible();
-    await expect(page.getByText(/Chicken Biryani/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Top foods today" })).toHaveCount(0);
+    await expect(page.getByText(/Top food today/)).toBeVisible();
+    await expect(page.getByText(/Chicken Biryani · 18 sold/)).toBeVisible();
+    const strip = page.getByRole("link", { name: "Open commission billing" });
+    await expect(strip).toBeVisible();
+    await expect(strip).toContainText("4,280");
     await expect(page.getByRole("heading", { name: "Shop & plan" })).toBeVisible();
     await expect(page.getByText(/Premium · active/)).toBeVisible();
     await expect(page.getByRole("link", { name: /Pay bill/ })).toBeVisible();
@@ -170,8 +213,8 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
     await expect(page.locator('a[href="/app/orders/new"]:visible')).toHaveCount(1);
     await expect(tools.getByText("Kitchen ready")).toBeVisible();
     await expect(tools.getByText("Collect cash")).toBeVisible();
-    await expect(tools.getByText("Share menu")).toBeVisible();
-    expect(await tools.locator("a").count()).toBeLessThanOrEqual(5);
+    // Max 5 frequent tools incl. Pause: Share menu is the one dropped here.
+    expect(await tools.locator("a, button").count()).toBeLessThanOrEqual(4);
     await page.waitForTimeout(600);
 
     if (OUT) {
@@ -179,15 +222,13 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
       await page.screenshot({ path: `${OUT}/today-${width}.png`, fullPage: true });
     }
 
-    // Balanced rows: Shop & plan wide + Menu narrow same row on
-    // desktop, equal heights; Menu cells 2x2; no duplicates.
+    // Menu full width below the money row; Shop & plan after Team.
     const shop = await page.getByLabel("Shop and plan").boundingBox();
     const menuCard = await page.getByRole("region", { name: "Menu", exact: true }).boundingBox();
     expect(shop && menuCard).toBeTruthy();
     if (width >= 1024) {
-      expect(Math.abs(shop!.y - menuCard!.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(shop!.height - menuCard!.height)).toBeLessThanOrEqual(2);
-      expect(shop!.width).toBeGreaterThan(menuCard!.width);
+      expect(menuCard!.width).toBeGreaterThan(shop!.width);
+      expect(shop!.y).toBeGreaterThan(menuCard!.y);
     }
     await expect(page.getByLabel("Shop setup")).toHaveCount(0);
     const overflow = await page.evaluate(
@@ -199,7 +240,7 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
 
 test("today empty: All clear, compact balanced cards, no setup duplicates", async ({ page }) => {
   test.setTimeout(120_000);
-  await mockApi(page, { permissions: PERMS, placedOrders: [] });
+  await mockApi(page, { permissions: PERMS, placedOrders: [], isOwner: true });
   await overrides(page, true);
   await page.goto("/login?returnTo=%2Fapp");
   await signIn(page);

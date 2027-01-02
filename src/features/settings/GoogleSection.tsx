@@ -181,8 +181,17 @@ export function GoogleSection({
 
   const inner = (
     <>
-      <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
-        <GoogleMark className="h-5 w-5" /> Google sign-in
+      <h2 className={embedded
+        ? "mb-1 flex min-h-[52px] items-center gap-2.5 text-base font-semibold"
+        : "mb-3 flex items-center gap-2 text-base font-semibold"}>
+        {embedded ? (
+          <span className="grid h-9 w-9 flex-none place-items-center rounded-control bg-brand-soft" aria-hidden>
+            <GoogleMark className="h-5 w-5" />
+          </span>
+        ) : (
+          <GoogleMark className="h-5 w-5" />
+        )}
+        Google sign-in
       </h2>
       {outcomeMessage ? (
         <div className="mb-3">
@@ -196,7 +205,7 @@ export function GoogleSection({
           <Button
             size="sm"
             variant="ghost"
-            className="mt-1 min-h-touch lg:min-h-control"
+            className="mt-1 min-h-touch"
             onClick={scrubOutcome}
           >
             Dismiss
@@ -246,7 +255,7 @@ export function GoogleSection({
           </p>
           <Button
             variant="outline"
-            className="min-h-touch lg:min-h-control"
+            className="min-h-touch max-sm:w-full"
             disabled={onlyCredential}
             onClick={() => openDialog("disconnect")}
           >
@@ -271,7 +280,7 @@ export function GoogleSection({
           </p>
           <Button
             variant="outline"
-            className="min-h-touch lg:min-h-control"
+            className="min-h-touch max-sm:w-full"
             disabled={noPasswordToProve}
             onClick={() => openDialog("connect")}
           >

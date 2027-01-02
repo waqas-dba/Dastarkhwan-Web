@@ -14,6 +14,13 @@ const state = vi.hoisted(() => ({
   roles: [] as string[],
   emailConfirmed: true as boolean | undefined,
   branches: [] as { branchId: string; name: string; accessLevel: string }[],
+  // Plan gate truth: entitled plan readable only with subscription.view;
+  // staff fall back to the operations check (entitled flag below).
+  entitled: true,
+  noPlan: false,
+  tenants: [{ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }] as {
+    tenantId: string; tenantName: string; isDefault: boolean;
+  }[],
   // Permissions held in some branch but not the selected one (F-4b);
   // null = same as the selected-branch set.
   anyBranchPermissions: null as string[] | null,
@@ -23,7 +30,8 @@ vi.mock("@/lib/auth/useSession", () => ({
   useTenantSession: () => ({
     user: { id: "u1", email: "owner@example.com", mobile: "03001234567", displayName: "Owner" },
   }),
-  useMyTenants: () => ({ data: [{ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }], isError: false }),
+  useMyTenants: () => ({ data: state.tenants, isError: false }),
+  useHasTenantScope: () => true,
   useCurrentTenant: () => ({ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }),
   useMyBranches: () => ({ data: state.branches }),
   usePermissions: () => ({
@@ -91,9 +99,22 @@ vi.mock("@/features/auth/api", () => ({
 
 vi.mock("@/features/subscription/api", () => ({
   subscriptionApi: {
-    current: vi.fn(async () => ({
-      planName: "Basic",
-      currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+    current: vi.fn(async () => {
+      const { ApiProblem } = await import("@/lib/api/problem");
+      if (state.noPlan)
+        throw new ApiProblem(404, "subscription.not_found", "No subscription.");
+      if (!state.permissions.includes("subscription.view"))
+        throw new ApiProblem(403, "access.forbidden", "Forbidden.");
+      return {
+        planName: "Basic",
+        status: "Active",
+        startsAtUtc: "2026-12-28T00:00:00Z",
+        currentPeriodEndsAtUtc: "2027-01-28T00:00:00Z",
+      };
+    }),
+    operationsEntitled: vi.fn(async () => ({
+      entitled: state.entitled && !state.noPlan,
+      reason: null,
     })),
   },
 }));
@@ -125,6 +146,9 @@ beforeEach(() => {
   state.roles = [];
   state.emailConfirmed = true;
   state.branches = [];
+  state.entitled = true;
+  state.noPlan = false;
+  state.tenants = [{ tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true }];
   pushState.meId = "u1";
   pushState.statusCalls = [];
 });
@@ -164,7 +188,7 @@ describe("SettingsPage order sound gate", () => {
 
     state.permissions = ["catalog.view"];
     renderSettings("/app/settings?section=printing");
-    expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /Your account/ })).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: /Printing on this device/ }),
     ).not.toBeInTheDocument();
@@ -192,14 +216,14 @@ describe("SettingsPage legacy section deep links", () => {
     state.permissions = ["store.manage", "subscription.view"];
     renderSettings("/app/settings?section=plan");
     expect(await screen.findByText("Plan and bills body")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Your account/ })).not.toBeInTheDocument();
   });
 
   it("?section=shop redirects to Store setup", async () => {
     state.permissions = ["orders.view"];
     renderSettings("/app/settings?section=shop");
     expect(await screen.findByText("Store setup body")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Your account/ })).not.toBeInTheDocument();
   });
 });
 
@@ -276,12 +300,12 @@ describe("P2 Settings discoverable contextual tabs", () => {
   it("no printing permission = no printing tab, attempt falls back to My account", async () => {
     state.permissions = ["catalog.view"];
     renderSettings("/app/settings?section=printing");
-    expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: /Your account/ })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Printing on this device" })).not.toBeInTheDocument();
   });
 });
 
-describe("My account balanced role/plan (approved prototype)", () => {
+describe("My account varied cards role/plan (approved prototype)", () => {
   it("owner: role/branch chips, verified email, plan line + Plan & bills, no fake MFA/change-email", async () => {
     state.permissions = ["orders.view", "subscription.view"];
     state.isOwner = true;
@@ -290,7 +314,9 @@ describe("My account balanced role/plan (approved prototype)", () => {
     expect((await screen.findAllByText("Owner")).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("All branches")).toBeInTheDocument();
     expect(await screen.findByText("Verified")).toBeInTheDocument();
-    expect(await screen.findByText(/Basic plan · renews 28 Jan 2027/)).toBeInTheDocument();
+    expect(await screen.findByText("Basic")).toBeInTheDocument();
+    expect(screen.getByText(/plan · renews 28 Jan 2027/)).toBeInTheDocument();
+    expect(screen.getByText("Ordering is on")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Plan & bills/ })).toBeInTheDocument();
     expect(screen.getByText(/platform admins only/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Change email/i })).not.toBeInTheDocument();
@@ -301,20 +327,30 @@ describe("My account balanced role/plan (approved prototype)", () => {
     expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
   });
 
-  it("branch manager: assigned branch only, no Plan & bills; unverified email can resend only", async () => {
+  it("branch manager: assigned branches, no plan figure/switch, owner row fills; unverified resend only", async () => {
     state.permissions = ["orders.view", "catalog.manage"];
     state.roles = ["branch-manager"];
     state.emailConfirmed = false;
-    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "branch" }];
+    state.branches = [
+      { branchId: "b1", name: "Thori", accessLevel: "branch" },
+      { branchId: "b2", name: "City", accessLevel: "branch" },
+    ];
+    state.tenants = [
+      { tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true },
+      { tenantId: "t2", tenantName: "Second Shop", isDefault: false },
+    ];
     renderSettings();
     expect(await screen.findByText("Branch Manager")).toBeInTheDocument();
-    expect(screen.getByText("Thori only")).toBeInTheDocument();
+    expect(screen.getByText("2 assigned branches")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Plan & bills/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Switch business")).not.toBeInTheDocument();
+    expect(screen.queryByText("Basic")).not.toBeInTheDocument();
+    expect(await screen.findByText("The owner looks after the plan and bills")).toBeInTheDocument();
     expect(await screen.findByText("Not verified")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Send email again/ })).toBeInTheDocument();
   });
 
-  it("cashier/no-plan alerts: phone alerts absent when not entitled, sound only for order viewers", async () => {
+  it("kitchen: own branch, no alerts strip without order alerts, no Plan & bills", async () => {
     state.permissions = ["kitchen.view"];
     state.roles = ["kitchen"];
     state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "branch" }];
@@ -322,5 +358,63 @@ describe("My account balanced role/plan (approved prototype)", () => {
     expect(await screen.findByRole("heading", { name: /Your business/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Alerts on this phone/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Plan & bills/ })).not.toBeInTheDocument();
+  });
+
+  it("owner with two businesses sees Switch business; sound is a real switch", async () => {
+    state.permissions = ["orders.view", "subscription.view"];
+    state.isOwner = true;
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "tenant" }];
+    state.tenants = [
+      { tenantId: "t1", tenantName: "Thori Restaurant", isDefault: true },
+      { tenantId: "t2", tenantName: "Second Shop", isDefault: false },
+    ];
+    renderSettings();
+    expect(await screen.findByText("Switch business")).toBeInTheDocument();
+    const sound = await screen.findByRole("switch", { name: "New order sound" });
+    const before = sound.getAttribute("aria-checked");
+    fireEvent.click(sound);
+    expect(sound).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+  });
+
+  it("owner no plan: No plan figure, data saved, Pay bill, alerts strip absent", async () => {
+    state.permissions = ["orders.view", "subscription.view"];
+    state.isOwner = true;
+    state.noPlan = true;
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "tenant" }];
+    renderSettings();
+    expect(await screen.findByText("No plan")).toBeInTheDocument();
+    expect(screen.getByText("ordering is off")).toBeInTheDocument();
+    expect(screen.getByText("Your details and menu stay saved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pay bill/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Alerts on this phone|Order alerts/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "New order sound" })).not.toBeInTheDocument();
+  });
+
+  it("staff no plan: ask the owner, no Pay bill, alerts strip absent", async () => {
+    state.permissions = ["orders.view"];
+    state.roles = ["cashier"];
+    state.noPlan = true;
+    state.branches = [{ branchId: "b1", name: "Thori", accessLevel: "branch" }];
+    renderSettings();
+    expect(await screen.findByText("No plan")).toBeInTheDocument();
+    expect(screen.getByText("Thori only")).toBeInTheDocument();
+    expect(await screen.findByText(/Ask the owner to pay the bill/)).toBeInTheDocument();
+    expect(screen.getByText("Your details and menu stay saved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pay bill|Plan & bills/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "New order sound" })).not.toBeInTheDocument();
+  });
+
+  it("delete expands inline with password confirm; Keep my account collapses", async () => {
+    state.permissions = ["orders.view", "subscription.view"];
+    state.isOwner = true;
+    renderSettings();
+    const trigger = await screen.findByRole("button", { name: /Delete my account/ });
+    expect(screen.queryByLabelText(/Write your password to prove it is you/)).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(await screen.findByLabelText(/Write your password to prove it is you/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Yes, delete my account/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Keep my account/ }));
+    expect(screen.queryByLabelText(/Write your password to prove it is you/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sign out/ })).toBeInTheDocument();
   });
 });

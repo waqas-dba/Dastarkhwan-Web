@@ -8,6 +8,21 @@ export interface CustomerListItem {
   orderCount: number;
   lastOrderAtUtc: string;
   hasNotes: boolean;
+  /** Book rows only: where the latest genuine order was placed. */
+  lastBranchName?: string | null;
+  /** Book rows only: lifetime spend on finished genuine orders. */
+  totalSpent?: number;
+}
+export interface CustomerBookSummary {
+  total: number;
+  repeat: number;
+  new: number;
+  hasNotes: number;
+  away: number;
+}
+export interface CustomerSpend {
+  totalSpent: number;
+  lastBranchName?: string | null;
 }
 export interface CustomerAddress {
   id: string;
@@ -39,8 +54,23 @@ export const customersApi = {
       `${base}?search=${encodeURIComponent(search)}&page=${page}&pageSize=30${branchId ? `&branchId=${branchId}` : ""}`,
     ).then(toPage<CustomerListItem>),
   get: (id: string) => apiRequest<CustomerDetail>(`${base}/${id}`),
-  orders: (id: string, page: number) =>
-    apiRequest(`${base}/${id}/orders?page=${page}&pageSize=20`).then(toPage),
+  orders: (id: string, page: number, pageSize = 20) =>
+    apiRequest(`${base}/${id}/orders?page=${page}&pageSize=${pageSize}`).then(toPage),
+  /** Prototype customer book: server-side filter/sort/pagination. */
+  book: (opts: {
+    search: string; filter: string; sort: string;
+    page: number; pageSize: number; branchId?: string;
+  }): Promise<Page<CustomerListItem>> => {
+    const p = new URLSearchParams({
+      search: opts.search, filter: opts.filter, sort: opts.sort,
+      page: String(opts.page), pageSize: String(opts.pageSize),
+      ...(opts.branchId ? { branchId: opts.branchId } : {}),
+    });
+    return apiRequest(`${base}/book?${p.toString()}`).then(toPage<CustomerListItem>);
+  },
+  bookSummary: (branchId?: string): Promise<CustomerBookSummary> =>
+    apiRequest(`${base}/book-summary${branchId ? `?branchId=${branchId}` : ""}`),
+  spend: (id: string): Promise<CustomerSpend> => apiRequest(`${base}/${id}/spend`),
   update: (id: string, body: { notes: string | null; preferences: string | null; expectedConcurrencyStamp: string }) =>
     apiRequest<CustomerDetail>(`${base}/${id}`, { method: "PUT", body }),
   addAddress: (id: string, body: { addressText: string; deliveryInstructions: string | null; isDefault: boolean; latitude?: number | null; longitude?: number | null }) =>

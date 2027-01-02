@@ -11,6 +11,7 @@ import {
 import {
   branchRatesLine,
   commissionTabVisible,
+  pageWindow,
   rateChangeNotice,
   statementBadge,
   statementState,
@@ -31,16 +32,77 @@ const state = vi.hoisted(() => ({
   accruals: [] as Record<string, unknown>[],
   disclosure: null as Record<string, unknown> | null,
   disclosurePosts: [] as string[],
+  requests: [] as string[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: { kind?: string } }) => {
+    state.requests.push(path);
     if (path === "/subscription/commission/summary") {
       if (state.summaryError) throw state.summaryError;
       return state.summary;
     }
-    if (path.startsWith("/subscription/commission/statements?"))
-      return { items: state.statements, totalCount: state.statements.length, page: 1, pageSize: 20 };
+    // Server simulation: filtering/pagination/subtotals/facets
+    // happen here (the "server"), never in the component.
+    if (path.startsWith("/subscription/commission/statements?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const page = Number(q.get("page") ?? 1);
+      const pageSize = Number(q.get("pageSize") ?? 20);
+      const search = (q.get("search") ?? "").toLowerCase();
+      const status = q.get("status");
+      const year = q.get("year");
+      type Row = Record<string, unknown>;
+      const stateOf = (r: Row) =>
+        r.issuanceState === "PendingIssuance" ||
+        (!r.invoiceId && (Number(r.amountDueAtIssue) > 0 || Number(r.preCreditNet) > 0))
+          ? "pending-issuance"
+          : !r.invoiceId
+            ? "nothing-to-pay"
+            : Number(r.outstanding) > 0
+              ? "to-pay"
+              : "settled";
+      const searched = (state.statements as Row[]).filter((r) =>
+        !search ||
+        `${r.statementNumber ?? ""} ${r.invoiceNumber ?? ""} ${r.kind}`
+          .toLowerCase().includes(search) ||
+        // month+year phrase against period start (server rule)
+        new Date(String(r.periodStartUtc))
+          .toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })
+          .toLowerCase() === search);
+      const byYear = searched.filter((r) =>
+        !year || new Date(String(r.periodStartUtc)).getUTCFullYear() === Number(year));
+      const filtered = byYear.filter((r) =>
+        !status ||
+        (status === "credit"
+          ? stateOf(r) === "nothing-to-pay" &&
+            (Number(r.creditEarned ?? 0) > 0 || Number(r.preCreditNet) < 0)
+          : stateOf(r) === status));
+      const countBy = (rows: Row[], fn: (r: Row) => string) => {
+        const map = new Map<string, number>();
+        rows.forEach((r) => map.set(fn(r), (map.get(fn(r)) ?? 0) + 1));
+        return [...map.entries()].map(([key, count]) => ({ key, count }));
+      };
+      return {
+        items: filtered.slice((page - 1) * pageSize, page * pageSize),
+        totalCount: filtered.length,
+        page,
+        pageSize,
+        filteredNetCommission: filtered.reduce(
+          (n, r) => n + Number(r.preCreditNet ?? 0), 0),
+        statusCounts: ["to-pay", "settled", "pending-issuance", "nothing-to-pay", "credit"]
+          .map((key) => ({
+            key,
+            count: byYear.filter((r) =>
+              key === "credit"
+                ? stateOf(r) === "nothing-to-pay" &&
+                  (Number(r.creditEarned ?? 0) > 0 || Number(r.preCreditNet) < 0)
+                : stateOf(r) === key).length,
+          })),
+        yearCounts: countBy(
+          searched.filter((r) => !status || stateOf(r) === status),
+          (r) => String(new Date(String(r.periodStartUtc)).getUTCFullYear())),
+      };
+    }
     if (path.startsWith("/subscription/commission/statements/")) return state.detail;
     if (path === "/subscription/commission/disclosure") {
       if (options?.method === "POST") {
@@ -50,8 +112,56 @@ vi.mock("@/lib/api/client", () => ({
       }
       return state.disclosure;
     }
-    if (path.startsWith("/subscription/commission/accruals"))
-      return { items: state.accruals, totalCount: state.accruals.length, page: 1, pageSize: 20 };
+    if (path.startsWith("/subscription/commission/accruals")) {
+      const q = new URLSearchParams(path.split("?")[1] ?? "");
+      const page = Number(q.get("page") ?? 1);
+      const pageSize = Number(q.get("pageSize") ?? 20);
+      type Row = Record<string, unknown>;
+      const bucket = (r: Row) =>
+        r.channel === "WhatsApp" ? "WhatsApp" : String(r.orderType ?? "Other");
+      const base = (withType: boolean, withBranch: boolean) =>
+        (state.accruals as Row[]).filter((r) => {
+          if (q.get("statementId") && r.statementId !== q.get("statementId")) return false;
+          if (withBranch && q.get("branchId") && r.branchId !== q.get("branchId")) return false;
+          if (withType && q.get("orderType") && bucket(r) !== q.get("orderType")) return false;
+          if (q.get("fromUtc") && String(r.completedAtUtc) < q.get("fromUtc")!) return false;
+          if (q.get("toUtc") && String(r.completedAtUtc) >= q.get("toUtc")!) return false;
+          const search = (q.get("search") ?? "").replace(/^#/, "").toLowerCase();
+          if (search && !`${r.orderNumber} ${r.orderType ?? ""} ${r.channel}`
+            .toLowerCase().includes(search)) return false;
+          return true;
+        });
+      const filtered = [...base(true, true)];
+      const sort = q.get("sort");
+      filtered.sort((a, b) =>
+        sort === "commission-desc"
+          ? Number(b.commissionAmount) - Number(a.commissionAmount)
+          : sort === "total-desc"
+            ? Number(b.orderTotal) - Number(a.orderTotal)
+            : String(b.completedAtUtc).localeCompare(String(a.completedAtUtc)));
+      const typeBase = base(false, true);
+      const branchBase = base(true, false);
+      const branchMap = new Map<string, { count: number; branchName: unknown }>();
+      branchBase.forEach((r) => {
+        const entry = branchMap.get(String(r.branchId)) ??
+          { count: 0, branchName: r.branchName ?? null };
+        entry.count += 1;
+        branchMap.set(String(r.branchId), entry);
+      });
+      return {
+        items: filtered.slice((page - 1) * pageSize, page * pageSize),
+        totalCount: filtered.length,
+        page,
+        pageSize,
+        filteredOrderTotal: filtered.reduce((n, r) => n + Number(r.orderTotal), 0),
+        filteredCommission: filtered.reduce((n, r) => n + Number(r.commissionAmount), 0),
+        orderTypeCounts: ["Delivery", "Pickup", "DineIn", "WhatsApp", "Other"]
+          .map((key) => ({ key, count: typeBase.filter((r) => bucket(r) === key).length })),
+        branchCounts: [...branchMap.entries()].map(([branchId, v]) => ({
+          key: branchId, branchId, branchName: v.branchName, count: v.count,
+        })),
+      };
+    }
     throw new Error(`unexpected ${path}`);
   }),
 }));
@@ -148,6 +258,7 @@ beforeEach(() => {
     isTrialing: false,
   };
   state.disclosurePosts = [];
+  state.requests = [];
 });
 
 describe("tenant commission summary (mock API)", () => {
@@ -856,5 +967,158 @@ describe("CT fix cycle 1 consent binding (mock API)", () => {
     expect(screen.queryByText("Your commission rate has changed")).not.toBeInTheDocument();
     expect(screen.getByText(/A branch special rate has changed.*your shop rate is still 3%/)).toBeInTheDocument();
     expect(screen.getByText(/Main branch pays 7%/)).toBeInTheDocument();
+  });
+});
+
+describe("commission billing tab pagination/filters/icons (mock server)", () => {
+  function accrual(i: number, over: Record<string, unknown> = {}) {
+    return {
+      accrualId: `ac${i}`,
+      orderId: `o${i}`,
+      orderNumber: `DK-${100 + i}`,
+      branchId: i % 2 ? "br1" : "br2",
+      branchName: i % 2 ? "Main Branch" : "City Centre",
+      channel: "Website",
+      orderType: "Delivery",
+      completedAtUtc: iso(-1 - (i % 5)),
+      orderTotal: 1000 + i * 100,
+      ratePercent: 3,
+      rateSource: "Plan",
+      commissionAmount: 30 + i * 3,
+      statementId: null,
+      ...over,
+    };
+  }
+
+  it("hero amount, by branch, by order type and how counted render from server figures", async () => {
+    state.summary = summary({
+      branchBreakdown: [
+        { branchId: "br1", branchName: "Main Branch", ratePercent: 3, orderCount: 30, eligibleOrderTotal: 40000, commissionAmount: 1200 },
+        { branchId: "br2", branchName: "City Centre", ratePercent: 1.5, orderCount: 12, eligibleOrderTotal: 10000, commissionAmount: 300 },
+      ],
+      orderTypeBreakdown: [
+        { orderType: "Delivery", orderCount: 25, eligibleOrderTotal: 30000, commissionAmount: 900 },
+        { orderType: "WhatsApp", orderCount: 17, eligibleOrderTotal: 20000, commissionAmount: 600 },
+      ],
+    });
+    renderTab();
+    expect(await screen.findByText("Commission so far")).toBeInTheDocument();
+    expect(screen.getAllByText(/Rs 1,500/).length).toBeGreaterThan(0);
+    expect(screen.getByText("By branch")).toBeInTheDocument();
+    expect(screen.getByText("City Centre")).toBeInTheDocument();
+    expect(screen.getByText("By order type")).toBeInTheDocument();
+    expect(screen.getByText("How commission is counted")).toBeInTheDocument();
+    expect(screen.getByText("Completed orders only")).toBeInTheDocument();
+    expect(screen.getByText("Separate bill")).toBeInTheDocument();
+  });
+
+  it("orders counted: server pagination, per-page, type chips with counts, filter resets page, subtotal, clear, empty", async () => {
+    state.accruals = Array.from({ length: 25 }, (_, i) =>
+      accrual(i + 1, i < 5 ? { orderType: "Pickup" } : {}));
+    renderTab();
+    expect(await screen.findByText("Orders counted")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 1–10 of 25")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pickup/ })).toHaveTextContent("5");
+    // Filtered subtotal is the server total for all 25, not the page.
+    expect(screen.getByText(/Filtered:/)).toHaveTextContent("25 orders");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Showing 11–20 of 25")).toBeInTheDocument();
+    expect(state.requests.some((r) => r.includes("/accruals?") && r.includes("page=2"))).toBe(true);
+
+    // Changing a filter resets to page 1.
+    fireEvent.click(screen.getByRole("button", { name: /Pickup/ }));
+    expect(await screen.findByText("Showing 1–5 of 5")).toBeInTheDocument();
+    expect(state.requests.some((r) => r.includes("orderType=Pickup") && r.includes("page=1"))).toBe(true);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Clear filters/ })[0]!);
+    expect(await screen.findByText("Showing 1–10 of 25")).toBeInTheDocument();
+
+    // Per-page + go-to.
+    fireEvent.change(screen.getAllByLabelText("Rows per page")[0]!, { target: { value: "20" } });
+    expect(await screen.findByText("Showing 1–20 of 25")).toBeInTheDocument();
+
+    // Search with no match: empty state + clear.
+    fireEvent.change(screen.getByLabelText("Find order"), { target: { value: "no-such-order" } });
+    expect(await screen.findByText("No orders match these filters.")).toBeInTheDocument();
+  });
+
+  it("past statements: server pagination, status chips, year, search, download", async () => {
+    state.statements = Array.from({ length: 12 }, (_, i) =>
+      statement({
+        id: `st${i}`,
+        statementNumber: `COM-2026-${String(12 - i).padStart(2, "0")}`,
+        periodStartUtc: new Date(Date.UTC(2026, 11 - i, 1)).toISOString(),
+        periodEndUtc: new Date(Date.UTC(2026, 12 - i, 1)).toISOString(),
+        ...(i % 3 === 0
+          ? { outstanding: 0, invoicePaid: 900 }
+          : {}),
+      }));
+    state.detail = { statement: state.statements[0], branchBands: [], adjustments: [] };
+    const createObjectURL = vi.fn(() => "blob:statement");
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    renderTab();
+    expect(await screen.findByText("Past commission statements")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 1–5 of 12")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Paid/ })).toHaveTextContent("4");
+
+    fireEvent.click(screen.getByRole("button", { name: "Page 3" }));
+    expect(await screen.findByText("Showing 11–12 of 12")).toBeInTheDocument();
+    expect(state.requests.some((r) => r.includes("/statements?") && r.includes("page=3"))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Paid/ }));
+    expect(await screen.findByText("Showing 1–4 of 4")).toBeInTheDocument();
+    expect(state.requests.some((r) => r.includes("status=settled") && r.includes("page=1"))).toBe(true);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Download/ })[0]!);
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
+  });
+
+  it("not accepted: example amount, no charge banner; 0% Rs 0; missing rate never Rs 0 hero", async () => {
+    state.summary = summary({ consentRecorded: false });
+    const first = renderTab();
+    expect(await screen.findByText(/Commission terms not accepted yet — no charge/)).toBeInTheDocument();
+    expect(screen.getByText("Example amount — not charged")).toBeInTheDocument();
+    first.unmount();
+
+    state.summary = summary({
+      effectiveRatePercent: 0,
+      currentPeriod: {
+        periodStartUtc: iso(-10), periodEndUtc: iso(20),
+        eligibleOrderTotal: 50000, orderCount: 42, accruedCommission: 0,
+      },
+      accruedUnbilled: 0, outstandingCommission: 0,
+    });
+    const second = renderTab();
+    expect(await screen.findByText(/no commission bill at this rate/)).toBeInTheDocument();
+    second.unmount();
+
+    state.summary = summary({
+      effectiveRatePercent: null,
+      effectiveRateSource: "Missing",
+      openExceptionCount: 3,
+    });
+    renderTab();
+    expect(await screen.findByText("Not known yet")).toBeInTheDocument();
+    expect(screen.getByText(/still need a rate set — not counted as Rs 0/)).toBeInTheDocument();
+  });
+
+  it("403 renders owner-only lock with no amounts", async () => {
+    state.summaryError = Object.assign(new Error("forbidden"), {
+      status: 403,
+      code: "subscription.forbidden",
+    });
+    renderTab();
+    expect(
+      await screen.findByText("Plan, bills and commission are owner-only"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Rs /)).not.toBeInTheDocument();
+  });
+
+  it("pageWindow keeps first/last/current±1 with gaps", () => {
+    expect(pageWindow(1, 1)).toEqual([1]);
+    expect(pageWindow(5, 12)).toEqual([1, "…", 4, 5, 6, "…", 12]);
+    expect(pageWindow(12, 12)).toEqual([1, "…", 11, 12]);
   });
 });

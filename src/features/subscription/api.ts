@@ -420,7 +420,10 @@ export const subscriptionApi = {
   recordCommissionDisclosure: (kind: string) =>
     apiRequest(`${base}/commission/disclosure`, { method: "POST", body: { kind } }),
   /** CT-07 (D-176): minimal summary read for Commission tab
-   *  visibility while dark (full figures live in the lazy tab). */
+   *  visibility while dark (full figures live in the lazy tab).
+   *  Same endpoint/DTO as the full summary; the Dashboard strip
+   *  additionally reads the accrued/outstanding/period fields the
+   *  server already sends — no second endpoint, no client summing. */
   commissionSummaryLite: () =>
     apiRequest<{
       enablementMode: string;
@@ -434,6 +437,17 @@ export const subscriptionApi = {
       effectiveRateSource?: string | null;
       commissionCreditBalance?: number;
       overpaymentCreditBalance?: number;
+      accruedUnbilled?: number;
+      outstandingCommission?: number;
+      nextStatementAtUtc?: string | null;
+      paused?: boolean;
+      currentPeriod?: {
+        periodStartUtc: string;
+        periodEndUtc: string;
+        eligibleOrderTotal: number;
+        orderCount: number;
+        accruedCommission: number;
+      } | null;
     }>(`${base}/commission/summary`),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;

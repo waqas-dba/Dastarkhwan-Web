@@ -203,6 +203,12 @@ vi.mock("@/features/subscription/api", () => ({
     }),
     operationsEntitled: vi.fn(async () => null),
     invoices: vi.fn(async () => state.invoices),
+    commissionSummaryLite: vi.fn(async () => ({
+      enablementMode: "None",
+      hasCommissionHistory: false,
+      openExceptionCount: 0,
+      currency: "PKR",
+    })),
   },
 }));
 

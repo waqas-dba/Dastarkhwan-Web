@@ -10,9 +10,10 @@ import {
   UrgentStrip,
 } from "./todayExtras";
 
-/** Today extras (prototypes 2027-01-02): urgent max3, changes
- *  today max3 + drawer + mark seen, branches many/search, team
- *  honest attendance, sold-out modes. Mock evidence only. */
+/** Today extras (prototypes 2027-01-02, trimmed dashboard): urgent
+ *  max3, changes Check-rows only + drawer + mark seen, branches
+ *  summary+attention/search, team summary only, sold-out modes.
+ *  Mock evidence only. */
 const state = vi.hoisted(() => ({
   activityToday: vi.fn(),
   activityList: vi.fn(),
@@ -91,12 +92,13 @@ describe("UrgentStrip", () => {
 });
 
 describe("ChangesToday", () => {
-  it("max 3 rows, new/check chips, drawer filters, mark seen", async () => {
+  it("only Check rows inline (routine removed), new/check chips, drawer filters, mark seen", async () => {
     wrap(<ChangesToday enabled />);
     expect(await screen.findByText("Changes today")).toBeInTheDocument();
     expect(screen.getByText("6 new")).toBeInTheDocument();
     expect(screen.getByText("1 to check")).toBeInTheDocument();
-    expect(screen.getAllByText(/Chicken Karahi/)).toHaveLength(2); // a1 + a3, a4 cut
+    expect(screen.getAllByText(/Chicken Karahi/)).toHaveLength(3); // risk a1+a3+a4
+    expect(screen.queryByText(/Seekh Kebab/)).not.toBeInTheDocument(); // routine a2: View all only
     fireEvent.click(screen.getByRole("button", { name: "View all changes" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Prices" }));
@@ -119,7 +121,7 @@ describe("ChangesToday", () => {
 });
 
 describe("BranchesToday + TeamToday", () => {
-  it("many branches: attention first, view all search caps 30", async () => {
+  it("many branches: summary + attention only, view all search caps 30", async () => {
     const branches = Array.from({ length: 40 }, (_, i) => ({
       id: `b${i}`,
       name: `Branch ${i + 1}`,
@@ -129,8 +131,11 @@ describe("BranchesToday + TeamToday", () => {
     const onPick = vi.fn();
     wrap(<BranchesToday branches={branches} selectedBranchId={null} onPick={onPick} />);
     expect(screen.getByText("Branches today")).toBeInTheDocument();
-    // Paused branch first despite being last in input.
-    expect(screen.getAllByRole("button", { name: /Branch/ })[0]).toHaveTextContent("Branch 40");
+    expect(screen.getByText(/40 branches · 39 open · 1 paused/)).toBeInTheDocument();
+    // Only the attention (paused) branch is a card; open branches are summary-only.
+    expect(screen.getAllByRole("button", { name: /Branch/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Branch 40/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Branch 1\b/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "View all branches" }));
     expect(await screen.findByText(/Showing 30 of 40 branches/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search branches"), { target: { value: "Branch 39" } });
@@ -138,10 +143,11 @@ describe("BranchesToday + TeamToday", () => {
     expect(onPick).toHaveBeenCalledWith("b38");
   });
 
-  it("team strip labels attendance honestly, never fakes on-duty", () => {
+  it("team summary only: no attendance meta, never fakes on-duty/absent", () => {
     wrap(<TeamToday membersWord="18" employeesWord="5 of 10 per branch" branchName="Thori" />);
-    expect(screen.getByText(/Attendance is not recorded/)).toBeInTheDocument();
-    expect(screen.queryByText(/on duty/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/people in this business/)).toBeInTheDocument();
+    expect(screen.queryByText(/Attendance/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/on duty|absent/i)).not.toBeInTheDocument();
   });
 });
 

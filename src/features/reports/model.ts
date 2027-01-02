@@ -203,3 +203,52 @@ export function countRows(
     .filter((r) => r.count > 0)
     .sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
 }
+
+/** Previous equal-length range immediately before [from,to) — the
+ *  prototype "+12% vs previous 7 days" compares two server summaries,
+ *  never a client sum of a bounded page. */
+export function previousRange(from: string, to: string): { from: string; to: string } {
+  const span = new Date(to).getTime() - new Date(from).getTime();
+  return {
+    from: new Date(new Date(from).getTime() - span).toISOString(),
+    to: from,
+  };
+}
+
+export function periodLabel(preset: string, customFrom: string, customTo: string): string {
+  if (preset === "today") return "today";
+  if (preset === "week") return "last 7 days";
+  if (preset === "month") return "last 30 days";
+  return `${customFrom} to ${customTo}`;
+}
+
+export function vsLabel(preset: string, current: number, previous: number): string | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) return null;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  const against =
+    preset === "today" ? "yesterday"
+    : preset === "week" ? "previous 7 days"
+    : preset === "month" ? "previous 30 days"
+    : "the period before";
+  return `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}% vs ${against}`;
+}
+
+/** "today / yesterday / 5 days ago / 3 months ago" for a last-order
+ *  instant, in Pakistan days. */
+export function lastOrderLabel(iso: string, now = new Date()): string {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t) || t <= 0) return "—";
+  const pktDay = (ms: number) => Math.floor((ms + PKT_OFFSET_MS) / DAY_MS);
+  const days = pktDay(now.getTime()) - pktDay(t);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  const months = Math.round(days / 30);
+  return months === 1 ? "1 month ago" : `${months} months ago`;
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0]![0]! + (parts[1]?.[0] ?? "")).toUpperCase();
+}

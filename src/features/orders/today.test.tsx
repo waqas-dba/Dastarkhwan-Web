@@ -29,7 +29,7 @@ const state = vi.hoisted(() => ({
   permissions: [] as string[],
   pending: [] as unknown[],
   transition: vi.fn(async () => ({})),
-  summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, collectedAmount: 7000, outstandingAmount: 1200 })),
+  summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, completedOrders: 8, collectedAmount: 7000, outstandingAmount: 1200 })),
   listCalls: [] as { status?: string; branchId?: string }[],
   countsCalls: [] as (string | undefined)[],
   planBlocked: false,
@@ -51,6 +51,10 @@ const state = vi.hoisted(() => ({
   bulkAvailability: vi.fn(async () => ({ changed: 1 })),
   publishOutcome: { published: ["Main"], failed: [] as unknown[], notLive: [], warnings: [] },
   publishCalls: [] as unknown[],
+  isOwner: true,
+  roles: ["Owner"] as string[],
+  commissionCalls: 0,
+  commissionData: { enablementMode: "None", hasCommissionHistory: false, openExceptionCount: 0, currency: "PKR" } as Record<string, unknown>,
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -58,7 +62,7 @@ vi.mock("@/lib/auth/useSession", () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
     access: state.accessKnown
-      ? { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: state.accessBranches }
+      ? { isMember: true, isOwner: state.isOwner, permissions: state.permissions, roles: state.roles, branches: state.accessBranches }
       : undefined,
     effectivePermissions: new Set(state.permissions),
     isLoading: false,
@@ -70,7 +74,7 @@ vi.mock("@/lib/auth/useSession", () => ({
   useMyTenants: () => ({
     isSuccess: true,
     isLoading: false,
-    data: [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }],
+    data: [{ tenantId: "t1", name: "Test Foods", isOwner: state.isOwner, isDefault: true }],
   }),
 }));
 
@@ -134,7 +138,7 @@ vi.mock("./api", () => ({
     }),
     todayLiveSummary: vi.fn(async () => {
       state.liveSummaryCalls += 1;
-      return { deliveryToSend: 0, deliveryOnWay: 0, tablesBillAsked: 0, tablesEating: 0, codOrderCount: 0 };
+      return { deliveryToSend: 0, deliveryOnWay: 0, tablesBillAsked: 0, tablesEating: 0, codOrderCount: 0, cashCollected: 5900, bankCollected: 1100 };
     }),
     topProducts: vi.fn(async () => {
       state.topCalls += 1;
@@ -204,6 +208,10 @@ vi.mock("@/features/subscription/api", () => ({
     })),
     invoices: vi.fn(async () => []),
     kitchenBoardAccess: vi.fn(async () => ({ state: state.kitchenState })),
+    commissionSummaryLite: vi.fn(async () => {
+      state.commissionCalls += 1;
+      return state.commissionData;
+    }),
     operationsEntitled: vi.fn(async () => null),
   },
 }));
@@ -245,6 +253,10 @@ beforeEach(() => {
   state.bulkAvailability.mockClear();
   state.publishCalls = [];
   state.publishOutcome = { published: ["Main"], failed: [], notLive: [], warnings: [] };
+  state.isOwner = true;
+  state.roles = ["Owner"];
+  state.commissionCalls = 0;
+  state.commissionData = { enablementMode: "None", hasCommissionHistory: false, openExceptionCount: 0, currency: "PKR" };
 });
 
 describe("Today home", () => {
@@ -345,15 +357,22 @@ describe("Today home", () => {
     expect(state.hourlyCalls).toHaveLength(0);
   });
 
-  it("shows income today with hourly graph and stats with billing permission", async () => {
+  it("income trimmed: total, finished/orders, Cash/Bank/still due — no hourly graph/peak/average", async () => {
     state.permissions = [...state.permissions, "billing.view"];
     renderToday();
     expect(await screen.findByText(/8,200/)).toBeInTheDocument();
     expect(screen.getByText(/Income today/)).toBeInTheDocument();
-    expect(screen.getByText(/Peak 8 pm/)).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Income by hour/ })).toBeInTheDocument();
-    expect(screen.getByText("Collected")).toBeInTheDocument();
-    expect(screen.getByText("To collect")).toBeInTheDocument();
+    expect(screen.getByText("8 finished of 9 orders")).toBeInTheDocument();
+    expect(screen.getByText("Cash")).toBeInTheDocument();
+    expect(screen.getByText(/5,900/)).toBeInTheDocument();
+    expect(screen.getByText("Bank")).toBeInTheDocument();
+    expect(screen.getByText(/1,100/)).toBeInTheDocument();
+    expect(screen.getByText(/Still due/)).toBeInTheDocument();
+    expect(screen.queryByText(/Peak/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Income by hour/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Average")).not.toBeInTheDocument();
+    expect(screen.queryByText("Discounts")).not.toBeInTheDocument();
+    expect(state.hourlyCalls).toHaveLength(0);
   });
 
   it("filters counts, list and sales to the selected branch named in the header", async () => {
@@ -364,9 +383,7 @@ describe("Today home", () => {
     expect(state.listCalls.every((f) => f.branchId === "b1")).toBe(true);
     await waitFor(() => expect(state.summary).toHaveBeenCalled());
     expect(state.summary.mock.calls[0]?.[2]).toBe("b1");
-    await waitFor(() => expect(state.hourlyCalls.length).toBeGreaterThan(0));
-    expect(state.hourlyCalls[0]?.[1]).toBe("b1");
-    expect(String(state.hourlyCalls[0]?.[0])).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(state.hourlyCalls).toHaveLength(0); // graph removed: no hourly read
   });
 
   it("keeps Accept/Refuse disabled with a retry note when order details fail to load", async () => {
@@ -496,27 +513,29 @@ describe("Today prototype contextual cards", () => {
     renderToday();
     const doNow = await screen.findByLabelText("Do now");
     await waitFor(() => expect(doNow.textContent).toContain("5 waiting"));
-    expect(doNow.textContent).toContain("+2 more · View all orders");
+    expect(doNow.textContent).toContain("+2 more · See all");
     expect(doNow.textContent).toContain("late");
     expect(screen.getAllByRole("button", { name: /^Accept order/ })).toHaveLength(3);
   });
 
-  it("top foods absent when reports.advanced known-absent; present when included", async () => {
+  it("Basic: top-food line absent when reports.advanced known-absent, query never fires", async () => {
     state.permissions = [...state.permissions, "billing.view", "subscription.view"];
     renderToday();
     await screen.findByText(/Income today/);
-    expect(screen.queryByText(/Top foods today/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Top food today/)).not.toBeInTheDocument();
     expect(state.topCalls).toBe(0);
   });
 
-  it("top foods shows sold count and revenue when advanced included", async () => {
+  it("Premium: one top-food line inside Income, no Top foods card/revenue/share", async () => {
     state.permissions = [...state.permissions, "billing.view", "subscription.view"];
     state.planEntitlements = [{ featureKey: "reports.advanced", booleanValue: true }];
     renderToday();
-    expect(await screen.findByText(/Top foods today/)).toBeInTheDocument();
-    expect(await screen.findByText(/Chicken Biryani/)).toBeInTheDocument();
-    expect(screen.getByText(/18 sold/)).toBeInTheDocument();
-    expect(screen.getByText(/6,300/)).toBeInTheDocument();
+    const income = await screen.findByLabelText("Income today");
+    await waitFor(() => expect(income.textContent).toContain("Top food today"));
+    expect(income.textContent).toContain("Chicken Biryani");
+    expect(income.textContent).toContain("18 sold");
+    expect(income.textContent).not.toContain("6,300");
+    expect(screen.queryByLabelText("Top foods today")).not.toBeInTheDocument();
   });
 
   it("Basic: kitchen tool absent when kitchen board not included; collect/share contextual", async () => {
@@ -544,11 +563,14 @@ describe("Today prototype contextual cards", () => {
     renderToday();
     const menu = await screen.findByLabelText("Menu");
     await waitFor(() => expect(menu.textContent).toContain("Live"));
-    expect(menu.textContent).toContain("Foods");
     expect(menu.textContent).toContain("Sold out");
-    expect(menu.textContent).toContain("Add food");
-    expect(menu.textContent).toContain("Mark sold out");
-    expect(menu.textContent).toContain("See as customer");
+    expect(menu.textContent).toContain("Draft changes");
+    expect(menu.textContent).toContain("To check");
+    expect(menu.textContent).not.toContain("Foods");
+    expect(menu.textContent).not.toContain("Groups");
+    expect(menu.textContent).not.toContain("Add food");
+    expect(menu.textContent).not.toContain("Mark sold out");
+    expect(menu.textContent).not.toContain("See as customer");
     const shopPlan = screen.getByLabelText("Shop and plan");
     await waitFor(() => expect(shopPlan.textContent).toContain("Starter · active"));
     expect(shopPlan.textContent).toContain("27 days left");
@@ -599,10 +621,10 @@ describe("Today review fixes 2027-01-02 (live summary gate, manager changes, sol
       warnings: [],
     };
     renderToday();
-    const menu = await screen.findByLabelText("Menu");
-    await waitFor(() => expect(menu.textContent).toContain("Mark sold out"));
+    const tools = await screen.findByLabelText("Frequent tools");
+    await waitFor(() => expect(tools.textContent).toContain("Mark sold out"));
     const { within } = await import("@testing-library/react");
-    fireEvent.click(within(menu).getByRole("button", { name: "Mark sold out" }));
+    fireEvent.click(within(tools).getByRole("button", { name: "Mark sold out" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: /Burger/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Mark sold out" }));
@@ -618,5 +640,94 @@ describe("Today review fixes 2027-01-02 (live summary gate, manager changes, sol
       await screen.findByText(/Burger is sold out today\. It comes back tomorrow morning by itself\. Customers see it now\./),
     ).toBeInTheDocument();
     expect(state.publishCalls).toHaveLength(2);
+  });
+});
+
+describe("Dashboard commission strip (owner-only, born-dark absent)", () => {
+  const liveAccepted = {
+    enablementMode: "Live", hasCommissionHistory: false, openExceptionCount: 0,
+    currency: "PKR", effectiveRatePercent: 2, consentRecorded: true,
+    accruedUnbilled: 4280, outstandingCommission: 0, commissionCreditBalance: 0,
+    nextStatementAtUtc: new Date(Date.now() + 20 * 86400000).toISOString(),
+    currentPeriod: {
+      periodStartUtc: new Date().toISOString(), periodEndUtc: new Date(Date.now() + 20 * 86400000).toISOString(),
+      eligibleOrderTotal: 214000, orderCount: 312, accruedCommission: 4280,
+    },
+  };
+
+  it("born-dark None and ShadowHidden: no commission card, amount or urgent anywhere", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    state.commissionData = { ...liveAccepted, enablementMode: "ShadowHidden" };
+    renderToday();
+    await screen.findByText(/Income today/);
+    await waitFor(() => expect(state.commissionCalls).toBeGreaterThan(0));
+    expect(screen.queryByText(/Commission/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/4,280/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Needs attention")).not.toBeInTheDocument();
+  });
+
+  it("live + accepted: strip beside Income with amount/rate/sales, tap opens Commission tab", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    state.commissionData = liveAccepted;
+    renderToday();
+    const strip = await screen.findByRole("link", { name: "Open commission billing" });
+    expect(strip.textContent).toContain("Commission");
+    expect(strip.textContent).toContain("4,280");
+    expect(strip.textContent).toContain("2% on");
+    expect(strip.textContent).toContain("214,000");
+    expect(strip.textContent).toContain("312 orders");
+    expect(strip.getAttribute("href")).toBe("/app/subscription?tab=commission");
+    expect(screen.queryByLabelText("Needs attention")).not.toBeInTheDocument();
+  });
+
+  it("live but not accepted: no amount shown, urgent Review only", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    state.commissionData = { ...liveAccepted, consentRecorded: false, accruedUnbilled: 9999,
+      currentPeriod: { ...liveAccepted.currentPeriod, accruedCommission: 9999 } };
+    renderToday();
+    const strip = await screen.findByRole("link", { name: "Open commission billing" });
+    expect(strip.textContent).toContain("Not accepted");
+    expect(strip.textContent).not.toContain("9,999");
+    const urgent = await screen.findByLabelText("Needs attention");
+    expect(urgent.textContent).toContain("Commission terms not accepted");
+  });
+
+  it("rate missing exceptions: Not known yet (never Rs. 0), urgent strip, no partial amount", async () => {
+    state.permissions = [...state.permissions, "billing.view", "subscription.view"];
+    state.commissionData = { ...liveAccepted, openExceptionCount: 14, effectiveRatePercent: null };
+    renderToday();
+    const strip = await screen.findByRole("link", { name: "Open commission billing" });
+    expect(strip.textContent).toContain("Not known yet");
+    expect(strip.textContent).not.toContain("4,280");
+    expect(await screen.findByText(/Commission rate missing for 14 orders/)).toBeInTheDocument();
+  });
+
+  it("manager/cashier never query or see commission amounts", async () => {
+    state.isOwner = false;
+    state.roles = ["Manager"];
+    state.permissions = [...state.permissions, "billing.view"];
+    state.commissionData = liveAccepted;
+    renderToday();
+    await screen.findByText(/Income today/);
+    expect(state.commissionCalls).toBe(0);
+    expect(screen.queryByText(/Commission/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/4,280/)).not.toBeInTheDocument();
+  });
+
+  it("cashier collected-only: Collected today, Cash/Bank/still due, no sales total or top food", async () => {
+    state.isOwner = false;
+    state.roles = ["Cashier"];
+    state.permissions = ["orders.view", "orders.update", "orders.create", "store.view", "catalog.view", "billing.view", "payments.confirm"];
+    state.commissionData = liveAccepted;
+    renderToday();
+    const card = await screen.findByLabelText("Collected today");
+    await waitFor(() => expect(card.textContent).toContain("7,000"));
+    expect(card.textContent).toContain("Cash");
+    expect(card.textContent).toContain("Bank");
+    expect(card.textContent).toContain("Still due");
+    expect(card.textContent).not.toContain("8,200");
+    expect(card.textContent).not.toContain("Top food");
+    expect(state.topCalls).toBe(0);
+    expect(state.commissionCalls).toBe(0);
   });
 });

@@ -1856,21 +1856,150 @@ function b11Handle(
     return w.importSession ? done(w.importSession) : fail(404, "catalog.not_found", "No import session.");
   }
 
-  if (path.startsWith("/orders/summary")) {
-    return done({ salesTotal: 8200, totalOrders: 9, collectedAmount: 7000, outstandingAmount: 1200 });
+  if (path === "/orders/summary") {
+    // Full OrderSummaryReportDto shape: the breakout rows add up to
+    // salesTotal (8000 − 200 + 200 + 200 + 0 = 8200) and the count
+    // maps sum to totalOrders, so Reports renders real figures.
+    return done({
+      salesTotal: 8200, totalOrders: 9, collectedAmount: 7000,
+      outstandingAmount: 1200, outstandingDueAmount: 1200,
+      outstandingUnfinishedAmount: 0, refundedAmount: 0,
+      heldOnCancelledAmount: 0, currency: "PKR",
+      subtotalTotal: 8000, discountAmountTotal: 200, taxAmountTotal: 200,
+      deliveryChargeTotal: 200, serviceChargeAmountTotal: 0,
+      countByStatus: { Completed: 7, Rejected: 1, Cancelled: 1 },
+      countByType: { Delivery: 5, Takeaway: 2, WalkIn: 1, DineIn: 1 },
+      countByChannel: { Website: 6, Staff: 2, WhatsApp: 1 },
+    });
   }
-  // P2 Reports & customers: detailed reports answer empty (honest
-  // empty states); customer book has one long-name customer.
-  if (path.startsWith("/orders/reports/")) return done([]);
+  // Reports & customers (2027-01-02 rewrite): daily/payment-methods/
+  // top-products stay bare arrays; the three *-page cards and the
+  // customer book are server-paged objects ({items,totalCount,page,
+  // pageSize}) honouring search/filter/sort/page — an array here
+  // would silently degrade to an empty page via toPage.
+  if (path.startsWith("/orders/reports/")) {
+    const q = new URLSearchParams(search);
+    const pagedRows = (rows: Dict[]) => {
+      const page = Math.max(1, Number(q.get("page") ?? 1));
+      const pageSize = Math.max(1, Number(q.get("pageSize") ?? 5));
+      return {
+        items: rows.slice((page - 1) * pageSize, page * pageSize),
+        totalCount: rows.length, page, pageSize,
+      };
+    };
+    const foods: Dict[] = [
+      { menuItemId: "item1", productName: "Zinger Burger", variantName: null, quantitySold: 6, revenue: 2700, orderCount: 5 },
+      { menuItemId: "item2", productName: "Chicken Karahi", variantName: null, quantitySold: 3, revenue: 3600, orderCount: 3 },
+    ];
+    if (path === "/orders/reports/daily") {
+      // Pakistan-local date, matching the backend's daily buckets.
+      const today = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      return done([{
+        date: today, totalOrders: 9, completedOrders: 7, salesTotal: 8200,
+        collectedAmount: 7000, outstandingAmount: 1200, currency: "PKR",
+      }]);
+    }
+    if (path === "/orders/reports/payment-methods")
+      return done([
+        { method: 0, collectedAmount: 6000, refundedAmount: 0, netAmount: 6000, currency: "PKR", heldOnCancelledAmount: 0 },
+        { method: 1, collectedAmount: 1000, refundedAmount: 0, netAmount: 1000, currency: "PKR", heldOnCancelledAmount: 0 },
+      ]);
+    if (path === "/orders/reports/top-products") return done(foods);
+    if (path === "/orders/reports/top-products-page") {
+      const term = (q.get("search") ?? "").toLowerCase();
+      const rows = foods
+        .filter((f) => !term || String(f.productName).toLowerCase().includes(term))
+        .sort((a, b) =>
+          q.get("sort") === "money"
+            ? Number(b.revenue) - Number(a.revenue)
+            : Number(b.quantitySold) - Number(a.quantitySold));
+      return done(pagedRows(rows));
+    }
+    if (path === "/orders/reports/branches-page") {
+      const term = (q.get("search") ?? "").toLowerCase();
+      const rows = w.branches
+        .filter((b) => !term || String(b.name).toLowerCase().includes(term))
+        .map((b) => ({
+          branchId: b.id, branchName: b.name, totalOrders: 9,
+          countByStatus: { Completed: 7, Rejected: 1, Cancelled: 1 },
+          salesTotal: 8200, collectedAmount: 7000,
+          outstandingAmount: 1200, currency: "PKR",
+        }));
+      return done(pagedRows(rows));
+    }
+    if (path === "/orders/reports/staff-activity-page")
+      return done(pagedRows([{
+        userId: "u1", displayName: "Owner", ordersCreated: 9,
+        ordersCompleted: 7, paymentsRecorded: 7,
+        paymentsCollectedAmount: 7000, refundsRecordedAmount: 0,
+        deliveriesAssigned: 0, sessionsServed: 0,
+      }]));
+    return fail(404, "orders.report_not_found", "Unknown report.");
+  }
   if (path.startsWith("/orders/customers")) {
-    return done(pageOf([{
+    // One long-name repeat customer; book-summary counts agree with
+    // the book row (total 1, repeat 1, the rest 0).
+    const customer: Dict = {
       id: "c1",
       displayName: "Muhammad Abdullah Khan Family Restaurant Regular Customer",
       normalizedPhone: "+923001234567",
       orderCount: 4,
       lastOrderAtUtc: new Date().toISOString(),
       hasNotes: false,
-    }]));
+      lastBranchName: "Main Branch",
+      totalSpent: 12600,
+    };
+    const q = new URLSearchParams(search);
+    const matches = (term: string) =>
+      !term ||
+      String(customer.displayName).toLowerCase().includes(term) ||
+      String(customer.normalizedPhone).includes(term);
+    if (path === "/orders/customers/book-summary" && method === "GET")
+      return done({ total: 1, repeat: 1, new: 0, hasNotes: 0, away: 0 });
+    if (path === "/orders/customers/book" && method === "GET") {
+      const filter = q.get("filter") ?? "all";
+      const inFilter =
+        filter === "all" || filter === "repeat"; // 4 orders, no notes, ordered today
+      const rows = inFilter && matches((q.get("search") ?? "").toLowerCase())
+        ? [customer] : [];
+      const page = Math.max(1, Number(q.get("page") ?? 1));
+      const pageSize = Math.max(1, Number(q.get("pageSize") ?? 10));
+      return done({
+        items: rows.slice((page - 1) * pageSize, page * pageSize),
+        totalCount: rows.length, page, pageSize,
+      });
+    }
+    if (/^\/orders\/customers\/[^/]+\/spend$/.test(path) && method === "GET")
+      return done({ totalSpent: 12600, lastBranchName: "Main Branch" });
+    if (/^\/orders\/customers\/[^/]+\/orders$/.test(path) && method === "GET") {
+      const page = Math.max(1, Number(q.get("page") ?? 1));
+      const pageSize = Math.max(1, Number(q.get("pageSize") ?? 10));
+      return done({ items: [], totalCount: 0, page, pageSize });
+    }
+    if (path === "/orders/customers" && method === "GET") {
+      const rows = matches((q.get("search") ?? "").toLowerCase()) ? [customer] : [];
+      const page = Math.max(1, Number(q.get("page") ?? 1));
+      const pageSize = Math.max(1, Number(q.get("pageSize") ?? 30));
+      return done({
+        items: rows.slice((page - 1) * pageSize, page * pageSize),
+        totalCount: rows.length, page, pageSize,
+      });
+    }
+    if (/^\/orders\/customers\/[^/]+$/.test(path) && (method === "GET" || method === "PUT")) {
+      if (method === "PUT") record();
+      return done({
+        id: customer.id, displayName: customer.displayName,
+        normalizedPhone: customer.normalizedPhone,
+        notes: method === "PUT" ? (body.notes ?? null) : null,
+        preferences: method === "PUT" ? (body.preferences ?? null) : null,
+        orderCount: customer.orderCount,
+        firstOrderAtUtc: new Date(Date.now() - 30 * 86400000).toISOString(),
+        lastOrderAtUtc: customer.lastOrderAtUtc,
+        concurrencyStamp: "s1", addresses: [],
+      });
+    }
+    // Anything else (merge/erase/addresses…) is not part of this
+    // world: fall through unanswered, never fake a success shape.
   }
   if (path.startsWith("/orders/counts")) {
     // Truthful counts from the same order world the list below

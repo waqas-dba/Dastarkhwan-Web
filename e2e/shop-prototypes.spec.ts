@@ -49,7 +49,11 @@ async function shot(page: Page, name: string) {
 }
 
 test("shop prototypes owner journey (mock)", async ({ page }) => {
-  test.setTimeout(900_000);
+  // 8 pages × 4 widths + 4 short flows: 180s is generous on CI now
+  // that playwright.config.ts bounds each action to 15s. The old
+  // 900s let one stale selector hang a quarter of the 30-min job
+  // (×2 with the CI retry, ×2 projects) — see config note.
+  test.setTimeout(180_000);
   const world = b11World({
     branches: [
       branch("b1", "Thori branch", "Lahore", true),

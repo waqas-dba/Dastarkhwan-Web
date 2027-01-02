@@ -9,9 +9,16 @@
  * figure comes from the §9.2 tenant endpoints; nothing is invented,
  * and paying reuses the existing Pay-a-bill flow.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  AlertTriangle, Banknote, Bike, Building2, CalendarDays, Check,
+  CheckCircle2, ChevronLeft, ChevronRight, Clock, Coins, Download,
+  FileText, Lock, MessageCircle, Percent, Receipt, Search,
+  ShieldCheck, ShoppingBag, Undo2, UtensilsCrossed, Wallet, X,
+  type LucideIcon,
+} from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { EmptyState, ErrorState, SectionCard, problemMessage } from "@/components/shared";
@@ -20,10 +27,14 @@ import {
   branchRatesLine,
   channelLabel,
   commissionApi,
+  orderTypeBucket,
+  orderTypeLabel,
+  pageWindow,
   rateChangeNotice,
   statementBadge,
   statementKindLabel,
   statementState,
+  type CommissionAccrual,
   type CommissionStatement,
   type CommissionSummary,
 } from "./commission";
@@ -86,13 +97,132 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+/** Icon + word card heading (one Lucide scheme everywhere). */
+function CardTitle({ icon: Icon, children }: {
+  icon: LucideIcon;
+  children: React.ReactNode;
+}) {
+  return (
+    <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
+      <span className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-control bg-brand text-on-brand">
+        <Icon className="h-4 w-4" aria-hidden />
+      </span>
+      {children}
+    </h2>
+  );
+}
+
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  Delivery: Bike,
+  Pickup: ShoppingBag,
+  DineIn: UtensilsCrossed,
+  WhatsApp: MessageCircle,
+  Other: Receipt,
+};
+
+/** Real server pagination: Showing x–y of N, Prev/Next, page
+ *  window, per-page choice and go-to (go-to hidden on phones,
+ *  where Prev/Next + window stay thumb-sized). */
+function Pager({ page, pageSize, total, perPageOptions, onPage, onPageSize, label }: {
+  page: number;
+  pageSize: number;
+  total: number;
+  perPageOptions: number[];
+  onPage: (page: number) => void;
+  onPageSize: (pageSize: number) => void;
+  label: string;
+}) {
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+  const [goTo, setGoTo] = useState(String(page));
+  useEffect(() => setGoTo(String(page)), [page]);
+  if (total === 0) return null;
+  const btn =
+    "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-control border border-line bg-surface px-3 text-sm font-semibold disabled:opacity-40";
+  return (
+    <nav aria-label={label} className="mt-3 flex flex-wrap items-center gap-2">
+      <span className="me-auto text-sm font-medium text-muted">
+        Showing {from}–{to} of {total}
+      </span>
+      <button type="button" className={btn} disabled={page <= 1}
+        aria-label="Previous page" onClick={() => onPage(page - 1)}>
+        <ChevronLeft className="h-4 w-4" aria-hidden /> Prev
+      </button>
+      {pageWindow(page, last).map((entry, i) =>
+        entry === "…" ? (
+          <span key={`gap-${i}`} className="px-1 font-bold text-muted" aria-hidden>…</span>
+        ) : (
+          <button key={entry} type="button" aria-label={`Page ${entry}`}
+            aria-current={entry === page ? "page" : undefined}
+            className={`${btn} ${entry === page ? "border-brand bg-brand text-on-brand" : ""}`}
+            onClick={() => onPage(entry)}>
+            {entry}
+          </button>
+        ),
+      )}
+      <button type="button" className={btn} disabled={page >= last}
+        aria-label="Next page" onClick={() => onPage(page + 1)}>
+        Next <ChevronRight className="h-4 w-4" aria-hidden />
+      </button>
+      <label className="inline-flex items-center gap-2 text-sm font-medium text-muted">
+        Per page
+        <select aria-label="Rows per page" value={pageSize}
+          className="min-h-[44px] rounded-control border border-line bg-surface px-2 text-ink"
+          onChange={(e) => onPageSize(Number(e.target.value))}>
+          {perPageOptions.map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+      </label>
+      <span className="hidden items-center gap-2 text-sm font-medium text-muted sm:inline-flex">
+        Go to
+        <input aria-label="Go to page" type="number" min={1} max={last}
+          value={goTo} onChange={(e) => setGoTo(e.target.value)}
+          className="min-h-[44px] w-16 rounded-control border border-line bg-surface px-2 text-ink" />
+        <button type="button" className={btn}
+          onClick={() => onPage(Math.min(last, Math.max(1, Number(goTo) || 1)))}>
+          Go
+        </button>
+      </span>
+    </nav>
+  );
+}
+
+function FilterChip({ icon: Icon, label, count, active, onClick }: {
+  icon: LucideIcon;
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={`inline-flex min-h-[44px] items-center gap-2 rounded-control border px-3 text-sm font-semibold ${
+        active
+          ? "border-brand bg-brand text-on-brand"
+          : "border-line bg-surface text-ink"
+      }`}>
+      <Icon className="h-4 w-4" aria-hidden />
+      {label}
+      {count != null ? (
+        <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${
+          active ? "bg-white/25" : "bg-brand-soft text-brand-deep"
+        }`}>
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 function RateCard({ summary }: { summary: CommissionSummary }) {
   const rate = summary.effectiveRatePercent;
   const source = rateSourceLabel(summary.effectiveRateSource);
   if (rate == null) {
     return (
       <div>
-        <p className="text-base font-semibold">Your commission rate is not set yet</p>
+        <p className="flex items-center gap-2 text-base font-semibold"><AlertTriangle className="h-5 w-5" aria-hidden />Your commission rate is not set yet</p>
         <p className="mt-1 text-sm text-muted">
           Dastarkhwan has not set a rate for your shop, so commission on new orders cannot be
           worked out yet — unless a special rate is set for a branch; that branch&apos;s orders
@@ -108,7 +238,7 @@ function RateCard({ summary }: { summary: CommissionSummary }) {
   if (rate === 0) {
     return (
       <div>
-        <p className="text-base font-semibold">Your shop rate is 0%</p>
+        <p className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 className="h-5 w-5" aria-hidden />Your shop rate is 0%</p>
         <p className="mt-1 text-sm text-muted">
           You pay no commission on completed orders at this rate, unless a special rate is
           set for a branch; that branch&apos;s orders are counted at the branch rate. {source}
@@ -118,7 +248,8 @@ function RateCard({ summary }: { summary: CommissionSummary }) {
   }
   return (
     <div>
-      <p className="text-base font-semibold">
+      <p className="flex items-center gap-2 text-base font-semibold">
+        <Percent className="h-5 w-5" aria-hidden />
         Your rate: {formatRatePercent(rate)} of each completed order
       </p>
       <p className="mt-1 text-sm text-muted">
@@ -155,7 +286,7 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
     // figures (none), no hint that a shadow mode exists.
     return (
       <SectionCard ariaLabel="Commission">
-        <h2 className="mb-1 text-base font-semibold">Commission is not on for your shop</h2>
+        <CardTitle icon={Percent}>Commission is not on for your shop</CardTitle>
         <p className="text-sm text-muted">
           You do not pay commission on your orders right now — only your plan price. If
           Dastarkhwan turns commission on for your shop, your rate and your commission bills
@@ -201,14 +332,84 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
     leftoverParts.length > 1
       ? `${leftoverParts.slice(0, -1).join(", ")}, and ${leftoverParts[leftoverParts.length - 1]}`
       : (leftoverParts[0] ?? "");
+  const notAccepted = live && summary.consentRecorded === false;
+  const rateMissing = live && summary.effectiveRatePercent == null;
   return (
     <SectionCard ariaLabel="Commission summary">
-      <h2 className="mb-2 text-base font-semibold">Commission</h2>
+      <CardTitle icon={Percent}>Commission</CardTitle>
+      {notAccepted ? (
+        <p className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm" role="status">
+          <ShieldCheck className="mt-0.5 h-5 w-5 flex-none" aria-hidden />
+          <span>
+            <strong>Commission terms not accepted yet — no charge.</strong>{" "}
+            Commission starts only after you accept it in your plan terms
+            below. Until then the amount here is only an example.
+          </span>
+        </p>
+      ) : null}
+      {live && period ? (
+        <div className="mb-4 rounded-card bg-brand p-4 text-on-brand">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Percent className="h-4 w-4" aria-hidden />
+            {notAccepted
+              ? "Example amount — not charged"
+              : "Commission so far"}
+          </p>
+          <p className="mt-1 text-3xl font-extrabold leading-tight">
+            {rateMissing && summary.openExceptionCount > 0
+              ? "Not known yet"
+              : money(period.accruedCommission, cur)}
+          </p>
+          <p className="mt-1 text-sm">
+            {rateMissing
+              ? `${money(period.accruedCommission, cur)} worked out so far on ${money(period.eligibleOrderTotal, cur)} completed sales. ${summary.openExceptionCount} ${summary.openExceptionCount === 1 ? "order still needs" : "orders still need"} a rate set — not counted as Rs 0.`
+              : summary.effectiveRatePercent === 0
+                ? `0% × ${money(period.eligibleOrderTotal, cur)} completed sales = Rs 0 — no commission bill at this rate.`
+                : `${money(period.eligibleOrderTotal, cur)} completed sales · ${formatRatePercent(summary.effectiveRatePercent ?? 0)} rate${notAccepted ? " — example only until you accept" : ""}`}
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <div className="rounded-control bg-white/15 p-2">
+              <p className="flex items-center gap-1 font-bold">
+                <Coins className="h-4 w-4" aria-hidden />
+                {money(period.eligibleOrderTotal, cur)}
+              </p>
+              <p>Completed sales</p>
+            </div>
+            <div className="rounded-control bg-white/15 p-2">
+              <p className="flex items-center gap-1 font-bold">
+                <Receipt className="h-4 w-4" aria-hidden />
+                {period.orderCount}
+              </p>
+              <p>Completed orders</p>
+            </div>
+            <div className="rounded-control bg-white/15 p-2">
+              <p className="flex items-center gap-1 font-bold">
+                <Percent className="h-4 w-4" aria-hidden />
+                {summary.effectiveRatePercent == null
+                  ? "Not set"
+                  : formatRatePercent(summary.effectiveRatePercent)}
+              </p>
+              <p>Your rate</p>
+            </div>
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <CalendarDays className="h-4 w-4" aria-hidden />
+            {karachiDate(period.periodStartUtc)} – {karachiDate(period.periodEndUtc)}
+            {summary.nextStatementAtUtc
+              ? ` · statement on ${karachiDate(summary.nextStatementAtUtc)}`
+              : ""}
+            <span className="ms-auto font-semibold">
+              {notAccepted ? "No bill until you accept" : "Separate bill from your plan"}
+            </span>
+          </p>
+        </div>
+      ) : null}
       {summary.paused ? (
-        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm" role="status">
-          Commission is paused by Dastarkhwan right now. Your figures below are safe — nothing
+        <p className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm" role="status">
+          <Clock className="mt-0.5 h-5 w-5 flex-none" aria-hidden />
+          <span>Commission is paused by Dastarkhwan right now. Your figures below are safe — nothing
           is lost, and a bill that is already made can still be paid. Orders you complete while
-          it is paused may be counted when it starts again.
+          it is paused may be counted when it starts again.</span>
         </p>
       ) : null}
       {live ? (
@@ -235,7 +436,7 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
         </div>
       ) : live && period ? (
         <div className="mt-4 border-t border-line pt-3">
-          <h3 className="font-semibold">This period</h3>
+          <h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="h-4 w-4" aria-hidden />This period</h3>
           <p className="text-sm text-muted">
             {karachiDate(period.periodStartUtc)} – {karachiDate(period.periodEndUtc)}
             {summary.nextStatementAtUtc
@@ -303,7 +504,7 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
         </p>
         {(summary.outstandingCommission > 0 || summary.outstandingSubscription > 0) && canPay ? (
           <Button className="mt-2" onClick={() => onPayBill(null)}>
-            Pay a bill
+            <Wallet className="me-2 h-4 w-4" aria-hidden /> Pay a bill
           </Button>
         ) : summary.outstandingCommission > 0 || summary.outstandingSubscription > 0 ? (
           <p className="mt-2 text-sm text-muted">
@@ -314,7 +515,7 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
 
       {summary.commissionCreditBalance > 0 || summary.overpaymentCreditBalance > 0 ? (
         <div className="mt-4 border-t border-line pt-3">
-          <h3 className="font-semibold">Credit saved up</h3>
+          <h3 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4" aria-hidden />Credit saved up</h3>
           <dl className="mt-1 text-base">
             {summary.commissionCreditBalance > 0 ? (
               <Row label="Commission credit">{money(summary.commissionCreditBalance, cur)}</Row>
@@ -348,17 +549,56 @@ function SummaryCard({ summary, isAnnual, canPay, onPayBill }: {
   );
 }
 
+function AccrualRow({ a, statementId }: {
+  a: CommissionAccrual;
+  statementId?: string | null;
+}) {
+  const bucket = orderTypeBucket(a);
+  const Icon = TYPE_ICONS[bucket] ?? Receipt;
+  return (
+    <li className="py-2 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="flex min-w-0 items-center gap-2 break-words font-medium">
+          <Icon className="h-4 w-4 flex-none" aria-hidden />
+          <span>
+            Order {a.orderNumber}
+            <span className="font-normal text-muted">
+              {" "}· {a.branchName ?? "Branch"} · {orderTypeLabel(bucket)}
+              {a.channel === "WhatsApp" ? "" : ` · ${channelLabel(a.channel)}`} ·{" "}
+              {karachiDate(a.completedAtUtc)}
+            </span>
+          </span>
+        </span>
+        <span className="font-semibold">{money(a.commissionAmount, "PKR")}</span>
+      </div>
+      <p className="ps-6 text-muted">
+        Order total {money(a.orderTotal, "PKR")} · rate {formatRatePercent(a.ratePercent)}
+        {a.rateSource === "RecoveryOverride"
+          ? " · rate set by Dastarkhwan for this order"
+          : ""}
+        {a.isTrialAtCompletion ? " · during your free trial" : ""}
+        {!statementId ? (a.statementId ? " · already on a bill" : " · not on a bill yet") : ""}
+      </p>
+    </li>
+  );
+}
+
+/** Statement-detail proof list: real server pagination. */
 function AccrualList({ statementId, branchId, branchName }: {
   statementId?: string | null;
   branchId?: string | null;
   branchName?: string | null;
 }) {
-  const query = useInfiniteQuery({
-    queryKey: ["subscription", "commission", "accruals", statementId ?? "", branchId ?? ""],
-    queryFn: ({ pageParam }) => commissionApi.accruals(pageParam, statementId, branchId),
-    initialPageParam: 1,
-    getNextPageParam: (last, pages) =>
-      pages.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  useEffect(() => setPage(1), [statementId, branchId]);
+  const query = useQuery({
+    queryKey: ["subscription", "commission", "accruals-page",
+      statementId ?? "", branchId ?? "", page, pageSize],
+    queryFn: () => commissionApi.accrualsPage({
+      page, pageSize, statementId, branchId,
+    }),
+    placeholderData: (prev) => prev,
   });
   if (query.isLoading) return <Loading label="orders" />;
   if (query.isError)
@@ -368,9 +608,8 @@ function AccrualList({ statementId, branchId, branchName }: {
         onRetry={() => void query.refetch()}
       />
     );
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = query.data?.pages[0]?.totalCount ?? 0;
-  if (items.length === 0)
+  const data = query.data;
+  if (!data || data.totalCount === 0)
     return (
       <p className="text-sm text-muted">
         No orders {branchName ? `from ${branchName} ` : ""}to show here yet.
@@ -379,38 +618,312 @@ function AccrualList({ statementId, branchId, branchName }: {
   return (
     <>
       <ul className="divide-y divide-line">
-        {items.map((a) => (
-          <li key={a.accrualId} className="py-2 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="min-w-0 break-words font-medium">
-                Order {a.orderNumber}
-                <span className="font-normal text-muted">
-                  {" "}· {a.branchName ?? "Branch"} · {channelLabel(a.channel)} ·{" "}
-                  {karachiDate(a.completedAtUtc)}
-                </span>
-              </span>
-              <span className="font-semibold">{money(a.commissionAmount, "PKR")}</span>
-            </div>
-            <p className="text-muted">
-              Order total {money(a.orderTotal, "PKR")} · rate {formatRatePercent(a.ratePercent)}
-              {a.rateSource === "RecoveryOverride"
-                ? " · rate set by Dastarkhwan for this order"
-                : ""}
-              {a.isTrialAtCompletion ? " · during your free trial" : ""}
-              {!statementId ? (a.statementId ? " · already on a bill" : " · not on a bill yet") : ""}
-            </p>
-          </li>
+        {data.items.map((a) => (
+          <AccrualRow key={a.accrualId} a={a} statementId={statementId} />
         ))}
       </ul>
-      {query.hasNextPage ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-            {query.isFetchingNextPage ? "Please wait…" : "Show more orders"}
-          </Button>
-          <span className="text-sm text-muted">Showing {items.length} of {total}</span>
-        </div>
-      ) : null}
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-control bg-brand-soft/50 px-3 py-2 text-sm">
+        <span>Filtered: <strong>{data.totalCount} orders</strong></span>
+        <span>sales <strong>{money(data.filteredOrderTotal, "PKR")}</strong></span>
+        <span>commission <strong>{money(data.filteredCommission, "PKR")}</strong></span>
+      </p>
+      <Pager label="Orders pages" page={page} pageSize={pageSize}
+        total={data.totalCount} perPageOptions={[10, 20, 50]}
+        onPage={setPage}
+        onPageSize={(n) => { setPageSize(n); setPage(1); }} />
     </>
+  );
+}
+
+function karachiTodayStartUtc(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi", year: "numeric", month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0);
+  // Pakistan is UTC+5 year-round.
+  return new Date(
+    Date.UTC(get("year"), get("month") - 1, get("day")) - 5 * 3_600_000,
+  ).toISOString();
+}
+
+type OrdersTime = "cycle" | "7days" | "today" | "all";
+type OrdersSort = "newest" | "commission-desc" | "total-desc";
+
+/** Orders counted (prototype): search, type chips with server
+ *  counts, branch dropdown, time, sort — every filter resets to
+ *  page 1 and the subtotal/total come from the server. */
+function OrdersCountedCard({ summary }: { summary: CommissionSummary }) {
+  const period = summary.currentPeriod;
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [orderType, setOrderType] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [time, setTime] = useState<OrdersTime>(period ? "cycle" : "all");
+  const [sort, setSort] = useState<OrdersSort>("newest");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const fromUtc =
+    time === "cycle" ? period?.periodStartUtc ?? null
+    : time === "today" ? karachiTodayStartUtc()
+    : time === "7days"
+      ? new Date(Date.now() - 7 * 86_400_000).toISOString()
+      : null;
+  const toUtc = time === "cycle" ? period?.periodEndUtc ?? null : null;
+
+  const query = useQuery({
+    queryKey: ["subscription", "commission", "orders-counted",
+      search, orderType ?? "", branchId ?? "", time, sort, page, pageSize,
+      period?.periodStartUtc ?? "", period?.periodEndUtc ?? ""],
+    queryFn: () => commissionApi.accrualsPage({
+      page, pageSize, search, orderType, branchId, fromUtc, toUtc, sort,
+    }),
+    placeholderData: (prev) => prev,
+  });
+  const data = query.data;
+  const typeCount = (key: string) =>
+    data?.orderTypeCounts.find((c) => c.key === key)?.count;
+  const allTypesCount = data
+    ? data.orderTypeCounts.reduce((n, c) => n + c.count, 0)
+    : undefined;
+  const filtersActive =
+    searchInput !== "" || orderType != null || branchId != null ||
+    sort !== "newest" || time !== (period ? "cycle" : "all");
+  const clear = () => {
+    setSearchInput(""); setSearch(""); setOrderType(null);
+    setBranchId(null); setSort("newest");
+    setTime(period ? "cycle" : "all"); setPage(1);
+  };
+  const selectClass =
+    "min-h-[44px] max-w-full rounded-control border border-line bg-surface px-2 text-ink";
+
+  return (
+    <SectionCard ariaLabel="Orders counted">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <CardTitle icon={Receipt}>Orders counted</CardTitle>
+        {filtersActive ? (
+          <button type="button" onClick={clear}
+            className="inline-flex min-h-[44px] items-center gap-1 px-2 text-sm font-bold text-danger">
+            <X className="h-4 w-4" aria-hidden /> Clear filters
+          </button>
+        ) : null}
+      </div>
+      <label className="flex min-h-[44px] items-center gap-2 rounded-control border border-line bg-surface px-3 text-muted">
+        <Search className="h-4 w-4 flex-none" aria-hidden />
+        <input type="search" value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder="Find order number or type"
+          aria-label="Find order"
+          className="min-h-[42px] min-w-0 flex-1 bg-transparent text-ink outline-none" />
+      </label>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Order type filter">
+        <FilterChip icon={Receipt} label="All types" count={allTypesCount}
+          active={orderType == null}
+          onClick={() => { setOrderType(null); setPage(1); }} />
+        {(["Delivery", "Pickup", "DineIn", "WhatsApp"] as const).map((t) => (
+          <FilterChip key={t} icon={TYPE_ICONS[t]!} label={orderTypeLabel(t)}
+            count={typeCount(t)} active={orderType === t}
+            onClick={() => { setOrderType(t); setPage(1); }} />
+        ))}
+        {(typeCount("Other") ?? 0) > 0 ? (
+          <FilterChip icon={Receipt} label="Other orders"
+            count={typeCount("Other")} active={orderType === "Other"}
+            onClick={() => { setOrderType("Other"); setPage(1); }} />
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-3">
+        <label className="inline-flex items-center gap-2 text-sm font-medium text-muted">
+          <Building2 className="h-4 w-4" aria-hidden /> Branch
+          <select aria-label="Branch filter" className={selectClass}
+            value={branchId ?? ""}
+            onChange={(e) => { setBranchId(e.target.value || null); setPage(1); }}>
+            <option value="">
+              All branches{data ? ` (${data.branchCounts.reduce((n, c) => n + c.count, 0)})` : ""}
+            </option>
+            {(data?.branchCounts ?? []).map((c) => (
+              <option key={c.branchId ?? c.key} value={c.branchId ?? ""}>
+                {c.branchName ?? "Branch"} ({c.count})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-2 text-sm font-medium text-muted">
+          <CalendarDays className="h-4 w-4" aria-hidden /> Time
+          <select aria-label="Time filter" className={selectClass} value={time}
+            onChange={(e) => { setTime(e.target.value as OrdersTime); setPage(1); }}>
+            {period ? (
+              <option value="cycle">
+                This period ({karachiDate(period.periodStartUtc)} – {karachiDate(period.periodEndUtc)})
+              </option>
+            ) : null}
+            <option value="7days">Last 7 days</option>
+            <option value="today">Today</option>
+            <option value="all">All time</option>
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-2 text-sm font-medium text-muted">
+          <Coins className="h-4 w-4" aria-hidden /> Sort
+          <select aria-label="Sort orders" className={selectClass} value={sort}
+            onChange={(e) => { setSort(e.target.value as OrdersSort); setPage(1); }}>
+            <option value="newest">Newest first</option>
+            <option value="commission-desc">Highest commission</option>
+            <option value="total-desc">Highest order total</option>
+          </select>
+        </label>
+      </div>
+
+      {query.isLoading ? (
+        <Loading label="orders" />
+      ) : query.isError ? (
+        <ErrorState
+          message={`The orders could not be loaded. ${problemMessage(query.error)}`}
+          onRetry={() => void query.refetch()} />
+      ) : !data || data.totalCount === 0 ? (
+        <div className="py-4 text-center">
+          <Receipt className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
+          <p className="text-sm text-muted">
+            {filtersActive
+              ? "No orders match these filters."
+              : "No completed orders counted yet in this period."}
+          </p>
+          {filtersActive ? (
+            <Button variant="outline" className="mt-2" onClick={clear}>
+              <X className="me-2 h-4 w-4" aria-hidden /> Clear filters
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <ul className="divide-y divide-line">
+            {data.items.map((a) => (
+              <AccrualRow key={a.accrualId} a={a} />
+            ))}
+          </ul>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-control bg-brand-soft/50 px-3 py-2 text-sm">
+            <span>Filtered: <strong>{data.totalCount} orders</strong></span>
+            <span>sales <strong>{money(data.filteredOrderTotal, summary.currency)}</strong></span>
+            <span>
+              commission{" "}
+              <strong>{money(data.filteredCommission, summary.currency)}</strong>
+              {summary.openExceptionCount > 0
+                ? ` · ${summary.openExceptionCount} waiting for a rate, not counted as Rs 0`
+                : ""}
+            </span>
+          </p>
+          <Pager label="Orders counted pages" page={page} pageSize={pageSize}
+            total={data.totalCount} perPageOptions={[10, 20, 50]}
+            onPage={setPage}
+            onPageSize={(n) => { setPageSize(n); setPage(1); }} />
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+/** By branch / by order type for the current period (server
+ *  breakdowns footing to the hero). Absent when not Live. */
+function BreakdownCards({ summary }: { summary: CommissionSummary }) {
+  const branches = summary.branchBreakdown ?? [];
+  const types = summary.orderTypeBreakdown ?? [];
+  if (branches.length === 0 && types.length === 0) return null;
+  const maxTypeSales = Math.max(1, ...types.map((t) => t.eligibleOrderTotal));
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      {branches.length > 0 ? (
+        <SectionCard ariaLabel="Commission by branch">
+          <CardTitle icon={Building2}>By branch</CardTitle>
+          <ul className="divide-y divide-line">
+            {branches.map((b) => (
+              <li key={b.branchId} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2 text-sm">
+                <span className="flex min-w-0 items-start gap-2">
+                  <Building2 className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
+                  <span>
+                    <strong>{b.branchName ?? "Branch"}</strong>
+                    <span className="block text-muted">
+                      {b.orderCount} orders · {money(b.eligibleOrderTotal, summary.currency)} sales
+                    </span>
+                  </span>
+                </span>
+                <span className="text-end font-semibold">
+                  {b.ratePercent != null ? `${formatRatePercent(b.ratePercent)} · ` : ""}
+                  {money(b.commissionAmount, summary.currency)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      ) : null}
+      {types.length > 0 ? (
+        <SectionCard ariaLabel="Commission by order type">
+          <CardTitle icon={Bike}>By order type</CardTitle>
+          <ul className="divide-y divide-line">
+            {types.map((t) => {
+              const Icon = TYPE_ICONS[t.orderType] ?? Receipt;
+              return (
+                <li key={t.orderType} className="py-2 text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="flex items-center gap-2 font-medium">
+                      <Icon className="h-4 w-4" aria-hidden />
+                      {orderTypeLabel(t.orderType)}
+                      <span className="font-normal text-muted">
+                        {t.orderCount} orders
+                      </span>
+                    </span>
+                    <span className="font-semibold">
+                      {money(t.eligibleOrderTotal, summary.currency)}
+                      <span className="font-normal text-muted">
+                        {" "}· {money(t.commissionAmount, summary.currency)} commission
+                      </span>
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded bg-brand-soft" aria-hidden>
+                    <div className="h-full rounded bg-brand"
+                      style={{ width: `${Math.round((t.eligibleOrderTotal / maxTypeSales) * 100)}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-sm text-muted">
+            All completed orders count — delivery, pickup, dine-in and
+            staff-entered.
+          </p>
+        </SectionCard>
+      ) : null}
+    </div>
+  );
+}
+
+function HowCountedCard() {
+  const steps: { icon: LucideIcon; title: string; body: string }[] = [
+    { icon: CheckCircle2, title: "Completed orders only",
+      body: "Cancelled and rejected orders never count." },
+    { icon: Coins, title: "Whole final total",
+      body: "After discount, including delivery and charges." },
+    { icon: Undo2, title: "Refund after statement",
+      body: "Comes back as credit on the next statement." },
+    { icon: Wallet, title: "Separate bill",
+      body: "Paid like your plan bill. Unpaid never stops ordering." },
+  ];
+  return (
+    <SectionCard ariaLabel="How commission is counted">
+      <CardTitle icon={Clock}>How commission is counted</CardTitle>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {steps.map((step) => (
+          <div key={step.title} className="rounded-control border border-line p-3 text-sm">
+            <step.icon className="h-5 w-5 text-brand" aria-hidden />
+            <p className="mt-1 font-semibold">{step.title}</p>
+            <p className="text-muted">{step.body}</p>
+          </div>
+        ))}
+      </div>
+    </SectionCard>
   );
 }
 
@@ -465,7 +978,7 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
           </p>
           {state === "to-pay" && canPay && s.invoiceId ? (
             <Button className="mt-2" onClick={() => onPayBill(s.invoiceId ?? null)}>
-              Pay this commission bill
+              <Wallet className="me-2 h-4 w-4" aria-hidden /> Pay this commission bill
             </Button>
           ) : state === "to-pay" && !canPay ? (
             <p className="mt-1 text-muted">Ask the shop owner to pay this bill — your job does not include paying.</p>
@@ -518,7 +1031,7 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
         <>
           {(detail.data?.branchBands.length ?? 0) > 0 ? (
             <div className="mt-3 border-t border-line pt-3">
-              <h4 className="font-semibold">By branch</h4>
+              <h4 className="flex items-center gap-2 font-semibold"><Building2 className="h-4 w-4" aria-hidden />By branch</h4>
               <ul className="divide-y divide-line">
                 {detail.data!.branchBands.map((b, i) => (
                   <li key={`${b.branchId}-${b.ratePercent}-${i}`} className="py-2 text-sm">
@@ -550,7 +1063,7 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
 
           {(detail.data?.adjustments.length ?? 0) > 0 ? (
             <div className="mt-3 border-t border-line pt-3">
-              <h4 className="font-semibold">Corrections and refunds</h4>
+              <h4 className="flex items-center gap-2 font-semibold"><Undo2 className="h-4 w-4" aria-hidden />Corrections and refunds</h4>
               <ul className="divide-y divide-line">
                 {detail.data!.adjustments.map((a, i) => (
                   <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2 text-sm">
@@ -571,7 +1084,8 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
       )}
 
       <div className="mt-3 border-t border-line pt-3">
-        <h4 className="mb-1 font-semibold">
+        <h4 className="mb-1 flex items-center gap-2 font-semibold">
+          <Receipt className="h-4 w-4" aria-hidden />
           Orders on this bill{branch ? ` — ${branch.name}` : ""}
         </h4>
         <AccrualList statementId={s.id} branchId={branch?.id ?? null} branchName={branch?.name} />
@@ -580,22 +1094,136 @@ function StatementDetail({ statement, canPay, onPayBill, onClose }: {
   );
 }
 
+const STATEMENT_STATUS_CHIPS: {
+  key: string | null; label: string; icon: LucideIcon;
+}[] = [
+  { key: null, label: "All statements", icon: FileText },
+  { key: "to-pay", label: "To pay", icon: Wallet },
+  { key: "settled", label: "Paid", icon: Check },
+  { key: "pending-issuance", label: "Being prepared", icon: Clock },
+  { key: "nothing-to-pay", label: "No bill", icon: CheckCircle2 },
+  { key: "credit", label: "Credit", icon: Undo2 },
+];
+
+/** Download one statement as a plain-text file built from the
+ *  server detail (no fake PDF, no invented figures). */
+async function downloadStatement(statement: CommissionStatement) {
+  const detail = await commissionApi.statement(statement.id);
+  const s = detail.statement;
+  const lines = [
+    `Commission statement${s.statementNumber ? ` ${s.statementNumber}` : ""}`,
+    `${statementKindLabel(s.kind)} · ${karachiDate(s.periodStartUtc)} – ${karachiDate(s.periodEndUtc)}`,
+    s.invoiceNumber ? `Bill ${s.invoiceNumber}` : "No bill for this statement",
+    "",
+    `Commission on ${s.accrualCount} completed orders: ${money(s.grossCommission, s.currency)}`,
+    ...(s.reversalTotal > 0
+      ? [`Refunds given back: -${money(s.reversalTotal, s.currency)}`] : []),
+    ...(s.manualAdjustmentNet !== 0
+      ? [`Corrections from Dastarkhwan: ${s.manualAdjustmentNet < 0 ? "-" : "+"}${money(Math.abs(s.manualAdjustmentNet), s.currency)}`] : []),
+    ...(s.commissionCreditApplied > 0
+      ? [`Commission credit used: -${money(s.commissionCreditApplied, s.currency)}`] : []),
+    ...(s.overpaymentCreditApplied > 0
+      ? [`Extra money you paid, used here: -${money(s.overpaymentCreditApplied, s.currency)}`] : []),
+    `Bill amount: ${money(s.amountDueAtIssue, s.currency)}`,
+    ...(s.outstanding > 0
+      ? [`Still to pay: ${money(s.outstanding, s.currency)}`] : []),
+    "",
+    "By branch:",
+    ...detail.branchBands.map((b) =>
+      `${b.branchName ?? "Branch"}: ${b.orderCount} orders, ${money(b.eligibleOrderTotal, s.currency)} of orders, rate ${formatRatePercent(b.ratePercent)}, commission ${money(b.commissionAmount, s.currency)}`),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `commission-statement-${s.statementNumber ?? s.id}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay" | "onPayBill">) {
-  const query = useInfiniteQuery({
-    queryKey: ["subscription", "commission", "statements"],
-    queryFn: ({ pageParam }) => commissionApi.statements(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, pages) =>
-      pages.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
-  });
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [year, setYear] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
   const [openId, setOpenId] = useState<string | null>(null);
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = query.data?.pages[0]?.totalCount ?? 0;
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const query = useQuery({
+    queryKey: ["subscription", "commission", "statements-page",
+      search, status ?? "", year ?? "", page, pageSize],
+    queryFn: () => commissionApi.statementsPage({
+      page, pageSize, search, status, year,
+    }),
+    placeholderData: (prev) => prev,
+  });
+  const data = query.data;
+  const items = data?.items ?? [];
   const open = items.find((s) => s.id === openId) ?? null;
+  const statusCount = (key: string | null) =>
+    key == null
+      ? data?.statusCounts
+          .filter((c) => c.key !== "credit")
+          .reduce((n, c) => n + c.count, 0)
+      : data?.statusCounts.find((c) => c.key === key)?.count;
+  const filtersActive = searchInput !== "" || status != null || year != null;
+  const clear = () => {
+    setSearchInput(""); setSearch(""); setStatus(null);
+    setYear(null); setPage(1);
+  };
 
   return (
     <SectionCard ariaLabel="Commission bills">
-      <h2 className="mb-2 text-base font-semibold">Commission bills</h2>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <CardTitle icon={FileText}>Past commission statements</CardTitle>
+        {filtersActive ? (
+          <button type="button" onClick={clear}
+            className="inline-flex min-h-[44px] items-center gap-1 px-2 text-sm font-bold text-danger">
+            <X className="h-4 w-4" aria-hidden /> Clear filters
+          </button>
+        ) : null}
+      </div>
+      <label className="flex min-h-[44px] items-center gap-2 rounded-control border border-line bg-surface px-3 text-muted">
+        <Search className="h-4 w-4 flex-none" aria-hidden />
+        <input type="search" value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          placeholder="Find month or reference, e.g. Dec 2026"
+          aria-label="Find statement"
+          className="min-h-[42px] min-w-0 flex-1 bg-transparent text-ink outline-none" />
+      </label>
+      <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Statement status filter">
+        {STATEMENT_STATUS_CHIPS.map((chip) => (
+          <FilterChip key={chip.label} icon={chip.icon} label={chip.label}
+            count={statusCount(chip.key)} active={status === chip.key}
+            onClick={() => { setStatus(chip.key); setPage(1); }} />
+        ))}
+        <label className="inline-flex items-center gap-2 text-sm font-medium text-muted">
+          <CalendarDays className="h-4 w-4" aria-hidden /> Year
+          <select aria-label="Year filter" value={year ?? ""}
+            className="min-h-[44px] rounded-control border border-line bg-surface px-2 text-ink"
+            onChange={(e) => {
+              setYear(e.target.value ? Number(e.target.value) : null);
+              setPage(1);
+            }}>
+            <option value="">All years</option>
+            {(data?.yearCounts ?? []).map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.key} ({c.count})
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {downloadError ? (
+        <p className="mt-2 text-sm text-danger" role="alert">{downloadError}</p>
+      ) : null}
       {query.isLoading ? (
         <Loading label="commission bills" />
       ) : query.isError ? (
@@ -603,11 +1231,21 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
           message={`Your commission bills could not be loaded. ${problemMessage(query.error)}`}
           onRetry={() => void query.refetch()}
         />
-      ) : items.length === 0 ? (
-        <EmptyState
-          kind="waiting" title="No commission bills yet"
-          body="When a commission bill is made for your shop, it will show here with the orders it covers."
-        />
+      ) : !data || data.totalCount === 0 ? (
+        filtersActive ? (
+          <div className="py-4 text-center">
+            <FileText className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
+            <p className="text-sm text-muted">No statements match these filters.</p>
+            <Button variant="outline" className="mt-2" onClick={clear}>
+              <X className="me-2 h-4 w-4" aria-hidden /> Clear filters
+            </Button>
+          </div>
+        ) : (
+          <EmptyState
+            kind="waiting" title="No commission bills yet"
+            body="When a commission bill is made for your shop, it will show here with the orders it covers."
+          />
+        )
       ) : (
         <>
           <ul className="divide-y divide-line">
@@ -616,13 +1254,16 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
               return (
                 <li key={s.id} className="py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0 break-words">
-                      <span className="font-medium">{statementKindLabel(s.kind)}</span>{" "}
-                      <span className="text-sm text-muted">
-                        {karachiDate(s.periodStartUtc)} – {karachiDate(s.periodEndUtc)}
-                        {s.statementNumber ? <> · Statement {s.statementNumber}</> : null}
-                        {s.invoiceNumber ? <> · Bill {s.invoiceNumber}</> : null}
-                        {state === "to-pay" && s.dueAtUtc ? <> · pay by {karachiDate(s.dueAtUtc)}</> : null}
+                    <span className="flex min-w-0 items-start gap-2 break-words">
+                      <FileText className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
+                      <span>
+                        <span className="font-medium">{statementKindLabel(s.kind)}</span>{" "}
+                        <span className="text-sm text-muted">
+                          {karachiDate(s.periodStartUtc)} – {karachiDate(s.periodEndUtc)}
+                          {s.statementNumber ? <> · Statement {s.statementNumber}</> : null}
+                          {s.invoiceNumber ? <> · Bill {s.invoiceNumber}</> : null}
+                          {state === "to-pay" && s.dueAtUtc ? <> · pay by {karachiDate(s.dueAtUtc)}</> : null}
+                        </span>
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
@@ -652,15 +1293,30 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
                       Not ready to pay yet — amount before any credit is taken off.
                     </p>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-1"
-                    aria-expanded={openId === s.id}
-                    onClick={() => setOpenId(openId === s.id ? null : s.id)}
-                  >
-                    {openId === s.id ? "Hide details" : "See details and orders"}
-                  </Button>
+                  <span className="mt-1 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-expanded={openId === s.id}
+                      onClick={() => setOpenId(openId === s.id ? null : s.id)}
+                    >
+                      <Receipt className="me-1 h-4 w-4" aria-hidden />
+                      {openId === s.id ? "Hide details" : "See details and orders"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setDownloadError(null);
+                        void downloadStatement(s).catch(() =>
+                          setDownloadError(
+                            "That statement could not be downloaded — please try again."));
+                      }}
+                    >
+                      <Download className="me-1 h-4 w-4" aria-hidden />
+                      Download
+                    </Button>
+                  </span>
                   {openId === s.id && open ? (
                     <StatementDetail
                       statement={open}
@@ -673,14 +1329,21 @@ function StatementsCard({ canPay, onPayBill }: Pick<CommissionTabProps, "canPay"
               );
             })}
           </ul>
-          {query.hasNextPage ? (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-                {query.isFetchingNextPage ? "Please wait…" : "Show more bills"}
-              </Button>
-              <span className="text-sm text-muted">Showing {items.length} of {total}</span>
-            </div>
-          ) : null}
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded-control bg-brand-soft/50 px-3 py-2 text-sm">
+            <span>Filtered: <strong>{data.totalCount} statements</strong></span>
+            <span>
+              net commission{" "}
+              <strong>
+                {data.filteredNetCommission < 0
+                  ? `${money(-data.filteredNetCommission, "PKR")} credit`
+                  : money(data.filteredNetCommission, "PKR")}
+              </strong>
+            </span>
+          </p>
+          <Pager label="Statements pages" page={page} pageSize={pageSize}
+            total={data.totalCount} perPageOptions={[5, 10, 20]}
+            onPage={setPage}
+            onPageSize={(n) => { setPageSize(n); setPage(1); }} />
         </>
       )}
     </SectionCard>
@@ -701,7 +1364,7 @@ function SettlementHistory({
   );
   return (
     <SectionCard ariaLabel="Commission payments">
-      <h2 className="mb-2 text-base font-semibold">Commission payments</h2>
+      <CardTitle icon={Banknote}>Commission payments</CardTitle>
       {settlementState === "loading" ? (
         <Loading label="commission payments" />
       ) : settlementState === "error" ? (
@@ -773,7 +1436,7 @@ export function DisclosureCard() {
   if (disclosure.isError || !disclosure.data)
     return (
       <SectionCard ariaLabel="Commission terms">
-        <h2 className="mb-1 text-base font-semibold">How commission works for your shop</h2>
+        <CardTitle icon={ShieldCheck}>How commission works for your shop</CardTitle>
         <ErrorState
           message={`Your commission terms could not be loaded. Nothing has changed — please try again. ${problemMessage(disclosure.error)}`}
           onRetry={() => void disclosure.refetch()}
@@ -790,7 +1453,8 @@ export function DisclosureCard() {
     (d.consentRatePercent ?? null) !== (d.effectiveRatePercent ?? null);
   return (
     <SectionCard ariaLabel="Commission terms">
-      <h2 className="mb-1 text-base font-semibold">
+      <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
+        <ShieldCheck className="h-5 w-5" aria-hidden />
         {notice
           ? shopRateChanged
             ? "Your commission rate has changed"
@@ -807,6 +1471,7 @@ export function DisclosureCard() {
         disabled={record.isPending}
         onClick={() => record.mutate()}
       >
+        <Check className="me-2 h-4 w-4" aria-hidden />
         {record.isPending ? "Please wait…" : "I understand"}
       </Button>
       {record.isError ? (
@@ -823,19 +1488,45 @@ export default function CommissionTab(props: CommissionTabProps) {
     queryKey: ["subscription", "commission", "summary"],
     queryFn: commissionApi.summary,
   });
-  const [showRecent, setShowRecent] = useState(false);
   const live = summary.data?.enablementMode === "Live";
+  // Owner-only defence in depth: the tab is already gated on
+  // subscription.view (managers/cashiers never reach it), but a
+  // 403 here renders the lock with no amounts, never figures.
+  const forbidden =
+    summary.isError &&
+    ((summary.error as { status?: number } | null)?.status === 403 ||
+      (summary.error as { code?: string } | null)?.code ===
+        "subscription.forbidden");
+
+  if (forbidden) {
+    return (
+      <SectionCard ariaLabel="Commission">
+        <div className="py-6 text-center">
+          <span className="inline-flex h-14 w-14 items-center justify-center rounded-card bg-brand-soft text-brand-deep">
+            <Lock className="h-7 w-7" aria-hidden />
+          </span>
+          <h2 className="mt-3 text-base font-semibold">
+            Plan, bills and commission are owner-only
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+            Money bills stay with the owner. Ask the owner if a bill needs
+            paying.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   return (
-    <div>
+    <div className="space-y-3">
       {summary.isLoading ? (
         <SectionCard ariaLabel="Commission">
-          <h2 className="mb-2 text-base font-semibold">Commission</h2>
+          <CardTitle icon={Percent}>Commission</CardTitle>
           <Loading label="commission" />
         </SectionCard>
       ) : summary.isError ? (
         <SectionCard ariaLabel="Commission">
-          <h2 className="mb-2 text-base font-semibold">Commission</h2>
+          <CardTitle icon={Percent}>Commission</CardTitle>
           <ErrorState
             message={`Your commission figures could not be loaded. Nothing has changed — please try again. ${problemMessage(summary.error)}`}
             onRetry={() => void summary.refetch()}
@@ -850,23 +1541,12 @@ export default function CommissionTab(props: CommissionTabProps) {
         />
       ) : null}
 
-      {live ? (
-        <SectionCard ariaLabel="Recent orders with commission">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">Recent orders with commission</h2>
-            <Button size="sm" variant="outline" aria-expanded={showRecent} onClick={() => setShowRecent(!showRecent)}>
-              {showRecent ? "Hide orders" : "See orders"}
-            </Button>
-          </div>
-          <p className="mt-1 text-sm text-muted">
-            Every completed order and the commission worked out on it, newest first.
-          </p>
-          {showRecent ? (
-            <div className="mt-2">
-              <AccrualList />
-            </div>
-          ) : null}
-        </SectionCard>
+      {live && summary.data ? (
+        <>
+          <BreakdownCards summary={summary.data} />
+          <OrdersCountedCard summary={summary.data} />
+          <HowCountedCard />
+        </>
       ) : null}
 
       {live || summary.data?.hasCommissionHistory ? <DisclosureCard /> : null}
