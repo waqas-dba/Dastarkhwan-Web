@@ -227,7 +227,7 @@ export function navItemInOrdinaryNav(item: NavItem, ctx?: NavVisibilityContext):
  *  under Orders for active-state/search, but its ordinary entry is
  *  the topbar bell — never a nav row or section chip. */
 export const NAV: NavItem[] = [
-  { to: "/app", label: "Today", icon: CalendarCheck, home: "today", synonyms: ["home", "dashboard", "overview"] },
+  { to: "/app", label: "Dashboard", icon: CalendarCheck, home: "today", synonyms: ["home", "dashboard", "overview"] },
 
   { to: "/app/orders", label: "Orders", icon: ReceiptText, home: "orders", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list", "print receipt", "receipt", "bill", "daily work"] },
   {

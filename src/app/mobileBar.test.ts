@@ -31,7 +31,7 @@ const tabs = (perms: string[], tenant?: string[]) =>
 describe("mobile bottom bar tabs", () => {
   it("owner gets Today / Orders / New order (centre, prominent) / Menu (Foods, single menu)", () => {
     const bar = mobileBarTabs(() => true);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
     expect(bar.map((i) => i.to)).toEqual(["/app", "/app/orders", "/app/orders/new", "/app/menu/products"]);
     expect(bar[2]?.prominent).toBe(true);
     expect(bar.filter((i) => i.prominent)).toHaveLength(1);
@@ -39,20 +39,20 @@ describe("mobile bottom bar tabs", () => {
 
   it("manager gets the same four, Menu opening Foods", () => {
     const bar = tabs(MANAGER);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
     expect(bar[3]?.to).toBe("/app/menu/products");
   });
 
   it("kitchen staff get Kitchen in the prominent centre slot, then Delivery fills", () => {
     const bar = tabs(KITCHEN);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Kitchen", "Delivery"]);
+    expect(bar.map((i) => i.label)).toEqual(["Dashboard", "Orders", "Kitchen", "Delivery"]);
     expect(bar[2]?.prominent).toBe(true);
     expect(bar).toHaveLength(4);
   });
 
   it("floor staff without orders.create get Tables in the centre slot", () => {
     const bar = tabs(["orders.view", "tables.view", "catalog.view"]);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Tables", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Dashboard", "Orders", "Tables", "Menu"]);
     expect(bar[2]?.prominent).toBe(true);
   });
 
@@ -61,8 +61,8 @@ describe("mobile bottom bar tabs", () => {
       const menu = tabs(perms).find((i) => i.label === "Menu");
       expect(menu?.to).toBe("/app/menu/products");
     }
-    expect(tabs(WAITER).map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
-    expect(tabs(CASHIER).map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
+    expect(tabs(WAITER).map((i) => i.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
+    expect(tabs(CASHIER).map((i) => i.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
   });
 
   it("branch-only catalog.manage never opens the builder tab", () => {
@@ -70,7 +70,7 @@ describe("mobile bottom bar tabs", () => {
     // whole-business set is empty, so Menu must fall back to the foods list.
     const effective = [...MANAGER, "kitchen.view"];
     const bar = tabs(effective, []);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
     expect(bar[3]?.to).toBe("/app/menu/products");
   });
 
@@ -81,7 +81,7 @@ describe("mobile bottom bar tabs", () => {
   });
 
   it("a person with no job yet gets Today and Settings only", () => {
-    expect(tabs([]).map((i) => i.label)).toEqual(["Today", "Settings"]);
+    expect(tabs([]).map((i) => i.label)).toEqual(["Dashboard", "Settings"]);
   });
 
   it("never more than four tabs, never a duplicate destination", () => {

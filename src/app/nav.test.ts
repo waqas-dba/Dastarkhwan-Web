@@ -57,7 +57,7 @@ describe("permission-true task navigation", () => {
     const children = childNav(() => true);
     expect(children).toHaveLength(34);
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
-    expect(byHome("today")).toEqual(["Today"]);
+    expect(byHome("today")).toEqual(["Dashboard"]);
     // Kitchen/Delivery/Tables are their own homes now, not Orders
     // children; Alerts still maps to Orders for active state/search
     // (topbar bell, never a nav row).
@@ -141,9 +141,9 @@ describe("permission-true task navigation", () => {
   });
 
   it("uses the bottom bar for daily work and the remaining separate homes in More", () => {
-    expect(mobileBarTabs(() => true).map((item) => item.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
+    expect(mobileBarTabs(() => true).map((item) => item.label)).toEqual(["Dashboard", "Orders", "New order", "Menu"]);
     expect(mobileBarTabs(canFor(KITCHEN)).map((item) => item.label)).toEqual([
-      "Today", "Orders", "Kitchen", "Delivery",
+      "Dashboard", "Orders", "Kitchen", "Delivery",
     ]);
     const more = mobileMoreNav(() => true);
     // Bar homes (Dashboard/Orders/Menu) never repeat; the other
@@ -231,10 +231,7 @@ describe("permission-true task navigation", () => {
 
 describe("navigation state and active location", () => {
   it("builds clear breadcrumbs and lights the home for a shop tab", () => {
-    // Dashboard home label vs the "Today" destination label: the
-    // breadcrumb group is the home label (route handle still says
-    // "Today" — parent to confirm that visible crumb is wanted).
-    expect(breadcrumbFor("/app")?.group).toBe("Dashboard");
+    expect(breadcrumbFor("/app")).toBeNull(); // home repeats the title
     expect(breadcrumbFor("/app/orders")).toBeNull(); // home repeats the title
     // Kitchen/Delivery/Tables are their own homes: their home label
     // repeats the screen title, so no breadcrumb (not "Orders").

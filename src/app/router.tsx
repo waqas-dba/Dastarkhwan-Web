@@ -236,7 +236,7 @@ export const router = createBrowserRouter([
       <RequireTenant>{wrap(<TenantShell />)}</RequireTenant>
     ),
     children: [
-      { index: true, handle: { group: "Today" }, element: wrap(<DashboardPage />) },
+      { index: true, handle: { group: "Dashboard" }, element: wrap(<DashboardPage />) },
       { path: "orders", handle: { group: "Orders" }, element: wrap(<OrdersPage />) },
       { path: "orders/new", handle: { group: "Orders" }, element: wrap(<NewOrderPage />) },
       { path: "orders/:id", handle: { group: "Orders" }, element: wrap(<OrderDetailPage />) },
