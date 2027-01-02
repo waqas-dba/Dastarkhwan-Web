@@ -1123,13 +1123,10 @@ function StorefrontInner({
             type="button"
             onClick={onClick}
             aria-current={active ? "page" : undefined}
-            aria-label={
-              label === "Cart"
-                ? badge
-                  ? `Cart, ${badge} ${badge === 1 ? "item" : "items"}`
-                  : "Cart Empty"
-                : label
-            }
+            // Label-in-name (WCAG 2.5.3, axe label-content-name-
+            // mismatch): no aria-label — the accessible name IS the
+            // visible text (badge count + "Cart", or "Cart" alone
+            // when empty), like the header cart ticket.
             className={cn(
               "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition active:scale-95",
               active ? "text-brand-deep" : "text-muted",
@@ -1141,7 +1138,7 @@ function StorefrontInner({
             <span className="relative">
               <Icon className="h-5 w-5" aria-hidden />
               {badge ? (
-                <span aria-hidden className="absolute -end-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold leading-none text-white">
+                <span className="absolute -end-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold leading-none text-white">
                   {badge}
                 </span>
               ) : null}

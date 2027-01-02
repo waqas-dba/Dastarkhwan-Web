@@ -108,11 +108,14 @@ test("menu and top nav adapt from small mobile through wide desktop", async ({ p
     // Contact us visible, plain branch (no Change word), Cart no
     // box. Phone (<640px, v7 mobile-app UI) hides the top link row
     // and header cart; the bottom nav owns Menu/Search/Cart/Track/
-    // More, with the same "Cart Empty" accessible name, and the
-    // top links live in the More sheet. Exactly one cart control
-    // is visible at every width — never both, never none.
+    // More, and the top links live in the More sheet. Exactly one
+    // cart control is visible at every width — never both, never
+    // none. Label-in-name: the accessible name is the visible
+    // text — phone bottom nav "Cart", header ticket "Cart Empty".
     await expect(
-      page.getByRole("button", { name: "Cart Empty" }).filter({ visible: true }),
+      page
+        .getByRole("button", { name: width < 640 ? "Cart" : "Cart Empty", exact: true })
+        .filter({ visible: true }),
     ).toHaveCount(1);
     if (width < 640) {
       const bottomNav = page.getByRole("navigation", { name: "Shop navigation" });
