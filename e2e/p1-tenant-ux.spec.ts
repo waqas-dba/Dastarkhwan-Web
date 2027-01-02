@@ -65,26 +65,21 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       // Separate sidebar homes: Kitchen/Delivery/Tables are their own
       // homes, not Orders sections — no in-page sections nav.
       await expect(page.getByLabel("Orders sections")).toHaveCount(0);
-      const status = page.getByRole("combobox", { name: "Work queue" });
-      await expect(status).toBeVisible();
-      await status.click();
-      await expect(page.getByRole("option")).toHaveText([
-        /All \(2\)/, /New — accept \(0\)/, /Cooking \(2\)/, /Ready — give out \(0\)/, /Assign rider/, /Cash/, /Done \(0\)/,
+      // Prototype stage tabs wrap on phone too — no selector.
+      await expect(page.getByRole("tab")).toHaveText([
+        /All/, /New — accept/, /Cooking/, /Ready/, /Assign rider/, /Give out/, /Cash/, /Done/,
       ]);
-      await page.getByRole("option", { name: "Cooking (2)" }).click();
+      await page.getByRole("tab", { name: "Cooking 2" }).click();
       await expect(page.getByRole("button", { name: "Needs check (0)" })).toBeVisible();
       await expect(page.getByRole("button", { name: /Filters/ })).toBeVisible();
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();
     } else {
       await expect(page.getByLabel("Orders sections")).toHaveCount(0);
-      await page.getByRole("tab", { name: "Cooking (2)" }).click();
-      await expect(page.getByRole("combobox", { name: "Work queue" })).toBeHidden();
+      await page.getByRole("tab", { name: "Cooking 2" }).click();
     }
     await expect(page.locator('a[href="/app/orders/new"]:visible')).toHaveCount(1);
-    // Counts scope is named, and the list shows the counted orders.
-    await expect(page.getByText(/Counts cover every order/)).toBeVisible();
-    await expect(page.getByText("Order DK-main-101")).toBeVisible();
-    await expect(page.getByText("Order DK-main-102")).toBeVisible();
+    await expect(page.getByText("DK-main-101").first()).toBeVisible();
+    await expect(page.getByText("DK-main-102").first()).toBeVisible();
     await shot(page, "orders");
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 

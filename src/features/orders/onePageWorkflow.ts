@@ -46,44 +46,44 @@ export const STAGE_DEFS: Record<StageKey, StageDef> = {
     key: "accept",
     label: "Accept",
     meaning:
-      "Counter promise: check items, area and kitchen load, ready time, customer told, kitchen ticket made.",
-    ownerWords: "Cashier / Manager",
+      "Counter promise: check items/area/load, ready time, customer told, kitchen ticket made.",
+    ownerWords: "Manager / Cashier",
   },
   cook: {
     key: "cook",
     label: "Cook",
-    meaning: "Start cooking. Food only — no money, no customer phone.",
-    ownerWords: "Kitchen (counter in Basic)",
+    meaning: "Start cooking → Food is ready. Food only.",
+    ownerWords: "Manager / Kitchen",
   },
   ready: {
     key: "ready",
     label: "Ready",
-    meaning: "Food is ready. Counter or waiter owns it after this tap.",
-    ownerWords: "Kitchen (counter in Basic)",
+    meaning: "Kitchen taps Ready; counter/waiter owns it after.",
+    ownerWords: "Manager / Kitchen / Cashier / Waiter",
   },
   assign: {
     key: "assign",
     label: "Assign rider",
     meaning:
-      "Counter picks a named rider before sending. The rider name stays on the order and the cash. Delivery only.",
-    ownerWords: "Cashier / Manager",
+      "Counter picks a named rider before sending. Rider name stays on the order and the cash. Delivery only.",
+    ownerWords: "Manager / Cashier",
   },
   give: {
     key: "give",
     label: "Give out",
-    meaning: "Send with the rider, hand to the customer, or serve the table.",
-    ownerWords: "Cashier / Manager · Waiter for tables",
+    meaning: "Rider send / hand to customer / serve table.",
+    ownerWords: "Manager / Cashier",
   },
   cash: {
     key: "cash",
     label: "Cash",
-    meaning: "Rider cash back, counter cash, or table bill. One tap finishes.",
-    ownerWords: "Cashier / Manager",
+    meaning: "Rider cash back / counter cash / table bill. One tap finishes.",
+    ownerWords: "Manager / Cashier",
   },
   done: {
     key: "done",
     label: "Done",
-    meaning: "Automatic — History and Reports. The record shows who did each stage.",
+    meaning: "Automatic → History + Reports.",
     ownerWords: "System",
   },
 };
@@ -213,13 +213,61 @@ export function canAssignRider(perms: StagePermissions): boolean {
   return perms.ordersUpdate;
 }
 
-/** "Waiting for Kitchen" — the named owner of the current stage,
- *  for everyone whose tap it is not. Never a dead button. */
-export function waitingForWords(order: StageOrderLike): string {
+/** Owner tag on a journey stage (prototype): who taps it, in job
+ *  words. Table orders add Waiter where the prototype does; Basic
+ *  (no kitchen board) counter does Cook. */
+export function stageOwnerTag(
+  key: StageKey,
+  order: StageOrderLike,
+  basic = false,
+): string {
+  const table = typeNameOf(order) === "DineIn";
+  switch (key) {
+    case "accept":
+      return table ? "Manager / Waiter / Cashier" : "Manager / Cashier";
+    case "cook":
+      return basic ? "Manager / Cashier" : "Manager / Kitchen";
+    case "ready":
+      return "Manager / Kitchen / Cashier / Waiter";
+    case "assign":
+      return "Manager / Cashier";
+    case "give":
+      return table ? "Manager / Waiter / Cashier" : "Manager / Cashier";
+    case "cash":
+      return table ? "Manager / Cashier / Waiter" : "Manager / Cashier";
+    case "done":
+      return "System";
+  }
+}
+
+/** Short owner for a queue card chip: "With Kitchen" / "With
+ *  Cashier" — the job that owns the stage now (prototype). */
+export function stageShortOwner(order: StageOrderLike, basic = false): string {
+  const stage = currentStage(order);
+  if (!stage || stage === "done") return "Done";
+  const table = typeNameOf(order) === "DineIn";
+  switch (stage) {
+    case "cook":
+      return basic ? "Cashier" : "Kitchen";
+    case "ready":
+      return "Kitchen / Cashier / Waiter";
+    case "give":
+      return table ? "Waiter / Cashier" : "Cashier";
+    case "cash":
+      return table ? "Cashier / Waiter" : "Cashier";
+    default:
+      return "Cashier";
+  }
+}
+
+/** "Waiting for Owner / Manager / Cashier" — the named owners of
+ *  the current stage, for everyone whose tap it is not (prototype).
+ *  Never a dead button. */
+export function waitingForWords(order: StageOrderLike, basic = false): string {
   const stage = currentStage(order);
   if (!stage) return "";
   if (stage === "done") return "Done";
-  return `Waiting for ${STAGE_DEFS[stage].ownerWords}`;
+  return `Waiting for Owner / ${stageOwnerTag(stage, order, basic)}`;
 }
 
 /**
@@ -310,8 +358,9 @@ export const STAGE_TABS = [
   { value: "all", label: "All", statuses: [] as readonly string[], hint: "Every order, newest first. Tap one — it opens here, same page." },
   { value: "accept", label: "New — accept", statuses: ["0"], hint: "Answer these first. Tap Accept order — the customer is told. Oldest on top." },
   { value: "cooking", label: "Cooking", statuses: ["1", "2"], hint: "Accepted and cooking — kitchen taps Start cooking, then Food is ready." },
-  { value: "ready", label: "Ready — give out", statuses: ["3"], hint: "Food is ready — assign the rider, send, serve or hand over." },
+  { value: "ready", label: "Ready", statuses: ["3"], hint: "Food is ready — assign the rider, send, serve or hand over." },
   { value: "assign", label: "Assign rider", statuses: ["3"], hint: "Ready delivery orders with no rider yet. Pick the rider here, then send." },
+  { value: "give", label: "Give out", statuses: ["3"], hint: "Food is ready to go out — send with the rider, hand over, or serve the table." },
   { value: "cash", label: "Cash", statuses: ["3"], hint: "Food is out — cash still to take, or finish an already-paid order." },
   { value: "done", label: "Done", statuses: ["4", "5", "6"], hint: "Finished, refused and cancelled — newest first." },
 ] as const;
@@ -337,6 +386,7 @@ export function stageTabForLegacyGroup(group: string | null | undefined): StageT
  *  are pure status reads and need no client narrowing. */
 export function orderOnStageTab(order: StageOrderLike, tab: StageTab): boolean {
   if (tab === "assign") return currentStage(order) === "assign";
+  if (tab === "give") return currentStage(order) === "give";
   if (tab === "cash") return currentStage(order) === "cash";
   return true;
 }

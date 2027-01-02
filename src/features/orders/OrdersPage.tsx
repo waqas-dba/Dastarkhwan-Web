@@ -5,19 +5,17 @@ import { PERM } from "@/lib/permissions";
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { originState } from "@/lib/navigation/origin";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, Clock, Download, Ellipsis, Search, SlidersHorizontal } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, Ellipsis, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager, SectionCard, SuccessNote } from "@/components/shared";
-import { NowLine, OpsDashboardHeader, OrderStepper, orderStage } from "@/components/shared/OpsDashboard";
-import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
-import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
+import { PageHeader, ErrorState, StaleDataBanner, problemMessage, FilterField, Pager, SectionCard } from "@/components/shared";
+import { masterDetailSelection } from "@/components/shared/PageTemplates";
 import { ApiProblem } from "@/lib/api/problem";
 import { apiDownload } from "@/lib/api/client";
-import { formatDateTime, pkr } from "@/lib/format";
+import { pkr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -25,11 +23,10 @@ import { branchScopeLine, resolveBranchIdParam, showBranchSelector } from "@/lib
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, mergeQueuePage, needsCheckCount, orderChannelLabel, orderStatusCount, orderTypeLabel, queueGroupCount } from "./model";
-import { STAGE_DEFS, STAGE_TABS, canTapStage, currentStage, orderOnStageTab, stageKeysFor, stageTab, stageTabForLegacyGroup, typeNameOf, type StageTab } from "./onePageWorkflow";
+import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, mergeQueuePage, needsCheckCount, orderStatusCount, orderTypeLabel, queueGroupCount } from "./model";
+import { STAGE_DEFS, STAGE_TABS, canTapStage, currentStage, orderOnStageTab, stageKeysFor, stageShortOwner, stageTab, stageTabForLegacyGroup, typeNameOf, type StageTab } from "./onePageWorkflow";
 import { OnePageOrderPanel } from "./OnePageOrderPanel";
-import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
-import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
+import { ageLabel, isEscalated } from "./urgency";
 
 /** Exact statuses live in Filters; the queue itself is the one-page
  *  stage tabs (onePageWorkflow.STAGE_TABS). Legacy ?status= and
@@ -53,8 +50,8 @@ const ALL_FILTER_KEYS = ["search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
 
 export default function OrdersPage() {
   const t = useT(workflowMessages);
-  const { can, canInBranch } = usePermissions();
-  const queryClient = useQueryClient();
+  const { can, canInBranch, access } = usePermissions();
+  const roleName = access?.isOwner ? "Owner" : (access?.roles[0] ?? "you");
   const branchCtx = useBranch();
   const gate = usePlanGate();
   const planBlocked = gate.state !== "loading" && gate.state !== "entitled";
@@ -63,9 +60,6 @@ export default function OrdersPage() {
   const here = `${location.pathname}${location.search}`;
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [actionErr, setActionErr] = useState<string | null>(null);
   const extraFilterCount = EXTRA_FILTER_KEYS.filter((key) => !!params.get(key)).length;
   const hasAnyFilter = ALL_FILTER_KEYS.some((key) => !!params.get(key));
   // A link that already carries filters opens with them showing, so a shared
@@ -105,12 +99,12 @@ export default function OrdersPage() {
     // params identity changes each render; the stale check is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramBranch, effectiveBranchId, branchOptions.length]);
-  // One-page stage tabs (owner-approved prototype): All / New —
-  // accept / Cooking / Ready — give out / Assign rider / Cash /
-  // Done. Exact ?status= wins (legacy links, Filters); a search /
+  // One-page stage tabs (prototype exactly): All / New — accept /
+  // Cooking / Ready / Assign rider / Give out / Cash / Done.
+  // Exact ?status= wins (legacy links, Filters); a search /
   // Needs-check with no stage chosen searches every status;
-  // otherwise the chosen stage, defaulting to New — accept
-  // (action-first). Legacy ?group= links land on the same-work
+  // otherwise the chosen stage, defaulting to All (prototype).
+  // Legacy ?group= links land on the same-work
   // stage tab. A hand-edited ?status=99 / ?stage=bogus is not a
   // real filter: ignored and stripped, never sent to the backend
   // and never named in copy as if it were a status.
@@ -135,7 +129,7 @@ export default function OrdersPage() {
   const searchingAll = !exactStatus && !stageParam && (!!params.get("search") || params.get("needsCheck") === "1");
   const tabForStatus = (status: string): StageTab =>
     status === "0" ? "accept" : status === "1" || status === "2" ? "cooking" : status === "3" ? "ready" : "done";
-  const activeTab: StageTab = exactStatus ? tabForStatus(exactStatus) : (stageParam ?? "accept");
+  const activeTab: StageTab = exactStatus ? tabForStatus(exactStatus) : (stageParam ?? "all");
   const groupStatuses: readonly string[] = exactStatus
     ? [exactStatus]
     : searchingAll
@@ -222,21 +216,7 @@ export default function OrdersPage() {
   };
   const groupLabel = (value: StageTab, label: string) => {
     const n = tabCount(value);
-    return n === null ? label : `${label} (${n})`;
-  };
-  // VIS: the count area is reserved from first paint (invisible
-  // placeholder, tabular numbers) so tabs do not widen when counts
-  // land or change digit count.
-  const groupTabLabel = (value: StageTab, label: string) => {
-    const n = tabCount(value);
-    return (
-      <span className="inline-flex items-baseline gap-1">
-        {label}
-        <span aria-hidden className={`min-w-[6ch] text-start tabular-nums ${n === null ? "invisible" : ""}`}>
-          ({n ?? 0})
-        </span>
-      </span>
-    );
+    return n ? `${label} ${n}` : label;
   };
   const setGroup = (value: string) => {
     const next = new URLSearchParams(params);
@@ -247,64 +227,6 @@ export default function OrdersPage() {
     setParams(next, { replace: true });
   };
   const needsCheckN = needsCheckCount(counts.data);
-
-  // Ops dashboard header (prototype): Next + guide + KPIs from the
-  // real counts read above. Unknown counts show "—", never fake 0.
-  const newN = queueGroupCount(counts.data, "new");
-  const preparingN = queueGroupCount(counts.data, "preparing");
-  const readyN = queueGroupCount(counts.data, "ready");
-  const opsNext =
-    newN === null
-      ? counts.isError
-        ? "Order counts could not be checked — work the New queue below, oldest first."
-        : "Checking orders…"
-      : newN > 0
-        ? `Answer ${newN} new order${newN === 1 ? "" : "s"} — oldest first.${needsCheckN ? ` ${needsCheckN} need${needsCheckN === 1 ? "s" : ""} a check.` : ""}`
-        : readyN
-          ? `Give out ${readyN} ready order${readyN === 1 ? "" : "s"} — food is waiting.`
-          : needsCheckN
-            ? `Check ${needsCheckN} order${needsCheckN === 1 ? "" : "s"} that need${needsCheckN === 1 ? "s" : ""} a look.`
-            : preparingN
-              ? `${preparingN} order${preparingN === 1 ? " is" : "s are"} being prepared — nothing waiting for your answer.`
-              : "No orders waiting. New orders will appear here by themselves.";
-
-  // One small green next-step button per card (compact tracking):
-  // Accept / Start preparing / Food is ready run here; Ready opens
-  // the order, where give-out + cash finish in one checklist.
-  const advance = async (o: { id: string; orderNumber: string; branchId: string; status: string | number; concurrencyStamp?: string | null }) => {
-    const stage = orderStage(o.status);
-    if (busyId !== null || stage === null || stage > 2) return;
-    const target = stage + 1;
-    setBusyId(o.id);
-    setActionMsg(null);
-    setActionErr(null);
-    try {
-      if (!canInBranch(PERM.ordersUpdate, o.branchId) && canInBranch(PERM.kitchenUpdate, o.branchId)) {
-        await ordersApi.kitchenTransition(o.id, target, null);
-      } else {
-        await ordersApi.transition(o.id, target, null, o.concurrencyStamp ?? undefined);
-      }
-      setActionMsg(
-        target === 1
-          ? `Order ${o.orderNumber} accepted. Next: kitchen starts cooking.`
-          : target === 2
-            ? `Order ${o.orderNumber} — cooking started.`
-            : `Order ${o.orderNumber} — food is ready. Give it out now.`,
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["orders", "list"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders", "counts"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders", o.id] }),
-        queryClient.invalidateQueries({ queryKey: ["delivery", "board"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions"] }),
-      ]);
-    } catch (e) {
-      setActionErr(problemMessage(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const setParam = (key: string, value: string) => {
     if ((params.get(key) ?? "") === value) return;
@@ -320,19 +242,43 @@ export default function OrdersPage() {
     setParams(new URLSearchParams(), { replace: true });
   };
 
-  // Master–detail (wide screens): ?order= selects a pane beside the
-  // list; the canonical /app/orders/:id route is unchanged and phone
-  // taps still navigate straight to it. Selection pushes history with
-  // scroll preserved (Back closes the pane); Close replaces, so Back
-  // after Close does not reopen it (shell review F-3).
+  // One page (prototype): queue card + detail card side by side on
+  // wide screens, stacked on phone. ?order= selects the detail;
+  // selection pushes history with scroll preserved. The canonical
+  // /app/orders/:id route is unchanged (More / Cmd-click).
   const selectedOrderId = params.get("order");
-  const selectedOrder = (orders.data?.items ?? []).find((o) => o.id === selectedOrderId) ?? null;
-  // Assign rider / Cash tabs narrow the Ready read by stage (the
+  // Assign rider / Give out / Cash tabs narrow the Ready read by stage (the
   // list filter carries no rider/fulfilment split). The bounded
   // note below says when more Ready orders sit behind this page.
   const displayedItems = (orders.data?.items ?? []).filter((o) =>
     orderOnStageTab(o, activeTab),
   );
+  // Prototype: the detail card always shows an order — the tapped
+  // one, else the first in the queue.
+  const selectedOrder =
+    displayedItems.find((o) => o.id === selectedOrderId) ??
+    (orders.data?.items ?? []).find((o) => o.id === selectedOrderId) ??
+    displayedItems[0] ??
+    null;
+  const myStepOf = (o: (typeof displayedItems)[number]) =>
+    !planBlocked &&
+    !o.needsSuspiciousCheck &&
+    canTapStage(o, {
+      ordersUpdate: canInBranch(PERM.ordersUpdate, o.branchId),
+      kitchenUpdate: canInBranch(PERM.kitchenUpdate, o.branchId),
+      paymentsConfirm: canInBranch(PERM.paymentsConfirm, o.branchId),
+    });
+  const mineOrders = displayedItems.filter(myStepOf);
+  const nextStrip = planBlocked
+    ? "Locked: no active plan. Orders are saved, nothing deleted. Owner: Pay bill. Staff: ask owner."
+    : mineOrders.length > 0
+      ? (() => {
+          const first = mineOrders[0]!;
+          const st = currentStage(first);
+          const keys = stageKeysFor(typeNameOf(first));
+          return `Next for ${roleName}: ${mineOrders.length} order(s) waiting for your tap in this queue — first ${first.orderNumber}, stage ${st ? keys.indexOf(st) + 1 : "?"} (${st ? STAGE_DEFS[st].label : ""}).`;
+        })()
+      : `Nothing for ${roleName} in this queue right now. Orders below are with other roles — you can watch, not tap.`;
   const selectOrder = (id: string | null) => {
     const { next, options } = masterDetailSelection(params, "order", id);
     setParams(next, options);
@@ -382,14 +328,9 @@ export default function OrdersPage() {
     <div>
       <PageHeader
         title={t("orders.title")}
-        subtitle={t("orders.subtitle")}
         scope={branchScopeLine("Show branch", branchOptions.length ? branchOptions : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name })), effectiveBranchId)}
         action={
           <div className="flex flex-wrap gap-2">
-            {/* MVP-06: the CSV carries customer names, phones and amounts,
-                so it follows the sales-reports permission — hidden (never
-                shown disabled) for waiter/kitchen jobs; the server refuses
-                a direct request either way. */}
             {canDownloadOrdersCsv(can) && multiStatusGroup ? (
               <p className="self-center text-sm text-muted">To download, pick an exact status in Filters.</p>
             ) : canDownloadOrdersCsv(can) ? (
@@ -397,92 +338,89 @@ export default function OrdersPage() {
                 <Download className="h-5 w-5" aria-hidden /> {t("orders.saveCopyCsv")}
               </Button>
             ) : null}
-            {/* No page-level New order button (owner, 2026-12-17): the
-                shell owns the one persistent action — header on desktop,
-                centre of the phone bottom bar. */}
           </div>
         }
       />
+      <p className="mb-3 text-[13.5px] leading-5 text-muted">{t("orders.subtitle")}</p>
       {planBlocked && can(PERM.ordersCreate) ? (
         <p id="new-order-plan-note" className="mb-3 text-sm font-medium text-warning" role="note">
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
       ) : null}
-      <OpsDashboardHeader
-        next={opsNext}
-        guide={["Accept", "Cook", "Assign rider", "Give out → Cash"]}
-        kpis={[
-          { label: "New — answer", value: newN ?? "—", urgent: (newN ?? 0) > 0, hint: "oldest first" },
-          { label: "Preparing", value: preparingN ?? "—", hint: "accepted + cooking" },
-          { label: "Ready — give out", value: readyN ?? "—", hint: "food waiting" },
-          { label: "Needs check", value: needsCheckN ?? "—", urgent: (needsCheckN ?? 0) > 0, hint: "look before you accept" },
-        ]}
+      {/* Next strip (prototype): whose tap is next, in this queue. */}
+      <p className="mb-3 rounded-card bg-brand-fixed px-3.5 py-3 text-[15px] text-white shadow-none" role="status">
+        <b className="text-[#F2C063]">{nextStrip.split(":")[0]}:</b>
+        {nextStrip.slice(nextStrip.indexOf(":") + 1)}
+      </p>
+      <Tabs
+        idPrefix="orders"
+        label="Work queue"
+        variant="filled"
+        className="mb-3"
+        items={STAGE_TABS.map((g) => {
+          const n = tabCount(g.value);
+          return {
+            value: g.value,
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                {g.label}
+                {n ? (
+                  <>
+                    {" "}
+                    <span className="rounded-full bg-danger px-1.5 text-[11.5px] font-bold leading-5 text-white">
+                      {n}
+                    </span>
+                  </>
+                ) : null}
+              </span>
+            ),
+            textLabel: groupLabel(g.value, g.label),
+          };
+        })}
+        value={activeTab}
+        onChange={setGroup}
       />
-      {actionMsg ? <div className="mb-3" aria-live="polite"><SuccessNote>{actionMsg}</SuccessNote></div> : null}
-      {actionErr ? <div className="mb-3"><ErrorState message={actionErr} /></div> : null}
-      {/* Deep review: search first; mobile gets a visible status
-          selector (all statuses, reliable counts) plus Needs check
-          and Filters — never a sideways-scrolling tab strip.
-          Desktop keeps the underline status nav with counts. */}
-      <FilterBar label={t("orders.find")}>
-        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-0 flex-1 basis-full sm:basis-52">
-          <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
-          <Input
-            id="ordersSearch"
-            aria-label="Search by order number, phone, customer name or table"
-            placeholder="Order number or phone…"
-            inputMode="search"
-            autoComplete="off"
-            value={search}
-            className="ps-10 min-h-touch lg:min-h-control"
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") setParam("search", search);
-            }}
-            onBlur={() => setParam("search", search)}
-          />
-        </FilterField>
-        <FilterField label="Work queue" htmlFor="ordersStatusSelect" className="min-w-0 flex-1 basis-40 md:hidden">
-          <Select
-            id="ordersStatusSelect"
-            className="min-h-touch w-full"
-            value={activeTab}
-            onChange={(e) => setGroup(e.target.value)}
-          >
-            {STAGE_TABS.map((g) => (
-              <option key={g.value} value={g.value}>
-                {groupLabel(g.value, g.label)}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-        <Button
-          variant={params.get("needsCheck") === "1" ? "primary" : "outline"}
-          className="min-h-touch lg:min-h-control"
-          aria-pressed={params.get("needsCheck") === "1"}
-          onClick={() => setParam("needsCheck", params.get("needsCheck") === "1" ? "" : "1")}
-        >
-          Needs check{needsCheckN === null ? "" : ` (${needsCheckN})`}
-        </Button>
-        <Button
-          variant="outline"
-          className="min-h-touch lg:min-h-control"
-          aria-expanded={filtersOpen}
-          aria-controls="order-filters"
-          onClick={() => setFiltersOpen((open) => !open)}
-        >
-          <SlidersHorizontal className="h-5 w-5" aria-hidden /> Filters
-          {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
-        </Button>
-        <Button
-          variant="outline"
-          className="min-h-touch lg:min-h-control"
-          aria-expanded={optionsOpen}
-          onClick={() => setOptionsOpen((open) => !open)}
-        >
-          <Ellipsis className="h-5 w-5" aria-hidden /> Options
-        </Button>
-      </FilterBar>
+      {exactStatus || searchingAll || params.get("search") || params.get("needsCheck") === "1" || invalidStatus || invalidStage ? (
+        <p className="mb-3 text-sm text-muted">
+          {invalidStatus || invalidStage
+            ? "That link had a queue or status that does not exist, so it was ignored. "
+            : ""}
+          {exactStatus
+            ? `Showing only: ${EXACT_STATUSES.find((x) => x.status === exactStatus)?.label ?? exactStatus}${liveQueue ? " — oldest first" : " — newest first"}. Clear it in Filters to see the whole ${stageTab(activeTab).label} queue.`
+            : searchingAll
+              ? params.get("search")
+                ? "Searching every status, newest first. Pick a queue above to narrow it."
+                : "Needs check across every live status — oldest first. Pick a queue above to narrow it."
+              : `${params.get("search") ? "Search" : "Needs check"} is inside the ${stageTab(activeTab).label} queue only (${activeTab === "done" || activeTab === "all" ? "newest" : "oldest"} first) — it does not look in other queues.`}
+          {!exactStatus && !searchingAll && (params.get("search") || params.get("needsCheck") === "1") ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.delete("group");
+                  next.delete("stage");
+                  next.delete("status");
+                  next.delete("page");
+                  setParams(next, { replace: true });
+                }}
+              >
+                Search every status instead
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {counts.isError ? (
+        <p className="mb-3 text-sm text-muted" role="status">
+          Order counts could not be checked.{" "}
+          <button type="button" className="min-h-touch font-semibold text-brand underline lg:min-h-control" onClick={() => void counts.refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : null}
       {optionsOpen ? (
         <section aria-label="Options — Orders" className="mb-3 rounded-card border border-line bg-surface p-3">
           <h2 className="text-sm font-bold">Options — Orders</h2>
@@ -509,74 +447,6 @@ export default function OrdersPage() {
           </div>
         </section>
       ) : null}
-      <div className="mb-2 min-h-5">
-      {counts.data ? (
-        <p className="text-sm text-muted" role="status">
-          Counts cover every order{" "}
-          {effectiveBranchId
-            ? `at ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "the chosen branch"}`
-            : "at all branches"}
-          {" "}— search and the other filters do not change them.
-        </p>
-      ) : null}
-      </div>
-      {counts.isError ? (
-        <p className="mb-3 text-sm text-muted" role="status">
-          Order counts could not be checked.{" "}
-          <button type="button" className="min-h-touch font-semibold text-brand underline lg:min-h-control" onClick={() => void counts.refetch()}>
-            Try again
-          </button>
-        </p>
-      ) : null}
-      <div className="max-md:hidden">
-        <Tabs
-          idPrefix="orders"
-          label="Work queue"
-          variant="underline"
-          className="mb-1"
-          items={STAGE_TABS.map((g) => ({
-            value: g.value,
-            label: groupTabLabel(g.value, g.label),
-            ariaLabel: groupLabel(g.value, g.label),
-            textLabel: groupLabel(g.value, g.label),
-          }))}
-          value={activeTab}
-          onChange={setGroup}
-        />
-      </div>
-      <p className="mb-3 text-sm text-muted">
-        {invalidStatus || invalidStage
-          ? "That link had a queue or status that does not exist, so it was ignored. "
-          : ""}
-        {exactStatus
-          ? `Showing only: ${EXACT_STATUSES.find((x) => x.status === exactStatus)?.label ?? exactStatus}${liveQueue ? " — oldest first" : " — newest first"}. Clear it in Filters to see the whole ${stageTab(activeTab).label} queue.`
-          : searchingAll
-            ? params.get("search")
-              ? "Searching every status, newest first. Pick a queue above to narrow it."
-              : "Needs check across every live status — oldest first. Pick a queue above to narrow it."
-            : params.get("search") || params.get("needsCheck") === "1"
-              ? `${params.get("search") ? "Search" : "Needs check"} is inside the ${stageTab(activeTab).label} queue only (${activeTab === "done" ? "newest" : "oldest"} first) — it does not look in other queues.`
-              : stageTab(activeTab).hint}
-        {!exactStatus && !searchingAll && (params.get("search") || params.get("needsCheck") === "1") ? (
-          <>
-            {" "}
-            <button
-              type="button"
-              className="min-h-touch font-semibold text-brand underline lg:min-h-control"
-              onClick={() => {
-                const next = new URLSearchParams(params);
-                next.delete("group");
-                next.delete("stage");
-                next.delete("status");
-                next.delete("page");
-                setParams(next, { replace: true });
-              }}
-            >
-              Search every status instead
-            </button>
-          </>
-        ) : null}
-      </p>
       {filtersOpen ? (
         <SectionCard id="order-filters" variant="stat" className="mb-4">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -644,240 +514,193 @@ export default function OrdersPage() {
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
       <TabPanel idPrefix="orders" value={activeTab}>
-      {orders.isLoading ? <SkeletonPage /> : null}
-      <StaleDataBanner show={orders.isError && !!orders.data} />
-      {orders.isError && !orders.data ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
-      {orders.data && orders.data.items.length === 0 ? (
-        hasAnyFilter ? (
-          <EmptyState
-            kind="filtered" title="No orders match"
-            body="Try a different queue, or clear the filters to see every order."
-            action={<Button variant="outline" onClick={clearFilters}>Show all orders</Button>}
-          />
-        ) : (
-          <EmptyState kind="waiting" title="No orders here" body="When customers order, they will appear here." />
-        )
-      ) : null}
-      <MasterDetail
-        pane={
-          selectedOrder ? (
-            <OnePageOrderPanel
-              summary={selectedOrder}
-              planBlocked={planBlocked}
-              here={here}
-              onClose={() => selectOrder(null)}
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
+        <section aria-label="Orders queue" className="min-w-0 rounded-card border border-line bg-surface p-3.5 shadow-none">
+          <h2 className="mb-2 text-[15px] font-bold">Orders queue</h2>
+          <div className="relative mb-2.5">
+            <Search className="absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden />
+            <Input
+              id="ordersSearch"
+              aria-label="Search by order number, phone, customer name or table"
+              placeholder="Search order no, name, food, table…"
+              inputMode="search"
+              autoComplete="off"
+              value={search}
+              className="min-h-touch ps-10 lg:min-h-control"
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") setParam("search", search);
+              }}
+              onBlur={() => setParam("search", search)}
             />
-          ) : selectedOrderId ? (
-            <DetailPane title="Order" onClose={() => selectOrder(null)}>
-              <p className="text-sm text-muted">This order is not on the current page of the list.</p>
-              <Link
-                to={`/app/orders/${selectedOrderId}`}
-                state={originState(here, "Orders")}
-                className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
-              >
-                Open full order
-              </Link>
-            </DetailPane>
-          ) : null
-        }
-        list={
-          <>
-      <ul className="space-y-2">
-        {displayedItems.map((o) => {
-          const stage = orderStage(o.status);
-          const late = isEscalated(o);
-          const canUpdate = canInBranch(PERM.ordersUpdate, o.branchId);
-          const canKitchen = canInBranch(PERM.kitchenUpdate, o.branchId);
-          const journeyStage = currentStage(o);
-          const journeyKeys = stageKeysFor(typeNameOf(o));
-          const myStep =
-            !planBlocked &&
-            canTapStage(o, {
-              ordersUpdate: canUpdate,
-              kitchenUpdate: canKitchen,
-              paymentsConfirm: canInBranch(PERM.paymentsConfirm, o.branchId),
-            });
-          const nextLabel =
-            stage === 0 ? "Accept order" : stage === 1 ? "Start preparing" : stage === 2 ? "Food is ready" : stage === 3 ? "Give food + cash" : null;
-          const canAdvance =
-            !planBlocked && stage !== null && stage <= 2 && !o.needsSuspiciousCheck &&
-            (canUpdate || (canKitchen && stage >= 1));
-          // One page: tapping a card opens its journey HERE on every
-          // width (pane beside the list wide, above it on phone).
-          // Cmd/Ctrl-click still opens the full order route.
-          const openOrder = (e: ReactMouseEvent) => {
-            if (!e.metaKey && !e.ctrlKey) {
-              e.preventDefault();
-              selectOrder(o.id);
-            }
-          };
-          return (
-          <li key={o.id}>
-            {/* Compact tracking row (~103px, Dashboard pattern):
-                stepper + Now: on every card, one small 44px green
-                next-step button, many orders visible at once. */}
-            <article
-              aria-current={o.id === selectedOrderId ? "true" : undefined}
-              className={cn(
-                "grid grid-cols-[minmax(0,1fr)_112px] gap-2.5 rounded-card border bg-surface p-2.5 shadow-none max-[420px]:grid-cols-[minmax(0,1fr)_94px]",
-                late ? "border-line border-s-4 border-s-danger" : "border-line",
-                o.id === selectedOrderId && "border-brand ring-1 ring-brand",
-              )}
+          </div>
+          <div className="mb-2.5 flex flex-wrap gap-2">
+            <Button
+              variant={params.get("needsCheck") === "1" ? "primary" : "outline"}
+              size="sm"
+              className="min-h-touch lg:min-h-control"
+              aria-pressed={params.get("needsCheck") === "1"}
+              onClick={() => setParam("needsCheck", params.get("needsCheck") === "1" ? "" : "1")}
             >
-              <Link
-                to={`/app/orders/${o.id}`}
-                state={originState(here, "Orders")}
-                onClick={openOrder}
-                aria-label={`Open order ${o.orderNumber}`}
-                className="min-w-0 rounded-control"
-              >
-                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span className="text-sm font-bold">
-                    Order <bdi>{o.orderNumber}</bdi>
-                  </span>
-                  <span className="rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
-                    {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
-                  </span>
-                  {late ? (
-                    <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger">Late</span>
-                  ) : null}
-                  {o.needsSuspiciousCheck ? (
-                    <span className="rounded-badge bg-warning-soft px-1.5 py-0.5 text-[11px] font-bold text-warning">Needs check</span>
-                  ) : null}
-                  {o.assignedRiderUserId ? (
-                    <span className="inline-flex items-center gap-1 rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
-                      <Bike className="h-3.5 w-3.5" aria-hidden /> Rider assigned
-                    </span>
-                  ) : null}
-                  {journeyStage && journeyStage !== "done" ? (
-                    myStep ? (
-                      <span className="rounded-badge bg-warning-soft px-1.5 py-0.5 text-[11px] font-bold text-warning">Your step</span>
-                    ) : (
-                      <span className="rounded-badge bg-surface px-1.5 py-0.5 text-[11px] font-semibold text-muted">
-                        With {STAGE_DEFS[journeyStage].ownerWords}
-                      </span>
-                    )
-                  ) : null}
-                </span>
-                <span className="mt-0.5 block truncate text-[12.5px] leading-[18px] text-muted">
-                  {o.customerName} · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
-                  {o.branchName ? ` · ${o.branchName}` : ""}
-                </span>
-                {stage !== null ? (
-                  <>
-                    <OrderStepper stage={stage} className="mt-1" />
-                    <NowLine stage={stage} className="mt-0.5" />
-                    {journeyStage ? (
-                      <span className="block text-[12.5px] leading-[18px] text-muted">
-                        Step {journeyKeys.indexOf(journeyStage) + 1} of {journeyKeys.length} ·{" "}
-                        {STAGE_DEFS[journeyStage].label}
-                      </span>
-                    ) : null}
-                  </>
-                ) : (
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <OrderStatusBadge status={o.status} />
-                    <PaymentStatusBadge status={o.paymentStatus} />
-                    <FulfillmentBadge status={o.fulfillmentStatus} />
-                  </span>
-                )}
-                {late ? (
-                  <span className="block text-[12.5px] font-bold leading-[18px] text-danger" role="alert">
-                    Waiting too long — not accepted for over {unacceptedThresholdMinutes()} minutes
-                  </span>
-                ) : null}
-                {o.needsSuspiciousCheck ? (
-                  <span className="block text-[12.5px] font-semibold leading-[18px] text-warning">
-                    Needs check — {suspiciousReasonsOf(o).map(suspiciousReasonLabel).join("; ")}
-                    {o.suspiciousMatchedOrderNumber ? ` (earlier order ${o.suspiciousMatchedOrderNumber})` : ""}
-                  </span>
-                ) : null}
-                {o.amountPaid > 0 && o.amountPaid < o.total ? (
-                  <span className="block text-[12.5px] font-medium leading-[18px] text-warning">{pkr(o.amountPaid)} paid so far</span>
-                ) : null}
-              </Link>
-              <div className="flex min-w-0 flex-col items-stretch gap-1">
-                <span className="text-end text-[15px] font-extrabold leading-5 text-price">{pkr(o.total)}</span>
-                <span className={cn("flex items-center justify-end gap-1 text-end text-xs leading-4", late ? "font-extrabold text-danger" : "text-muted")}>
-                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden /> {ageLabel(o.createdAtUtc)}
-                </span>
-                <span className="flex justify-end">
-                  <PaymentStatusBadge status={o.paymentStatus} />
-                </span>
-                {nextLabel && canAdvance ? (
-                  <Button
-                    className="mt-auto min-h-touch w-full px-1.5 text-[13px] leading-4"
-                    disabled={busyId !== null}
-                    aria-label={`${nextLabel} ${o.orderNumber}`}
-                    onClick={() => void advance(o)}
-                  >
-                    {busyId === o.id ? "Please wait…" : nextLabel}
-                  </Button>
-                ) : nextLabel && (stage === 3 || o.needsSuspiciousCheck || planBlocked) && (canUpdate || canKitchen) ? (
+              Needs check{needsCheckN === null ? "" : ` (${needsCheckN})`}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-touch lg:min-h-control"
+              aria-expanded={filtersOpen}
+              aria-controls="order-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal className="h-5 w-5" aria-hidden /> Filters
+              {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-touch lg:min-h-control"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen((open) => !open)}
+            >
+              <Ellipsis className="h-5 w-5" aria-hidden /> Options
+            </Button>
+          </div>
+          {orders.isLoading ? <SkeletonPage /> : null}
+          <StaleDataBanner show={orders.isError && !!orders.data} />
+          {orders.isError && !orders.data ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
+          {orders.data && displayedItems.length === 0 ? (
+            <p className="text-[12.5px] leading-[18px] text-muted">
+              {hasAnyFilter
+                ? "No orders match. Try a different queue, or clear the filters to see every order."
+                : "No orders in this stage. New orders appear here with sound + badge until accepted."}
+            </p>
+          ) : null}
+          <ul className="space-y-2">
+            {displayedItems.map((o) => {
+              const late = isEscalated(o);
+              const journeyStage = currentStage(o);
+              const journeyKeys = stageKeysFor(typeNameOf(o));
+              const myStep = myStepOf(o);
+              const openOrder = (e: ReactMouseEvent) => {
+                if (!e.metaKey && !e.ctrlKey) {
+                  e.preventDefault();
+                  selectOrder(o.id);
+                }
+              };
+              return (
+                <li key={o.id}>
                   <Link
                     to={`/app/orders/${o.id}`}
                     state={originState(here, "Orders")}
                     onClick={openOrder}
-                    aria-label={`${o.needsSuspiciousCheck ? "Check order" : nextLabel} ${o.orderNumber} — opens here`}
-                    className="mt-auto inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-1.5 text-center text-[13px] font-semibold leading-4 text-on-brand"
+                    aria-label={`Open order ${o.orderNumber}`}
+                    aria-current={selectedOrder?.id === o.id ? "true" : undefined}
+                    className={cn(
+                      "block min-w-0 rounded-card border border-line border-s-4 bg-surface p-2.5 shadow-none",
+                      myStep ? "border-s-accent" : "border-s-line",
+                      selectedOrder?.id === o.id && "border-brand border-s-brand bg-brand-soft/40",
+                    )}
                   >
-                    {o.needsSuspiciousCheck
-                      ? "Check order"
-                      : journeyStage === "assign"
-                        ? "Assign rider"
-                        : journeyStage === "give"
-                          ? "Give out"
-                          : journeyStage === "cash"
-                            ? "Cash — finish"
-                            : nextLabel}
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <b className="text-sm"><bdi>{o.orderNumber}</bdi></b>
+                      <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">
+                        {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                      </span>
+                      {o.assignedRiderUserId ? (
+                        <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">
+                          Rider assigned
+                        </span>
+                      ) : null}
+                      {late ? (
+                        <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-danger">Late</span>
+                      ) : null}
+                      {o.needsSuspiciousCheck ? (
+                        <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-bold text-warning">Needs check</span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[12.5px] leading-[18px] text-muted">
+                      {o.customerName} · {pkr(o.total)} · {ageLabel(o.createdAtUtc)}
+                      {o.branchName ? ` · ${o.branchName}` : ""}
+                    </span>
+                    {journeyStage ? (
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] leading-[18px] text-muted">
+                        Step {journeyKeys.indexOf(journeyStage) + 1}/{journeyKeys.length} · {STAGE_DEFS[journeyStage].label}
+                        {journeyStage === "done" ? (
+                          <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">Done</span>
+                        ) : myStep ? (
+                          <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-bold text-warning">Your step</span>
+                        ) : (
+                          <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">
+                            With {stageShortOwner(o)}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="mt-0.5 block text-[12.5px] leading-[18px] text-muted">
+                        {String(o.status) === "5" || o.status === "Rejected" ? "Refused" : "Cancelled"}
+                      </span>
+                    )}
                   </Link>
-                ) : null}
-              </div>
-            </article>
-          </li>
-          );
-        })}
-      </ul>
-      {orders.data && displayedItems.length === 0 && orders.data.items.length > 0 ? (
-        <EmptyState
-          kind="waiting"
-          title={activeTab === "assign" ? "No orders waiting for a rider" : "No cash waiting"}
-          body={
-            activeTab === "assign"
-              ? "Ready delivery orders with no rider appear here. Assign early from an order while it cooks."
-              : "Orders with food out and cash still to take appear here."
-          }
-        />
-      ) : null}
-      {orders.data?.truncated ? (
-        <p className="mt-3 text-sm text-muted" role="note">
-          Showing the {activeTab === "done" ? "newest" : "oldest"} {orders.data.items.length} of {orders.data.totalCount} orders in this queue.{" "}
-          {activeTab === "done"
-            ? "Use search or Filters (exact status, dates) to find older ones."
-            : "Finish some and the next oldest will appear here — or use search or Filters (exact status, dates) to find a particular order."}
-        </p>
-      ) : null}
-      {(activeTab === "assign" || activeTab === "cash") &&
-      orders.data &&
-      orders.data.totalCount > orders.data.items.length ? (
-        <p className="mt-3 text-sm text-muted" role="note">
-          This tab is picked from the oldest {orders.data.items.length} ready orders of{" "}
-          {orders.data.totalCount}. Finish some ready orders and more will appear here.
-        </p>
-      ) : null}
-      {orders.data && !multiStatusGroup ? (
-        <Pager
-          page={filters.page!}
-          pageSize={30}
-          totalCount={orders.data.totalCount}
-          shownCount={orders.data.items.length}
-          noun="orders"
-          onPage={(pg) => setParam("page", String(pg))}
-        />
-      ) : null}
-          </>
-        }
-      />
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2.5 text-[12.5px] leading-[18px] text-muted">
+            Amber edge = <b>your step now</b>. Tap any order — it opens here, same page.
+          </p>
+          {orders.data?.truncated ? (
+            <p className="mt-3 text-sm text-muted" role="note">
+              Showing the {activeTab === "done" ? "newest" : "oldest"} {orders.data.items.length} of {orders.data.totalCount} orders in this queue.{" "}
+              {activeTab === "done"
+                ? "Use search or Filters (exact status, dates) to find older ones."
+                : "Finish some and the next oldest will appear here — or use search or Filters (exact status, dates) to find a particular order."}
+            </p>
+          ) : null}
+          {(activeTab === "assign" || activeTab === "give" || activeTab === "cash") &&
+          orders.data &&
+          orders.data.totalCount > orders.data.items.length ? (
+            <p className="mt-3 text-sm text-muted" role="note">
+              This tab is picked from the oldest {orders.data.items.length} ready orders of{" "}
+              {orders.data.totalCount}. Finish some ready orders and more will appear here.
+            </p>
+          ) : null}
+          {orders.data && !multiStatusGroup ? (
+            <Pager
+              page={filters.page!}
+              pageSize={30}
+              totalCount={orders.data.totalCount}
+              shownCount={orders.data.items.length}
+              noun="orders"
+              onPage={(pg) => setParam("page", String(pg))}
+            />
+          ) : null}
+        </section>
+        {selectedOrder ? (
+          <OnePageOrderPanel
+            summary={selectedOrder}
+            planBlocked={planBlocked}
+            here={here}
+            roleName={roleName}
+          />
+        ) : selectedOrderId ? (
+          <section aria-label="Order" className="min-w-0 rounded-card border border-line bg-surface p-3.5 shadow-none">
+            <p className="text-sm text-muted">This order is not on the current page of the list.</p>
+            <Link
+              to={`/app/orders/${selectedOrderId}`}
+              state={originState(here, "Orders")}
+              className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
+            >
+              Open full order
+            </Link>
+          </section>
+        ) : (
+          <section aria-label="Order" className="min-w-0 rounded-card border border-line bg-surface p-3.5 shadow-none">
+            <p className="text-sm text-muted">
+              {orders.isLoading ? "Loading orders…" : "Tap any order — it opens here, same page."}
+            </p>
+          </section>
+        )}
+      </div>
       </TabPanel>
     </div>
   );

@@ -121,9 +121,15 @@ describe("job-owner taps", () => {
   });
 
   it("waiting-for names the owner instead of a dead button", () => {
-    expect(waitingForWords(order({ status: 1 }))).toMatch(/Waiting for Kitchen/);
-    expect(waitingForWords(order({ status: 0 }))).toMatch(/Waiting for Cashier/);
-    expect(waitingForWords(order({ status: 3 }))).toMatch(/Waiting for Cashier/);
+    expect(waitingForWords(order({ status: 1 }))).toBe(
+      "Waiting for Owner / Manager / Kitchen",
+    );
+    expect(waitingForWords(order({ status: 0 }))).toBe(
+      "Waiting for Owner / Manager / Cashier",
+    );
+    expect(waitingForWords(order({ status: 3 }))).toBe(
+      "Waiting for Owner / Manager / Cashier",
+    );
   });
 });
 
@@ -156,6 +162,11 @@ describe("stage tabs", () => {
     ).toBe(true);
     expect(orderOnStageTab(order({ status: 3 }), "cash")).toBe(false);
     expect(orderOnStageTab(order({ status: 0 }), "accept")).toBe(true);
+    // Give out is its own tab (prototype): rider named, not yet sent.
+    expect(
+      orderOnStageTab(order({ status: 3, assignedRiderUserId: "r1" }), "give"),
+    ).toBe(true);
+    expect(orderOnStageTab(order({ status: 3 }), "give")).toBe(false);
   });
 
   it("legacy queue groups land on the same-work stage tab", () => {

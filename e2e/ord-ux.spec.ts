@@ -89,15 +89,10 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   // tabs rendered WITH their counts (the reserved count area filled)
   // on wide screens, the queue select on phones. Fixed sleeps
   // measured mid-load geometry and flaked tab widths.
-  const waitForQueue = async (w: number) => {
-    if (w >= 768) {
-      await expect(page.getByRole("tab")).toHaveCount(7);
-      await expect(page.getByRole("tab", { name: /New — accept \(\d+\)/ })).toBeVisible();
-      await expect(page.getByText(/Counts cover/)).toBeVisible();
-    } else {
-      await expect(page.locator("#ordersStatusSelect")).toBeVisible();
-    }
-    await expect(page.getByText("DK-201")).toBeVisible();
+  const waitForQueue = async (_w: number) => {
+    await expect(page.getByRole("tab")).toHaveCount(8);
+    await expect(page.getByRole("tab", { name: /New — accept \d+/ })).toBeVisible();
+    await expect(page.getByText("DK-201").first()).toBeVisible();
   };
 
   // VIS: tab geometry before/after selection at each breakpoint.
@@ -109,7 +104,7 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
     if (await tab.isVisible().catch(() => false)) {
       await tab.click();
       await expect(tab).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByText("DK-202")).toBeVisible();
+      await expect(page.getByText("DK-202").first()).toBeVisible();
       const after = await measure(page, `${PREFIX}-orders-${w}-after-select`);
       if (ASSERT) {
         expect(after.overflowX).toBeLessThanOrEqual(0);
@@ -120,7 +115,7 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
       }
       await page.getByRole("tab").first().click();
       await expect(page.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByText("DK-201")).toBeVisible();
+      await expect(page.getByText("DK-201").first()).toBeVisible();
     }
     await shot(page, `orders-queue`);
   }
@@ -131,27 +126,26 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   if (ASSERT) {
     // One-page job-owner stages (owner 2027-01-02), not status tabs.
     const tabs = page.getByRole("tab");
-    await expect(tabs).toHaveCount(7);
-    await expect(tabs).toHaveText([/All/, /New — accept/, /Cooking/, /Ready — give out/, /Assign rider/, /Cash/, /Done/]);
-    await expect(page.getByText(/Counts cover/)).toBeVisible();
-    // Default queue is New (action-first): the overdue new order shows.
-    await expect(page.getByText("DK-201")).toBeVisible();
-    await expect(page.getByText(/Waiting too long/)).toBeVisible();
-    await expect(page.getByText("DK-205")).toHaveCount(0);
-    await expect(page.getByText("DK-207")).toHaveCount(0);
+    await expect(tabs).toHaveCount(8);
+    await expect(tabs).toHaveText([/All/, /New — accept/, /Cooking/, /Ready/, /Assign rider/, /Give out/, /Cash/, /Done/]);
+    await expect(page.getByRole("heading", { name: "Orders queue" })).toBeVisible();
+    await expect(page.getByText(/Amber edge/)).toBeVisible();
+    // Default queue is All (prototype): every order shows, detail card open.
+    await expect(page.getByText("DK-201").first()).toBeVisible();
+    await expect(page.getByLabel("Order journey")).toBeVisible();
     // Preparing merges Accepted + Preparing.
     await page.getByRole("tab", { name: /Cooking/ }).click();
-    await expect(page.getByText("DK-202")).toBeVisible();
-    await expect(page.getByText("DK-203")).toBeVisible();
+    await expect(page.getByText("DK-202").first()).toBeVisible();
+    await expect(page.getByText("DK-203").first()).toBeVisible();
     await page.getByRole("tab", { name: /Done/ }).click();
-    await expect(page.getByText("DK-205")).toBeVisible();
-    await expect(page.getByText("DK-207")).toBeVisible();
+    await expect(page.getByText("DK-205").first()).toBeVisible();
+    await expect(page.getByText("DK-207").first()).toBeVisible();
     // Search finds across groups.
     await page.goto("/app/orders");
     await page.waitForTimeout(600);
     await page.getByLabel(/Search by order number/).fill("DK-205");
     await page.keyboard.press("Enter");
-    await expect(page.getByText("DK-205")).toBeVisible();
+    await expect(page.getByText("DK-205").first()).toBeVisible();
   }
   await shot(page, "orders-desktop");
 
@@ -168,7 +162,7 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
     await page.getByText("DK-201").first().click();
     await expect(page).toHaveURL(/\/app\/orders(\?|$)/);
     await expect(page.getByLabel("Order journey")).toBeVisible();
-    await expect(page.getByText(/you are here/)).toBeVisible();
+    await expect(page.getByText(/Counter promise/)).toBeVisible();
     await expect(page.getByRole("button", { name: /Accept order/ })).toBeVisible();
     await shot(page, "order-detail-mobile");
     // Full order (refuse/cancel/refund/print) via More; receipt Back
@@ -198,7 +192,7 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   await page.waitForTimeout(800);
   await shot(page, "kitchen-mobile");
   if (ASSERT) {
-    await expect(page.getByText("DK-203")).toBeVisible();
+    await expect(page.getByText("DK-203").first()).toBeVisible();
     // Kitchen never shows payment/address.
     await expect(page.getByText(/Rs\.|0300/)).toHaveCount(0);
   }

@@ -67,10 +67,8 @@ test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", a
   await signIn(page);
   await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
   await sweepWidths(page, async () => {
-    // Phone: work-queue select; tablet/desktop: queue tabs.
-    const w = page.viewportSize()?.width ?? 0;
-    if (w < 768) await expect(page.getByRole("combobox", { name: "Work queue" })).toBeVisible();
-    else await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
+    // Prototype stage tabs wrap at every width.
+    await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
   });
   // At 1024 (lg) compact density returns: tab + search shrink below 44.
   const tabBox = await page.getByRole("tab", { name: /^New — accept/ }).boundingBox();
@@ -95,7 +93,9 @@ test("Orders + Delivery tabs: arrow/Home/End keyboard pattern (mock)", async ({ 
   const all = page.getByRole("tab", { name: /^All/ });
   await expect(all).toBeVisible();
   const newTab = page.getByRole("tab", { name: /^New — accept/ });
-  await newTab.focus();
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(newTab).toBeFocused();
   await page.keyboard.press("ArrowRight");
   const cookingTab = page.getByRole("tab", { name: /^Cooking/ });
   await expect(cookingTab).toBeFocused();
@@ -180,7 +180,7 @@ test("tenant shell axe pass on Orders (mock)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  await expect(page.getByRole("combobox", { name: "Work queue" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
 });

@@ -1,16 +1,14 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, Check, Ellipsis, Phone } from "lucide-react";
+import { Check, Ellipsis, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import { DetailPane } from "@/components/shared/PageTemplates";
-import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { PERM } from "@/lib/permissions";
 import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { originState } from "@/lib/navigation/origin";
-import { formatDateTime, pkr } from "@/lib/format";
+import { pkr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { deliveryApi } from "@/features/delivery/api";
@@ -19,7 +17,9 @@ import { memberLabel } from "@/features/team/model";
 import { ordersApi, type OrderSummary } from "./api";
 import { codState, codStatusName } from "./cod";
 import { outstandingOf, runFinishOrder, type FinishOrderLike } from "./finish";
-import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
+import { dineInTableLabel, orderTypeLabel } from "./model";
+import { ageLabel } from "./urgency";
+import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
 import {
   STAGE_DEFS,
   canAssignEarly,
@@ -31,6 +31,7 @@ import {
   nextActionLabel,
   nowWords,
   stageKeysFor,
+  stageOwnerTag,
   statusNameOf,
   typeNameOf,
   waitingForWords,
@@ -54,13 +55,16 @@ export function OnePageOrderPanel({
   summary,
   planBlocked,
   here,
-  onClose,
+  roleName,
 }: {
   summary: OrderSummary;
   planBlocked: boolean;
   here: string;
-  onClose: () => void;
+  /** Job word for "not your step, {role}" (prototype). */
+  roleName: string;
 }) {
+  // Basic = no kitchen board: counter does Cook (prototype owners).
+  const basic = useKitchenBoardAccess(true, false).notIncluded;
   const { can, canTenant, canInBranch } = usePermissions();
   const queryClient = useQueryClient();
   const tenant = useCurrentTenant();
@@ -333,71 +337,53 @@ export function OnePageOrderPanel({
       ? `Assign ${pickName ?? "rider"}`
       : nextActionLabel(order, riderName, pkr);
 
+  const kindLabel = dineInTableLabel(order) ?? orderTypeLabel(order.orderType);
+  const itemsLine = o && o.items.length > 0
+    ? o.items.map((i) => `${i.quantity}× ${i.productName}${i.variantName ? ` (${i.variantName})` : ""}`).join(", ")
+    : null;
+  const itemNotes = (o?.items ?? []).filter((i) => i.notes);
   return (
-    <DetailPane title={`Order ${order.orderNumber}`} onClose={onClose}>
-      <p className="text-sm text-muted">
-        {order.customerName} ·{" "}
-        <span className="font-bold text-ink">
-          {dineInTableLabel(order) ?? orderTypeLabel(order.orderType)}
-        </span>{" "}
-        · {orderChannelLabel(order.channel)} · {formatDateTime(order.createdAtUtc)}
+    <section aria-label={`Order ${order.orderNumber}`} className="min-w-0 rounded-card border border-line bg-surface p-3.5 shadow-none">
+      <h2 className="text-[15px] font-bold leading-6">
+        {order.orderNumber} · {kindLabel} · {pkr(order.total)}
+      </h2>
+      <p className="mt-0.5 text-[12.5px] leading-[18px] text-muted">
+        {order.customerName}
         {order.branchName ? ` · ${order.branchName}` : ""}
-      </p>
-      {o?.customerPhone ? (
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-          <a
-            href={`tel:${o.customerPhone}`}
-            className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand underline lg:min-h-control"
-          >
-            <Phone className="h-4 w-4" aria-hidden /> {o.customerPhone}
-          </a>
-          {o.deliveryAddress ? <span className="text-muted">{o.deliveryAddress}</span> : null}
-        </p>
-      ) : null}
-      <p className="mt-2 text-lg font-extrabold text-price">
-        {pkr(order.total)}
-        <span className="ms-2 align-middle text-sm font-semibold text-muted">
-          {due > 0 ? `Still to take ${pkr(due)}` : "Paid"}
-        </span>
-      </p>
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <OrderStatusBadge status={order.status} />
-        <PaymentStatusBadge status={order.paymentStatus} />
-        <FulfillmentBadge status={order.fulfillmentStatus} />
-        {riderId ? (
-          <span className="inline-flex items-center gap-1 rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
-            <Bike className="h-3.5 w-3.5" aria-hidden /> Rider: {riderName ?? "assigned"}
-          </span>
+        {o?.customerPhone ? (
+          <>
+            {" · "}
+            <a href={`tel:${o.customerPhone}`} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand underline lg:min-h-control">
+              <Phone className="h-3.5 w-3.5" aria-hidden /> {o.customerPhone}
+            </a>
+          </>
         ) : null}
-      </div>
-
-      {o && o.items.length > 0 ? (
-        <ul className="mt-3 space-y-1 border-t border-line pt-2 text-sm">
-          {o.items.map((item) => (
-            <li key={item.id} className="flex min-w-0 items-baseline justify-between gap-2">
-              <span className="min-w-0 break-words">
-                {item.quantity}× {item.productName}
-                {item.variantName ? ` (${item.variantName})` : ""}
-                {item.notes ? <span className="block text-xs font-semibold text-warning">{item.notes}</span> : null}
-              </span>
-              <span className="shrink-0 tabular-nums text-muted">{pkr(item.lineTotal)}</span>
-            </li>
-          ))}
-        </ul>
-      ) : detail.isLoading ? (
-        <p className="mt-3 text-sm text-muted" role="status">Loading food…</p>
-      ) : null}
+        {o?.deliveryAddress ? <span className="block">{o.deliveryAddress}</span> : null}
+        <span className="block">
+          {itemsLine ? `${itemsLine} · ` : detail.isLoading ? "Loading food… · " : ""}
+          waiting {ageLabel(order.createdAtUtc)}
+          {due > 0 && stage === "cash" ? ` · still to take ${pkr(due)}` : due <= 0 ? " · Paid" : ""}
+        </span>
+        {riderId ? (
+          <span className="block">Rider: <b className="text-ink">{riderName ?? "assigned"}</b></span>
+        ) : null}
+      </p>
+      {itemNotes.map((i) => (
+        <p key={i.id} className="mt-1 text-xs font-semibold text-warning">{i.productName}: {i.notes}</p>
+      ))}
       {detail.isError && !o ? (
         <div className="mt-3">
           <ErrorState message={problemMessage(detail.error)} onRetry={() => void detail.refetch()} />
         </div>
       ) : null}
 
-      {/* The journey: every stage, its owner, where this order is. */}
-      <ol aria-label="Order journey" className="mt-3 space-y-1 border-t border-line pt-2">
+      {/* The journey: every stage, what it means, who taps it,
+          where this order is (prototype rows exactly). */}
+      <ol aria-label="Order journey" className="mt-3 space-y-1.5">
         {keys.map((key, i) => {
           const cur = stage ? keys.indexOf(stage) : -1;
-          const done = stage === "done" ? key === "done" || i < cur : i < cur;
+          const done =
+            i < cur || (key === "assign" && !!riderId && cur < keys.indexOf("assign"));
           const hereStage = key === stage;
           const def = STAGE_DEFS[key];
           return (
@@ -405,14 +391,15 @@ export function OnePageOrderPanel({
               key={key}
               aria-current={hereStage ? "step" : undefined}
               className={cn(
-                "flex min-w-0 gap-2 rounded-control px-2 py-1.5",
-                hereStage && "bg-brand-soft/60",
+                "flex min-w-0 flex-wrap items-start gap-2.5 rounded-control border px-2.5 py-2",
+                hereStage ? "border-warning bg-warning-soft/60" : "border-line",
+                done && !hereStage && "opacity-60",
               )}
             >
               <span
                 aria-hidden
                 className={cn(
-                  "grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-extrabold",
+                  "grid h-[25px] w-[25px] shrink-0 place-items-center rounded-full text-xs font-extrabold",
                   hereStage
                     ? "bg-accent text-accent-foreground"
                     : done
@@ -422,26 +409,17 @@ export function OnePageOrderPanel({
               >
                 {done && !hereStage ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
               </span>
-              <span className="min-w-0">
-                <span className={cn("block text-sm leading-5", hereStage ? "font-extrabold" : "font-semibold")}>
-                  {def.label}
-                  {hereStage ? <span className="font-bold text-brand-deep"> — you are here</span> : null}
-                  {key === "assign" && riderId ? (
-                    <span className="font-semibold text-brand-deep">
-                      {" "}· Rider assigned{riderName ? `: ${riderName}` : ""}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="block text-xs leading-4 text-muted">
-                  {def.ownerWords}
-                  {hereStage ? ` · ${def.meaning}` : ""}
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold leading-5">{def.label}</span>
+                <span className="block text-[12.5px] leading-[18px] text-muted">
+                  {key === "assign" && riderId
+                    ? `Rider assigned${riderName ? `: ${riderName}` : ""}. Name stays on order + cash.`
+                    : def.meaning}
                 </span>
               </span>
-              {hereStage && mine ? (
-                <span className="ms-auto shrink-0 self-center rounded-badge bg-warning-soft px-1.5 py-0.5 text-[11px] font-bold text-warning">
-                  Your step
-                </span>
-              ) : null}
+              <span className="ms-auto shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep max-[640px]:ms-[35px]">
+                {stageOwnerTag(key, order, basic)}
+              </span>
             </li>
           );
         })}
@@ -484,10 +462,9 @@ export function OnePageOrderPanel({
           {showAssignPanel ? (
             <section
               aria-label="Assign rider"
-              className="mt-2 rounded-control border border-line bg-surface p-3"
+              className="mt-2.5 rounded-control border-[1.5px] border-warning bg-warning-soft/50 p-3"
             >
-              <h3 className="flex items-center gap-1.5 text-sm font-bold">
-                <Bike className="h-4 w-4 text-brand-deep" aria-hidden />
+              <h3 className="text-sm font-bold">
                 {stage === "assign"
                   ? "Assign rider — who will take this order?"
                   : "Assign rider early (optional)"}
@@ -498,18 +475,23 @@ export function OnePageOrderPanel({
                   : "Pick now and the rider can come while the food cooks — food will not wait at Ready. You can also assign at Ready."}
               </p>
               {riderId ? (
-                <p className="mt-2 text-sm">
-                  Rider: <b>{riderName ?? "assigned"}</b> ✓ Assigned by counter. Cash will be
-                  taken in {riderName ? `${riderName}’s` : "the rider’s"} name.{" "}
-                  <button
-                    type="button"
+                <>
+                  <p className="mt-1 text-[12.5px] leading-[18px] text-muted">
+                    Assigned by counter.{" "}
+                    {stage === "assign"
+                      ? "Ready to send with him."
+                      : "He can come while the food cooks."}{" "}
+                    Cash will be taken in {riderName ? `${riderName}’s` : "the rider’s"} name.
+                  </p>
+                  <Button
+                    variant="outline"
+                    className="mt-2 min-h-touch lg:min-h-control"
                     disabled={busy}
                     onClick={() => void changeRider()}
-                    className="min-h-touch font-semibold text-brand underline lg:min-h-control"
                   >
                     Change rider
-                  </button>
-                </p>
+                  </Button>
+                </>
               ) : people.length > 0 ? (
                 <>
                   <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Pick a rider">
@@ -532,7 +514,7 @@ export function OnePageOrderPanel({
                         >
                           {memberLabel(person)}
                           {state ? (
-                            <span className="block text-xs font-medium text-muted">{state}</span>
+                            <span className={cn("block text-[11.5px] font-semibold", state === "Free" ? "text-brand-deep" : "text-warning")}>{state}</span>
                           ) : null}
                         </button>
                       );
@@ -552,7 +534,7 @@ export function OnePageOrderPanel({
                       >
                         Me
                         {riderState(user.id) ? (
-                          <span className="block text-xs font-medium text-muted">
+                          <span className={cn("block text-[11.5px] font-semibold", riderState(user.id) === "Free" ? "text-brand-deep" : "text-warning")}>
                             {riderState(user.id)}
                           </span>
                         ) : null}
@@ -577,25 +559,25 @@ export function OnePageOrderPanel({
                   />
                 </div>
               )}
-              {stage !== "assign" && !riderId ? (
+              {stage !== "assign" && !riderId && pick ? (
                 <Button
                   variant="outline"
-                  className="mt-2 min-h-touch w-full lg:min-h-control"
-                  disabled={busy || !pick}
+                  className="mt-2 min-h-touch lg:min-h-control"
+                  disabled={busy}
                   onClick={() => void assignEarly()}
                 >
-                  {busy ? "Please wait…" : pick ? `Assign ${pickName ?? "rider"} now` : "Pick a rider to assign early"}
+                  {busy ? "Please wait…" : `Assign ${pickName ?? "rider"} now`}
                 </Button>
               ) : null}
               {stage === "assign" && !riderId ? (
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  className="mt-2 min-h-touch whitespace-normal lg:min-h-control"
                   disabled={busy}
                   onClick={() => void sendWithoutRider()}
-                  className="mt-2 min-h-touch text-sm font-semibold text-brand underline lg:min-h-control"
                 >
                   Send without rider (own vehicle / manager goes)
-                </button>
+                </Button>
               ) : null}
             </section>
           ) : null}
@@ -603,10 +585,9 @@ export function OnePageOrderPanel({
           {mine && label ? (
             <Button
               size="lg"
-              variant={stage === "assign" && !pick ? "outline" : "primary"}
               className={cn(
-                "mt-3 min-h-touchxl w-full whitespace-normal",
-                stage === "assign" && !pick && "border-warning bg-warning-soft text-warning",
+                "mt-3 min-h-[50px] w-full whitespace-normal text-[15px] font-bold",
+                stage === "assign" && !pick && "bg-warning text-white hover:bg-warning",
               )}
               disabled={busy}
               aria-label={`${label} ${order.orderNumber}`}
@@ -615,20 +596,20 @@ export function OnePageOrderPanel({
               {busy ? "Please wait…" : `${label} →`}
             </Button>
           ) : (
-            <p className="mt-3 rounded-control border border-dashed border-line p-3 text-sm font-medium" role="note">
-              {waitingForWords(order)} — not your step. Same page, same order. No need to open
-              another screen.
+            <p className="mt-3 rounded-control border border-line bg-surface p-3 text-sm font-medium" role="note">
+              {waitingForWords(order, basic)} — not your step, {roleName}.
+              <span className="block text-[12.5px] text-muted">Same page, same order. No need to open another screen.</span>
             </p>
           )}
           {stage === "give" && typeName === "Delivery" && riderId && assignMine ? (
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              className="mt-2 min-h-touch lg:min-h-control"
               disabled={busy}
               onClick={() => void changeRider()}
-              className="mt-1 min-h-touch text-sm font-semibold text-brand underline lg:min-h-control"
             >
               Change rider before sending
-            </button>
+            </Button>
           ) : null}
           {noRiderChoice && stage === "cash" ? (
             <p className="mt-1 text-xs text-muted">Sent without a named rider, as chosen.</p>
@@ -643,6 +624,6 @@ export function OnePageOrderPanel({
       >
         <Ellipsis className="h-4 w-4" aria-hidden /> More — refuse, cancel, refund, print
       </Link>
-    </DetailPane>
+    </section>
   );
 }

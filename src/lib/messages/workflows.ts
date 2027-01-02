@@ -14,8 +14,8 @@ const en = {
   "dash.wholeShop": "Whole shop",
   "dash.wholeShopNamed": "Whole shop: {name}",
   // Orders
-  "orders.title": "Orders",
-  "orders.subtitle": "One page for every role and stage. Tap an order — it opens here. You only tap stages your role owns.",
+  "orders.title": "Orders — one page for every role and stage",
+  "orders.subtitle": "No page-hopping. Queue, journey and next step on one page. You only tap stages your role owns; other stages say who is doing them. Dashboard / Kitchen / Delivery / Tables open this same page filtered — processing never moves.",
   "orders.saveCopyCsv": "Save a copy (CSV)",
   "orders.status": "Order status",
   "orders.all": "All orders",
