@@ -27,8 +27,11 @@ vi.mock("@/lib/auth/useSession", () => ({
     canInBranch: () => true,
     canAny: () => true,
     canAll: () => true,
+    access: { isOwner: true, roles: ["Owner"], permissions: [], branches: [] },
+    isLoading: false,
   }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
+  useHasTenantScope: () => false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -89,6 +92,9 @@ vi.mock("@/lib/api/client", () => ({
         sizeBytes: 1234, usageBytes: 1234, quotaBytes: 524288000,
       };
     if (path === "/store/storefront-config") return fx.config;
+    if (path === "/store/branches/summary") return [];
+    if (path.startsWith("/store/audit")) return { items: [], totalCount: 0, page: 1, pageSize: 50 };
+    if (path.startsWith("/catalog/activity")) return { items: [], nextCursor: null };
     if (path === "/tenants/t1")
       return { id: "t1", name: "My Business Ltd", status: fx.tenantStatus, statusReason: "Paperwork check" };
     if (path.includes("/audit")) return { items: [], totalCount: 0 };
@@ -128,10 +134,10 @@ beforeEach(() => {
 describe("one picture save model (UX-027)", () => {
   it("no Save pictures button; auto-save copy and cover switch with the picture", async () => {
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     // Sticky save bar compensation: pb-52 phone, md:pb-36 desktop,
     // so the last cards scroll clear of the bar.
-    expect(screen.getByRole("group", { name: "Save Shop profile" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Save details" })).toBeInTheDocument();
     expect(container.firstElementChild?.className).toContain("pb-52");
     expect(container.firstElementChild?.className).toContain("md:pb-36");
     expect(screen.queryByRole("button", { name: /^Save pictures$/ })).toBeNull();
@@ -168,9 +174,9 @@ describe("business identity (UX-011)", () => {
   it("customers don't see this, and tenant status is visible in plain words", async () => {
     wrap(<BusinessSettings />);
     expect(await screen.findByText(/Whole business — used for bills and records/)).toBeTruthy();
-    expect(await screen.findByText(/Suspended by Dastarkhwan/)).toBeTruthy();
+    expect((await screen.findAllByText(/Suspended by Dastarkhwan/)).length).toBeGreaterThan(0);
     expect(screen.getByText(/Paperwork check/)).toBeTruthy();
-    expect((await screen.findByLabelText(/Business name/)) as HTMLInputElement).toBeTruthy();
+    expect((await screen.findByLabelText(/Legal name for bills/)) as HTMLInputElement).toBeTruthy();
   });
 
   it("status words cover every tenant status", () => {
@@ -186,7 +192,7 @@ describe("media lifecycle: branding saves are serialized (logo/cover/toggle race
     let release!: () => void;
     fx.brandingGate = new Promise<void>((res) => { release = res; });
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
 
     // Logo upload completes -> branding save starts and hangs on the gate.
     const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
@@ -229,7 +235,7 @@ describe("media review: branding queue rollback and busy", () => {
   it("a failed logo save is not carried by the next cover toggle; retry still sends it", async () => {
     fx.brandingFailures = 1;
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
     fireEvent.change(logoInput, {
       target: { files: [new File(["x"], "logo.jpg", { type: "image/jpeg" })] },
@@ -271,7 +277,7 @@ describe("media review: branding queue rollback and busy", () => {
     let release!: () => void;
     fx.brandingGate = new Promise<void>((res) => { release = res; });
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     const logoInput = container.querySelector("#logoUpload") as HTMLInputElement;
     fireEvent.change(logoInput, {
       target: { files: [new File(["x"], "logo.jpg", { type: "image/jpeg" })] },
@@ -280,7 +286,7 @@ describe("media review: branding queue rollback and busy", () => {
       expect(fx.calls.filter((c) => c.path === "/store/branding")).toHaveLength(1),
     );
     expect(screen.queryByRole("button", { name: /Try saving pictures again/ })).toBeNull();
-    expect(screen.getByText(/Saving/)).toBeTruthy();
+    expect(screen.getAllByText(/Saving/).length).toBeGreaterThan(0);
     fx.brandingGate = null;
     release();
     expect(await screen.findByText(/Pictures saved/)).toBeTruthy();
@@ -288,10 +294,10 @@ describe("media review: branding queue rollback and busy", () => {
 });
 
 describe("centralized media: logo/cover image-link import", () => {
-  it("profile dirty + pending logo link disables Save Shop profile until used or cleared", async () => {
+  it("profile dirty + pending logo link disables Save details until used or cleared", async () => {
     wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
-    const saveProfile = screen.getByRole("button", { name: /Save Shop profile/ });
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
+    const saveProfile = screen.getByRole("button", { name: /Save details/ });
     expect(saveProfile).toBeDisabled(); // nothing changed yet
     // Make the profile dirty: Save becomes available.
     fireEvent.change(screen.getByLabelText(/Short description/), {
@@ -306,7 +312,7 @@ describe("centralized media: logo/cover image-link import", () => {
       target: { value: "https://example.com/my-logo.png" },
     });
     // Dirty profile + pending link: Save is paused, banner says so.
-    expect(await screen.findByText(/Save Shop profile is paused until then/))
+    expect(await screen.findByText(/Save details is paused until then/))
       .toBeInTheDocument();
     expect(saveProfile).toBeDisabled();
     expect(fx.calls.some((c) => c.path === "/store/branding")).toBe(false);
@@ -315,11 +321,11 @@ describe("centralized media: logo/cover image-link import", () => {
       target: { value: "" },
     });
     await waitFor(() => expect(saveProfile).not.toBeDisabled());
-    expect(screen.queryByText(/Save Shop profile is paused until then/)).toBeNull();
+    expect(screen.queryByText(/Save details is paused until then/)).toBeNull();
     fireEvent.change(screen.getByLabelText(/Paste image link/), {
       target: { value: "https://example.com/my-logo.png" },
     });
-    expect(await screen.findByText(/Save Shop profile is paused until then/))
+    expect(await screen.findByText(/Save details is paused until then/))
       .toBeInTheDocument();
     expect(saveProfile).toBeDisabled();
 
@@ -340,13 +346,13 @@ describe("centralized media: logo/cover image-link import", () => {
     // Status line + success note both say it.
     expect((await screen.findAllByText(/Pictures saved/)).length)
       .toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/Save Shop profile is paused until then/)).toBeNull();
+    expect(screen.queryByText(/Save details is paused until then/)).toBeNull();
   });
 
   it("failed cover import keeps the previous cover and saves nothing", async () => {
     fx.importFailures = 1;
     wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
     fireEvent.click(linkRadios[1]!);
     fireEvent.change(screen.getByLabelText(/Paste image link/), {
@@ -364,14 +370,14 @@ describe("centralized media: logo/cover image-link import", () => {
 describe("fix cycle 2: other-picture autosave queues while a link is pending", () => {
   it("cover upload waits for the pending logo link, then both save together", async () => {
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     // Paste a logo link but do not use it yet.
     const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
     fireEvent.click(linkRadios[0]!);
     fireEvent.change(screen.getByLabelText(/Paste image link/), {
       target: { value: "https://example.com/my-logo.png" },
     });
-    expect(await screen.findByText(/Save Shop profile is paused until then/))
+    expect(await screen.findByText(/Save details is paused until then/))
       .toBeInTheDocument();
     // Upload the OTHER picture (cover): it must queue, not autosave
     // the old logo, and not be lost.
@@ -397,13 +403,13 @@ describe("fix cycle 2: other-picture autosave queues while a link is pending", (
 
   it("clearing the pending link flushes the queued other picture", async () => {
     const { container } = wrap(<StorePage embedded />);
-    expect(await screen.findByText(/Pictures save by themselves/)).toBeTruthy();
+    expect((await screen.findAllByText(/Save by themselves — no Save button/)).length).toBeGreaterThan(0);
     const linkRadios = screen.getAllByRole("radio", { name: /Image link/ });
     fireEvent.click(linkRadios[0]!);
     fireEvent.change(screen.getByLabelText(/Paste image link/), {
       target: { value: "https://example.com/my-logo.png" },
     });
-    expect(await screen.findByText(/Save Shop profile is paused until then/))
+    expect(await screen.findByText(/Save details is paused until then/))
       .toBeInTheDocument();
     const coverInput = container.querySelector("#coverUpload") as HTMLInputElement;
     fireEvent.change(coverInput, {

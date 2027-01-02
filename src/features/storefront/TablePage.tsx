@@ -1802,7 +1802,7 @@ export default function TablePage() {
             </button>
             {slug ? (
               <Link
-                to={`/s/${slug}`}
+                to={`/${slug}`}
                 className="-ms-3 inline-flex min-h-touch lg:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ms-0"
               >
                 Leave table ordering — shop page
@@ -2550,7 +2550,7 @@ export default function TablePage() {
             document.getElementById("table-bill")?.scrollIntoView({ behavior: "smooth" }),
           );
         }}
-        shopHref={slug ? `/s/${slug}` : null}
+        shopHref={slug ? `/${slug}` : null}
       />
     </main>
   );

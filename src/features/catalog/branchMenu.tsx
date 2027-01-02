@@ -39,16 +39,22 @@ export interface OverrideState {
 }
 
 /** Write one branch exception; the normal state (menu price, sold
- *  here) clears the exception instead of storing a copy of it. */
+ *  here) clears the exception instead of storing a copy of it.
+ *  `forceClear` is for Undo of a change that created the exception
+ *  row after this screen loaded: the row exists on the server even
+ *  though no `existing` snapshot was captured, so the clear must
+ *  still be sent (Prices easy undo, 2027-01-02). */
 export async function writeBranchOverride(
   menuId: string,
   itemId: string,
   branchId: string,
   next: OverrideState,
   existing?: BranchOverrideDto,
+  forceClear = false,
 ): Promise<void> {
   if (next.price == null && next.isAvailable) {
-    if (existing) await catalogApi.clearBranchOverride(menuId, itemId, branchId, existing.concurrencyStamp);
+    if (existing || forceClear)
+      await catalogApi.clearBranchOverride(menuId, itemId, branchId, existing?.concurrencyStamp);
     return;
   }
   await catalogApi.setBranchOverride(menuId, itemId, branchId, {
@@ -421,7 +427,7 @@ function useBranchCells({ menuId, item, product, branch, override, canChange, re
       write: () => writeBranchOverride(menuId, item.id, branch.id, next, override),
       ok,
       scope: { kind: "menu", menuId },
-      undoWrite: () => writeBranchOverride(menuId, item.id, branch.id, prev, undefined),
+      undoWrite: () => writeBranchOverride(menuId, item.id, branch.id, prev, undefined, true),
       undoOk: `${item.productName} at ${branch.name} is back how it was.`,
     });
   };

@@ -100,34 +100,64 @@ export function averageOrder(salesTotal: number, totalOrders: number): number | 
   return Math.round(salesTotal / totalOrders);
 }
 
-export type TodayToolId = "kitchen-ready" | "pickup-ready" | "collect-cash" | "share-menu";
+export type TodayToolId =
+  | "needs-check"
+  | "delivery-send"
+  | "tables-bill"
+  | "kitchen-ready"
+  | "pickup-ready"
+  | "collect-cash"
+  | "mark-sold-out"
+  | "find-order"
+  | "share-menu";
 
 export interface TodayToolFacts {
   /** Plan known to block operations (no plan / unpaid / paused / ended). */
   planBlocked: boolean;
   canCreateOrder: boolean;
+  /** Pause/Resume shortcut is rendered beside the row (priority 1);
+   *  it counts inside the maximum five. */
+  pauseShown?: boolean;
+  /** Suspicious/needs-check count > 0 and person may review. */
+  needsCheck?: boolean;
+  /** Delivery in plan and live delivery work exists. */
+  deliveryLive?: boolean;
+  /** Dine-in in plan and tables eating / bill asked. */
+  tablesLive?: boolean;
   /** kitchen.view held AND kitchen.display not known-absent (Basic). */
   canKitchen: boolean;
+  /** Ready pickup count > 0 (or unknown-ready legacy: canSeeOrders). */
+  pickupReady?: boolean;
   canSeeOrders: boolean;
   /** payments.confirm held and money is actually outstanding. */
   canCollectCash: boolean;
+  /** Menu live + catalog manage: sold-out sheet. */
+  canMarkSoldOut?: boolean;
+  /** Find order fills the row only when live work does not. */
+  canFindOrder?: boolean;
   /** Menu live + shop public, so the public link works. */
   canShareMenu: boolean;
 }
 
 /**
- * Frequent tools, max five, fixed priority order. New order is
- * deliberately absent: the shell header (tablet/desktop) / phone
- * bottom centre owns exactly one. Contextual absence
- * is the rule: a tool the person's job or plan does not include is
- * not rendered at all (never disabled, never an upsell in the row).
+ * Dynamic frequent tools, maximum five INCLUDING Pause (research
+ * 2027-01-02 priority: Pause → Needs check → Delivery → Tables →
+ * Kitchen → Pickup → Collect → Mark sold out → Find order → Share).
+ * Only work that exists now earns a slot; a tool the person's job or
+ * plan does not include is absent, never disabled or an upsell.
+ * New order/Alerts are shell-owned and never duplicated here.
  */
 export function todayTools(facts: TodayToolFacts): TodayToolId[] {
   if (facts.planBlocked) return [];
   const tools: TodayToolId[] = [];
+  if (facts.needsCheck) tools.push("needs-check");
+  if (facts.deliveryLive) tools.push("delivery-send");
+  if (facts.tablesLive) tools.push("tables-bill");
   if (facts.canKitchen) tools.push("kitchen-ready");
-  if (facts.canSeeOrders) tools.push("pickup-ready");
+  if (facts.pickupReady ?? facts.canSeeOrders) tools.push("pickup-ready");
   if (facts.canCollectCash) tools.push("collect-cash");
+  if (facts.canMarkSoldOut) tools.push("mark-sold-out");
+  if (facts.canFindOrder) tools.push("find-order");
   if (facts.canShareMenu) tools.push("share-menu");
-  return tools.slice(0, 5);
+  return tools.slice(0, facts.pauseShown ? 4 : 5);
 }

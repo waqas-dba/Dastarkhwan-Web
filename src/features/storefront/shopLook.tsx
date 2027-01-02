@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useShopRoute } from "./shopRoute";
 import { Clock, Mail, Megaphone, MessageCircle, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
@@ -189,6 +190,7 @@ export function ShopFooter({
   /** Table QR: no delivery fee exists for a table order. */
   hideDeliveryFee?: boolean;
 }) {
+  const { base } = useShopRoute();
   if (!profile) return null;
   // v6 compact footer: one row — small identity | Hours / Branches /
   // Contact / About / Policies links | Call / WhatsApp actions — then
@@ -240,18 +242,18 @@ export function ShopFooter({
           </p>
           <nav className="flex flex-wrap items-center" aria-label="Shop information">
             {hoursConfigured(profile) ? (
-              <Link to={`/s/${profile.slug}/hours`} className={linkClass}>Hours</Link>
+              <Link to={`${base}/hours`} className={linkClass}>Hours</Link>
             ) : null}
-            <Link to={`/s/${profile.slug}/branches`} className={linkClass}>Branches</Link>
-            <Link to={`/s/${profile.slug}/contact`} className={linkClass}>Contact</Link>
+            <Link to={`${base}/branches`} className={linkClass}>Branches</Link>
+            <Link to={`${base}/contact`} className={linkClass}>Contact</Link>
             {aboutConfigured(profile) ? (
-              <Link to={`/s/${profile.slug}/about`} className={linkClass}>About</Link>
+              <Link to={`${base}/about`} className={linkClass}>About</Link>
             ) : null}
             {profile.hasPublishedPrivacyPolicy ? (
-              <Link to={`/s/${profile.slug}/privacy`} className={linkClass}>Privacy</Link>
+              <Link to={`${base}/privacy`} className={linkClass}>Privacy</Link>
             ) : null}
             {profile.hasPublishedOrderingTerms ? (
-              <Link to={`/s/${profile.slug}/ordering-terms`} className={linkClass}>Ordering Terms</Link>
+              <Link to={`${base}/ordering-terms`} className={linkClass}>Ordering Terms</Link>
             ) : null}
             {profile.email?.trim() ? (
               <a href={`mailto:${profile.email.trim()}`} className={linkClass}>

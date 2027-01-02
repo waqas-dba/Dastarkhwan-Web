@@ -35,7 +35,7 @@ const STORE_TAB_FACT: Record<StoreTabKey, string> = {
   details: "Name, phone, pictures",
   online: "Shop link and sharing",
   look: "Logo, cover, colour",
-  policies: "Customer policies",
+  policies: "Policies",
   tax: "Tax and service charge",
   domain: "Your own web address",
   business: "Account, downloads, activity",

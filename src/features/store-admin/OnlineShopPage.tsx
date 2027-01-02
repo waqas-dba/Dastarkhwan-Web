@@ -22,9 +22,6 @@ import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { shopPath, shopUrl } from "./shopAddress";
-import { domainsApi } from "@/features/domains/api";
-import { domainServingView } from "@/features/domains/status";
-import { usePlanEntitlements } from "./planEntitlements";
 import { normalizeSlug, slugError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
 
@@ -41,8 +38,6 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
   const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
-  const domains = useQuery({ queryKey: ["store", "domains"], queryFn: domainsApi.listDomains, retry: false });
-  const plan = usePlanEntitlements();
   const [slug, setSlug] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -70,11 +65,9 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
     return <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />;
   const s = store.data;
   const live = enumName(s.status, STORE_STATUS) === "Active" && s.isPublic;
-  const entitled = plan.known ? plan.has("store.custom_domain") : null;
-  const liveDomain = (domains.data ?? []).find(
-    (d) => domainServingView(d, entitled).serving,
-  );
-  const shareAddress = liveDomain ? `https://${liveDomain.host}` : shopUrl(window.location.origin, s.slug);
+  // Own-domain links live on the Domain page only; here the one
+  // shared address is the free address (business name once).
+  const shareAddress = shopUrl(window.location.origin, s.slug);
 
   const changeSlug = (next: string) =>
     guard(async () => {
@@ -118,19 +111,12 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
         helpWord
       >
         <p className="mb-3 text-sm text-muted">
-          {liveDomain
-            ? "Your own web address is live — this is the address to print and share with customers:"
-            : "Your shop has one web address. This is the address you print on tables and share with customers:"}
+          Your shop has one web address. This is the address you print and share with customers.
+          Your own domain, if you added one, is shown on the Domain page.
         </p>
         <p className="mb-3 break-all rounded-control bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
           <bdi>{shareAddress}</bdi>
         </p>
-        {liveDomain ? (
-          <p className="mb-3 text-sm text-muted">
-            Your free address <bdi className="font-semibold text-ink">{shopUrl(window.location.origin, s.slug)}</bdi>{" "}
-            keeps working too.
-          </p>
-        ) : null}
         <p className="mb-3 text-sm text-muted">
           {s.isPublic
             ? "Customers can see your shop online (when it is open)."
@@ -172,13 +158,13 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
               </>
             )}
           </Button>
-          <a href={live ? `https://wa.me/?text=${encodeURIComponent(`See our menu and order from ${s.name}: ${shareAddress}`)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!live}>
+          <a href={live ? `https://wa.me/?text=${encodeURIComponent(`See our menu and order here: ${shareAddress}`)}` : undefined} target="_blank" rel="noreferrer" aria-disabled={!live}>
             <Button variant="outline" disabled={!live}>
               <MessageCircle className="h-4 w-4" aria-hidden /> Share on WhatsApp
             </Button>
           </a>
           {live ? (
-            <a href={liveDomain ? shareAddress : shopPath(s.slug)} target="_blank" rel="noreferrer">
+            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer">
               <Button variant="outline">
                 <ExternalLink className="h-4 w-4" aria-hidden /> Open my shop page
               </Button>
@@ -228,7 +214,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
         open={confirmSlug !== null}
         title="Change your shop address?"
         body="Your old address keeps working too, so printed links and QR codes do not break."
-        summary={[{ label: "Shop link", from: `/s/${s.slug}`, to: `/s/${confirmSlug ?? ""}` }]}
+        summary={[{ label: "Shop link", from: `/${s.slug}`, to: `/${confirmSlug ?? ""}` }]}
         confirmLabel="Yes, change address"
         busy={busy}
         onClose={() => setConfirmSlug(null)}

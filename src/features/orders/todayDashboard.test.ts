@@ -76,6 +76,32 @@ describe("todayTools contextual absence", () => {
   it("no-plan blocks every tool (pay/setup only)", () => {
     expect(todayTools({ ...all, planBlocked: true })).toEqual([]);
   });
+  it("dynamic priority max 5 incl Pause: busy owner row", () => {
+    expect(
+      todayTools({
+        ...all,
+        pauseShown: true,
+        needsCheck: true,
+        deliveryLive: true,
+        tablesLive: true,
+        pickupReady: true,
+        canMarkSoldOut: true,
+        canFindOrder: true,
+      }),
+    ).toEqual(["needs-check", "delivery-send", "tables-bill", "kitchen-ready"]);
+  });
+  it("quiet owner: sold out, find, share fill the row", () => {
+    expect(
+      todayTools({
+        ...all,
+        canKitchen: false,
+        pickupReady: false,
+        canCollectCash: false,
+        canMarkSoldOut: true,
+        canFindOrder: true,
+      }),
+    ).toEqual(["mark-sold-out", "find-order", "share-menu"]);
+  });
 });
 
 describe("plan days left + average", () => {

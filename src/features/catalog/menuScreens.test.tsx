@@ -67,7 +67,9 @@ vi.mock("./PlanMenuNote", () => ({
   useDealsNotEntitled: () => state.dealsNotEntitled,
 }));
 vi.mock("@/lib/auth/useSession", () => ({
+  useHasTenantScope: () => false,
   usePermissions: () => ({
+    access: { isOwner: true, roles: ["Owner"], permissions: [], branches: [] },
     can: () => true,
     canTenant: () => true,
     canInBranch: () => true,
@@ -77,7 +79,10 @@ vi.mock("@/lib/auth/useSession", () => ({
   }),
 }));
 vi.mock("@/features/store-admin/api", () => ({
-  storeApi: { listBranchSummaries: state.listBranchSummaries },
+  storeApi: {
+    listBranchSummaries: state.listBranchSummaries,
+    getStore: () => Promise.resolve({ slug: "shop" }),
+  },
 }));
 
 const menu = {
@@ -167,17 +172,13 @@ beforeEach(() => {
 describe("Branch prices publish scope (F-3)", () => {
   it("a branch-food price republishes only the selected menu, never other menus", async () => {
     renderPage(<BranchPricingPage />);
-    const setPrice = await screen.findByRole("button", {
-      name: "Set a different price for Burger at Main",
-    });
-    // The price button stays disabled until the branch overrides have
+    const priceInput = await screen.findByLabelText("Price of Burger at Main (Rs)");
+    // The Save button stays disabled until the branch overrides have
     // loaded (editing earlier would seed from the wrong price).
-    await waitFor(() => expect(setPrice).toBeEnabled());
-    fireEvent.click(setPrice);
-    fireEvent.change(screen.getByLabelText("Different price for Burger at Main (Rs)"), {
-      target: { value: "500" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
+    const save = screen.getByRole("button", { name: "Save Price of Burger at Main (Rs)" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(priceInput, { target: { value: "500" } });
+    fireEvent.click(save);
     await waitFor(() =>
       expect(state.publishAffectedMenus).toHaveBeenCalledWith({ onlyMenuIds: ["menu1"] }),
     );
@@ -203,18 +204,14 @@ describe("Branch prices publish scope (F-3)", () => {
       },
     ]);
     renderPage(<BranchPricingPage />);
-    const setExtraPrice = await screen.findByRole("button", {
-      name: "Set a different extra price for Cheese at Main",
+    const extraInput = await screen.findByLabelText("Extra price for Cheese at Main (Rs)");
+    const saveExtra = screen.getByRole("button", {
+      name: "Save Extra price for Cheese at Main (Rs)",
     });
-    // Disabled until the branch choice-price overrides load; clicking
-    // earlier is a no-op and the price input never opens.
-    await waitFor(() => expect(setExtraPrice).toBeEnabled());
-    fireEvent.click(setExtraPrice);
-    fireEvent.change(
-      screen.getByLabelText("Different extra price for Cheese at Main (Rs)"),
-      { target: { value: "80" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
+    // Disabled until the branch choice-price overrides load.
+    await waitFor(() => expect(saveExtra).toBeEnabled());
+    fireEvent.change(extraInput, { target: { value: "80" } });
+    fireEvent.click(saveExtra);
     // 80 vs the usual 50 is a large jump (>50%): plain confirm first.
     fireEvent.click(await screen.findByRole("button", { name: "Yes, use this price" }));
     await waitFor(() =>
@@ -400,22 +397,25 @@ describe("Preview screen smoke (F-5/F-16)", () => {
   });
 });
 
-describe("Prices matrix + undo (owner 2027-01-01)", () => {
-  it("matrix highlights differences and not-sold; tap cell opens that branch list; Differences only filters", async () => {
+describe("Prices compare + undo (Prices easy, owner 2027-01-02)", () => {
+  it("compare counts other branches; tap price focuses Change prices on that food; Show only differences filters", async () => {
     state.listMenuBranchOverrides.mockResolvedValue([
       { id: "o1", menuItemId: "i1", branchId: "b2", price: 480, isAvailable: true },
     ]);
     renderPage(<BranchPricingPage />);
-    const cell = await screen.findByRole("button", { name: /Burger at Second:.*Change it/ });
-    expect(cell.textContent).toContain("480");
-    expect(cell.textContent).toContain("Different");
-    expect(screen.getByRole("button", { name: /Burger at Main:.*Change it/ })).toBeInTheDocument();
+    // List first: Main is same, guide names the branch being changed.
+    expect(await screen.findByText(/Changing: Main only/)).toBeInTheDocument();
+    expect(screen.getByText("Same everywhere")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Compare branches" }));
+    const cell = await screen.findByRole("button", { name: /Burger at Main:.*Change it/ });
+    expect(cell.textContent).toContain("450");
+    expect(screen.getByText(/◆ different at 1/)).toBeInTheDocument();
     fireEvent.click(cell);
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Foods at Second" })).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Differences only" }));
-    expect(screen.getByRole("button", { name: /Burger at Second:.*Change it/ })).toBeInTheDocument();
+    // Back in Change prices, focused on Burger.
+    expect(await screen.findByLabelText("Price of Burger at Main (Rs)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Find a food")).toHaveValue("Burger");
+    fireEvent.click(screen.getByRole("button", { name: "Show only differences" }));
+    expect(screen.getByText(/No food matches/)).toBeInTheDocument();
   });
 
   it("branch price save shows Customers see it now + Undo restores previous state", async () => {
@@ -427,12 +427,14 @@ describe("Prices matrix + undo (owner 2027-01-01)", () => {
     await waitFor(() => expect(useMenu).toBeEnabled());
     fireEvent.click(useMenu);
     expect(await screen.findByText(/Customers see it now/)).toBeInTheDocument();
+    expect(screen.getAllByText("Changed now").length).toBeGreaterThan(1); // legend + row tag
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect(state.setBranchOverride).toHaveBeenCalledWith(
         "menu1", "i1", "b1", expect.objectContaining({ price: 480, isAvailable: true }),
       ),
     );
+    await waitFor(() => expect(screen.getAllByText("Changed now")).toHaveLength(1)); // legend only
   });
 });
 

@@ -510,7 +510,7 @@ describe("delivery settings", () => {
     renderPage("/app/store?tab=delivery&branchId=b1");
     const fee = await screen.findByLabelText(/Delivery fee/);
     expect((fee as HTMLInputElement).value).toBe("150");
-    expect(state.calls.some((c) => c.path.startsWith("/store/branches"))).toBe(false);
+    expect(state.calls.some((c) => c.path === "/store/branches" || c.path.startsWith("/store/branches/summary"))).toBe(false); // single-branch read is allowed; whole-shop list is not
   });
 
   it("a background refetch never wipes half-edited settings", async () => {

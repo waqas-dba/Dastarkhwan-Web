@@ -15,6 +15,8 @@
  * before it; it is never put in localStorage or a cookie.
  */
 
+import { shopOrderPath } from "./shopLinks";
+
 const ACCESS_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export function isAccessToken(value: string | null | undefined): value is string {
@@ -26,12 +28,13 @@ export function isAccessToken(value: string | null | undefined): value is string
  *  which now lands on the recovery message, never a phone-only
  *  lookup. */
 export function orderStatusPath(
-  slug: string,
+  /** Address base from shopLinks: "/{slug}" free, "" own domain. */
+  base: string,
   orderNumber: string,
   accessToken?: string | null,
 ): string {
-  const base = `/s/${encodeURIComponent(slug)}/order/${encodeURIComponent(orderNumber)}`;
-  return isAccessToken(accessToken) ? `${base}#t=${accessToken}` : base;
+  const path = shopOrderPath(base, orderNumber);
+  return isAccessToken(accessToken) ? `${path}#t=${accessToken}` : path;
 }
 
 /** Reads `#t=<token>` from a location hash; anything malformed is

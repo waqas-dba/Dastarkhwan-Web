@@ -1,11 +1,11 @@
 /**
- * The shop's ONE web address. One tenant → one store → one slug; the public
- * address is /s/{slug}. Changing the slug keeps the old address working as a
- * permanent alias (the backend serves it, it does not redirect), so copy may
- * promise printed links keep working — and nothing more.
+ * The shop's ONE web address. One tenant → one store → one slug; the
+ * free public address is /{slug} (business name once). Old /s/{slug}
+ * links redirect to the clean address. Own-domain links are shown on
+ * the Domain page only — sharing elsewhere uses this free address.
  */
 export function shopPath(slug: string): string {
-  return `/s/${slug}`;
+  return `/${encodeURIComponent(slug)}`;
 }
 
 export function shopUrl(origin: string, slug: string): string {

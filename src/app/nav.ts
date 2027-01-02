@@ -352,10 +352,10 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, home: "shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket", "my shop", "shop status", "before you open", "finish setup", "start shop"] },
   { to: "/app/store?tab=delivery", home: "shop", label: "Delivery settings", icon: Bike, entitlement: "ordering.delivery", childOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
   { to: "/app/store?tab=tables-qr", home: "shop", label: "Tables & QR codes", icon: QrCode, entitlement: "ordering.dine_in", childOnly: true, requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=details", home: "shop", label: "Shop profile", icon: PencilLine, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
+  { to: "/app/store?tab=details", home: "shop", label: "Details", icon: PencilLine, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "cover", "contact", "map pin"] },
   { to: "/app/store?tab=online", home: "shop", label: "Shop link & sharing", icon: Globe, childOnly: true, entitlement: "store.digital_menu", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "link & sharing", "shop link", "share shop", "share", "website address", "address name", "slug", "look", "colours", "theme", "custom domain"] },
   { to: "/app/store?tab=look", home: "shop", label: "Look & colours", icon: Palette, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
-  { to: "/app/store?tab=policies", home: "shop", label: "Customer policies", icon: ShieldCheck, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
+  { to: "/app/store?tab=policies", home: "shop", label: "Policies", icon: ShieldCheck, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
   { to: "/app/store?tab=tax", home: "shop", label: "Tax & charges", icon: Percent, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
   { to: "/app/store?tab=domain", home: "shop", label: "Own web address", icon: Link2, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity", "pause shop", "close shop", "re-open shop"] },
@@ -802,7 +802,11 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/menu/builder", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/addons", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/deals", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
-  { prefix: "/app/menu/branch-prices", requirement: { anyOf: [PERM.catalogManage] } },
+  // Prices easy (owner 2027-01-02): catalog.view reaches Prices
+  // view-only (cashier); changing still needs catalog.manage in
+  // that branch, and waiter/kitchen get the page's plain state.
+  // The Prices TAB above stays catalog.manage-only (nav truth).
+  { prefix: "/app/menu/branch-prices", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },
   { prefix: "/app/menu/preview", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/import", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/products", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },

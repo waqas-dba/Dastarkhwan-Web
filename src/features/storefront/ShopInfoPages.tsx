@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { useShopRoute } from "./shopRoute";
+import { shopPagePath } from "./shopLinks";
 import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
@@ -101,7 +103,8 @@ function ShopInfoShell({
     showHours: boolean,
   ) => ReactNode;
 }) {
-  const { slug = "" } = useParams<{ slug: string }>();
+  const { base } = useShopRoute();
+  const { slug } = useShopRoute();
   const navigate = useNavigate();
   const { profileQuery, profile, branches } = useShop(slug);
   const [locationOpen, setLocationOpen] = useState(false);
@@ -131,9 +134,9 @@ function ShopInfoShell({
       // Q-04 (L2-12): keep the branch segment so the cart that opens
       // is the saved branch's own, not a re-resolved guess.
       onCart={() =>
-        navigate(saved ? `/s/${slug}/b/${saved.branchCode}?cart=1` : `/s/${slug}?cart=1`)
+        navigate(saved ? `${shopPagePath(base, "home")}?cart=1` : `${shopPagePath(base, "home")}?cart=1`)
       }
-      homeHref={`/s/${slug}`}
+      homeHref={shopPagePath(base, "home")}
       locationLabel={
         saved && savedBranch
           ? `${saved.method === "delivery" ? "Delivery" : saved.method === "pickup" ? "Pickup" : "Dine-in"} · ${savedBranch.name}${saved.area ? `, ${saved.area}` : ""}`
@@ -194,11 +197,10 @@ function ShopInfoShell({
           pages the footer is branch-less until one does). */}
       <ShopFooter profile={profile} branch={savedBranch} branchLabelKind="your" />
       <ShopBottomNav
-        slug={slug}
+        base={base}
         profile={profile}
         active="more"
         cartCount={storedCartCount(slug, saved?.branchCode)}
-        branchCode={saved?.branchCode}
         onChangeLocation={() => setLocationOpen(true)}
         locationLabel={saved && savedBranch ? `${saved.method === "delivery" ? "Delivery" : saved.method === "pickup" ? "Pickup" : "Dine-in"} · ${savedBranch.name}` : null}
       />
@@ -348,6 +350,7 @@ function BranchRow({
   onShowOnMap?: () => void;
   showNoPinNote?: boolean;
 }) {
+  const { base } = useShopRoute();
   const address = fullAddress(branch);
   const channels = channelWords(branch);
   // Q-10c/L8-11: branch contacts are branch-own only in the payload —
@@ -393,7 +396,7 @@ function BranchRow({
           <StatusLine branch={branch} />
           {showHours && (branch.weeklyHours?.days?.length ?? 0) > 0 ? (
             <Link
-              to={`/s/${profile.slug}/hours?branch=${encodeURIComponent(branch.code)}`}
+              to={`${base}/hours?branch=${encodeURIComponent(branch.code)}`}
               aria-label={`Hours: ${branchLabel(branch)}`}
               className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-2 text-sm font-semibold text-brand-deep underline-offset-4 hover:underline lg:min-h-10"
             >
@@ -411,7 +414,7 @@ function BranchRow({
         ) : null}
         <div className={ACTIONS_GRID_CLASS}>
           <Link
-            to={`/s/${profile.slug}/b/${branch.code}`}
+            to={shopPagePath(base, "home")}
             aria-label={`${orderLabel}: ${branchLabel(branch)}`}
             className={PRIMARY_ACTION_CLASS}
           >
@@ -462,6 +465,7 @@ function BranchRow({
 /* ── Contact us ─────────────────────────────────────────────────────── */
 
 export function ShopContactPage() {
+  const { base } = useShopRoute();
   return (
     <ShopInfoShell active="contact" title="Contact us">
       {(profile, branches, savedCode, showHours) => {
@@ -567,7 +571,7 @@ export function ShopContactPage() {
               </ul>
             ) : noContactFacts ? (
               <p className="mt-3">
-                <Link to={`/s/${profile.slug}`} className={cn(PRIMARY_ACTION_CLASS, "inline-flex")}>
+                <Link to={shopPagePath(base, "home")} className={cn(PRIMARY_ACTION_CLASS, "inline-flex")}>
                   <UtensilsCrossed className="h-5 w-5" aria-hidden />
                   See menu
                 </Link>
@@ -793,7 +797,7 @@ export function ShopBranchesPage() {
  * mandatory gate (checkout's "Open full page" link inherits that).
  */
 export function ShopPolicyPage({ kind }: { kind: CustomerPolicyKind }) {
-  const { slug = "" } = useParams<{ slug: string }>();
+  const { slug } = useShopRoute();
   const policy = useQuery({
     queryKey: ["public", "customer-policy", slug, kind],
     queryFn: ({ signal }) => getPublicCustomerPolicy(slug, kind, signal),
@@ -833,6 +837,7 @@ function BranchesSearch({
   savedCode: string | null;
   showHours: boolean;
 }) {
+  const { base } = useShopRoute();
   const [query, setQuery] = useState("");
   // The pin shown on the map starts as the customer's saved branch,
   // not an arbitrary pin. Showing a pin never changes the saved
@@ -859,10 +864,10 @@ function BranchesSearch({
         <div className="sf-info-card rounded-card border border-line bg-surface p-3 sm:p-4">
           <p className="text-sm font-semibold text-ink">This shop has no branch to show yet.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link to={`/s/${profile.slug}/contact`} className={ACTION_CLASS}>
+            <Link to={`${base}/contact`} className={ACTION_CLASS}>
               Contact us
             </Link>
-            <Link to={`/s/${profile.slug}`} className={PRIMARY_ACTION_CLASS}>
+            <Link to={shopPagePath(base, "home")} className={PRIMARY_ACTION_CLASS}>
               <UtensilsCrossed className="h-5 w-5" aria-hidden />
               See menu
             </Link>
@@ -985,13 +990,14 @@ function BranchesSearch({
  * shown anywhere.
  */
 export function ShopHoursPage() {
+  const { base } = useShopRoute();
   return (
     <ShopInfoShell active="hours" title="Hours">
       {(profile, branches, savedCode) =>
         hoursConfigured(profile) ? (
           <HoursContent profile={profile} branches={branches} savedCode={savedCode} />
         ) : (
-          <Navigate to={`/s/${profile.slug}/branches`} replace />
+          <Navigate to={`${base}/branches`} replace />
         )
       }
     </ShopInfoShell>
@@ -999,7 +1005,6 @@ export function ShopHoursPage() {
 }
 
 function HoursContent({
-  profile,
   branches,
   savedCode,
 }: {
@@ -1007,6 +1012,7 @@ function HoursContent({
   branches: PublicBranch[];
   savedCode: string | null;
 }) {
+  const { base } = useShopRoute();
   const withHours = branches.filter((b) => (b.weeklyHours?.days?.length ?? 0) > 0);
   // Branch context (review P2-1): a branch row's Hours link carries
   // ?branch=<code>, and that branch — not the saved/first one — is
@@ -1028,7 +1034,7 @@ function HoursContent({
     if (paramCode) setSelectedCode(paramCode);
   }, [paramCode]);
   const branch = withHours.find((b) => b.code === selectedCode) ?? withHours[0];
-  if (!branch) return <Navigate to={`/s/${profile.slug}/branches`} replace />;
+  if (!branch) return <Navigate to={`${base}/branches`} replace />;
   const rows = weeklyHoursOf(branch, formatIntervalTime);
   const today = rows?.find((row) => row.isToday);
   const status = statusLineOf(branch);
@@ -1092,6 +1098,7 @@ function HoursContent({
 /* ── About (own page, v6 — never a menu section) ────────────────────── */
 
 export function ShopAboutPage() {
+  const { base } = useShopRoute();
   return (
     <ShopInfoShell active="about" title="About">
       {(profile) =>
@@ -1100,7 +1107,7 @@ export function ShopAboutPage() {
             <AboutSection profile={profile} />
           </div>
         ) : (
-          <Navigate to={`/s/${profile.slug}`} replace />
+          <Navigate to={shopPagePath(base, "home")} replace />
         )
       }
     </ShopInfoShell>

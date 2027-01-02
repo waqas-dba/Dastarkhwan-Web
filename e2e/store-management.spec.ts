@@ -44,14 +44,14 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   const aside = page.locator("aside");
   await expect(aside.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
   await expect(aside.locator("nav a")).toHaveCount(8);
-  for (const gone of ["Shop overview", "Branches", "Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes", "Tax & charges", "Shop link & sharing"])
+  for (const gone of ["Shop overview", "Branches", "Details", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes", "Tax & charges", "Shop link & sharing"])
     await expect(aside.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
   await shot(page, "p0-nav-mock-1280");
 
   // Typed search still finds removed-row destinations by old words.
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Find a screen" }).fill("privacy");
-  await expect(page.getByRole("option", { name: /Customer policies/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Policies/ })).toBeVisible();
   await page.getByRole("combobox", { name: "Find a screen" }).fill("online shop");
   await expect(page.getByRole("option", { name: /Shop link & sharing/ })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -120,7 +120,7 @@ test("mobile: flat More homes, landing, branch sections (mock)", async ({ page }
   const more = page.getByRole("dialog", { name: "More" });
   await expect(more.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
   await expect(more.getByRole("button", { name: /group/ })).toHaveCount(0);
-  for (const gone of ["Shop overview", "Branches", "Shop profile", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes"])
+  for (const gone of ["Shop overview", "Branches", "Details", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes"])
     await expect(more.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
   await shot(page, "p0-nav-mock-360");
 

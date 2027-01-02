@@ -46,8 +46,8 @@ describe("permission-true task navigation", () => {
     expect(byHome("menu")).toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export"]);
     // Final Shop order, frequent first, no Overview (owner 2026-12-31).
     expect(byHome("shop")).toEqual([
-      "Branches", "Delivery settings", "Tables & QR codes", "Shop profile",
-      "Shop link & sharing", "Look & colours", "Customer policies", "Tax & charges",
+      "Branches", "Delivery settings", "Tables & QR codes", "Details",
+      "Shop link & sharing", "Look & colours", "Policies", "Tax & charges",
       "Own web address", "Business account",
     ]);
     expect(byHome("reports")).toEqual(["Reports", "Advanced reports", "Customers"]);
@@ -145,6 +145,11 @@ describe("permission-true task navigation", () => {
       expect(meetsRequirement(waiterCan, routeRequirement(path.split("?")[0]!, path.includes("?") ? `?${path.split("?")[1]}` : "") ?? undefined), path).toBe(true);
     expect(meetsRequirement(canFor(["tables.manage"]), routeRequirement("/app/store", "?tab=tables-qr") ?? undefined)).toBe(true);
     expect(meetsRequirement(canFor(["orders.view"]), routeRequirement("/app/delivery") ?? undefined)).toBe(true);
+    // Prices easy (2027-01-02): catalog.view reaches Prices
+    // view-only (cashier); kitchen without catalog permission is
+    // refused by the guard, waiter gets the page's plain state.
+    expect(meetsRequirement(canFor(CASHIER), routeRequirement("/app/menu/branch-prices") ?? undefined)).toBe(true);
+    expect(meetsRequirement(canFor(KITCHEN), routeRequirement("/app/menu/branch-prices") ?? undefined)).toBe(false);
   });
 
   it("searches plain words without duplicating configuration destinations", () => {

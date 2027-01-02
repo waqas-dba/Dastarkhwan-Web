@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useShopRoute } from "./shopRoute";
+import { shopPagePath } from "./shopLinks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -256,6 +258,7 @@ function CheckoutForm({
   allBranches?: PublicBranch[];
   initialChoice: OrderChoice | null;
 }) {
+  const { base } = useShopRoute();
   const cart = useCart();
   const queryClient = useQueryClient();
   const termsQuery = useQuery({
@@ -1351,13 +1354,13 @@ function CheckoutForm({
                 </Button>
               </a>
             ) : null}
-            <Link to={orderStatusPath(slug, placedNumber, placedAccessToken)} className="block">
+            <Link to={orderStatusPath(base, placedNumber, placedAccessToken)} className="block">
               <Button size="lg" className="min-h-touchxl w-full rounded-control text-lg font-extrabold">
                 <ClipboardList className="h-5 w-5" aria-hidden /> Check my order
               </Button>
             </Link>
             <Link
-              to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
+              to={branch?.code ? shopPagePath(base, "home") : shopPagePath(base, "home")}
               className="inline-flex min-h-touch lg:min-h-10 items-center justify-center px-3 text-base font-bold text-brand-deep underline"
             >
               Back to the menu
@@ -1389,7 +1392,7 @@ function CheckoutForm({
           />
         </div>
         <Link
-          to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
+          to={branch?.code ? shopPagePath(base, "home") : shopPagePath(base, "home")}
           className="mt-5 inline-block"
         >
           <Button size="lg" className="min-h-[52px] rounded-control px-7 font-extrabold">
@@ -1702,7 +1705,7 @@ function CheckoutForm({
                           city: coverBranch.address?.city ?? null,
                           area: coverBranch.address?.locality ?? null,
                         });
-                        navigate(`/s/${slug}/checkout?branch=${coverBranch.code}&type=delivery`);
+                        navigate(`${base}/checkout?branch=${coverBranch.code}&type=delivery`);
                       }}
                     >
                       Order from {coverBranch.name} instead
@@ -2223,19 +2226,19 @@ function CheckoutForm({
                   <details className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
                     <summary className="flex min-h-touch cursor-pointer items-center py-2 text-sm font-bold text-ink">Read this shop’s Ordering Terms (version {termsQuery.data.version})</summary>
                     <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">{termsQuery.data.content}</div>
-                    <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
+                    <Link to={`${base}/ordering-terms`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
                   </details>
                   <label htmlFor="accept-ordering-terms" className="flex min-h-touch items-center gap-3 text-sm text-ink">
                     <input id="accept-ordering-terms" type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-brand" />
                     <span>
-                      I agree to this shop’s <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Ordering Terms</Link>.
+                      I agree to this shop’s <Link to={`${base}/ordering-terms`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Ordering Terms</Link>.
                       {/* Link only a published policy (owner hybrid
                           ruling): an unpublished Privacy Policy gets
                           the plain honest state, never a link to a
                           not-published page. Consent snapshot
                           semantics are unchanged. */}
                       {privacyPublished ? (
-                        <> <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></>
+                        <> <Link to={`${base}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></>
                       ) : (
                         <span className="text-muted"> This shop has not published a Privacy Policy.</span>
                       )}
@@ -2258,12 +2261,12 @@ function CheckoutForm({
                   {privacyQuery.data ? (
                     <>
                       <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">{privacyQuery.data.content}</div>
-                      <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
+                      <Link to={`${base}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-sm font-bold text-brand underline">Open full page</Link>
                     </>
                   ) : privacyQuery.isError ? (
                     <p className="border-t border-line py-2 text-sm text-ink">
                       We could not load the Privacy Policy here.{" "}
-                      <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center font-bold text-brand underline">Open the Privacy Policy page</Link>
+                      <Link to={`${base}/privacy`} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center font-bold text-brand underline">Open the Privacy Policy page</Link>
                     </p>
                   ) : (
                     <p role="status" className="border-t border-line py-2 text-sm text-ink">Loading the Privacy Policy…</p>
@@ -2337,6 +2340,7 @@ function CheckoutInner({
   branchCode?: string | null;
   typeParam?: string | null;
 }) {
+  const { base } = useShopRoute();
   const navigate = useNavigate();
   // Banner "Try again now" is the single retry while it shows.
   const serverDown = useServerDown();
@@ -2396,7 +2400,7 @@ function CheckoutInner({
             <BackIcon
               label="Back to menu"
               tone="dark"
-              to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
+              to={branchCode ? shopPagePath(base, "home") : shopPagePath(base, "home")}
             />
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
@@ -2476,7 +2480,7 @@ function CheckoutInner({
               We could not find this branch of {profile.name}.
             </p>
             <p className="mt-1 text-base text-muted">The link may be old.</p>
-            <Link to={`/s/${slug}`} className="mt-5 inline-block">
+            <Link to={shopPagePath(base, "home")} className="mt-5 inline-block">
               <Button size="lg" className="min-h-[52px] rounded-control px-7 font-extrabold">
                 Go to the shop page
               </Button>
@@ -2516,11 +2520,10 @@ function CheckoutInner({
         }
       />
       <ShopBottomNav
-        slug={slug}
+        base={base}
         profile={profile}
         active="cart"
         cartCount={storedCartCount(slug, branch?.code ?? branchCode)}
-        branchCode={branch?.code ?? branchCode}
         onCart={() => document.getElementById("checkout-summary")?.scrollIntoView({ behavior: "smooth" })}
       />
     </main>
@@ -2546,12 +2549,12 @@ function CheckoutInner({
         // FA-RW-12: a dine-in selection has no checkout — back to the
         // branch menu with its honest order-at-table state.
         if (next.method === "dinein") {
-          navigate(`/s/${slug}/b/${next.branchCode}`, { replace: true });
+          navigate(shopPagePath(base, "home"), { replace: true });
           return;
         }
         if (next.branchCode !== branchCode || next.method !== typeParam) {
           navigate(
-            `/s/${slug}/checkout?branch=${next.branchCode}&type=${next.method}`,
+            `${base}/checkout?branch=${next.branchCode}&type=${next.method}`,
             { replace: true },
           );
         }
@@ -2566,7 +2569,7 @@ function CheckoutInner({
                 This branch is dine-in only. Please scan the QR code on your table to
                 order, or call the shop.
               </p>
-              <Link to={`/s/${slug}/b/${loc.branchCode}`} className="mt-3 inline-block">
+              <Link to={shopPagePath(base, "home")} className="mt-3 inline-block">
                 <Button size="sm">See the menu</Button>
               </Link>
             </div>
@@ -2581,7 +2584,7 @@ function CheckoutInner({
 
 export default function CheckoutPage() {
   useEffect(() => { document.title = "Place your order — Dastarkhwan"; }, []);
-  const { slug = "" } = useParams<{ slug: string }>();
+  const { slug } = useShopRoute();
   const [searchParams] = useSearchParams();
   const branchCode = searchParams.get("branch");
   return (

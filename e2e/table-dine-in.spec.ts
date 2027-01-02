@@ -9,6 +9,9 @@ import { mockApi, mockOrderingTerms, shopMenu, signIn, type MockState } from "./
  * location is explained and asked only at send, from the guest's
  * tap. Config lives on Tables & QR per branch.
  * Screenshots only when TABLE_SHOTS=1, into ../shots beside the repo.
+ * Cart button name is label-in-name per width: phone bottom nav
+ * shows badge + "Cart" ("1 Cart"), the sm+ header button is
+ * aria-labelled "Cart 1 item" — specs accept either.
  */
 
 async function shot(page: Page, name: string) {
@@ -66,7 +69,7 @@ test("table QR: menu header names the table, verification explained at send", as
   await shot(page, "qr-menu-header");
 
   await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
-  await page.getByRole("button", { name: /Cart 1 item/ }).click();
+  await page.getByRole("button", { name: /^(1 Cart|Cart 1 item)/ }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Dine-in · Table 4")).toBeVisible();
   await drawer
@@ -225,7 +228,7 @@ async function toTableDrawer(page: Page, state: MockState) {
   await page.goto("/t/test-token");
   await expect(page.getByText("Dine-in · Table 4").first()).toBeVisible();
   await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
-  await page.getByRole("button", { name: /Cart 1 item/ }).click();
+  await page.getByRole("button", { name: /^(1 Cart|Cart 1 item)/ }).click();
   return page.getByRole("dialog");
 }
 
@@ -328,7 +331,7 @@ test("guest paused table: menu + Ordering paused, ask waiter, cart kept", async 
   await page.goto("/t/test-token");
   await expect(page.getByText("Ordering paused, ask waiter").first()).toBeVisible();
   await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
-  await page.getByRole("button", { name: /Cart 1 item/ }).click();
+  await page.getByRole("button", { name: /^(1 Cart|Cart 1 item)/ }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText(/Ordering paused, ask waiter/)).toBeVisible();
   await expect(drawer.getByText("Zinger Burger")).toBeVisible();

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { hoursConfigured } from "./shopLook";
+import { shopOrderPath, shopPagePath } from "./shopLinks";
 import type { StoreProfile } from "./types";
 
 export type ShopBottomNavActive = "menu" | "search" | "cart" | "track" | "more" | "none";
@@ -18,22 +19,23 @@ export type ShopBottomNavActive = "menu" | "search" | "cart" | "track" | "more" 
  *  below 640px (ShopNavbar mobileApp). Accessible name = visible
  *  text (label-in-name): no aria-label on the five buttons. */
 export function ShopBottomNav({
-  slug,
+  base,
   profile,
   active = "none",
   cartCount = 0,
-  branchCode,
   onMenu,
   onSearch,
   onCart,
   onChangeLocation,
   locationLabel,
 }: {
-  slug: string;
+  /** Clean shop base from shopLinks: "/{slug}" free address, "" on
+   *  the shop's own domain (slug never repeated). No branch links:
+   *  the chosen branch lives in saved location state, not the URL. */
+  base: string;
   profile?: StoreProfile | null;
   active?: ShopBottomNavActive;
   cartCount?: number;
-  branchCode?: string | null;
   onMenu?: () => void;
   onSearch?: () => void;
   onCart?: () => void;
@@ -44,7 +46,7 @@ export function ShopBottomNav({
   const [trackOpen, setTrackOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [trackOrderNumber, setTrackOrderNumber] = useState("");
-  const menuHref = branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`;
+  const menuHref = shopPagePath(base, "home");
   const items = [
     {
       key: "menu" as const, label: "Menu", Icon: UtensilsCrossed,
@@ -122,7 +124,7 @@ export function ShopBottomNav({
           disabled={!trackOrderNumber.trim()}
           onClick={() => {
             setTrackOpen(false);
-            navigate(`/s/${slug}/order/${encodeURIComponent(trackOrderNumber.trim())}`);
+            navigate(shopOrderPath(base, trackOrderNumber.trim()));
           }}
         >
           Track order
@@ -135,23 +137,23 @@ export function ShopBottomNav({
             <UtensilsCrossed className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Food menu
           </Link>
           {profile && hoursConfigured(profile) ? (
-            <Link to={`/s/${slug}/hours`} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+            <Link to={shopPagePath(base, "hours")} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
               <Clock className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Open time
             </Link>
           ) : null}
-          <Link to={`/s/${slug}/branches`} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+          <Link to={shopPagePath(base, "branches")} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
             <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Find us
           </Link>
-          <Link to={`/s/${slug}/contact`} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+          <Link to={shopPagePath(base, "contact")} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
             <MessageCircle className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Contact us
           </Link>
           {profile?.hasPublishedOrderingTerms ? (
-            <Link to={`/s/${slug}/ordering-terms`} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+            <Link to={shopPagePath(base, "ordering-terms")} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
               <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Ordering terms
             </Link>
           ) : null}
           {profile?.hasPublishedPrivacyPolicy ? (
-            <Link to={`/s/${slug}/privacy`} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+            <Link to={shopPagePath(base, "privacy")} onClick={() => setMoreOpen(false)} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
               <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Privacy policy
             </Link>
           ) : null}

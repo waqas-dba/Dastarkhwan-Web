@@ -164,6 +164,8 @@ vi.mock("@/features/store-admin/api", () => ({
 }));
 
 vi.mock("@/features/catalog/api", () => ({
+  publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
+  publishOutcomeNote: () => "Customers see it now.",
   catalogApi: {
     getDefaultMenu: vi.fn(async () => state.menu),
     publishCheck: vi.fn(async () => ({ problems: [], warnings: [], sectionCount: 1, itemCount: 1, dealCount: 0, hasUnpublishedChanges: false, isPublished: true })),

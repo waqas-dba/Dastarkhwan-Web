@@ -2,12 +2,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Map as MapIcon, MapPin, Plus } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Clock, Map as MapIcon, MapPin, Copy, MoreHorizontal, Pause, Play, Plus, QrCode, Search, SlidersHorizontal, Store as StoreIcon, Tag, Truck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, ErrorSummary, EmptyState, JourneyBar, problemMessage, SectionCard, ListCard } from "@/components/shared";
 import { Sheet } from "@/components/ui/sheet";
+import { Dialog } from "@/components/ui/dialog";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { usePlanGate } from "@/features/subscription/gate";
+import { ordersApi } from "@/features/orders/api";
+import { PAUSE_CHOICES, pauseUntil, type PauseChoice } from "@/features/orders/pauseOrders";
+import { money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -185,6 +192,31 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   const [copyFromId, setCopyFromId] = useState<string | null>(restored.copyFromId ? restored.copyFromId : null);
   const [mapOpen, setMapOpen] = useState(false);
   const [createdBranch, setCreatedBranch] = useState<BranchDto | null>(null);
+  const [branchQ, setBranchQ] = useState("");
+  const [cityFilter, setCityFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("attention");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [shownCount, setShownCount] = useState(12);
+  const [pauseFor, setPauseFor] = useState<BranchDto | null>(null);
+  const [closeFor, setCloseFor] = useState<BranchDto | null>(null);
+  const [closeOk, setCloseOk] = useState(false);
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const planGate = usePlanGate(canTenant(PERM.subscriptionView));
+  // Today live summary is sales-shaped: same canSeeSales gate as
+  // Today (orders.view + billing/team), never tenant-wide alone —
+  // no per-branch 403s for cashier/waiter/kitchen (review 2027-01-02).
+  const canSeeSales =
+    can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
+  const todayByBranch = useQueries({
+    queries: (branches.data?.items ?? []).slice(0, 30).map((b) => ({
+      queryKey: ["orders", "today-live-summary", b.id],
+      queryFn: () => ordersApi.todayLiveSummary(b.id),
+      enabled:
+        branchCtx.hasTenantWideAccess && canSeeSales && (branches.data?.items.length ?? 0) <= 30,
+      retry: false,
+    })),
+  });
 
   // D4g: keep unsaved typing on this device (same account only,
   // expires — see formDraft). Once the branch exists the draft is
@@ -238,6 +270,11 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
         {embedded ? null : (
           <PageHeader title="Branches" subtitle="Open a branch to view its details and staff." scope="Branches you can see — open one to edit it" />
         )}
+          <p className="mb-2.5 inline-flex rounded-control border border-line bg-brand-soft px-2 py-0.5 text-label font-semibold leading-5 text-brand-deep">
+            {branchCtx.branches.length === 1
+              ? "Your branch"
+              : `Your ${branchCtx.branches.length} assigned branches`}
+          </p>
           <ul className="space-y-2">
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
@@ -258,6 +295,22 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                     </span>
                   ) : null}
                 </Link>
+                <span className="mt-2 flex flex-wrap gap-2">
+                  <Link
+                    to={`/app/orders?branchId=${b.branchId}`}
+                    className="inline-flex min-h-touch items-center gap-1 rounded-control border border-line px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-[40px]"
+                  >
+                    <Clock className="h-4 w-4 text-brand" aria-hidden /> Today's orders
+                  </Link>
+                  {b.roles.some((r) => /manager|owner/i.test(r)) ? (
+                  <Link
+                    to={`/app/menu/branch-prices?branchId=${b.branchId}`}
+                    className="inline-flex min-h-touch items-center gap-1 rounded-control border border-line px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-[40px]"
+                  >
+                    <Tag className="h-4 w-4 text-brand" aria-hidden /> Prices here
+                  </Link>
+                  ) : null}
+                </span>
               </ListCard>
             );
           })}
@@ -466,6 +519,22 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           </Link>
         </div>
       ) : null}
+      {actionMsg ? (
+        <div className="mb-3 rounded-control bg-success-soft px-3 py-2 text-sm font-medium text-success" role="status">
+          {actionMsg}
+        </div>
+      ) : null}
+      {planGate.state === "no-plan" || planGate.state === "pending-payment" || planGate.state === "suspended" || planGate.state === "ended" ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
+          <AlertTriangle className="h-[18px] w-[18px]" aria-hidden />
+          <span className="flex-1">No active plan — branches are saved, ordering is off.</span>
+          {canManage ? (
+            <Link to="/app/subscription" className="font-bold underline">Pay bill</Link>
+          ) : (
+            <span>Ask the owner.</span>
+          )}
+        </div>
+      ) : null}
       {data.items.length === 0 ? (
         <EmptyState
           kind={atLimit ? "blocked" : "first-run"} title="No branches yet"
@@ -482,45 +551,442 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
             ) : undefined
           }
         />
-      ) : (
-        <ul className="space-y-2">
-          {[...data.items].sort((a, b2) => Number(enumName(a.status, BRANCH_STATUS) === "Closed") - Number(enumName(b2.status, BRANCH_STATUS) === "Closed")).map((b) => {
-            const status = enumName(b.status, BRANCH_STATUS);
-            const words = shopStatusWords({
-              status: b.status,
-              planPaused: statusByBranch.get(b.id)?.planPaused ?? undefined,
-              withinHours: statusByBranch.get(b.id)?.withinHours ?? null,
-              subject: "branch",
-            });
-            return (
-              <ListCard key={b.id} as="li" divide={false} className="p-3 sm:p-3.5">
-                <Link to={`/app/store/branches/${b.id}/details`} className="block">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-semibold text-ink">{b.name}</span>
-                    {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
-                    <Badge tone={words.tone}>{words.label}</Badge>
-                  </div>
-                  {words.key !== "open-now" && words.key !== "open-hours-unknown" ? (
-                    <p className="mt-1 text-sm text-muted">{words.helper}</p>
-                  ) : null}
-                  <p className="mt-1 flex items-center gap-1 text-sm text-muted">
-                    <MapPin className="h-4 w-4" aria-hidden />
-                    {[b.address?.city, b.address?.district].filter(Boolean).join(", ") || "No address yet"} · Code: <bdi>{b.code}</bdi>
-                  </p>
-                  <p className="mt-1 text-sm text-muted">{b.phone ?? b.whatsAppNumber ?? "No branch number yet — add one before opening"}</p>
-                  <p className="mt-1 text-sm text-muted">
-                    {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery && canManage ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
-                    {status === "Draft" ? " · Not finished yet" : ""}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-ink">
-                    {readinessByBranch.get(b.id)} <span aria-hidden className="text-muted">›</span>
-                  </p>
-                </Link>
-              </ListCard>
-            );
-          })}
-        </ul>
-      )}
+      ) : (() => {
+        type RowState = "open" | "paused" | "setup" | "closed";
+        const rowState = (b: BranchDto): RowState => {
+          const status = enumName(b.status, BRANCH_STATUS);
+          if (status === "Closed" || status === "Suspended") return "closed";
+          if (b.pausedAtUtc) return "paused";
+          if (status === "Draft" || readinessByBranch.get(b.id) === "Needs setup") return "setup";
+          return "open";
+        };
+        const todayOf = (b: BranchDto) => {
+          const i = data.items.findIndex((x) => x.id === b.id);
+          return i >= 0 && i < 30 ? todayByBranch[i]?.data : undefined;
+        };
+        const counts = {
+          all: data.items.length,
+          open: data.items.filter((b) => rowState(b) === "open").length,
+          paused: data.items.filter((b) => rowState(b) === "paused").length,
+          setup: data.items.filter((b) => rowState(b) === "setup").length,
+          closed: data.items.filter((b) => rowState(b) === "closed").length,
+        };
+        const waitingTotal = todayByBranch.reduce((n, q) => n + (q.data?.codOrderCount ?? 0), 0);
+        const cities = [...new Set(data.items.map((b) => b.address?.city).filter(Boolean))] as string[];
+        const needle = branchQ.trim().toLowerCase();
+        const rank = (b: BranchDto) =>
+          rowState(b) === "paused" ? 1 : rowState(b) === "setup" ? 2 : rowState(b) === "open" ? 3 : 4;
+        const filtered = data.items
+          .filter((b) => statusFilter === "all" || rowState(b) === statusFilter)
+          .filter((b) => cityFilter === "all" || b.address?.city === cityFilter)
+          .filter(
+            (b) =>
+              !needle ||
+              `${b.name} ${b.address?.city ?? ""} ${b.code}`.toLowerCase().includes(needle),
+          )
+          .sort((a, b) =>
+            sortBy === "name"
+              ? a.name.localeCompare(b.name)
+              : sortBy === "waiting"
+                ? (todayOf(b)?.codOrderCount ?? 0) - (todayOf(a)?.codOrderCount ?? 0)
+                : rank(a) - rank(b) || a.name.localeCompare(b.name),
+          );
+        const shown = filtered.slice(0, shownCount);
+        const chipCls = (tone: string) =>
+          cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold",
+            tone === "success" && "bg-success-soft text-success",
+            tone === "warning" && "bg-warning-soft text-warning",
+            tone === "neutral" && "bg-line/60 text-muted",
+          );
+        return (
+          <>
+            <section aria-label="Branches summary" className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-card border border-line bg-surface px-3 py-2 text-[13px] font-semibold">
+              <span className="inline-flex items-center gap-1.5"><StoreIcon className="h-4 w-4 text-brand" aria-hidden />{counts.all} branch{counts.all === 1 ? "" : "es"}</span>
+              <span className="inline-flex items-center gap-1.5"><Check className="h-4 w-4 text-brand" aria-hidden />{counts.open} open</span>
+              {counts.paused ? <span className="inline-flex items-center gap-1.5 text-warning"><Pause className="h-4 w-4" aria-hidden />{counts.paused} paused</span> : null}
+              {counts.setup ? <span className="inline-flex items-center gap-1.5 text-warning"><AlertTriangle className="h-4 w-4" aria-hidden />{counts.setup} needs setup</span> : null}
+              {counts.closed ? <span className="inline-flex items-center gap-1.5 text-muted"><X className="h-4 w-4" aria-hidden />{counts.closed} closed</span> : null}
+              {data.items.length <= 30 ? (
+                <span className="inline-flex items-center gap-1.5"><Clock className="h-4 w-4 text-brand" aria-hidden />{waitingTotal} cash to collect</span>
+              ) : null}
+              <span className="ms-auto inline-flex items-center gap-2 text-xs text-muted">
+                {planGate.subscription?.planName ? `${planGate.subscription.planName} plan · ` : ""}
+                {data.isUnlimited ? "No branch limit" : `${data.branchCount} of ${data.branchLimit ?? "—"} branches`}
+                {!data.isUnlimited && data.branchLimit ? (
+                  <span className="h-1.5 w-20 overflow-hidden rounded-full bg-line/70" aria-hidden>
+                    <span className="block h-full rounded-full bg-brand" style={{ width: `${Math.min(100, (data.branchCount / data.branchLimit) * 100)}%` }} />
+                  </span>
+                ) : null}
+              </span>
+            </section>
+
+            <div className="mb-2 grid gap-2 sm:grid-cols-[1fr_200px_200px]">
+              <div className="relative">
+                <Search className="absolute start-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-brand" aria-hidden />
+                <Input
+                  aria-label="Search branches"
+                  placeholder="Search branch, city or code"
+                  value={branchQ}
+                  onChange={(e) => { setBranchQ(e.target.value); setShownCount(12); }}
+                  className="min-h-touch ps-10 lg:min-h-[42px]"
+                />
+              </div>
+              <SearchableSelect
+                id="branches-city"
+                listLabel="City"
+                value={cityFilter}
+                onChange={(v) => { setCityFilter(v); setShownCount(12); }}
+                placeholder="All cities"
+                icon={MapPin}
+                maxShown={30}
+                moreNoun="cities"
+                options={[
+                  { value: "all", label: "All cities", sub: `${counts.all} branches` },
+                  ...cities.map((c) => ({
+                    value: c,
+                    label: c,
+                    sub: `${data.items.filter((b) => b.address?.city === c).length} branches`,
+                  })),
+                ]}
+              />
+              <SearchableSelect
+                id="branches-sort"
+                listLabel="Sort branches"
+                value={sortBy}
+                onChange={setSortBy}
+                placeholder="Attention first"
+                icon={SlidersHorizontal}
+                options={[
+                  { value: "attention", label: "Attention first" },
+                  { value: "name", label: "Name A–Z" },
+                  ...(data.items.length <= 30
+                    ? [{ value: "waiting", label: "Most cash to collect" }]
+                    : []),
+                ]}
+              />
+            </div>
+            <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter branches">
+              {(
+                [
+                  ["all", "All", counts.all],
+                  ["open", "Open", counts.open],
+                  ["paused", "Paused", counts.paused],
+                  ["setup", "Needs setup", counts.setup],
+                  ["closed", "Closed", counts.closed],
+                ] as const
+              )
+                .filter(([v, , n]) => v === "all" || n > 0)
+                .map(([v, label, n]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={statusFilter === v}
+                    onClick={() => { setStatusFilter(v); setShownCount(12); }}
+                    className={cn(
+                      "inline-flex min-h-touch items-center gap-1.5 rounded-control border px-3 text-sm font-semibold lg:min-h-[40px]",
+                      statusFilter === v
+                        ? "border-brand bg-brand-soft text-brand-deep"
+                        : "border-strong/50 bg-surface hover:bg-brand-soft/60",
+                    )}
+                  >
+                    {label} · {n}
+                  </button>
+                ))}
+            </div>
+
+            <section aria-label="Branch list" className="overflow-hidden rounded-card border border-line bg-surface">
+              <div className="hidden grid-cols-[minmax(220px,1.4fr)_130px_minmax(170px,1fr)_120px_auto] gap-3 border-b border-line bg-[#DFECE3] px-3 py-2 text-[11px] font-extrabold uppercase tracking-wide text-brand-deep dark:bg-brand-soft lg:grid">
+                <span>Branch</span><span>Status</span><span>Today</span><span>Setup</span>
+                <span className="text-end">Actions</span>
+              </div>
+              {shown.length === 0 ? (
+                <div className="px-4 py-8 text-center">
+                  <p className="font-bold">No branch matches</p>
+                  <p className="mt-1 text-sm text-muted">Try another search, city or filter.</p>
+                  <Button
+                    variant="outline"
+                    className="mt-3 min-h-touch"
+                    onClick={() => { setBranchQ(""); setCityFilter("all"); setStatusFilter("all"); }}
+                  >
+                    Clear search and filters
+                  </Button>
+                </div>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {shown.map((b) => {
+                    const state = rowState(b);
+                    const words = shopStatusWords({
+                      status: b.status,
+                      planPaused: statusByBranch.get(b.id)?.planPaused ?? undefined,
+                      withinHours: statusByBranch.get(b.id)?.withinHours ?? null,
+                      subject: "branch",
+                    });
+                    const today = todayOf(b);
+                    const channels = [
+                      deliveryOn.get(b.id) ? "Delivery" : null,
+                      b.takeawayEnabled ? "Pickup" : null,
+                      b.dineInEnabled ? "Dine-in" : null,
+                    ].filter(Boolean).join(" · ");
+                    return (
+                      <li
+                        key={b.id}
+                        className={cn(
+                          "grid gap-x-3 gap-y-1.5 px-3 py-2.5 lg:grid-cols-[minmax(220px,1.4fr)_130px_minmax(170px,1fr)_120px_auto] lg:items-center",
+                          state === "setup" && "bg-warning-soft/40",
+                          state === "closed" && "opacity-70",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-brand text-white">
+                            <StoreIcon className="h-[18px] w-[18px]" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-ink">{b.name}</span>
+                              {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
+                            </p>
+                            <p className="truncate text-[13px] text-muted">
+                              {[b.address?.city, b.code, channels || null].filter(Boolean).join(" · ")}
+                            </p>
+                          </div>
+                        </div>
+                        <div>
+                          <span className={chipCls(state === "open" ? "success" : state === "closed" ? "neutral" : "warning")}>
+                            {state === "open" ? <Check className="h-3.5 w-3.5" aria-hidden /> : state === "paused" ? <Pause className="h-3.5 w-3.5" aria-hidden /> : state === "setup" ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> : <X className="h-3.5 w-3.5" aria-hidden />}
+                            {state === "open" ? words.label : state === "paused" ? "Paused" : state === "setup" ? "Not finished" : "Closed"}
+                          </span>
+                        </div>
+                        <div className="text-sm">
+                          {state === "open" ? (
+                            today ? (
+                              <>
+                                <b>{today.codOrderCount ?? 0} cash to collect</b>
+                                {(today.deliveryToSend ?? 0) > 0 ? <> · {today.deliveryToSend} delivery to send</> : null}
+                                {today.activeValue != null ? (
+                                  <span className="block text-[13px] text-muted">{money(today.activeValue)} active now</span>
+                                ) : null}
+                              </>
+                            ) : (
+                              <span className="text-muted">Open for orders</span>
+                            )
+                          ) : state === "paused" ? (
+                            <><b>Orders paused</b><span className="block text-[13px] text-muted">Menu still visible</span></>
+                          ) : state === "setup" ? (
+                            <><b>Setup left</b><span className="block text-[13px] text-muted">{readinessByBranch.get(b.id)}</span></>
+                          ) : (
+                            <><b>Closed</b><span className="block text-[13px] text-muted">History kept</span></>
+                          )}
+                        </div>
+                        <div>
+                          <span className={chipCls(state === "setup" ? "warning" : "success")}>
+                            {state === "setup" ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
+                            {readinessByBranch.get(b.id) ?? "Ready"}
+                          </span>
+                        </div>
+                        <div className="relative flex flex-wrap items-center gap-1.5 lg:justify-end">
+                          {state === "setup" && canManage ? (
+                            <Link to={`/app/store/branches/${b.id}/details`} className="inline-flex min-h-touch items-center gap-1 rounded-control bg-brand px-3 text-sm font-bold text-on-brand lg:min-h-[40px]">
+                              <Check className="h-4 w-4" aria-hidden /> Finish setup
+                            </Link>
+                          ) : (
+                            <Link to={`/app/store/branches/${b.id}/details`} className="inline-flex min-h-touch items-center gap-0.5 rounded-control border border-line px-3 text-sm font-semibold hover:bg-brand-soft/60 lg:min-h-[40px]" aria-label={`Open ${b.name}`}>
+                              Open <ChevronRight className="h-4 w-4" aria-hidden />
+                            </Link>
+                          )}
+                          {canManage && state === "open" ? (
+                            <Button variant="outline" className="min-h-touch lg:min-h-[40px]" onClick={() => setPauseFor(b)}>
+                              <Pause className="h-4 w-4" aria-hidden /> Pause
+                            </Button>
+                          ) : null}
+                          {canManage && state === "paused" ? (
+                            <Button
+                              className="min-h-touch lg:min-h-[40px]"
+                              disabled={busy}
+                              onClick={() => void guard(async () => {
+                                await storeApi.resumeBranch(b.id);
+                                setActionMsg(`${b.name} is open — customers can order now.`);
+                                await queryClient.invalidateQueries({ queryKey: qk.branches });
+                              })}
+                            >
+                              <Play className="h-4 w-4" aria-hidden /> Resume
+                            </Button>
+                          ) : null}
+                          {canManage && state === "closed" ? (
+                            <Button
+                              className="min-h-touch lg:min-h-[40px]"
+                              disabled={busy}
+                              onClick={() => void guard(async () => {
+                                await storeApi.branchLifecycle(b.id, "reactivate");
+                                setActionMsg(`${b.name} reopened — check its hours and ordering switches.`);
+                                await queryClient.invalidateQueries({ queryKey: qk.branches });
+                              })}
+                            >
+                              <Play className="h-4 w-4" aria-hidden /> Reopen branch
+                            </Button>
+                          ) : null}
+                          <button
+                            type="button"
+                            aria-label={`More actions for ${b.name}`}
+                            aria-expanded={moreFor === b.id}
+                            onClick={() => setMoreFor(moreFor === b.id ? null : b.id)}
+                            className="inline-flex min-h-touch min-w-touch items-center justify-center rounded-control border border-line lg:min-h-[40px] lg:min-w-[40px]"
+                          >
+                            <MoreHorizontal className="h-5 w-5" aria-hidden />
+                          </button>
+                          {moreFor === b.id ? (
+                            <div className="absolute end-0 top-full z-pop mt-1 w-64 rounded-card border border-line bg-surface p-1.5 shadow-pop" role="menu">
+                              {[
+                                { to: `/app/orders?branchId=${b.id}`, label: "Today's orders", icon: Clock },
+                                { to: `/app/store?tab=delivery&branchId=${b.id}`, label: "Delivery areas", icon: Truck },
+                                { to: `/app/store?tab=tables-qr&branchId=${b.id}`, label: "Tables & QR", icon: QrCode },
+                                { to: `/app/menu/branch-prices?branchId=${b.id}`, label: "Prices here", icon: Tag },
+                                { to: `/app/store/branches/${b.id}/team-equipment#part-people`, label: "Team here", icon: Users },
+                              ].map((item) => (
+                                <Link
+                                  key={item.label}
+                                  to={item.to}
+                                  role="menuitem"
+                                  onClick={() => setMoreFor(null)}
+                                  className="flex min-h-touch items-center gap-2 rounded-control px-2.5 text-sm font-medium hover:bg-brand-soft/60 lg:min-h-[40px]"
+                                >
+                                  <item.icon className="h-4 w-4 text-brand" aria-hidden /> {item.label}
+                                </Link>
+                              ))}
+                              {canManage && !atLimit ? (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => { setMoreFor(null); setCopyFromId(b.id); setOpen(true); }}
+                                  className="flex min-h-touch w-full items-center gap-2 rounded-control px-2.5 text-start text-sm font-medium hover:bg-brand-soft/60 lg:min-h-[40px]"
+                                >
+                                  <Copy className="h-4 w-4 text-brand" aria-hidden /> Copy settings to new branch
+                                </button>
+                              ) : null}
+                              {canManage && state !== "closed" ? (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => { setMoreFor(null); setCloseOk(false); setCloseFor(b); }}
+                                  className="flex min-h-touch w-full items-center gap-2 rounded-control px-2.5 text-start text-sm font-semibold text-danger hover:bg-danger-soft/60 lg:min-h-[40px]"
+                                >
+                                  <X className="h-4 w-4" aria-hidden /> Close branch…
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-[13px] text-muted">
+                <span>Showing {shown.length} of {filtered.length} branch{filtered.length === 1 ? "" : "es"}</span>
+                {filtered.length > shown.length ? (
+                  <Button variant="outline" className="ms-auto min-h-touch lg:min-h-[40px]" onClick={() => setShownCount((n) => n + 12)}>
+                    Show more branches
+                  </Button>
+                ) : null}
+              </div>
+            </section>
+            <p className="mt-2 text-[12.5px] text-muted">
+              Needs attention first: not finished, paused and late orders stay on top. Closed
+              branches stay at the end and keep their history.
+            </p>
+          </>
+        );
+      })()}
+
+      <Dialog
+        open={!!pauseFor}
+        onClose={() => setPauseFor(null)}
+        title={pauseFor ? `Pause orders — ${pauseFor.name}` : "Pause orders"}
+        mobileSheet
+        footer={
+          <Button variant="outline" size="lg" className="min-h-touch w-full" onClick={() => setPauseFor(null)}>
+            Cancel
+          </Button>
+        }
+      >
+        <p className="text-sm text-muted">
+          Menu stays visible. Existing orders keep going. Other branches stay open.
+        </p>
+        <div className="mt-3 grid gap-2">
+          {PAUSE_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              type="button"
+              disabled={busy}
+              className="flex min-h-touch items-center gap-2 rounded-control border border-line px-3 py-2 text-start hover:bg-brand-soft/60"
+              onClick={() => {
+                if (!pauseFor) return;
+                const branch = pauseFor;
+                void guard(async () => {
+                  await storeApi.pauseBranch(
+                    branch.id,
+                    pauseUntil(choice.id as PauseChoice, new Date(), branch.timezone || "Asia/Karachi")?.toISOString() ?? null,
+                    null,
+                  );
+                  setActionMsg(`${branch.name} paused · ${choice.label}.`);
+                  setPauseFor(null);
+                  await queryClient.invalidateQueries({ queryKey: qk.branches });
+                });
+              }}
+            >
+              <Clock className="h-4 w-4 text-brand" aria-hidden />
+              <span className="font-semibold">{choice.label}</span>
+              <span className="ms-auto text-[13px] text-muted">{choice.hint}</span>
+            </button>
+          ))}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={!!closeFor}
+        onClose={() => setCloseFor(null)}
+        title={closeFor ? `Close ${closeFor.name}?` : "Close branch?"}
+        mobileSheet
+        footer={
+          <div className="grid gap-2">
+            <Button
+              variant="destructive"
+              size="lg"
+              className="min-h-touch w-full"
+              disabled={!closeOk || busy}
+              onClick={() => {
+                if (!closeFor) return;
+                const branch = closeFor;
+                void guard(async () => {
+                  await storeApi.branchLifecycle(branch.id, "close");
+                  setActionMsg(`${branch.name} closed — history kept, reopen any time.`);
+                  setCloseFor(null);
+                  await queryClient.invalidateQueries({ queryKey: qk.branches });
+                });
+              }}
+            >
+              Close branch
+            </Button>
+            <Button variant="outline" size="lg" className="min-h-touch w-full" onClick={() => setCloseFor(null)}>
+              Keep branch open
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-muted">
+          Customers will not see this branch. Orders, bills and history stay saved. You can
+          reopen it later.
+        </p>
+        <label className="mt-4 flex min-h-touch cursor-pointer items-start gap-2.5 text-sm font-semibold">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5 accent-[rgb(var(--color-brand))]"
+            checked={closeOk}
+            onChange={(e) => setCloseOk(e.target.checked)}
+          />
+          I understand customers cannot order from this branch.
+        </label>
+      </Dialog>
 
       <Sheet
         open={open}

@@ -1025,7 +1025,7 @@ function OnboardingWizard() {
         setSlugSuggestion(suggestion);
         setErrors((prev) => ({
           ...prev,
-          obSlug: `That menu address is already taken. “/s/${suggestion}” is free — use it, or change the address yourself.`,
+          obSlug: `That menu address is already taken. “/${suggestion}” is free — use it, or change the address yourself.`,
         }));
         return;
       }
@@ -2896,7 +2896,7 @@ function FinishStep({
             <h1 className="mb-2 text-xl font-semibold">Your restaurant is ready!</h1>
             <p className="mb-4 text-muted">Your shop is open and your menu is live. Customers can find you at your online menu address:</p>
             <p className="mb-4">
-              <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
+              <a href={`/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
                 /s/{slug}
               </a>
             </p>
@@ -3034,7 +3034,7 @@ function FinishStep({
       </SectionCard>
       <div className="mt-4 flex flex-col gap-2">
         {ready ? (
-          <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", className: "w-full" })}>
+          <a href={`/${slug}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", className: "w-full" })}>
             See my shop as customers see it
           </a>
         ) : null}

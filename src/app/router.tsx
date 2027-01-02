@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
 import { LoadingFallback, NotFoundPage, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
+import { ShopCustomRoute, ShopParamRoute } from "@/features/storefront/shopRoute";
+import { branchLinkRedirect, legacyShopRedirect } from "@/features/storefront/shopLinks";
 import { storeTabRedirect } from "@/features/store-admin/storeTabRedirect";
 import { platformLegacyRedirect } from "@/features/platform/platformLegacyRedirect";
 import { RouteErrorBoundary } from "./ErrorBoundary";
@@ -128,19 +130,34 @@ function StoreTabRedirect() {
   return <Navigate to={target ?? "/app/store"} replace />;
 }
 
+/** Old /s/{slug}/… address → clean same page (branch/order/query
+ *  kept; old branch links land on the tenant address, branch chosen
+ *  inside). */
+function LegacyShopRedirect() {
+  const location = useLocation();
+  const target = legacyShopRedirect(location.pathname, location.search, location.hash);
+  return <Navigate to={target ?? "/"} replace />;
+}
+
+function BranchLinkRedirect() {
+  const location = useLocation();
+  const target = branchLinkRedirect(location.pathname, location.search, location.hash);
+  return <Navigate to={target ?? "/"} replace />;
+}
+
 export const router = createBrowserRouter([
   {
     element: wrap(<PublicShell />),
     errorElement: <RouteErrorPage />,
     children: [
-      { index: true, element: <CustomDomainRoot>{wrap(<HomePage />)}</CustomDomainRoot> },
+      { index: true, element: <CustomDomainRoot shopElement={<ShopCustomRoute>{wrap(<StorefrontPage />)}</ShopCustomRoute>}>{wrap(<HomePage />)}</CustomDomainRoot> },
       { path: "features", element: wrap(<FeaturesPage />) },
       { path: "how-it-works", element: wrap(<HowItWorksPage />) },
       { path: "pricing", element: wrap(<PricingPage />) },
       { path: "faq", element: wrap(<FaqPage />) },
-      { path: "contact", element: wrap(<ContactPage />) },
+      { path: "contact", element: <CustomDomainRoot shopElement={<ShopCustomRoute>{wrap(<ShopContactPage />)}</ShopCustomRoute>}>{wrap(<ContactPage />)}</CustomDomainRoot> },
       { path: "design-system", element: DesignSystemPage ? wrap(<DesignSystemPage />) : wrap(<NotFoundPage />) },
-      { path: "privacy", element: wrap(<LegalPage kind="privacy" />) },
+      { path: "privacy", element: <CustomDomainRoot shopElement={<ShopCustomRoute>{wrap(<ShopPolicyPage kind="PrivacyPolicy" />)}</ShopCustomRoute>}>{wrap(<LegalPage kind="privacy" />)}</CustomDomainRoot> },
       { path: "terms", element: wrap(<LegalPage kind="terms" />) },
     ],
   },
@@ -165,25 +182,34 @@ export const router = createBrowserRouter([
     element: <StorefrontShell />,
     errorElement: <RouteErrorPage />,
     children: [
-      { path: "/s/:slug", element: wrap(<StorefrontPage />) },
-      { path: "/s/:slug/b/:branchCode", element: wrap(<StorefrontPage />) },
-      // Legacy alias: branch QR codes now redirect to /s/:slug/b/:code
-      // (backend D-146B); keep the old API-shaped path landing on the
-      // shop too, for any already-printed material.
-      { path: "/s/:slug/branches/:branchCode", element: wrap(<StorefrontPage />) },
-      // Separate shop info pages (Contact/Branches/Hours/About).
-      // v6 owner ruling: Branches and Hours are separate pages;
-      // About is its own page, never a menu section.
-      // The legacy /s/:slug/branches/:branchCode alias above keeps
-      // working: it has one more segment than /s/:slug/branches.
-      { path: "/s/:slug/contact", element: wrap(<ShopContactPage />) },
-      { path: "/s/:slug/branches", element: wrap(<ShopBranchesPage />) },
-      { path: "/s/:slug/hours", element: wrap(<ShopHoursPage />) },
-      { path: "/s/:slug/about", element: wrap(<ShopAboutPage />) },
-      { path: "/s/:slug/privacy", element: wrap(<ShopPolicyPage kind="PrivacyPolicy" />) },
-      { path: "/s/:slug/ordering-terms", element: wrap(<ShopPolicyPage kind="OrderingTerms" />) },
-      { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
-      { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
+      // Clean customer addresses (2027-01-02): free /{slug} +
+      // /{slug}/menu|checkout|contact|order/{n}; own domain / +
+      // /menu|checkout|contact|order/{n} (slug never repeated).
+      // Reserved names are never a shop slug (ShopParamRoute).
+      { path: "/:slug", element: <ShopParamRoute>{wrap(<StorefrontPage />)}</ShopParamRoute> },
+      { path: "/:slug/menu", element: <ShopParamRoute>{wrap(<StorefrontPage />)}</ShopParamRoute> },
+      { path: "/menu", element: <ShopCustomRoute>{wrap(<StorefrontPage />)}</ShopCustomRoute> },
+      { path: "/:slug/checkout", element: <ShopParamRoute>{wrap(<CheckoutPage />)}</ShopParamRoute> },
+      { path: "/checkout", element: <ShopCustomRoute>{wrap(<CheckoutPage />)}</ShopCustomRoute> },
+      { path: "/:slug/order/:orderNumber", element: <ShopParamRoute>{wrap(<OrderStatusPage />)}</ShopParamRoute> },
+      { path: "/order/:orderNumber", element: <ShopCustomRoute>{wrap(<OrderStatusPage />)}</ShopCustomRoute> },
+      { path: "/:slug/contact", element: <ShopParamRoute>{wrap(<ShopContactPage />)}</ShopParamRoute> },
+      { path: "/:slug/branches", element: <ShopParamRoute>{wrap(<ShopBranchesPage />)}</ShopParamRoute> },
+      { path: "/branches", element: <ShopCustomRoute>{wrap(<ShopBranchesPage />)}</ShopCustomRoute> },
+      { path: "/:slug/hours", element: <ShopParamRoute>{wrap(<ShopHoursPage />)}</ShopParamRoute> },
+      { path: "/hours", element: <ShopCustomRoute>{wrap(<ShopHoursPage />)}</ShopCustomRoute> },
+      { path: "/:slug/about", element: <ShopParamRoute>{wrap(<ShopAboutPage />)}</ShopParamRoute> },
+      { path: "/about", element: <ShopCustomRoute>{wrap(<ShopAboutPage />)}</ShopCustomRoute> },
+      { path: "/:slug/privacy", element: <ShopParamRoute>{wrap(<ShopPolicyPage kind="PrivacyPolicy" />)}</ShopParamRoute> },
+      { path: "/:slug/ordering-terms", element: <ShopParamRoute>{wrap(<ShopPolicyPage kind="OrderingTerms" />)}</ShopParamRoute> },
+      { path: "/ordering-terms", element: <ShopCustomRoute>{wrap(<ShopPolicyPage kind="OrderingTerms" />)}</ShopCustomRoute> },
+      // No branch links: old branch addresses land on the tenant
+      // address; the customer chooses the branch inside (gate).
+      { path: "/:slug/b/:branchCode", element: <BranchLinkRedirect /> },
+      { path: "/:slug/branches/:branchCode", element: <BranchLinkRedirect /> },
+      // Old /s/{slug}/… → clean same page, query/order kept.
+      { path: "/s/:slug", element: <LegacyShopRedirect /> },
+      { path: "/s/:slug/*", element: <LegacyShopRedirect /> },
       { path: "/t/:token", element: wrap(<TablePage />) },
       // Token-stripped table URL (TablePage keeps the token in
       // sessionStorage after validate; reload lands here).

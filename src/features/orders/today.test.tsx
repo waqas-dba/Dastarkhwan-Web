@@ -44,6 +44,13 @@ const state = vi.hoisted(() => ({
   topCalls: 0,
   planEntitlements: [] as unknown[],
   kitchenState: "included",
+  accessBranches: [] as { branchId: string; roles: string[]; permissions: string[] }[],
+  liveSummaryCalls: 0,
+  activityCalls: 0,
+  activityData: { items: [] as unknown[], unseenCount: 0, checkCount: 0 },
+  bulkAvailability: vi.fn(async () => ({ changed: 1 })),
+  publishOutcome: { published: ["Main"], failed: [] as unknown[], notLive: [], warnings: [] },
+  publishCalls: [] as unknown[],
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -51,7 +58,7 @@ vi.mock("@/lib/auth/useSession", () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
     access: state.accessKnown
-      ? { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: [] }
+      ? { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: state.accessBranches }
       : undefined,
     effectivePermissions: new Set(state.permissions),
     isLoading: false,
@@ -125,6 +132,10 @@ vi.mock("./api", () => ({
         })),
       };
     }),
+    todayLiveSummary: vi.fn(async () => {
+      state.liveSummaryCalls += 1;
+      return { deliveryToSend: 0, deliveryOnWay: 0, tablesBillAsked: 0, tablesEating: 0, codOrderCount: 0 };
+    }),
     topProducts: vi.fn(async () => {
       state.topCalls += 1;
       return [{ menuItemId: "m1", productName: "Chicken Biryani", quantitySold: 18, revenue: 6300, orderCount: 15 }];
@@ -151,7 +162,18 @@ vi.mock("@/features/store-admin/api", () => ({
 }));
 
 vi.mock("@/features/catalog/api", () => ({
+  publishAffectedMenus: vi.fn(async (opts: unknown) => {
+    state.publishCalls.push(opts);
+    return state.publishOutcome;
+  }),
+  publishOutcomeNote: (outcome: { published: string[] }) =>
+    outcome.published.length ? "Customers see it now." : "It is not live for customers yet.",
   catalogApi: {
+    bulkAvailability: (...args: unknown[]) => state.bulkAvailability(...(args as [])),
+    activityToday: vi.fn(async () => {
+      state.activityCalls += 1;
+      return state.activityData;
+    }),
     getDefaultMenu: vi.fn(async () => ({ id: "menu1", name: "Main", isPublished: true, hasUnpublishedChanges: false, status: 1 })),
     getMenu: vi.fn(async () => ({
       menu: { id: "menu1", isPublished: true },
@@ -216,6 +238,13 @@ beforeEach(() => {
   state.topCalls = 0;
   state.planEntitlements = [];
   state.kitchenState = "included";
+  state.accessBranches = [];
+  state.liveSummaryCalls = 0;
+  state.activityCalls = 0;
+  state.activityData = { items: [], unseenCount: 0, checkCount: 0 };
+  state.bulkAvailability.mockClear();
+  state.publishCalls = [];
+  state.publishOutcome = { published: ["Main"], failed: [], notLive: [], warnings: [] };
 });
 
 describe("Today home", () => {
@@ -347,7 +376,7 @@ describe("Today home", () => {
     expect(await screen.findByText(/Order details could not be loaded/)).toBeInTheDocument();
     expect(accept).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refuse order A-101" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
     fireEvent.click(accept);
     expect(state.transition).not.toHaveBeenCalled();
   });
@@ -382,7 +411,7 @@ describe("Today home", () => {
     state.permissions = [];
     renderToday();
     expect(await screen.findByText(/No work is assigned to your account yet/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
   });
 
   it("frequent tools row never duplicates New order (shell header/centre owns the one)", async () => {
@@ -439,18 +468,17 @@ describe("Today Do-now queue and honest sales", () => {
   });
 });
 
-describe("Today Menu/Shop swap (owner 2027-01-01)", () => {
-  it("Shop & plan wide first, Menu narrow second; no duplicate Menu Live/Alerts rows", async () => {
+describe("Today priority order (owner 2027-01-02)", () => {
+  it("Live, Money, Menu full width, then Shop; no duplicate Menu Live/Alerts rows", async () => {
     renderToday();
     const shopPlan = await screen.findByLabelText("Shop and plan");
     const menu = await screen.findByLabelText("Menu");
-    // DOM order = grid order: Shop & plan takes the wide column.
-    expect(
-      shopPlan.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    // Explicit columns: swap holds even when Top foods card absent.
-    expect(shopPlan.className).toContain("lg:col-start-1");
-    expect(menu.className).toContain("lg:col-start-2");
+    const doNow = await screen.findByLabelText("Do now");
+    const ordersNow = await screen.findByLabelText("Orders now");
+    // Urgent > Live > Money > Menu > Branches > Team > Shop.
+    expect(doNow.compareDocumentPosition(ordersNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(menu.compareDocumentPosition(shopPlan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(menu.className).toContain("md:col-span-2");
     expect(shopPlan.textContent).not.toContain("unread");
     expect(shopPlan.textContent).not.toContain("Live");
     expect(menu.textContent).toContain("Live");
@@ -524,9 +552,71 @@ describe("Today prototype contextual cards", () => {
     const shopPlan = screen.getByLabelText("Shop and plan");
     await waitFor(() => expect(shopPlan.textContent).toContain("Starter · active"));
     expect(shopPlan.textContent).toContain("27 days left");
-    // Explicit columns: swap holds even when Top foods card absent.
-    expect(shopPlan.className).toContain("lg:col-start-1");
-    expect(menu.className).toContain("lg:col-start-2");
+    expect(menu.className).toContain("md:col-span-2");
     expect(shopPlan.textContent).not.toContain("unread");
+  });
+});
+
+describe("Today review fixes 2027-01-02 (live summary gate, manager changes, sold-out republish)", () => {
+  it("branch manager (branch-scoped catalog.manage, no tenant store.manage) sees Changes today with unseen/check counts", async () => {
+    state.permissions = ["orders.view", "catalog.view"];
+    state.accessBranches = [
+      { branchId: "b1", roles: ["Branch Manager"], permissions: ["catalog.manage", "catalog.view", "orders.view"] },
+    ];
+    state.activityData = {
+      items: [{
+        id: "a1", occurredAtUtc: new Date().toISOString(), actorName: "Ali", actorRole: "Manager",
+        title: "Price changed — Burger", oldValue: "Rs 500", newValue: "Rs 550", isLive: true, risk: true,
+      }],
+      unseenCount: 2,
+      checkCount: 1,
+    };
+    renderToday();
+    expect(await screen.findByText("Changes today")).toBeInTheDocument();
+    expect(screen.getByText("2 new")).toBeInTheDocument();
+    expect(screen.getByText("1 to check")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Menu")).not.toBeInTheDocument();
+  });
+
+  it("cashier (orders.view only): no Changes today, no activity or live-summary polling", async () => {
+    state.permissions = ["orders.view", "catalog.view"];
+    state.accessBranches = [
+      { branchId: "b1", roles: ["Cashier"], permissions: ["orders.view", "catalog.view"] },
+    ];
+    renderToday();
+    await screen.findByLabelText("Frequent tools");
+    await waitFor(() => expect(state.countsCalls.length).toBeGreaterThan(0));
+    expect(screen.queryByText("Changes today")).not.toBeInTheDocument();
+    expect(state.activityCalls).toBe(0);
+    expect(state.liveSummaryCalls).toBe(0);
+  });
+
+  it("Mark sold out republishes the menu before claiming customers see it; failure is a plain retry in the sheet", async () => {
+    state.publishOutcome = {
+      published: [],
+      failed: [{ name: "Main", error: new Error("down"), wasPublished: true }],
+      notLive: [],
+      warnings: [],
+    };
+    renderToday();
+    const menu = await screen.findByLabelText("Menu");
+    await waitFor(() => expect(menu.textContent).toContain("Mark sold out"));
+    const { within } = await import("@testing-library/react");
+    fireEvent.click(within(menu).getByRole("button", { name: "Mark sold out" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Burger/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mark sold out" }));
+    expect(await within(dialog).findByText(/customers do not see it yet/)).toBeInTheDocument();
+    expect(state.bulkAvailability).toHaveBeenCalledWith(
+      expect.objectContaining({ menuId: "menu1", menuItemIds: ["i1"], target: 0, isAvailable: false, branchId: null }),
+    );
+    expect(state.publishCalls).toEqual([{ onlyMenuIds: ["menu1"] }]);
+    // Retry from the same sheet: same write + republish, now live.
+    state.publishOutcome = { published: ["Main"], failed: [], notLive: [], warnings: [] };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mark sold out" }));
+    expect(
+      await screen.findByText(/Burger is sold out today\. It comes back tomorrow morning by itself\. Customers see it now\./),
+    ).toBeInTheDocument();
+    expect(state.publishCalls).toHaveLength(2);
   });
 });

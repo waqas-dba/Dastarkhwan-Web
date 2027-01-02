@@ -1,5 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useShopRoute } from "./shopRoute";
+import { shopPagePath } from "./shopLinks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Clock,
@@ -127,6 +129,7 @@ function StorefrontInner({
   /** The one branch list (public branches endpoint, profile fallback). */
   branches: PublicBranch[];
 }) {
+  const { base } = useShopRoute();
   const cart = useCart();
   // While the global server-down banner shows, its "Try again now"
   // is the single retry CTA (it refetches errored queries); local
@@ -409,7 +412,7 @@ function StorefrontInner({
     // appearing/disappearing with the branch change.
     if (branch && next.branchCode !== branch.code) {
       noteBranchSwitchCart(slug, branch.code, next.branchCode);
-      navigate(`/s/${slug}/b/${next.branchCode}`);
+      navigate(shopPagePath(base, "home"));
     }
   };
 
@@ -419,7 +422,7 @@ function StorefrontInner({
     if (branch?.code) params.set("branch", branch.code);
     if (choice) params.set("type", choice);
     const qs = params.toString();
-    navigate(`/s/${slug}/checkout${qs ? `?${qs}` : ""}`);
+    navigate(`${base}/checkout${qs ? `?${qs}` : ""}`);
   };
 
   const scrollToSection = (idx: number) => {
@@ -533,7 +536,7 @@ function StorefrontInner({
         cartTotal={cart.lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0)}
         statusLabel={branch?.availability ? `${branch.availability.isOpen ? "Open now" : "Closed now"} · ${branch.name}` : null}
         onCart={() => setDrawerOpen(true)}
-        homeHref={branch ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
+        homeHref={branch ? shopPagePath(base, "home") : shopPagePath(base, "home")}
         locationLabel={
           locationConfirmed && branch
             ? `${locationMethodLabel(savedLocation.method)} · ${branch.name}${areaOf(branch) ? `, ${areaOf(branch)}` : ""}`
@@ -1070,11 +1073,10 @@ function StorefrontInner({
         </div>
       ) : null}
       <ShopBottomNav
-        slug={slug}
+        base={base}
         profile={profile}
         active="menu"
         cartCount={cart.count}
-        branchCode={branch?.code}
         onMenu={() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" })}
         onSearch={() => setSearchSheetOpen(true)}
         onCart={() => setDrawerOpen(true)}
@@ -1226,7 +1228,9 @@ const ChoiceChips = memo(function ChoiceChips({ item }: { item: PublicMenuItem }
 });
 
 export default function StorefrontPage() {
-  const { slug = "", branchCode } = useParams<{ slug: string; branchCode?: string }>();
+  const { base } = useShopRoute();
+  const { slug } = useShopRoute();
+  const branchCode = undefined;
   const navigate = useNavigate();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
@@ -1331,7 +1335,7 @@ export default function StorefrontPage() {
         <div role="alert" className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
           <h1 className="mb-1 text-xl font-bold text-ink">{profile.name}</h1>
           <p className="text-base text-ink">We could not find this branch. Pick one from the shop page.</p>
-          <Link to={`/s/${slug}`} className="mt-1 inline-block">
+          <Link to={shopPagePath(base, "home")} className="mt-1 inline-block">
             <Button size="sm">Go to the shop page</Button>
           </Link>
         </div>
@@ -1354,7 +1358,7 @@ export default function StorefrontPage() {
       requiredBranchCode={branchCode ? (branch?.code ?? null) : null}
       onConfirmed={(next) => {
         if (branch && next.branchCode !== branch.code) {
-          navigate(`/s/${slug}/b/${next.branchCode}`);
+          navigate(shopPagePath(base, "home"));
         }
       }}
     >

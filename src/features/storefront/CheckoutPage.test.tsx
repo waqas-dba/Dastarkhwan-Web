@@ -252,7 +252,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
     // S-01: the confirmation link carries the token in its fragment
     // (never path/query), and the same-tab stash holds phone + token.
     const checkLink = screen.getByRole("link", { name: /Check my order/i });
-    expect(checkLink.getAttribute("href")).toBe("/s/shop/order/DK-main-1#t=xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9");
+    expect(checkLink.getAttribute("href")).toBe("/shop/order/DK-main-1#t=xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9");
     expect(sessionStorage.getItem("dk.orderAccessToken.shop.DK-main-1")).toBe("xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9");
     expect(fakeWindows).toHaveLength(1);
     expect(fakeWindows[0]!.location.href).toContain("wa.me");

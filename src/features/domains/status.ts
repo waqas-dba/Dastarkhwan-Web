@@ -27,12 +27,12 @@ const VIEWS: Record<DomainStatusKey, DomainStatusView> = {
   ready: {
     key: "ready",
     label: "Proved — not main yet",
-    hint: "We found the proof line — this address is yours. It does not open your shop yet: choose it as your main address below and it will. Your free /s/ address keeps working too.",
+    hint: "We found the proof line — this address is yours. It does not open your shop yet: choose it as your main address below and it will. Your free address keeps working too.",
   },
   live: {
     key: "live",
     label: "Live — main address",
-    hint: "This is your main address. Your free /s/ address keeps working too.",
+    hint: "This is your main address. Your free address keeps working too.",
   },
   problem: {
     key: "problem",
@@ -104,7 +104,7 @@ export function domainServingView(
         serving: false,
         unknown: true,
         reason:
-          "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free /s/ address keeps working either way.",
+          "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free address keeps working either way.",
       };
     }
     return {
@@ -112,7 +112,7 @@ export function domainServingView(
       reason:
         code && !/^[a-z_]+$/.test(code)
           ? code
-          : "This address is not opening your shop yet. Your free /s/ address keeps working.",
+          : "This address is not opening your shop yet. Your free address keeps working.",
     };
   }
   const view = domainStatusView(domain?.status);
@@ -138,7 +138,7 @@ export function domainServingView(
       serving: false,
       unknown: true,
       reason:
-        "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free /s/ address keeps working either way.",
+        "This is your main address and the proof is in place. We could not check your plan just now, so we cannot confirm it is opening your shop — your free address keeps working either way.",
     };
   }
   return { serving: true, reason: null };
@@ -160,7 +160,7 @@ export function domainOwnershipView(
   if (now.getTime() >= graceEnd) {
     return {
       level: "lapsed",
-      text: "We can no longer find the proof line for this address, so it has stopped opening your shop. Add the proof line again where you bought the address, then press Check now. Your free /s/ address keeps working.",
+      text: "We can no longer find the proof line for this address, so it has stopped opening your shop. Add the proof line again where you bought the address, then press Check now. Your free address keeps working.",
     };
   }
   const daysLeft = Math.max(1, Math.ceil((graceEnd - now.getTime()) / (24 * 60 * 60 * 1000)));

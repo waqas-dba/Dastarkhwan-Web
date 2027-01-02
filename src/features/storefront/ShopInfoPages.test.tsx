@@ -157,7 +157,7 @@ describe("ShopContactPage", () => {
     );
     expect(screen.getByRole("link", { name: "WhatsApp us" }).getAttribute("href")).toContain("wa.me");
     const orderLinks = screen.getAllByRole("link", { name: /Order from this branch/ });
-    expect(orderLinks.map((a) => a.getAttribute("href"))).toContain("/s/shop/b/main");
+    expect(orderLinks.map((a) => a.getAttribute("href"))).toContain("/shop");
   });
 
   it("shows no dead call/WhatsApp buttons when numbers are absent", async () => {
@@ -275,9 +275,9 @@ describe("ShopBranchesPage (search + map)", () => {
     expect(
       screen
         .getAllByRole("link", { name: "Contact us" })
-        .some((a) => a.getAttribute("href") === "/s/shop/contact"),
+        .some((a) => a.getAttribute("href") === "/shop/contact"),
     ).toBe(true);
-    expect(screen.getByRole("link", { name: /See menu/ }).getAttribute("href")).toBe("/s/shop");
+    expect(screen.getByRole("link", { name: /See menu/ }).getAttribute("href")).toBe("/shop");
     expect(screen.queryByLabelText(/Search branches/)).toBeNull();
   });
 });
@@ -305,10 +305,10 @@ describe("ShopNavbar info links", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: "Open time" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toBe("/s/shop/contact");
-    expect(screen.getByRole("link", { name: "Find us" }).getAttribute("href")).toBe("/s/shop/branches");
+    expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toBe("/shop/contact");
+    expect(screen.getByRole("link", { name: "Find us" }).getAttribute("href")).toBe("/shop/branches");
     const menuLinks = screen.getAllByRole("link", { name: "Food menu" });
-    expect(menuLinks.some((a) => a.getAttribute("href") === "/s/shop#menu")).toBe(true);
+    expect(menuLinks.some((a) => a.getAttribute("href") === "/shop/menu#menu")).toBe(true);
   });
 });
 
@@ -356,7 +356,7 @@ describe("shop policy pages (checkpoint surface, readable without location)", ()
     // No gate trap, and no branch guessed for the footer.
     expect(screen.queryByRole("heading", { name: "Choose your location" })).toBeNull();
     expect(screen.queryByText(/Your branch/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/shop/privacy");
     expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
   });
 
@@ -433,7 +433,7 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
     // Main publishes a weekly timetable; West does not — only Main's
     // row links to Hours (configured-only), never a dead trigger.
-    expect(screen.getByRole("link", { name: /Hours: Main/ }).getAttribute("href")).toBe("/s/shop/hours?branch=main");
+    expect(screen.getByRole("link", { name: /Hours: Main/ }).getAttribute("href")).toBe("/shop/hours?branch=main");
     expect(screen.queryByRole("link", { name: /Hours: West/ })).toBeNull();
     expect(screen.getAllByText(/Open now/).length).toBeGreaterThan(0);
     unmount();
@@ -486,7 +486,7 @@ describe("info pages redesign (hours, empty states, branch switch)", () => {
     expect(
       screen.getByText(/has not published a phone number or address yet/),
     ).toBeTruthy();
-    expect(screen.getByRole("link", { name: /See menu/ }).getAttribute("href")).toBe("/s/shop");
+    expect(screen.getByRole("link", { name: /See menu/ }).getAttribute("href")).toBe("/shop");
   });
 
   it("switching branch from Contact records the cart-revalidation notice", async () => {

@@ -429,7 +429,100 @@ export interface MenuItemWrite {
   concurrencyStamp?: string | null;
 }
 export interface BranchOverrideWrite { price: number | null; isAvailable: boolean; concurrencyStamp?: string | null }
-export interface BulkAvailabilityWrite { menuId: string; menuItemIds: string[]; target: number; isAvailable: boolean; branchId: string | null }
+/**
+ * Smart branch tools (Prices easy, owner 2027-01-02): ONE atomic
+ * batch for copy / bulk / reset / restore-undo — never a loop of
+ * single-price calls from the frontend. Operation: 0 Copy (from
+ * sourceBranchId), 1 Bulk (sectionId null = all foods; bulkKind
+ * 0 Percent / 1 Rupees, bulkValue signed, server rounds to the
+ * nearest Rs 10 and a result equal to the menu price removes the
+ * difference), 2 Reset (menu price + sold here), 3 Restore (Undo:
+ * `restore` is the exact `previous` snapshot an earlier batch
+ * returned). Every confirmed intent carries ONE idempotencyKey,
+ * reused on retry of that same intent (never fresh per attempt);
+ * Undo is a new Restore intent with its own key. The server is authoritative —
+ * the preview is computed from loaded data only.
+ */
+export interface BranchDifferencesSnapshot {
+  // soldOutUntilUtc rides previous/current so Undo/Restore
+  // round-trips a sold-out-today state exactly (BE 2027-01-02);
+  // the snapshot object is sent back as-is, never rebuilt.
+  items: {
+    menuItemId: string;
+    price: number | null;
+    isAvailable: boolean;
+    soldOutUntilUtc: string | null;
+  }[];
+  // Size / extra-choice differences always carry a real price —
+  // the backend snapshot never sends null for these (review low).
+  variants: { variantId: string; price: number }[];
+  modifiers: { modifierId: string; priceDelta: number }[];
+}
+export interface BranchDifferencesBatchWrite {
+  targetBranchId: string;
+  operation: 0 | 1 | 2 | 3;
+  sourceBranchId?: string;
+  sectionId?: string | null;
+  bulkKind?: 0 | 1;
+  bulkValue?: number;
+  restore?: BranchDifferencesSnapshot;
+  idempotencyKey: string;
+}
+export interface BranchDifferencesBatchResult {
+  changed: number;
+  changedMenuItemIds: string[];
+  previous: BranchDifferencesSnapshot;
+  current: BranchDifferencesSnapshot;
+}
+export interface BulkAvailabilityWrite {
+  menuId: string;
+  menuItemIds: string[];
+  target: number;
+  isAvailable: boolean;
+  branchId: string | null;
+  /** Sold-out mode (2027-01-02): "today" returns by itself tomorrow
+   *  morning (shop timezone, server-side); "until-turned-on" stays until turned
+   *  back on. Omitted = until-turned-on (historical behaviour). */
+  soldOutMode?: "today" | "until-turned-on";
+}
+
+/** Structured menu/price activity (BE lane 2027-01-02): branch-scoped
+ *  projection, never parsed audit text. Fields beyond id/time are
+ *  optional so older/partial rows render honestly, never faked. */
+export interface MenuActivityItem {
+  id: string;
+  occurredAtUtc: string;
+  actorName?: string | null;
+  actorRole?: string | null;
+  branchId?: string | null;
+  branchName?: string | null;
+  /** "prices" | "sold" | "menu" (backend category). */
+  category?: string | null;
+  title?: string | null;
+  detail?: string | null;
+  /** Display strings from the server ("Rs 800"), not numbers. */
+  oldValue?: string | null;
+  newValue?: string | null;
+  isLive?: boolean | null;
+  risk?: boolean | null;
+  batchCount?: number | null;
+  targetKind?: string | null;
+  targetBranchId?: string | null;
+  targetQuery?: string | null;
+  isMine?: boolean | null;
+  isSeen?: boolean | null;
+  isDeleted?: boolean | null;
+}
+export interface MenuActivityToday {
+  items: MenuActivityItem[];
+  unseenCount?: number;
+  newCount?: number;
+  checkCount?: number;
+}
+export interface MenuActivityPage {
+  items: MenuActivityItem[];
+  nextCursor?: string | null;
+}
 export interface BulkPricesWrite { menuId: string; branchId: string | null; target: number; mode: number; value: number; menuItemIds: string[] }
 export interface ImportRowWrite {
   sectionName: string | null;
@@ -699,8 +792,26 @@ export const catalogApi = {
     apiDownload(`${base}/export.csv${menuId ? `?menuId=${encodeURIComponent(menuId)}` : ""}`),
   bulkAvailability: (body: BulkAvailabilityWrite) =>
     apiRequest<BulkOperationResult>(`${base}/bulk/availability`, { method: "POST", body }),
+  /** Changes today (max 3 grouped + unseen/check counts, server-scoped). */
+  activityToday: () => apiRequest<MenuActivityToday>(`${base}/activity/today`),
+  activityList: (params: { cursor?: string | null; q?: string; kind?: string }) => {
+    const qs = new URLSearchParams();
+    if (params.cursor) qs.set("cursor", params.cursor);
+    if (params.q) qs.set("q", params.q);
+    if (params.kind && params.kind !== "all") qs.set("kind", params.kind);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<MenuActivityPage>(`${base}/activity${suffix}`);
+  },
+  activitySeen: () =>
+    apiRequest(`${base}/activity/seen`, { method: "POST", body: {} }),
   bulkPrices: (body: BulkPricesWrite) =>
     apiRequest<BulkOperationResult>(`${base}/bulk/prices`, { method: "POST", body }),
+  /** Smart branch tools batch (copy/bulk/reset/restore-undo). */
+  branchDifferencesBatch: (menuId: string, body: BranchDifferencesBatchWrite) =>
+    apiRequest<BranchDifferencesBatchResult>(`${base}/menus/${menuId}/branch-differences/batch`, {
+      method: "POST",
+      body,
+    }),
 
   /**
    * Send the mapped list for checking, in bounded parts (CTO-01): the file

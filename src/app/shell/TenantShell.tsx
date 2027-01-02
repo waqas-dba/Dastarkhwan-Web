@@ -50,6 +50,10 @@ import { Breadcrumb } from "./Breadcrumb";
 import { useT } from "@/lib/messages/messages";
 import { commonMessages } from "@/lib/messages/common";
 import { NavSearch } from "./NavSearch";
+import { ContextualShortcutsBar, shortcutRole } from "./contextualShortcuts";
+import { subscriptionApi } from "@/features/subscription/api";
+import { onboardingApi } from "@/features/onboarding/api";
+import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
 
 
 /** Flat one-level nav list (P0, owner approved 2026-12-30): the
@@ -563,6 +567,62 @@ function TenantShellInner() {
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
     myTenants.data?.[0];
+  // Contextual shortcuts (expert main-menu app prototype
+  // 2027-01-02): one row outside the main menu, derived from real
+  // waiting/setup/bill signals + role/plan/branch + active home.
+  // Counts/invoices/onboarding share the Dashboard/Plan caches —
+  // no second read of the same truth. Dashboard itself is exempt
+  // below: Today already carries Do-now + Frequent tools (the same
+  // contextual set with live badges), so the row would duplicate.
+  const shortcutCounts = useQuery({
+    queryKey: ["orders", "counts", branchCtx.selectedBranchId ?? "all"],
+    queryFn: () => ordersApi.counts(branchCtx.selectedBranchId ?? undefined),
+    enabled: can(PERM.ordersView),
+    refetchInterval: visibleRefetchInterval(30_000),
+    retry: false,
+  });
+  const shortcutInvoices = useQuery({
+    queryKey: ["subscription", "invoices"],
+    queryFn: subscriptionApi.invoices,
+    enabled: canTenant(PERM.subscriptionView),
+    retry: false,
+  });
+  const shortcutIsOwner = access?.isOwner === true || currentBusiness?.isOwner === true;
+  const shortcutSetup = useQuery({
+    queryKey: ["onboarding", "status"],
+    queryFn: onboardingApi.status,
+    enabled: shortcutIsOwner,
+    retry: false,
+  });
+  const shortcutKitchen = useKitchenBoardAccess();
+  const shortcutInput = {
+    role: shortcutRole(shortcutIsOwner, [
+      ...(access?.roles ?? []),
+      ...branchCtx.branches.flatMap((b) => b.roles),
+    ]),
+    planBlocked: ["no-plan", "pending-payment", "suspended", "ended"].includes(planGate.state),
+    kitchenNotIncluded: shortcutKitchen.notIncluded,
+    waitingCount: shortcutCounts.data ? shortcutCounts.data.pendingConfirmation : null,
+    setupDue:
+      shortcutSetup.data?.readiness?.scope === "tenant" &&
+      shortcutSetup.data.readiness.setupComplete === false,
+    billDue: (shortcutInvoices.data ?? []).some(
+      (i) =>
+        Number(i.outstanding) > 0 &&
+        (!i.dueAtUtc || new Date(i.dueAtUtc).getTime() <= Date.now() + 7 * 86_400_000),
+    ),
+    activeHome: currentHome,
+    permissions: {
+      ordersView: can(PERM.ordersView),
+      catalogManage: can(PERM.catalogManage) || canTenant(PERM.catalogManage),
+      storeManageTenant: canTenant(PERM.storeManage),
+      branchesManage: can(PERM.branchesManage),
+      paymentsConfirm: can(PERM.paymentsConfirm),
+      tablesView: can(PERM.tablesView) || can(PERM.tablesManage),
+      kitchenView: can(PERM.kitchenView),
+      subscriptionView: canTenant(PERM.subscriptionView),
+    },
+  };
   const [switchError, setSwitchError] = useState<string | null>(null);
   const switchBusiness = async (tenantId: string) => {
     if (!tenantId || tenantId === currentBusiness?.tenantId) return;
@@ -1031,6 +1091,9 @@ function TenantShellInner() {
                 <div className="sm:hidden">
                   <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
                 </div>
+              ) : null}
+              {location.pathname !== "/app" ? (
+                <ContextualShortcutsBar input={shortcutInput} />
               ) : null}
               <PlanGateBanner />
               {/* Exact order (owner 2027-01-01 Foods): shell header >

@@ -11,6 +11,8 @@ import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
+import { useShopRoute } from "./shopRoute";
+import { shopBase } from "./shopLinks";
 
 export type InfoPageKey = "contact" | "branches" | "policy" | "hours" | "about";
 
@@ -18,11 +20,11 @@ export type InfoPageKey = "contact" | "branches" | "policy" | "hours" | "about";
 // at every width — Food menu / Open time / Find us / Contact us.
 // Open time exists only when hours are configured (truth); About
 // lives in the footer, not the top nav.
-const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path: (slug: string) => string; when?: "hours" }[] = [
-  { key: "menu", label: "Food menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
-  { key: "hours", label: "Open time", icon: Clock, path: (slug) => `/s/${slug}/hours`, when: "hours" },
-  { key: "branches", label: "Find us", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
-  { key: "contact", label: "Contact us", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
+const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path: (base: string) => string; when?: "hours" }[] = [
+  { key: "menu", label: "Food menu", icon: UtensilsCrossed, path: (base) => `${base}/menu#menu` },
+  { key: "hours", label: "Open time", icon: Clock, path: (base) => `${base}/hours`, when: "hours" },
+  { key: "branches", label: "Find us", icon: MapPin, path: (base) => `${base}/branches` },
+  { key: "contact", label: "Contact us", icon: MessageCircle, path: (base) => `${base}/contact` },
 ];
 
 function navItems(showHours: boolean) {
@@ -47,6 +49,8 @@ export function ShopInfoNav({
   onNavigate?: () => void;
   showHours?: boolean;
 }) {
+  const route = useShopRoute();
+  const base = route.slug ? route.base : shopBase(slug, false);
   const t = useT(workflowMessages);
   const items = navItems(showHours);
   if (layout === "menu") {
@@ -57,7 +61,7 @@ export function ShopInfoNav({
           return (
             <Link
               key={key}
-              to={path(slug)}
+              to={path(base)}
               onClick={onNavigate}
               aria-current={isActive ? "page" : undefined}
               className={cn(
@@ -81,7 +85,7 @@ export function ShopInfoNav({
           return (
             <Link
               key={key}
-              to={path(slug)}
+              to={path(base)}
               aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
@@ -109,7 +113,7 @@ export function ShopInfoNav({
           return (
             <Link
               key={key}
-              to={path(slug)}
+              to={path(base)}
               aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}

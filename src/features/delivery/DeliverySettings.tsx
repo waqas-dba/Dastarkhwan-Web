@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { MapPin } from "lucide-react";
+import { Copy, MapPin } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -171,6 +171,34 @@ function BranchDeliverySettings({
     queryFn: () => deliveryApi.getSettings(branchId),
   });
   const plan = usePlanEntitlements();
+  const branchRecord = useQuery({
+    queryKey: qk.branch(branchId),
+    queryFn: () => storeApi.getBranch(branchId),
+    retry: false,
+  });
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const [copyMsg, setCopyMsg] = useState<string | null>(null);
+  const deliveryPaused = branchRecord.data?.deliveryPaused === true;
+  const toggleDeliveryPause = async (pause: boolean) => {
+    setPauseBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      if (pause) await storeApi.pauseDelivery(branchId);
+      else await storeApi.resumeDelivery(branchId);
+      setMsg(
+        pause
+          ? "Delivery is OFF for now. Customers see “Delivery paused — pickup available”. Pickup and dine-in keep working."
+          : "Delivery is ON again. Customers can order delivery.",
+      );
+      await queryClient.invalidateQueries({ queryKey: qk.branch(branchId) });
+      await queryClient.invalidateQueries({ queryKey: qk.branches });
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setPauseBusy(false);
+    }
+  };
   const [enabled, setEnabled] = useState(false);
   const [fee, setFee] = useState("0");
   const [busy, setBusy] = useState(false);
@@ -293,6 +321,51 @@ function BranchDeliverySettings({
         layout="label-track-word"
         wordAfter={enabled ? "On" : "Off"}
       />
+      {saved.enabled ? (
+        <div className="mt-3 rounded-control border border-line bg-bg/40 px-3 py-2.5">
+          <Switch
+            checked={!deliveryPaused}
+            disabled={busy || pauseBusy || effectiveReadOnly}
+            onChange={(on) => void toggleDeliveryPause(!on)}
+            label={deliveryPaused ? "Delivery is OFF" : "Delivery is ON"}
+            layout="label-track-word"
+            wordAfter={deliveryPaused ? "Off" : "On"}
+          />
+          <p className="mt-1 text-sm text-muted">
+            {deliveryPaused
+              ? "Delivery paused — pickup available. Pickup and dine-in are separate and keep working."
+              : "Customers can order delivery. Pickup and dine-in are separate. Turn this off to pause delivery only."}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              className="min-h-touch lg:min-h-[42px]"
+              onClick={() => {
+                const areas = (saved.zones ?? []).filter((z) => z.isActive).map((z) => z.name);
+                const text = [
+                  `Delivery from ${branchName ?? "our branch"}: fee ${currencyLabel()} ${saved.deliveryFeeAmount}.`,
+                  areas.length ? `Areas: ${areas.join(", ")}.` : "Ask us if we deliver to your area.",
+                  deliveryPaused ? "Delivery is paused right now — pickup is available." : "Order delivery or pickup.",
+                ].join(" ");
+                const done = () => setCopyMsg("Copied. Paste it in your WhatsApp reply.");
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(text).then(done).catch(() => setCopyMsg(text));
+                } else {
+                  setCopyMsg(text);
+                }
+              }}
+            >
+              <Copy className="h-4 w-4 text-brand" aria-hidden /> Copy delivery info for customer
+            </Button>
+            <span className="text-[13px] text-muted">Fee + areas in one message — paste in WhatsApp reply.</span>
+          </div>
+          {copyMsg ? (
+            <p className="mt-2 break-words rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium" role="status">
+              {copyMsg}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {notInPlan ? (
         <p className="mt-1 text-sm text-muted">
           Delivery is not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan.{" "}

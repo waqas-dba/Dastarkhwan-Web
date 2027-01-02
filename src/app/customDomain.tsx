@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Navigate } from "react-router-dom";
 import { env } from "@/lib/env";
 import { effectivePlatformHosts } from "@/lib/runtimeConfig";
 import { apiRequest } from "@/lib/api/client";
@@ -12,10 +11,10 @@ export { hostKind, type HostKind } from "@/lib/hostKind";
 /**
  * Custom-domain boot (D-150): the same SPA bundle serves the platform
  * host and shops' own domains. On the platform host "/" is the
- * marketing home and /s/{slug} works as always — no resolution call.
+ * marketing home and /{slug} works as always — no resolution call.
  * On any other host, "/" asks GET /domains/current which shop this
  * host is (the server reads the presented host; the client never names
- * one) and redirects to that shop's slug route. The server answers one
+ * one) and renders that shop at the clean root. The server answers one
  * identical 404 for unknown / unverified / unentitled / hidden /
  * platform hosts, and that 404 is a plain not-found here — it must
  * never reveal which case it was.
@@ -41,7 +40,12 @@ export function rootDecision(kind: HostKind, slug: string | null): RootDecision 
 
 /** Resolve the presented host to a shop slug, or null on the identical
  *  404 (and on any failure — boot must never hang or crash on this). */
-export async function resolveCurrentDomainSlug(): Promise<string | null> {
+let resolveCache: Promise<string | null> | null = null;
+export function resolveCurrentDomainSlug(): Promise<string | null> {
+  resolveCache ??= resolveCurrentDomainSlugOnce();
+  return resolveCache;
+}
+async function resolveCurrentDomainSlugOnce(): Promise<string | null> {
   try {
     const data = await apiRequest<{ slug?: unknown }>("/domains/current", {
       auth: "none",
@@ -54,9 +58,17 @@ export async function resolveCurrentDomainSlug(): Promise<string | null> {
   }
 }
 
-/** Wraps the "/" route only. Every other route (including /s/{slug}
- *  on a custom domain, and /login or /app for the owner) is untouched. */
-export function CustomDomainRoot({ children }: { children: ReactNode }) {
+/** Wraps a path that exists on both hosts ("/", "/contact",
+ *  "/privacy"): platform host renders children; a shop's own domain
+ *  renders shopElement at the same clean path — the slug is never
+ *  required or repeated there. */
+export function CustomDomainRoot({
+  children,
+  shopElement,
+}: {
+  children: ReactNode;
+  shopElement?: ReactNode;
+}) {
   const hostname = window.location.hostname;
   // Build-time/dev hosts decide immediately (no boot delay on the
   // platform home). Any other host waits for the backend runtime
@@ -98,7 +110,7 @@ export function CustomDomainRoot({ children }: { children: ReactNode }) {
     );
   }
   if (decision.kind === "shop") {
-    return <Navigate to={`/s/${encodeURIComponent(decision.slug)}`} replace />;
+    return <>{shopElement ?? children}</>;
   }
   if (decision.kind === "not-found") return <NotFoundPage />;
   return <>{children}</>;

@@ -103,10 +103,17 @@ export function websiteError(raw: string): string | null {
  *  refused both as a store slug (store.slug_reserved) and as a branch code
  *  (store.branch_code_reserved), so both checks below mirror it. */
 export const RESERVED_SLUGS = new Set([
-  "account", "admin", "api", "app", "assets", "dashboard", "health", "help",
-  "login", "mail", "onboarding", "platform", "public", "qr", "register", "s",
+  "account", "admin", "api", "app", "assets", "contact", "dashboard", "features",
+  "health", "help", "login", "mail", "onboarding", "platform", "pricing", "privacy",
+  "public", "qr", "register", "s", "t", "terms",
   "settings", "signup", "static", "store", "stores", "subscription",
   "subscriptions", "support", "tenants", "users", "www",
+  // Clean-address page names (identical to backend ReservedSlugs /
+  // shopLinks RESERVED_SLUGS): a shop slug can never shadow a page.
+  "menu", "checkout", "order", "branches", "hours", "about",
+  "ordering-terms", "faq", "how-it-works", "design-system", "verify-email",
+  "forgot-password", "reset-password", "activate-employee", "change-password",
+  "google",
 ]);
 
 /** Slug: 3–80 chars of lowercase letters, numbers and dashes, not reserved. */

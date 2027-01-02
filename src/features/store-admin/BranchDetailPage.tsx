@@ -1994,162 +1994,110 @@ function qrState(query: {
   return "active";
 }
 
-/** QR codes by scope (UX-SM-01 SM-05): the whole-shop QR and this
- *  branch's QR are separate cards with their own scope lines — the
- *  branch tab shows only the branch card, the Shop tab shows both.
- *  Making/stopping a code stops printed copies immediately (truthful
- *  consequence copy in the confirms below). */
-export function QrTab({ b, canManage, run, scope = "both" }: { b: BranchDto; canManage: boolean; run: Run; scope?: "both" | "branch" | "shop" }) {
+/** Shop QR only (2027-01-02): one business address/QR — no branch
+ *  QR or branch links; the customer chooses the branch inside.
+ *  Table QR stays separate per table. Making/stopping a code stops
+ *  printed copies immediately (truthful consequence copy below). */
+export function QrTab({ canManage, run }: { b?: BranchDto; canManage: boolean; run: Run }) {
   const queryClient = useQueryClient();
-  const [confirmDownload, setConfirmDownload] = useState<"store" | "branch" | null>(null);
-  const [confirmRotate, setConfirmRotate] = useState<"store" | "branch" | null>(null);
-  const [confirmRevoke, setConfirmRevoke] = useState<"store" | "branch" | null>(null);
-  const [link, setLink] = useState<{ kind: "store" | "branch"; branchId: string; url: string } | null>(null);
-  useEffect(() => { setLink(null); }, [b.id]);
+  const [confirmDownload, setConfirmDownload] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
   const storeQr = useQuery({
     queryKey: ["store", "qr"],
     queryFn: storeApi.getStoreQr,
     retry: false,
   });
-  const branchQr = useQuery({
-    queryKey: ["store", "branch-qr", b.id],
-    queryFn: () => storeApi.getBranchQr(b.id),
-    retry: false,
-  });
   const storeState = qrState(storeQr);
-  const branchState = qrState(branchQr);
   const refreshQr = async () => {
     await queryClient.invalidateQueries({ queryKey: ["store", "qr"] });
-    await queryClient.invalidateQueries({ queryKey: ["store", "branch-qr", b.id] });
   };
-  const issue = async (kind: "store" | "branch") => {
-    const r = kind === "store" ? await storeApi.issueStoreQr() : await storeApi.issueBranchQr(b.id);
+  const issue = async () => {
+    const r = await storeApi.issueStoreQr();
     const token = String(r.rawToken ?? r.token ?? "");
     const url = String(r.payloadUrl ?? r.url ?? (token ? `${window.location.origin}/qr/${token}` : ""));
-    setLink({ kind, branchId: b.id, url: url || "QR made. Download the picture to print it." });
+    setLink(url || "QR made. Download the picture to print it.");
     await refreshQr();
   };
-  const revoke = async (kind: "store" | "branch") => {
-    if (kind === "store") await storeApi.revokeStoreQr();
-    else await storeApi.revokeBranchQr(b.id);
-    await refreshQr();
-  };
-  const stateLine = (state: QrState) =>
-    state === "active" ? (
-      <p className="mb-3 text-sm font-medium text-success">A QR code is live now.</p>
-    ) : state === "none" ? (
-      <p className="mb-3 text-sm font-medium text-warning">No QR code yet — make one below.</p>
-    ) : null;
-  const issueLabel = (kind: "store" | "branch", state: QrState) =>
-    state === "none"
-      ? kind === "store"
-        ? "Make shop QR"
-        : "Make branch QR"
-      : kind === "store"
-        ? "Make new shop QR"
-        : "Make new branch QR";
-  const issueDone = (kind: "store" | "branch", state: QrState) =>
-    state === "none"
-      ? kind === "store"
-        ? "Shop QR made."
-        : "Branch QR made."
-      : kind === "store"
-        ? "New shop QR made. The old one has stopped."
-        : "New branch QR made. The old one has stopped.";
-  const startIssue = (kind: "store" | "branch", state: QrState) => {
+  const startIssue = () => {
     // M8: "unknown" (read failed) may hide a live printed code — confirm too.
-    if (state === "active" || state === "unknown") setConfirmRotate(kind);
-    else void run(() => issue(kind), issueDone(kind, state));
+    if (storeState === "active" || storeState === "unknown") setConfirmRotate(true);
+    else void run(issue, "Shop QR made.");
   };
-  const shopCard = scope !== "branch" ? (
-    <SectionCard variant="stat" className="mb-3" ariaLabel="Shop QR code — whole shop">
-      <h3 className="mb-1 text-base font-semibold">Shop QR code — Whole shop</h3>
-      <p className="mb-3 text-sm text-muted">Changes your whole shop — opens the main online menu for any branch.</p>
-      {stateLine(storeState)}
-      {link?.kind === "store" ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Shop QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
-      {canManage ? (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => startIssue("store", storeState)}>
-            <QrCode className="h-5 w-5" aria-hidden /> {issueLabel("store", storeState)}
-          </Button>
-          <Button variant="outline" onClick={() => setConfirmDownload("store")}>
-            <Download className="h-5 w-5" aria-hidden /> Download new QR picture (old prints stop working)
-          </Button>
-          {storeState !== "none" ? (
-            <Button variant="ghost" onClick={() => setConfirmRevoke("store")}>
-              Stop shop QR
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </SectionCard>
-  ) : null;
-  const branchCard = scope !== "shop" ? (
-    <SectionCard variant="stat" className="mb-0" ariaLabel={`Branch QR code — ${b.name}`}>
-      <h3 className="mb-1 text-base font-semibold">Branch QR code — {b.name}</h3>
-      <p className="mb-3 text-sm text-muted">This branch only — opens this branch&apos;s menu directly.</p>
-      {stateLine(branchState)}
-      {link?.kind === "branch" && link.branchId === b.id ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Branch QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
-      {canManage ? (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => startIssue("branch", branchState)}>
-            <QrCode className="h-5 w-5" aria-hidden /> {issueLabel("branch", branchState)}
-          </Button>
-          <Button variant="outline" onClick={() => setConfirmDownload("branch")}>
-            <Download className="h-5 w-5" aria-hidden /> Download new QR picture (old prints stop working)
-          </Button>
-          {branchState !== "none" ? (
-            <Button variant="ghost" onClick={() => setConfirmRevoke("branch")}>
-              Stop branch QR
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </SectionCard>
-  ) : null;
   return (
     <div>
-      {shopCard}
-      {branchCard}
+      <SectionCard variant="stat" className="mb-3" ariaLabel="Shop QR code — whole shop">
+        <h3 className="mb-1 text-base font-semibold">Shop QR code — Whole shop</h3>
+        <p className="mb-3 text-sm text-muted">
+          One QR for the whole business. Scan opens the shop, then the customer chooses the
+          branch inside. Table QR stays separate for each table.
+        </p>
+        {storeState === "active" ? (
+          <p className="mb-3 text-sm font-medium text-success">A QR code is live now.</p>
+        ) : storeState === "none" ? (
+          <p className="mb-3 text-sm font-medium text-warning">No QR code yet — make one below.</p>
+        ) : null}
+        {link ? (
+          <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">
+            Shop QR link: <bdi className="break-all font-semibold">{link}</bdi>
+          </div>
+        ) : null}
+        {canManage ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={startIssue}>
+              <QrCode className="h-5 w-5" aria-hidden />
+              {storeState === "none" ? "Make shop QR" : "Make new shop QR"}
+            </Button>
+            <Button variant="outline" onClick={() => setConfirmDownload(true)}>
+              <Download className="h-5 w-5" aria-hidden /> Download new QR picture (old prints stop working)
+            </Button>
+            {storeState !== "none" ? (
+              <Button variant="ghost" onClick={() => setConfirmRevoke(true)}>
+                Stop shop QR
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </SectionCard>
       <ConfirmDialog
-        open={confirmRotate !== null}
-        title={confirmRotate === "store" ? "Make a new shop QR?" : "Make a new branch QR?"}
+        open={confirmRotate}
+        title="Make a new shop QR?"
         body="The old QR code stops working immediately. Print the new code and replace the old one."
         confirmLabel="Make new QR"
-        onClose={() => setConfirmRotate(null)}
+        onClose={() => setConfirmRotate(false)}
         onConfirm={() => {
-          const kind = confirmRotate;
-          setConfirmRotate(null);
-          if (kind) void run(() => issue(kind), issueDone(kind, "active"));
+          setConfirmRotate(false);
+          void run(issue, "New shop QR made. The old one has stopped.");
         }}
       />
       <ConfirmDialog
-        open={confirmRevoke !== null}
-        title={confirmRevoke === "store" ? "Stop the shop QR?" : "Stop this branch's QR?"}
+        open={confirmRevoke}
+        title="Stop the shop QR?"
         body="Printed copies stop working immediately. You can create a new code later."
         confirmLabel="Stop QR code"
         destructive
-        onClose={() => setConfirmRevoke(null)}
+        onClose={() => setConfirmRevoke(false)}
         onConfirm={() => {
-          const kind = confirmRevoke;
-          setConfirmRevoke(null);
-          if (kind) void run(() => revoke(kind), kind === "store" ? "Shop QR stopped." : "Branch QR stopped.");
+          setConfirmRevoke(false);
+          void run(async () => {
+            await storeApi.revokeStoreQr();
+            await refreshQr();
+          }, "Shop QR stopped.");
         }}
       />
       <ConfirmDialog
-        open={confirmDownload !== null}
+        open={confirmDownload}
         title="Download a new QR picture?"
         body="Downloading creates a new QR code. Old prints stop working. Print and replace them."
         confirmLabel="Yes, download new QR"
-        onClose={() => setConfirmDownload(null)}
+        onClose={() => setConfirmDownload(false)}
         onConfirm={() => {
-          const kind = confirmDownload;
-          setConfirmDownload(null);
-          if (kind)
-            void run(async () => {
-              await downloadQrPng(kind, b.id);
-              await refreshQr();
-            }, "New QR picture downloaded. Old prints have stopped working.");
+          setConfirmDownload(false);
+          void run(async () => {
+            await downloadQrPng("store");
+            await refreshQr();
+          }, "New QR picture downloaded. Old prints have stopped working.");
         }}
       />
     </div>

@@ -33,6 +33,8 @@ export function SearchableSelect({
   listLabel,
   autoComplete = "off",
   icon,
+  maxShown,
+  moreNoun,
 }: {
   id: string;
   label?: string;
@@ -47,6 +49,10 @@ export function SearchableSelect({
   /** City pickers pass address-level2 so autofill helps (on search). */
   autoComplete?: string;
   icon?: LucideIcon;
+  /** Cap rendered rows (hundreds of branches) + "Showing N of M"
+   *  footer; search still matches the full list. */
+  maxShown?: number;
+  moreNoun?: string;
 }) {
   const selected = options.find((o) => o.value === value) ?? null;
   const dropdownOptions: DropdownOption[] = options.map((o) => ({ ...o }));
@@ -68,6 +74,8 @@ export function SearchableSelect({
         emptyText={emptyText}
         autoComplete={autoComplete}
         icon={icon}
+        maxShown={maxShown}
+        moreNoun={moreNoun}
         triggerValue={selected?.label ?? ""}
         className="w-full"
       />

@@ -206,6 +206,12 @@ export interface DropdownProps {
   triggerValue?: string;
   onBlur?: () => void;
   onFocus?: () => void;
+  /** Long lists (hundreds of branches, Prices easy 2027-01-02):
+   *  render at most this many matching rows and end the list with
+   *  "Showing N of M {moreNoun} — type to narrow". Search still
+   *  matches the full list; nothing is hidden silently. */
+  maxShown?: number;
+  moreNoun?: string;
 }
 
 export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dropdown(
@@ -230,6 +236,8 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
     triggerValue,
     onBlur,
     onFocus,
+    maxShown,
+    moreNoun = "choices",
   },
   ref,
 ) {
@@ -271,7 +279,7 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
     if (text) setLabelText(text);
   }, [ariaLabel, id]);
 
-  const filtered = useMemo(() => {
+  const matched = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter(
@@ -280,6 +288,12 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
         (optionSub(o) ?? "").toLowerCase().includes(q),
     );
   }, [options, query]);
+  // Capped rendering for very long lists; `matched` stays the full
+  // truth for the "Showing N of M" footer.
+  const filtered = useMemo(
+    () => (maxShown != null && matched.length > maxShown ? matched.slice(0, maxShown) : matched),
+    [matched, maxShown],
+  );
 
   const place = useCallback(() => {
     const trigger = triggerRef.current;
@@ -319,10 +333,13 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
       if (disabled) return;
       setQuery(seedQuery);
       const selIndex = options.findIndex((o) => o.value === value && !o.disabled);
-      setActive(seedQuery ? 0 : selIndex >= 0 ? selIndex : options.findIndex((o) => !o.disabled));
+      const firstEnabled = options.findIndex((o) => !o.disabled);
+      const wanted = seedQuery ? 0 : selIndex >= 0 ? selIndex : firstEnabled;
+      // A capped list cannot highlight a row it does not render.
+      setActive(maxShown != null && wanted >= maxShown ? firstEnabled : wanted);
       setOpenDropdownId(id);
     },
-    [disabled, id, options, value],
+    [disabled, id, options, value, maxShown],
   );
 
   // Place + focus search when opening; keep placed on scroll/resize.
@@ -500,9 +517,11 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
       </button>
       <p role="status" className="sr-only">
         {open && !disabled
-          ? filtered.length === 0
+          ? matched.length === 0
             ? "No choices match your search"
-            : `${filtered.length} ${filtered.length === 1 ? "choice" : "choices"}`
+            : matched.length > filtered.length
+              ? `Showing ${filtered.length} of ${matched.length} ${moreNoun} — type to narrow`
+              : `${matched.length} ${matched.length === 1 ? "choice" : "choices"}`
           : ""}
       </p>
       {open && !disabled ? (
@@ -615,6 +634,11 @@ export const Dropdown = forwardRef<HTMLButtonElement, DropdownProps>(function Dr
               })
             )}
           </div>
+          {matched.length > filtered.length ? (
+            <p className="border-t border-line px-2.5 pb-1 pt-2 text-[12px] font-semibold text-muted" data-dropdown-more>
+              Showing {filtered.length} of {matched.length} {moreNoun} — type to narrow
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>

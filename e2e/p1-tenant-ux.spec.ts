@@ -169,8 +169,10 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await expect(menuNav.locator('a[aria-current="page"]')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app/menu/branch-prices");
-  await expect(page.getByRole("heading", { name: "Prices" })).toBeVisible();
-  await expect(page.getByText(/one branch/i).first()).toBeVisible();
+  // Prices easy: head is Your menu (menu home), single branch
+  // explains no Prices tab is needed.
+  await expect(page.getByRole("heading", { name: "Your menu" })).toBeVisible();
+  await expect(page.getByText(/One branch — no Prices tab needed/)).toBeVisible();
   await page.goto("/app/menu/preview?menuId=no-such-menu");
   await expect(page.getByRole("heading", { name: /Preview/ })).toBeVisible();
   await expect(page.getByText(/That menu link was not recognised/)).toBeVisible();

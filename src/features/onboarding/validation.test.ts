@@ -61,7 +61,7 @@ describe("firstItemPriceError (price required; mirrors catalog ValidateMoney)", 
 
 describe("isReservedSlug (mirrors backend ReservedSlugs)", () => {
   it("flags platform words a shop name can slugify to", () => {
-    for (const slug of ["admin", "app", "login", "platform", "s", "www"]) {
+    for (const slug of ["admin", "app", "login", "platform", "s", "www", "menu", "checkout", "order", "branches", "hours", "about", "ordering-terms", "faq", "how-it-works", "design-system", "verify-email", "forgot-password", "reset-password", "activate-employee", "change-password", "google", "contact", "pricing", "features", "privacy", "terms", "t"]) {
       expect(isReservedSlug(slug), slug).toBe(true);
     }
     expect(isReservedSlug("ahmeds-kitchen")).toBe(false);

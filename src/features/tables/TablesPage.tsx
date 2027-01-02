@@ -1,10 +1,10 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { originState, resolveBack } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, Clock, ConciergeBell, Plus, UtensilsCrossed } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, CircleX, Clock, ConciergeBell, Plus, ReceiptText, UtensilsCrossed } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -194,6 +194,9 @@ export function TablesPage() {
   const [guestWasRemembered, setGuestWasRemembered] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [moveFor, setMoveFor] = useState<{ table: BranchTableDto; session: TableSession } | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveMsg, setMoveMsg] = useState<string | null>(null);
 
   const refreshFloor = async () => {
     await queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions", activeBranch] });
@@ -303,7 +306,8 @@ export function TablesPage() {
             </p>
           ) : null}
 
-          {err && !openFor ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+          {moveMsg ? <div className="mb-4"><SuccessNote>{moveMsg}</SuccessNote></div> : null}
+          {err && !openFor && !moveFor ? <div className="mb-4"><ErrorState message={err} /></div> : null}
           {branches.isError ? (
             <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
           ) : null}
@@ -400,20 +404,40 @@ export function TablesPage() {
                   return (
                     <li key={table.id}>
                       {session ? (
-                        <Link
-                          to={sessionPath(session.id)}
-                          className={`block min-h-touch lg:min-h-control rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}
-                          aria-label={`${table.name}, ${TABLE_STATE_LABEL[state]}. Open its bill.`}
-                        >
+                        <div className={`rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
-                        </Link>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            <Link
+                              to={sessionPath(session.id)}
+                              className={buttonClasses({ size: "lg", className: "min-h-touch" })}
+                              aria-label={`Open bill for ${table.name}`}
+                            >
+                              <ReceiptText className="h-4 w-4" aria-hidden /> Open bill
+                            </Link>
+                            <Link
+                              to={`${sessionPath(session.id)}#add-food`}
+                              className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touch" })}
+                              aria-label={`Add items to ${table.name}`}
+                            >
+                              <Plus className="h-4 w-4" aria-hidden /> Add items
+                            </Link>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => { setMoveFor({ table, session }); setErr(null); }}
+                            className="mt-1 inline-flex min-h-touch items-center gap-1.5 text-sm font-semibold text-brand underline lg:min-h-control"
+                          >
+                            <ArrowRightLeft className="h-4 w-4" aria-hidden />
+                            Guests moved? Move bill to another table
+                          </button>
+                        </div>
                       ) : (
                         <div className={`rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
                           {state === "free" && canCreateHere &&
                           branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
                             <Button size="lg" className="mt-3 min-h-touchxl w-full" onClick={() => startOpen(table)}>
-                              <Plus className="h-4 w-4" aria-hidden /> Open table
+                              <Plus className="h-4 w-4" aria-hidden /> Start order (staff)
                             </Button>
                           ) : null}
                         </div>
@@ -435,6 +459,60 @@ export function TablesPage() {
           ) : null}
         </>
       )}
+
+      <Dialog
+        open={!!moveFor}
+        onClose={() => setMoveFor(null)}
+        title={moveFor ? `Move bill from ${moveFor.table.name}` : "Move bill"}
+        mobileSheet
+        footer={
+          <Button variant="outline" size="lg" className="min-h-touch w-full" onClick={() => setMoveFor(null)}>
+            Cancel
+          </Button>
+        }
+      >
+        <p className="text-sm text-muted">
+          Pick a free table. Bill and guest screen move together. Kitchen does not get the
+          order again.
+        </p>
+        {err && moveFor ? <div className="mt-3"><ErrorState message={err} /></div> : null}
+        <ul className="mt-2 divide-y divide-line">
+          {(tables.data ?? [])
+            .filter((t) => t.id !== moveFor?.table.id && tableState(t, liveByTable.get(t.id)) === "free")
+            .map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  disabled={moveBusy}
+                  className="flex min-h-touch w-full items-center gap-2 py-2 text-start text-sm font-semibold"
+                  onClick={() => {
+                    if (!moveFor) return;
+                    setMoveBusy(true);
+                    setErr(null);
+                    void tablesApi
+                      .moveSession(moveFor.session.id, t.id, moveFor.session.concurrencyStamp)
+                      .then(async () => {
+                        setMoveMsg(`Bill moved to ${t.name}. Guests see the same bill there.`);
+                        setMoveFor(null);
+                        await refreshFloor();
+                      })
+                      .catch((e) => setErr(problemMessage(e)))
+                      .finally(() => setMoveBusy(false));
+                  }}
+                >
+                  <ArrowRightLeft className="h-4 w-4 text-brand" aria-hidden />
+                  Move to {t.name}
+                  {t.capacity ? <span className="font-normal text-muted">· {t.capacity} seats</span> : null}
+                </button>
+              </li>
+            ))}
+        </ul>
+        {(tables.data ?? []).filter(
+          (t) => t.id !== moveFor?.table.id && tableState(t, liveByTable.get(t.id)) === "free",
+        ).length === 0 ? (
+          <p className="mt-2 text-sm text-muted">No free table right now.</p>
+        ) : null}
+      </Dialog>
 
       <Dialog
         open={!!openFor}
@@ -539,6 +617,15 @@ export function SessionDetailPage() {
     refetchInterval: visibleRefetchInterval(5_000),
   });
   const branchId = detail.data?.session.branchId ?? "";
+  // Tables v2 "Add items" lands here with #add-food: scroll to the
+  // add-food card once the bill has loaded.
+  useEffect(() => {
+    if (location.hash !== "#add-food" || !detail.data) return;
+    const timer = window.setTimeout(() => {
+      window.document.getElementById("add-food")?.scrollIntoView({ block: "start" });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [location.hash, detail.data]);
   // Table name needs the table list (tables.view or store.view); without
   // it the bill still works and is simply titled "Table bill".
   const canReadTables = can(PERM.tablesView) || can(PERM.storeView);
@@ -1042,7 +1129,7 @@ export function SessionDetailPage() {
         </SectionCard>
 
         {status === "BillRequested" ? (
-          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
+          <SectionCard id="add-food" ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-2 text-base font-semibold">Bill asked</h2>
             <p className="text-sm text-muted">
               No more food can be added to this table right now. Take payment for the
@@ -1052,7 +1139,7 @@ export function SessionDetailPage() {
             </p>
           </SectionCard>
         ) : status === "Open" && canCreateHere && canReadCatalog ? (
-          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
+          <SectionCard id="add-food" ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">Add food to this table</h2>
             {menuNotPublished ? (
               <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
@@ -1165,7 +1252,7 @@ export function SessionDetailPage() {
             )}
           </SectionCard>
         ) : status === "Open" && canCreateHere && !canReadCatalog ? (
-          <SectionCard ariaLabel="Add food" variant="stat" className="mb-0">
+          <SectionCard id="add-food" ariaLabel="Add food" variant="stat" className="mb-0">
             <h2 className="mb-2 text-base font-semibold">Add food to this table</h2>
             <p className="text-sm text-muted">
               Your access does not include reading the menu, so food cannot be added from here.

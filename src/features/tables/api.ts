@@ -156,6 +156,14 @@ export const tablesApi = {
    *  asking for the bill. Same bill, ordering re-enabled both planes. */
   reopen: (id: string) =>
     apiRequest(`${base}/${id}/reopen`, { method: "POST", body: {} }),
+  /** Move the open bill/session to another (free) table: bill + guest
+   *  screen move together, kitchen is not re-notified. Route follows
+   *  the existing session-action pattern — confirm with BE lane. */
+  moveSession: (id: string, targetTableId: string, expectedConcurrencyStamp: string) =>
+    apiRequest<TableSession>(`${base}/${id}/move`, {
+      method: "POST",
+      body: { targetTableId, expectedConcurrencyStamp },
+    }),
   assignWaiter: (id: string, waiterUserId: string | null) =>
     apiRequest(`${base}/${id}/assign-waiter`, { method: "POST", body: { waiterUserId } }),
   close: (id: string, stamp: string) =>

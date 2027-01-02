@@ -302,7 +302,32 @@ export interface OrderStatusCounts {
   needsCheck?: number;
 }
 
+/** Branch-scoped Today live summary (BE lane 2027-01-02): channel
+ *  counts Today must not derive from bounded board pages. Every field
+ *  optional — absent means unknown, never zero. */
+export interface TodayLiveSummary {
+  waitingValue?: number;
+  averageWaitMinutes?: number | null;
+  activeValue?: number;
+  codOrderCount?: number;
+  oldestUnpaidMinutes?: number | null;
+  oldestUnpaidOrderId?: string | null;
+  deliveryToSend?: number;
+  deliveryOnWay?: number;
+  deliveryOldestMinutes?: number | null;
+  tablesEating?: number;
+  tablesBillAsked?: number;
+  cashCollected?: number;
+  bankCollected?: number;
+  branchId?: string | null;
+  timeZoneId?: string | null;
+}
+
 export const ordersApi = {
+  todayLiveSummary: (branchId?: string) =>
+    apiRequest<TodayLiveSummary>(
+      `${base}/today-live-summary${branchId ? `?branchId=${branchId}` : ""}`,
+    ),
   /** GET /orders/changes — incremental polling feed (cursor-seeded). */
   changes: (cursor: string | null, branchId?: string) => {
     const qs = new URLSearchParams();

@@ -179,19 +179,19 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=policies");
 
-  await expect(page.getByText(/Live now — published version 2, customers see this/)).toBeVisible();
+  await expect(page.getByText(/Live now — version 2\. Customers see this Privacy Policy\./)).toBeVisible();
   await expect(page.getByText(/Customers still see published version 2/)).toBeVisible();
   await expect(page.getByText(/Current — customers see this/)).toBeVisible();
-  await page.getByText(/Live now — published version 2, customers see this/).scrollIntoViewIfNeeded();
+  await page.getByText(/Live now — version 2\. Customers see this Privacy Policy\./).scrollIntoViewIfNeeded();
   await shot(page, "policies-editor");
 
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page.getByText("Published privacy words version one.")).toBeVisible();
-  await page.getByText(/Privacy Policy history/).scrollIntoViewIfNeeded();
+  await page.getByText(/Old versions/).scrollIntoViewIfNeeded();
   await shot(page, "policies-history");
 
   // Unpublish: plain confirm, then the public page is honestly gone.
-  await page.getByRole("button", { name: "Take offline (unpublish)" }).click();
+  await page.getByRole("button", { name: "Take offline" }).click();
   const dialog = page.getByRole("dialog", { name: "Take the Privacy Policy offline?" });
   await expect(dialog.getByText(/footer link will disappear/)).toBeVisible();
   await expect(dialog.getByText(/History is kept/)).toBeVisible();
@@ -207,7 +207,7 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
     .getByRole("dialog", { name: "Restore version 1?" })
     .getByRole("button", { name: "Restore version 1" })
     .click();
-  await expect(page.getByText(/Live now — published version 1, customers see this/)).toBeVisible();
+  await expect(page.getByText(/Live now — version 1\. Customers see this Privacy Policy\./)).toBeVisible();
   await page.goto("/s/shop/privacy");
   await expect(page.getByText("Published privacy words version one.")).toBeVisible();
   expect(s.customerPolicies?.calls).toContain(
@@ -225,19 +225,19 @@ test("editor: a 409 conflict keeps the typed text and offers the latest draft", 
   });
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=policies");
-  await expect(page.getByText(/Live now — published version 2/)).toBeVisible();
-  await page.getByLabel("Draft content").fill("My competing edit.");
+  await expect(page.getByText(/Live now — version 2/)).toBeVisible();
+  await page.getByLabel(/Policy text/).fill("My competing edit.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(
     page.getByText(/Someone else changed this Privacy Policy while you were editing/),
   ).toBeVisible();
-  await expect(page.getByLabel("Draft content")).toHaveValue("My competing edit.");
+  await expect(page.getByLabel(/Policy text/)).toHaveValue("My competing edit.");
   await page.getByRole("button", { name: "Load latest draft" }).first().click();
   await page
     .getByRole("dialog", { name: "Load the latest draft?" })
     .getByRole("button", { name: "Load latest draft" })
     .click();
-  await expect(page.getByLabel("Draft content")).toHaveValue(
+  await expect(page.getByLabel(/Policy text/)).toHaveValue(
     "Draft privacy words not yet live.",
   );
 });

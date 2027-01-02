@@ -59,6 +59,9 @@ export interface MockState {
   b11?: B11World;
   /** Owner identity for /access/me + /tenants/me (default false). */
   isOwner?: boolean;
+  /** Own-domain host resolution: GET /domains/current answers this
+   *  slug (custom-domain canonical routes /menu|checkout|…). */
+  customDomainSlug?: string;
   codCollected?: boolean;
   delivered?: boolean;
   codCalls?: string[];
@@ -910,6 +913,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       return json({ id: "o1", orderNumber: "DK-1", status: 4 });
     }
     if (path === "/domains/current") {
+      if (state.customDomainSlug) return json({ slug: state.customDomainSlug });
       // Platform host: the identical 404.
       return problem(404, "store.not_found", "Not found.");
     }
@@ -1023,6 +1027,12 @@ export interface B11World {
   assignmentState?: string;
   /** Platform default-plan state + recorded PUT bodies. */
   defaultPlan?: Dict;
+  /** Prices easy world (2027-01-02): branch differences state. */
+  branchOverrides?: Dict[];
+  modifierGroups?: Dict[];
+  branchModifierOverrides?: Dict[];
+  branchVariantOverrides?: Dict[];
+  productVariants?: Record<string, Dict[]>;
 }
 
 const B11_ENTITLEMENTS = [
@@ -1209,6 +1219,19 @@ function b11Handle(
     });
   }
 
+  // --- access -----------------------------------------------------
+  if (path === "/access/my-branches" && method === "GET") {
+    return done(w.branches.map((b) => ({
+      branchId: b.id,
+      name: b.name,
+      status: "Active",
+      isMain: !!b.isMain,
+      accessLevel: "tenant",
+      roles: ["Owner"],
+      permissions: [],
+    })));
+  }
+
   // --- store / branches ---------------------------------------------
   if (path === "/store" && method === "GET") {
     return w.store ? done(w.store) : fail(404, "store.not_found", "This tenant has no store yet.");
@@ -1340,6 +1363,12 @@ function b11Handle(
         else if (rest === "/location") { branch.latitude = body.latitude; branch.longitude = body.longitude; }
         else if (rest === "/channels") Object.assign(branch, body);
         else if (rest === "/activate") branch.status = 1;
+        else if (rest === "/delivery/pause") { branch.deliveryPaused = true; }
+        else if (rest === "/delivery/resume") { branch.deliveryPaused = false; }
+        else if (rest === "/pause") { branch.pausedAtUtc = new Date().toISOString(); branch.pausedUntilUtc = body.pausedUntilUtc ?? null; }
+        else if (rest === "/resume") { branch.pausedAtUtc = null; branch.pausedUntilUtc = null; }
+        else if (rest === "/close") branch.status = 3;
+        else if (rest === "/reactivate" || rest === "/activate") branch.status = 1;
         else if (rest === "") Object.assign(branch, body);
       }
       return done(branch ?? {});
@@ -1360,6 +1389,79 @@ function b11Handle(
       maxPolygonPoints: 100, maxZoneRadiusMeters: 100000,
     });
   }
+
+
+  // --- Today / activity / live summary (2027-01-02 prototypes) -----
+  if (path === "/catalog/activity/today" && method === "GET") {
+    return done({
+      items: [{
+        id: "act1", category: "prices", title: "Price changed — Chicken Karahi",
+        detail: "Customers see it now", branchName: "Thori branch",
+        oldValue: "Rs 800", newValue: "Rs 850",
+        actorName: "Ali Raza", actorRole: "Manager", isMine: false, isLive: true,
+        risk: false, batchCount: 1, isSeen: false, isDeleted: false, occurredAtUtc: new Date().toISOString(),
+      }],
+      unseenCount: 1, checkCount: 0,
+    });
+  }
+  if (path === "/catalog/activity" && method === "GET") {
+    return done({
+      items: [{
+        id: "act1", category: "prices", title: "Price changed — Chicken Karahi",
+        detail: "Customers see it now", branchName: "Thori branch",
+        oldValue: "Rs 800", newValue: "Rs 850",
+        actorName: "Ali Raza", actorRole: "Manager", isMine: false, isLive: true,
+        risk: false, batchCount: 1, isSeen: false, isDeleted: false, occurredAtUtc: new Date().toISOString(),
+      }],
+      nextCursor: null,
+    });
+  }
+  if (path === "/catalog/activity/seen" && method === "POST") { record(); return done({}); }
+  if (path === "/store/business/activity" && method === "GET") {
+    const item = {
+      id: "ba1", source: "menu", category: "price", title: "Price changed — Chicken Karahi",
+      detail: "Customers see it now", branchId: "b1", branchName: "Thori branch",
+      oldValue: "Rs 800", newValue: "Rs 850", actorName: "Ali Raza", actorRole: "Manager",
+      isMine: false, isLive: true, risk: false, batchCount: 1, isDeleted: false,
+      operation: null, occurredAtUtc: new Date().toISOString(),
+    };
+    return done({
+      items: [item], nextCursor: null, totalCount: 1,
+      counts: { all: 1, menu: 0, shop: 0, price: 1, deleted: 0 },
+      range: new URLSearchParams(search).get("range") ?? "30", sinceUtc: null,
+      pageSize: Number(new URLSearchParams(search).get("pageSize") ?? 20),
+    });
+  }
+  if (path === "/orders/today-live-summary" && method === "GET") {
+    return done({
+      waitingValue: 1700, averageWaitMinutes: 12, activeValue: 4200,
+      codOrderCount: 2, oldestUnpaidMinutes: 25, oldestUnpaidOrderId: "o1",
+      deliveryToSend: 1, deliveryOnWay: 1, deliveryOldestMinutes: 18,
+      tablesEating: 2, tablesBillAsked: 1, cashCollected: 9000, bankCollected: 1500,
+      branchId: new URLSearchParams(search).get("branchId"), timeZoneId: "Asia/Karachi",
+    });
+  }
+  const moveMatch = /^\/orders\/table-sessions\/([^/]+)\/move$/.exec(path);
+  if (moveMatch && method === "POST") { record(); return done({ id: moveMatch[1], tableId: body.targetTableId, concurrencyStamp: "stamp-moved" }); }
+
+
+  if (path === "/store/audit" && method === "GET") {
+    return done({
+      items: [{
+        id: "sa1", operation: "BranchHoursUpdated", entityType: "StoreBranch",
+        entityId: "b1", actorId: "u1", reason: null,
+        occurredAtUtc: new Date(Date.now() - 3600_000).toISOString(),
+      }],
+      totalCount: 1, page: 1, pageSize: 50,
+    });
+  }
+  if (path === "/catalog/audit" && method === "GET") {
+    return done({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+  }
+  if (/^\/tenants\/(?!me$)[^/]+$/.test(path) && method === "GET") {
+    return done({ id: "t1", name: "Khan Foods", status: "Active", statusReason: null });
+  }
+  if (/^\/tenants\/(?!me$)[^/]+$/.test(path) && method === "PUT") { record(); return done({ id: "t1", name: body.name, status: "Active" }); }
 
   // --- subscription / plan & bills ----------------------------------
   if (path === "/subscription/current") {
@@ -1450,6 +1552,140 @@ function b11Handle(
   if (path.startsWith("/subscription/audit")) return done(pageOf([]));
 
   // --- catalog / menu / import --------------------------------------
+  // Prices easy (2027-01-02): branch differences + smart batch.
+  if (path === "/catalog/menus/menu1/branch-overrides" && method === "GET")
+    return done(w.branchOverrides ?? []);
+  const overrideMatch = /^\/catalog\/menus\/menu1\/items\/([^/]+)\/branch-overrides\/([^/]+)$/.exec(path);
+  if (overrideMatch && (method === "PUT" || method === "DELETE")) {
+    record();
+    w.branchOverrides ??= [];
+    const [, menuItemId, branchId] = overrideMatch;
+    w.branchOverrides = w.branchOverrides.filter(
+      (o) => !(o.menuItemId === menuItemId && o.branchId === branchId),
+    );
+    if (method === "PUT")
+      w.branchOverrides.push({
+        id: `o-${menuItemId}-${branchId}`, menuItemId, branchId,
+        price: body.price ?? null, isAvailable: body.isAvailable !== false,
+        concurrencyStamp: "c-new",
+      });
+    return done({});
+  }
+  if (path === "/catalog/menus/menu1/branch-differences/batch" && method === "POST") {
+    record();
+    w.branchOverrides ??= [];
+    w.branchVariantOverrides ??= [];
+    w.branchModifierOverrides ??= [];
+    const target = String(body.targetBranchId);
+    const snapshot = (branchId: string) => ({
+      items: (w.branchOverrides ?? [])
+        .filter((o) => o.branchId === branchId)
+        .map((o) => ({ menuItemId: o.menuItemId, price: o.price ?? null, isAvailable: o.isAvailable !== false, soldOutUntilUtc: o.soldOutUntilUtc ?? null })),
+      variants: (w.branchVariantOverrides ?? [])
+        .filter((o) => o.branchId === branchId)
+        .map((o) => ({ variantId: o.variantId, price: o.price })),
+      modifiers: (w.branchModifierOverrides ?? [])
+        .filter((o) => o.branchId === branchId)
+        .map((o) => ({ modifierId: o.modifierId, priceDelta: o.priceDelta })),
+    });
+    const previous = snapshot(target);
+    const clearTarget = () => {
+      w.branchOverrides = (w.branchOverrides ?? []).filter((o) => o.branchId !== target);
+      w.branchVariantOverrides = (w.branchVariantOverrides ?? []).filter((o) => o.branchId !== target);
+      w.branchModifierOverrides = (w.branchModifierOverrides ?? []).filter((o) => o.branchId !== target);
+    };
+    const operation = Number(body.operation);
+    if (operation === 0) {
+      const source = String(body.sourceBranchId);
+      const src = snapshot(source);
+      clearTarget();
+      src.items.forEach((i) => w.branchOverrides!.push({ id: `o-${i.menuItemId}-${target}`, branchId: target, ...i }));
+      src.variants.forEach((v) => w.branchVariantOverrides!.push({ branchId: target, productId: "p4", ...v }));
+      src.modifiers.forEach((m) => w.branchModifierOverrides!.push({ branchId: target, ...m }));
+    } else if (operation === 2) {
+      clearTarget();
+    } else if (operation === 3) {
+      const restore = (body.restore ?? {}) as Dict;
+      clearTarget();
+      ((restore.items as Dict[]) ?? []).forEach((i) =>
+        w.branchOverrides!.push({ id: `o-${i.menuItemId}-${target}`, branchId: target, ...i }));
+      ((restore.variants as Dict[]) ?? []).forEach((v) =>
+        w.branchVariantOverrides!.push({ branchId: target, productId: "p4", ...v }));
+      ((restore.modifiers as Dict[]) ?? []).forEach((m) =>
+        w.branchModifierOverrides!.push({ branchId: target, ...m }));
+    } else if (operation === 1) {
+      const kind = Number(body.bulkKind);
+      const value = Number(body.bulkValue);
+      const adjust = (old: number) =>
+        Math.max(0, Math.round((kind === 0 ? old * (1 + value / 100) : old + value) / 10) * 10);
+      for (const item of w.menu?.items ?? []) {
+        if (body.sectionId && item.sectionId !== body.sectionId) continue;
+        const menuPrice = typeof item.price === "number" ? item.price : null;
+        if (menuPrice == null) continue;
+        const existing = (w.branchOverrides ?? []).find(
+          (o) => o.menuItemId === item.id && o.branchId === target,
+        );
+        const old = typeof existing?.price === "number" ? existing.price : menuPrice;
+        const next = adjust(old);
+        w.branchOverrides = (w.branchOverrides ?? []).filter(
+          (o) => !(o.menuItemId === item.id && o.branchId === target),
+        );
+        if (next !== menuPrice || existing?.isAvailable === false)
+          w.branchOverrides.push({
+            id: `o-${item.id}-${target}`, menuItemId: item.id, branchId: target,
+            price: next === menuPrice ? null : next,
+            isAvailable: existing?.isAvailable !== false,
+          });
+      }
+    }
+    const current = snapshot(target);
+    const changedIds = [...new Set([
+      ...previous.items.map((i) => i.menuItemId),
+      ...current.items.map((i) => i.menuItemId),
+    ])];
+    return done({ changed: changedIds.length, changedMenuItemIds: changedIds, previous, current });
+  }
+  if (path === "/catalog/modifier-groups" && method === "GET")
+    return done(w.modifierGroups ?? []);
+  const modOverrideMatch = /^\/catalog\/branches\/([^/]+)\/modifier-overrides$/.exec(path);
+  if (modOverrideMatch && method === "GET")
+    return done((w.branchModifierOverrides ?? []).filter((o) => o.branchId === modOverrideMatch[1]));
+  const modPriceMatch = /^\/catalog\/branches\/([^/]+)\/modifiers\/([^/]+)\/price$/.exec(path);
+  if (modPriceMatch && (method === "PUT" || method === "DELETE")) {
+    record();
+    w.branchModifierOverrides = (w.branchModifierOverrides ?? []).filter(
+      (o) => !(o.branchId === modPriceMatch[1] && o.modifierId === modPriceMatch[2]),
+    );
+    if (method === "PUT")
+      w.branchModifierOverrides.push({
+        branchId: modPriceMatch[1], modifierId: modPriceMatch[2], priceDelta: body.priceDelta,
+      });
+    return done({});
+  }
+  const varOverrideMatch = /^\/catalog\/branches\/([^/]+)\/variant-overrides$/.exec(path);
+  if (varOverrideMatch && method === "GET")
+    return done((w.branchVariantOverrides ?? []).filter((o) => o.branchId === varOverrideMatch[1]));
+  const varPriceMatch = /^\/catalog\/branches\/([^/]+)\/variants\/([^/]+)\/price$/.exec(path);
+  if (varPriceMatch && (method === "PUT" || method === "DELETE")) {
+    record();
+    w.branchVariantOverrides = (w.branchVariantOverrides ?? []).filter(
+      (o) => !(o.branchId === varPriceMatch[1] && o.variantId === varPriceMatch[2]),
+    );
+    if (method === "PUT")
+      w.branchVariantOverrides.push({
+        branchId: varPriceMatch[1], variantId: varPriceMatch[2], productId: "p4", price: body.price,
+      });
+    return done({});
+  }
+  const productDetailMatch = /^\/catalog\/products\/([^/]+)$/.exec(path);
+  if (productDetailMatch && method === "GET") {
+    const product = w.products.find((x) => x.id === productDetailMatch[1]);
+    return done({
+      product: product ?? { id: productDetailMatch[1], name: "Food", basePrice: null, currency: "PKR", isActive: true },
+      variants: w.productVariants?.[productDetailMatch[1]] ?? [],
+      modifierGroups: [],
+    });
+  }
   if (path === "/catalog/published-menu") {
     if (!w.menu?.isPublished)
       return fail(404, "catalog.menu_not_published", "The menu is not published yet.");
@@ -1490,7 +1726,7 @@ function b11Handle(
         id: "menu1", name: "Main", displayOrder: 0, isDefault: true, status: 0,
         isPublished: w.menu?.isPublished ?? false, publishedVersion: 1, hasUnpublishedChanges: false,
       },
-      sections: w.menu?.sections ?? [], items: w.menu?.items ?? [], branchIds: ["b1"],
+      sections: w.menu?.sections ?? [], items: w.menu?.items ?? [], branchIds: w.branches.map((b) => b.id),
     });
   }
   if (path === "/catalog/menus/menu1/sections" && method === "POST") {

@@ -25,6 +25,9 @@ export interface DomainDto {
   /** Numeric on the wire (0 Pending, 1 Verified, 2 Active); string tolerated. */
   status: string | number;
   isPrimary?: boolean;
+  /** Set when this host was the main address before: it now sends
+   *  customers to the current main address (server 301). */
+  formerPrimaryAtUtc?: string | null;
   createdAtUtc?: string | null;
   verifiedAtUtc?: string | null;
   /** Pending registrations expire (7 days); null once verified/active. */

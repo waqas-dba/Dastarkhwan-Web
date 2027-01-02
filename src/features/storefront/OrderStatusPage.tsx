@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
+import { useShopRoute } from "./shopRoute";
+import { shopPagePath } from "./shopLinks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -343,8 +345,10 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
 }
 
 export default function OrderStatusPage() {
+  const { base } = useShopRoute();
   useEffect(() => { document.title = "Check my order — Dastarkhwan"; }, []);
-  const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
+  const { slug } = useShopRoute();
+  const { orderNumber = "" } = useParams<{ orderNumber: string }>();
   const location = useLocation();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
@@ -687,7 +691,7 @@ export default function OrderStatusPage() {
       >
         <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-3 sm:px-7">
           <div className="flex items-center justify-between gap-3">
-            <BackIcon label="Back to menu" tone="dark" to={`/s/${slug}`} />
+            <BackIcon label="Back to menu" tone="dark" to={shopPagePath(base, "home")} />
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
                 <ShopLogo
@@ -1105,7 +1109,7 @@ export default function OrderStatusPage() {
 
         <p className="pt-2 text-center">
           <Link
-            to={`/s/${slug}`}
+            to={shopPagePath(base, "home")}
             className="inline-flex min-h-touch lg:min-h-10 items-center px-3 text-base font-bold text-brand-deep underline"
           >
             Back to the menu
@@ -1133,11 +1137,10 @@ export default function OrderStatusPage() {
       </ConfirmDialog>
       <ShopJourneyFooter profile={profile} branch={orderBranchProfile} />
       <ShopBottomNav
-        slug={slug}
+        base={base}
         profile={profile}
         active="track"
         cartCount={storedCartCount(slug, loadLocation(slug)?.branchCode)}
-        branchCode={loadLocation(slug)?.branchCode}
       />
     </main>
   );

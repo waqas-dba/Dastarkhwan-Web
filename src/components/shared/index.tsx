@@ -119,7 +119,7 @@ export function Field({
   required,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   htmlFor: string;
   /** Contextual explanation behind the shared info icon (Program B
    *  phase 1). Guidance only — validation, warnings and financial
@@ -156,7 +156,7 @@ export function Field({
             <span className="ms-1 font-normal text-muted">{"(needed)"}</span>
           ) : null}
         </label>
-        {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
+        {help ? <HelpPopover label={typeof label === "string" ? label : htmlFor} text={help} className="-my-2 lg:-my-1" /> : null}
       </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-1 text-label font-normal text-muted">
@@ -232,7 +232,7 @@ export function InlineField({
             <span className="ms-1 font-normal text-muted">{"(needed)"}</span>
           ) : null}
         </label>
-        {help ? <HelpPopover label={label} text={help} className="-my-2 lg:-my-1" /> : null}
+        {help ? <HelpPopover label={typeof label === "string" ? label : htmlFor} text={help} className="-my-2 lg:-my-1" /> : null}
       </div>
       {example ? (
         <p id={`${htmlFor}-example`} className="mb-0.5 text-caption font-normal text-muted">
@@ -317,6 +317,14 @@ export function problemMessage(err: unknown): string {
       return "Advanced reports are not included in your plan. Your basic summary and downloading your orders keep working. See Plan & bills for a plan that includes advanced reports.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
+    if (err.code === "store.domain_not_entitled")
+      return "Your plan does not include your own web address. See Plan & bills for a plan that includes it. Your free address keeps working.";
+    if (err.code === "store.forbidden")
+      return "Only the shop owner can change the web address.";
+    if (err.code === "orders.table_occupied")
+      return "That table was just taken. Pick another free table.";
+    if (err.code === "orders.delivery_paused")
+      return "Delivery is paused at this branch right now. Pickup and dine-in still work — or try again later.";
     if (err.code === "concurrency_failure" || err.code.endsWith(".concurrency_failure"))
       return "That was already done. Please check the page again.";
     // OB-09: a validation answer names every bad field in one

@@ -98,7 +98,7 @@ export function SeeAsCustomerLink({
   if (!slug) return null;
   return (
     <a
-      href={`/s/${encodeURIComponent(slug)}`}
+      href={`/${encodeURIComponent(slug)}`}
       target="_blank"
       rel="noreferrer"
       aria-label={shortOnPhone ? "See as customer" : undefined}

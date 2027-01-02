@@ -81,6 +81,9 @@ export interface BranchDto {
   pausedUntilUtc?: string | null;
   /** Operator note for the pause; never shown to customers. */
   pauseReason?: string | null;
+  /** Delivery-channel pause (2027-01-02): delivery paused only;
+   *  pickup/dine-in keep working. Absent on older backends. */
+  deliveryPaused?: boolean;
   isPaused?: boolean;
   // Branch printer policy is NOT on the branch — the Printing
   // module owns it (features/printing, GET
@@ -294,6 +297,11 @@ export const storeApi = {
     }),
   resumeBranch: (id: string) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/resume`, { method: "POST", body: {} }),
+  /** Pause delivery only on a branch (pickup/dine-in unaffected). */
+  pauseDelivery: (id: string) =>
+    apiRequest<BranchDto>(`${base}/branches/${id}/delivery/pause`, { method: "POST", body: {} }),
+  resumeDelivery: (id: string) =>
+    apiRequest<BranchDto>(`${base}/branches/${id}/delivery/resume`, { method: "POST", body: {} }),
   /** GET hours exists on the backend — errors must surface. Swallowing them
    *  opened the editor blank and one Save full-replaced (wiped) real hours. */
   getHours: (id: string) => apiRequest<BranchHours>(`${base}/branches/${id}/hours`),
@@ -398,6 +406,61 @@ export const auditApi = {
   /** GET /catalog/audit (catalog.view) */
   catalogAudit: (page = 1): Promise<Page<AuditEntry>> =>
     apiRequest(`/catalog/audit?page=${page}&pageSize=50`).then(toPage<AuditEntry>),
+};
+
+
+/** Unified business activity (owner-only): GET /store/business/activity.
+ *  Cursor pages; totalCount + per-kind counts are server truth. */
+export interface BusinessActivityItem {
+  id: string;
+  source?: string | null;
+  occurredAtUtc: string;
+  actorName?: string | null;
+  actorRole?: string | null;
+  branchId?: string | null;
+  branchName?: string | null;
+  category?: string | null;
+  title?: string | null;
+  detail?: string | null;
+  oldValue?: string | null;
+  newValue?: string | null;
+  isLive?: boolean | null;
+  risk?: boolean | null;
+  batchCount?: number | null;
+  targetKind?: string | null;
+  targetBranchId?: string | null;
+  targetQuery?: string | null;
+  isMine?: boolean | null;
+  isDeleted?: boolean | null;
+  operation?: string | null;
+}
+export interface BusinessActivityPage {
+  items: BusinessActivityItem[];
+  nextCursor?: string | null;
+  totalCount: number;
+  counts: { all: number; menu: number; shop: number; price: number; deleted: number };
+  range?: string;
+  sinceUtc?: string | null;
+  pageSize?: number;
+}
+export const businessActivityApi = {
+  list: (params: {
+    cursor?: string | null;
+    q?: string;
+    kind?: string;
+    branchId?: string;
+    range?: string;
+    pageSize?: number;
+  }): Promise<BusinessActivityPage> => {
+    const qs = new URLSearchParams();
+    if (params.cursor) qs.set("cursor", params.cursor);
+    if (params.q) qs.set("q", params.q);
+    if (params.kind && params.kind !== "all") qs.set("kind", params.kind);
+    if (params.branchId) qs.set("branchId", params.branchId);
+    if (params.range) qs.set("range", params.range);
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    return apiRequest<BusinessActivityPage>(`${base}/business/activity?${qs.toString()}`);
+  },
 };
 
 /** Tenant (business) profile. TenantDto { id, name, status, … };

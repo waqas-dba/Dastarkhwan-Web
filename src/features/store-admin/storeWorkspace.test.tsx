@@ -208,7 +208,7 @@ describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
     const names = [...strip.querySelectorAll('[role="tab"]')].map(
       (t) => t.getAttribute("aria-label") ?? t.textContent ?? "",
     );
-    const order = ["Branches", "Delivery settings", "Tables & QR codes", "Shop profile", "Shop link", "Look", "Customer policies", "Tax", "Own web address", "Business"];
+    const order = ["Branches", "Delivery settings", "Tables & QR codes", "Details", "Shop link", "Look", "Policies", "Tax", "Own web address", "Business"];
     // Contextual absence: not-in-plan tabs are absent in this mock;
     // the tabs that show must follow the final sequence.
     const positions = order

@@ -28,14 +28,21 @@ export function isPlausiblePhone(value: string): boolean {
  *  create fails server-side, so the wizard stops it at the field. The same
  *  list guards branch codes derived from the branch name. */
 export const RESERVED_SLUGS = new Set([
-  "account", "admin", "api", "app", "assets", "dashboard", "health", "help",
-  "login", "mail", "onboarding", "platform", "public", "qr", "register", "s",
+  "account", "admin", "api", "app", "assets", "contact", "dashboard", "features",
+  "health", "help", "login", "mail", "onboarding", "platform", "pricing", "privacy",
+  "public", "qr", "register", "s", "t", "terms",
   "settings", "signup", "static", "store", "stores", "subscription",
   "subscriptions", "support", "tenants", "users", "www",
+  // Clean-address page names (identical to backend ReservedSlugs /
+  // shopLinks RESERVED_SLUGS): a shop slug can never shadow a page.
+  "menu", "checkout", "order", "branches", "hours", "about",
+  "ordering-terms", "faq", "how-it-works", "design-system", "verify-email",
+  "forgot-password", "reset-password", "activate-employee", "change-password",
+  "google",
 ]);
 
 export function isReservedSlug(slug: string): boolean {
-  return RESERVED_SLUGS.has(slug);
+  return RESERVED_SLUGS.has(slug.trim().toLowerCase());
 }
 
 /** First-item price, mirroring catalog ValidateMoney: a number from zero

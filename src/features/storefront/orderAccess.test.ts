@@ -25,15 +25,15 @@ describe("order access token (S-01)", () => {
   });
 
   it("builds the confirmation link with the token in the fragment only", () => {
-    const path = orderStatusPath("shop", "DK-main-1", TOKEN);
-    expect(path).toBe(`/s/shop/order/DK-main-1#t=${TOKEN}`);
+    const path = orderStatusPath("/shop", "DK-main-1", TOKEN);
+    expect(path).toBe(`/shop/order/DK-main-1#t=${TOKEN}`);
     expect(path.split("#")[0]).not.toContain(TOKEN);
     expect(path).not.toContain("?");
     // No token: plain path, which lands on recovery — never a
     // phone-only lookup.
-    expect(orderStatusPath("shop", "DK-main-1", null)).toBe("/s/shop/order/DK-main-1");
-    expect(orderStatusPath("shop", "DK-main-1", "not-a-token")).toBe(
-      "/s/shop/order/DK-main-1",
+    expect(orderStatusPath("/shop", "DK-main-1", null)).toBe("/shop/order/DK-main-1");
+    expect(orderStatusPath("/shop", "DK-main-1", "not-a-token")).toBe(
+      "/shop/order/DK-main-1",
     );
   });
 
