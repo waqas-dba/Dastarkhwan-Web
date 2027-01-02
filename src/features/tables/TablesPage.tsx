@@ -4,7 +4,8 @@ import { useMemo, useRef, useState, useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { originState, resolveBack } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, CircleCheck, CircleX, Clock, ConciergeBell, Plus, ReceiptText, UtensilsCrossed } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, CircleX, Clock, ConciergeBell, LayoutGrid, Plus, ReceiptText, UtensilsCrossed } from "lucide-react";
+import { NowLine, OpsDashboardHeader, OrderStepper, orderStage, type OrderStage } from "@/components/shared/OpsDashboard";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -194,6 +195,78 @@ export function TablesPage() {
       [...liveByTable.values()].filter((s) => user?.id && s.waiterUserId === user.id).length,
     [liveByTable, user?.id],
   );
+  const dineInOff =
+    branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled === false;
+
+  // Ops dashboard (prototype-ops-dashboards): Next strip + guide + KPIs
+  // from the real floor (every table at this branch, not the filtered
+  // view). The floor read carries no bill amounts, so Next names the
+  // table and step only — never an invented amount. Rendered only
+  // once tables AND live sessions are known; zeros before that would lie.
+  const floorStates = (tables.data ?? []).map((t) => ({
+    table: t,
+    session: liveByTable.get(t.id),
+    state: tableState(t, liveByTable.get(t.id)),
+  }));
+  const billAsked = floorStates
+    .filter((x) => x.state === "bill-asked")
+    .sort(
+      (a, b) =>
+        new Date(a.session?.billRequestedAtUtc ?? a.session?.openedAtUtc ?? 0).getTime() -
+        new Date(b.session?.billRequestedAtUtc ?? b.session?.openedAtUtc ?? 0).getTime(),
+    );
+  const eating = floorStates.filter((x) => x.state === "eating");
+  const freeTables = floorStates.filter((x) => x.state === "free");
+  const offTables = floorStates.filter((x) => x.state === "off" || x.state === "closed");
+  const opsNext = billAsked[0]
+    ? `Take cash + close ${billAsked[0].table.name} — bill asked first${billAsked.length > 1 ? ` (${billAsked.length} tables waiting to pay)` : ""}.`
+    : eating[0]
+      ? `${eating.length} ${eating.length === 1 ? "table is" : "tables are"} eating — add food rounds to the same bill, or take the bill when guests ask.`
+      : freeTables[0] && !dineInOff
+        ? `Seat the next guests — ${freeTables.length} of ${floorStates.length} tables free. Open a table, or guests scan its QR code.`
+        : floorStates.length === 0
+          ? "Add your tables in Set up tables & QR first, then guests can sit and order."
+          : dineInOff
+            ? "Eating in is turned off at this branch — turn it on to open tables."
+            : "No free table right now — a table frees by itself when its bill is paid and closed.";
+  const opsHeader =
+    activeBranch && tables.data && sessions.data ? (
+      <OpsDashboardHeader
+        next={opsNext}
+        guide={["Open table", "Add food rounds", "Bill asked", "Take cash + close"]}
+        kpis={[
+          {
+            label: "Bill asked",
+            value: billAsked.length,
+            urgent: billAsked.length > 0,
+            hint: billAsked.length === 0 ? "nobody waiting to pay" : "waiting to pay — take cash first",
+            icon: ConciergeBell,
+          },
+          {
+            label: "Eating",
+            value: eating.length,
+            hint: eating.length === 0 ? "no guests seated" : "guests at tables now",
+            icon: UtensilsCrossed,
+          },
+          {
+            label: "Free",
+            value: freeTables.length,
+            hint: `of ${floorStates.length} tables`,
+            icon: CircleCheck,
+          },
+          {
+            label: "Total tables",
+            value: floorStates.length,
+            hint: offTables.length
+              ? `${offTables.length} turned off`
+              : activeBranchName
+                ? `at ${activeBranchName}`
+                : "at this branch",
+            icon: LayoutGrid,
+          },
+        ]}
+      />
+    ) : null;
 
   const [openFor, setOpenFor] = useState<BranchTableDto | null>(null);
   const [waiterId, setWaiterId] = useState("");
@@ -273,6 +346,7 @@ export function TablesPage() {
           body="Your plan does not include eating in at tables, so new table orders cannot start. Table bills already open can still be finished here."
         />
       ) : null}
+      {opsHeader}
 
       {!activeBranch && !branches.isLoading ? (
         <EmptyState
@@ -394,6 +468,24 @@ export function TablesPage() {
                   const session = liveByTable.get(table.id);
                   const state = tableState(table, session);
                   const mine = !!session && !!user?.id && session.waiterUserId === user.id;
+                  // Compact tracking on every tile, same journey as
+                  // Dashboard; the Now line states the table truth.
+                  const stage: OrderStage =
+                    state === "bill-asked" ? 3 : state === "eating" ? 2 : state === "closed" ? 4 : 0;
+                  const nowText =
+                    state === "bill-asked"
+                      ? "Bill asked — take cash + close to free this table."
+                      : state === "eating"
+                        ? "Guests are eating — add food rounds to the same bill."
+                        : state === "free"
+                          ? dineInOff
+                            ? "Free, but eating in is turned off at this branch."
+                            : canCreateHere
+                              ? "Free and ready — open the table, or guests scan its QR code."
+                              : "Free — your job does not include opening tables."
+                          : state === "off"
+                            ? "Turned off — not used for guests."
+                            : "Closed.";
                   const card = (
                     <>
                       <div className="flex items-start justify-between gap-2">
@@ -429,28 +521,53 @@ export function TablesPage() {
                           {session.expiresAtUtc ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}
                         </p>
                       ) : null}
+                      <OrderStepper stage={stage} className="mt-2" />
+                      <NowLine text={nowText} className="mt-1" />
                     </>
                   );
                   return (
                     <li key={table.id}>
                       {session ? (
-                        <div className={`rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
+                        <div className={`min-w-0 break-words rounded-card border-2 bg-surface p-3 shadow-none sm:p-4 ${STATE_CARD[state]}`}>
                           {card}
-                          <div className="mt-3 grid grid-cols-2 gap-2">
-                            <Link
-                              to={sessionPath(session.id)}
-                              className={buttonClasses({ size: "lg", className: "min-h-touch" })}
-                              aria-label={`Open bill for ${table.name}`}
-                            >
-                              <ReceiptText className="h-4 w-4" aria-hidden /> Open bill
-                            </Link>
-                            <Link
-                              to={`${sessionPath(session.id)}#add-food`}
-                              className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touch" })}
-                              aria-label={`Add items to ${table.name}`}
-                            >
-                              <Plus className="h-4 w-4" aria-hidden /> Add items
-                            </Link>
+                          {/* One small green next-step button; the other
+                              action stays a quiet outline beside it. */}
+                          <div className="mt-3 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+                            {state === "bill-asked" ? (
+                              <>
+                                <Link
+                                  to={sessionPath(session.id)}
+                                  className={buttonClasses({ size: "lg", className: "min-h-touch" })}
+                                  aria-label={`Take cash and close ${table.name}`}
+                                >
+                                  <ReceiptText className="h-4 w-4" aria-hidden /> Take cash + close
+                                </Link>
+                                <Link
+                                  to={sessionPath(session.id)}
+                                  className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touch" })}
+                                  aria-label={`Open bill for ${table.name}`}
+                                >
+                                  Open bill
+                                </Link>
+                              </>
+                            ) : (
+                              <>
+                                <Link
+                                  to={`${sessionPath(session.id)}#add-food`}
+                                  className={buttonClasses({ size: "lg", className: "min-h-touch" })}
+                                  aria-label={`Add food round to ${table.name}`}
+                                >
+                                  <Plus className="h-4 w-4" aria-hidden /> Add food round
+                                </Link>
+                                <Link
+                                  to={sessionPath(session.id)}
+                                  className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touch" })}
+                                  aria-label={`Open bill for ${table.name}`}
+                                >
+                                  <ReceiptText className="h-4 w-4" aria-hidden /> Open bill
+                                </Link>
+                              </>
+                            )}
                           </div>
                           <button
                             type="button"
@@ -462,11 +579,10 @@ export function TablesPage() {
                           </button>
                         </div>
                       ) : (
-                        <div className={`rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
+                        <div className={`min-w-0 break-words rounded-card border-2 bg-surface p-3 shadow-none sm:p-4 ${STATE_CARD[state]}`}>
                           {card}
-                          {state === "free" && canCreateHere &&
-                          branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
-                            <Button size="lg" className="mt-3 min-h-touchxl w-full" onClick={() => startOpen(table)}>
+                          {state === "free" && canCreateHere && !dineInOff ? (
+                            <Button size="lg" className="mt-3 min-h-touch w-full" onClick={() => startOpen(table)}>
                               <Plus className="h-4 w-4" aria-hidden /> Start order (staff)
                             </Button>
                           ) : null}
@@ -972,9 +1088,21 @@ export function SessionDetailPage() {
         scope={`This table's branch: ${branchCtx.branches.find((b) => b.branchId === session.branchId)?.name ?? "this branch"}`}
         fact={`${status === "BillRequested" ? "Bill asked" : status === "Open" ? "Eating" : status} · opened ${formatDateTime(session.openedAtUtc)}${session.expiresAtUtc && isLive ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}${session.customerName ? ` · ${session.customerName}` : ""}`}
       />
+      <NowLine
+        className="mb-3"
+        text={
+          status === "BillRequested"
+            ? cashToTake > 0
+              ? `Bill asked — take ${pkr(cashToTake)} cash + close to free this table.`
+              : "Bill asked — finish the table below to free it."
+            : status === "Open"
+              ? "Guests are eating — add food rounds to the same bill, or mark the bill asked."
+              : "This table session is finished."
+        }
+      />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <SectionCard ariaLabel="Running bill" variant="stat" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">Running bill</h2>
           <p className="mb-2 text-sm text-muted">
@@ -984,19 +1112,30 @@ export function SessionDetailPage() {
             {bill.orders.map((o) => {
               const oStatus = enumName(o.status, ORDER_STATUS);
               const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
+              const stage = orderStage(o.status);
               return (
-                <li key={o.orderId} className="flex items-center justify-between py-2">
-                  <Link to={`/app/orders/${o.orderId}`} state={originState(location.pathname, "table bill")} className="font-medium text-brand">
-                    Order <bdi>{o.orderNumber}</bdi>
-                  </Link>
-                  <span className={excluded ? "text-muted line-through" : ""}>
-                    {pkr(o.total)}{" "}
-                    <span className="ms-1 inline-flex flex-wrap gap-1 align-middle">
-                      <OrderStatusBadge status={o.status} />
-                      <PaymentStatusBadge status={o.paymentStatus} />
+                <li key={o.orderId} className="min-w-0 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <Link to={`/app/orders/${o.orderId}`} state={originState(location.pathname, "table bill")} className="font-medium text-brand">
+                      Order <bdi>{o.orderNumber}</bdi>
+                    </Link>
+                    <span className={excluded ? "text-muted line-through" : ""}>
+                      {pkr(o.total)}{" "}
+                      <span className="ms-1 inline-flex flex-wrap gap-1 align-middle">
+                        <OrderStatusBadge status={o.status} />
+                        <PaymentStatusBadge status={o.paymentStatus} />
+                      </span>
+                      {excluded ? <span className="block text-sm text-muted no-underline">not counted in the total</span> : null}
                     </span>
-                    {excluded ? <span className="block text-sm text-muted no-underline">not counted in the total</span> : null}
-                  </span>
+                  </div>
+                  {stage !== null ? (
+                    <>
+                      <OrderStepper stage={stage} className="mt-1.5" />
+                      <NowLine stage={stage} className="mt-1" />
+                    </>
+                  ) : (
+                    <NowLine text={excluded ? "This order was cancelled or refused." : "This order is finished."} className="mt-1" />
+                  )}
                 </li>
               );
             })}

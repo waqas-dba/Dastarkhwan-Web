@@ -39,11 +39,15 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInOwner(page);
 
-  // Flat sidebar (P0): Shop is one home row; shop children are not
-  // sidebar rows — they live on the Shop hub.
+  // Flat sidebar: Shop is one home row; shop children are not
+  // sidebar rows — they live on the Shop hub. Kitchen/Delivery/
+  // Tables are their own run-today homes (nav.test.ts).
   const aside = page.locator("aside");
   await expect(aside.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
-  await expect(aside.locator("nav a")).toHaveCount(8);
+  await expect(aside.locator("nav a")).toHaveCount(11);
+  for (const home of ["Dashboard", "Orders", "Kitchen", "Delivery", "Tables", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings"])
+    // Kitchen carries an unread count in its accessible name.
+    await expect(aside.getByRole("link", { name: new RegExp(`^${home.replace("&", "\\&")}(,|$)`) })).toBeVisible();
   for (const gone of ["Shop overview", "Branches", "Details", "Look & colours", "Own web address", "Delivery settings", "Tables & QR codes", "Tax & charges", "Shop link & sharing"])
     await expect(aside.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
   await shot(page, "p0-nav-mock-1280");

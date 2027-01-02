@@ -45,7 +45,7 @@ test("onboarding smoke: signed-in new owner reaches step 1", async ({ page }) =>
 test("storefront + checkout smoke: location popup, add, place pickup order", async ({ page }) => {
   const s = state([]);
   await mockApi(page, s);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   // Mandatory location first (owner 2026-12-16): popup, pick Pickup
   // (single branch preselected), Continue — menu only after that.
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();

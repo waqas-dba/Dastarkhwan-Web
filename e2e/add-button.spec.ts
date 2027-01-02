@@ -24,7 +24,7 @@ for (const layout of ["Compact view", "List view", "Picture view"] as const) {
   test(`Add button visible and tap-add works — ${layout}`, async ({ page }, testInfo) => {
     await mockApi(page, state());
     await seedLocation(page);
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByText("Zinger Burger").first()).toBeVisible();
     if (layout !== "Compact view") {
       await page.getByRole("button", { name: layout }).click();
@@ -51,7 +51,7 @@ for (const layout of ["Compact view", "List view", "Picture view"] as const) {
 
 test("no location yet: mandatory gate first, Add appears after Continue", async ({ page }, testInfo) => {
   await mockApi(page, state());
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // Menu (and its Add buttons) are not rendered behind the gate.
   await expect(page.getByText("Zinger Burger")).toHaveCount(0);

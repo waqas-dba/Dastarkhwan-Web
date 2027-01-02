@@ -138,7 +138,7 @@ test("social links + message save from profile; public page shows them", async (
       JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }),
     );
   });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.locator("[data-shop-announcement]")).toContainText("Closed on Friday");
   const footer = page.locator("footer");
   await expect(footer.getByRole("link", { name: "Facebook" })).toBeVisible();
@@ -162,9 +162,11 @@ test("Policies reachable from Online storefront sub-tabs; tablet width", async (
   await mockApi(page, s);
   await page.setViewportSize({ width: 768, height: 1024 });
   await loginTo(page, "/app/store?tab=online");
-  // Live custom domain is the share address (mock domain + entitled plan).
-  await expect(page.getByText(/Your own web address is live/)).toBeVisible();
-  await expect(page.getByText("https://www.myrestaurant.pk").first()).toBeVisible();
+  // One clean free address is the share address; an own domain is
+  // shown on the Domain page only (owner ruling 2027-01-02).
+  await expect(page.getByText(/Your shop has one web address/)).toBeVisible();
+  await expect(page.getByText(/\/shop$/).first()).toBeVisible();
+  await expect(page.getByText("https://www.myrestaurant.pk")).toHaveCount(0);
   await page.getByRole("tab", { name: /Policies/ }).click();
   await expect(page.getByText(/Privacy Policy/).first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/policies-tablet-${testInfo.project.name}.png`, fullPage: true });

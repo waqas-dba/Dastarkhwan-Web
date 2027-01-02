@@ -29,7 +29,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
   await mockApi(page, state());
   await seedLocation(page);
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
@@ -54,7 +54,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
 test("sold-out item is shown and cannot be added", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Sold Out Karahi").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to Cart — Sold Out Karahi" })).toHaveCount(0);
 });
@@ -62,7 +62,7 @@ test("sold-out item is shown and cannot be added", async ({ page }) => {
 test("remembered guest details prefill checkout and clear in one tap", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await page.evaluate(() => {
     localStorage.setItem(
       "dk.guest.shop",
@@ -75,7 +75,7 @@ test("remembered guest details prefill checkout and clear in one tap", async ({ 
       ]),
     );
   });
-  await page.goto("/s/shop/checkout?branch=main&type=delivery");
+  await page.goto("/shop/checkout?branch=main&type=delivery");
   await expect(page.locator("#co-name")).toHaveValue("Guest One");
   await expect(page.locator("#co-phone")).toHaveValue("03217778888");
   await expect(page.locator("#co-address")).toHaveValue("House 1, Cantt");
@@ -92,7 +92,7 @@ test("no horizontal overflow at 320/360/390/414/768/1024/1440", async ({ page })
   await seedLocation(page);
   for (const width of [320, 360, 390, 414, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByText("Zinger Burger").first()).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

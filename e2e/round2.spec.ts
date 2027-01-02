@@ -95,7 +95,8 @@ test("COD board view-only staff cannot collect", async ({ page }) => {
 });
 
 test("custom domains: only main address is live, verified shows exact reason, pending shows expiry", async ({ page }) => {
-  await mockApi(page, state(OWNER));
+  // Domain page is owner-only: the OWNER fixture must be the owner.
+  await mockApi(page, { ...state(OWNER), isOwner: true });
   await page.goto("/login?returnTo=%2Fapp%2Fstore%2Fdomains");
   await signIn(page);
   await expect(page).toHaveURL(/\/app\/store\/domains/);
@@ -150,7 +151,7 @@ test("validation before submit: short password and bad identifier stay on the fi
 
 test("axe: no serious or critical violations on home, login, storefront", async ({ page }) => {
   await mockApi(page, state([]));
-  for (const path of ["/", "/login", "/s/shop"]) {
+  for (const path of ["/", "/login", "/shop"]) {
     await page.goto(path);
     await page.waitForTimeout(500);
     const results = await new AxeBuilder({ page }).analyze();

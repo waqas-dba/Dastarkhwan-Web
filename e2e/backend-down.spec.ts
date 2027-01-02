@@ -22,7 +22,7 @@ test("storefront API down: plain server error + retry, bounded", async ({ page }
     if (type === "fetch" || type === "xhr") return route.abort("connectionrefused");
     return route.continue();
   });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "We could not load this shop" })).toBeVisible();
   await expect(page.getByText(/could not reach the server/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again now" })).toBeVisible();
@@ -38,7 +38,7 @@ test("entry script never arrives: boot shell becomes plain error + reload", asyn
       return route.abort("connectionrefused");
     return route.continue();
   });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   // Static shell first (paint-before-JS), then the watchdog bounds it.
   await expect(page.getByText("Please wait a moment.")).toBeVisible();
   await expect(page.getByText("We could not load this page")).toBeVisible({ timeout: 20_000 });

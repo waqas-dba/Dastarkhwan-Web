@@ -81,7 +81,7 @@ async function setup(page: Page, width: number, height = 844) {
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
     );
   });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Grand Family Feast").first()).toBeVisible();
 }
 
@@ -177,7 +177,7 @@ test("audit screenshots: gate fresh, menu, groups sheet, deal popup, info, check
   for (const width of [1280, 834, 390, 320]) {
     // Gate fresh storage: city dropdown first, zero branches before city.
     await setupMenu(page, width, menu, false);
-    await page.goto("/s/shop/contact").catch(() => undefined);
+    await page.goto("/shop/contact").catch(() => undefined);
     await page.evaluate(() => localStorage.removeItem("dk.location.shop")).catch(() => undefined);
     // Many branches/cities: city first, zero branches before city.
     const branch = shopProfile.branches[0]!;
@@ -194,7 +194,7 @@ test("audit screenshots: gate fresh, menu, groups sheet, deal popup, info, check
             ],
           }) }),
     );
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByRole("dialog", { name: "Choose your location" })).toBeVisible();
     await expect(page.getByLabel("City")).toBeVisible();
     await expect(page.getByLabel("Branch")).toBeDisabled();
@@ -202,7 +202,7 @@ test("audit screenshots: gate fresh, menu, groups sheet, deal popup, info, check
     // Menu with saved location.
     await page.evaluate(() => localStorage.setItem("dk.location.shop",
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" })));
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByText("Grand Family Feast").first()).toBeVisible();
     await shot(page, `menu-${width}`);
     await page.getByRole("button", { name: /More — all 30 menu groups/ }).click();
@@ -214,12 +214,12 @@ test("audit screenshots: gate fresh, menu, groups sheet, deal popup, info, check
     await shot(page, `deal-popup-${width}`);
     await page.keyboard.press("Escape");
     // Info page bottom nav (phone) / header (desktop).
-    await page.goto("/s/shop/contact");
+    await page.goto("/shop/contact");
     await expect(page.getByRole("heading", { name: /Contact/ }).first()).toBeVisible();
     if (width < 640) await expect(page.getByRole("navigation", { name: "Shop navigation" })).toBeVisible();
     await shot(page, `info-bottomnav-${width}`);
     // Checkout dock above bottom nav.
-    await page.goto("/s/shop/checkout?branch=main&type=delivery");
+    await page.goto("/shop/checkout?branch=main&type=delivery");
     await expect(page.getByRole("heading", { name: "Place your order" })).toBeVisible();
     await shot(page, `checkout-${width}`);
     const overflow = await page.evaluate(
@@ -243,7 +243,7 @@ test("groups More ellipsis: overflow only, chip-aligned; all-fit has no More", a
   }
   for (const width of [1280, 390]) {
     await setupMenu(page, width, fewMenu);
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByText("Zinger Burger").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /More — all/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Next groups" })).toHaveCount(0);

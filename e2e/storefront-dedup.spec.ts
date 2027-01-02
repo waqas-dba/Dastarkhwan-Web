@@ -47,7 +47,7 @@ async function overrideProfile(page: Page, mutate: (profile: typeof shopProfile)
 test("focused menu, no About in menu, Hours page, compact footer", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /AI chat/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Track/ })).toHaveCount(0);
@@ -74,7 +74,7 @@ test("focused menu, no About in menu, Hours page, compact footer", async ({ page
   await expect(page.getByRole("heading", { name: "Hours", exact: true })).toBeVisible();
   await expect(page.getByText(/Today \(/)).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/hours-page-${page.viewportSize()?.width}.png` });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   // Exactly one compact footer (hybrid footer, owner ruling
   // 2026-12-21): identity + the customer's saved-branch facts
@@ -97,7 +97,7 @@ test("focused menu, no About in menu, Hours page, compact footer", async ({ page
 test("menu and top nav adapt from small mobile through wide desktop", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
 
   for (const width of [320, 375, 430, 600, 768, 1024, 1280, 1440]) {
@@ -141,7 +141,7 @@ test("screenshot: storefront 360px with sold-out item", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Sold Out Karahi").first()).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/storefront-360.png`, fullPage: true });
 });
@@ -163,7 +163,7 @@ test("screenshot: closed shop 360px, menu browsable, ordering gated", async ({ p
     (profile as { theme: unknown }).theme = { showHours: false };
   });
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("status").filter({ hasText: /Closed now/ }).first()).toBeVisible();
   await expect(page.locator('[data-shop-section="hours"]')).toHaveCount(0);
   // Menu stays browsable, ordering is gated: no add buttons at all.
@@ -190,7 +190,7 @@ test("branches facts before map; branch Hours link preselects that branch (mock)
       longitude: 73.6,
     });
   });
-  await page.goto("/s/shop/branches");
+  await page.goto("/shop/branches");
   await expect(page.getByRole("heading", { name: "Our branches" })).toBeVisible();
   const list = page.getByRole("list", { name: "Branches" });
   const map = page.getByRole("region", { name: "Map of branches" });
@@ -215,7 +215,7 @@ test("branches facts before map; branch Hours link preselects that branch (mock)
   // The West row's Hours link carries its branch; Hours opens on West
   // even though the saved branch is Main.
   const westHours = page.getByRole("link", { name: /Hours: West/ });
-  await expect(westHours).toHaveAttribute("href", "/s/shop/hours?branch=west");
+  await expect(westHours).toHaveAttribute("href", "/shop/hours?branch=west");
   await westHours.click();
   await expect(page.getByRole("heading", { name: "Hours", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /West · Hall Road, Dadyal/ })).toHaveAttribute(

@@ -60,14 +60,14 @@ for (const width of [360, 768]) {
     await mockApi(page, state());
 
     // Mandatory location gate (first visit, no saved location).
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoSeriousAxe(page, `gate ${width}`);
 
     await seedLocationAndCart(page);
 
     // Menu.
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByText("Zinger Burger").first()).toBeVisible();
     await expectNoSeriousAxe(page, `menu ${width}`);
 
@@ -78,20 +78,20 @@ for (const width of [360, 768]) {
     await page.keyboard.press("Escape");
 
     // Cart drawer open.
-    await page.goto("/s/shop?cart=1");
+    await page.goto("/shop?cart=1");
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoSeriousAxe(page, `cart drawer ${width}`);
 
     // Checkout.
-    await page.goto("/s/shop/checkout?branch=main&type=delivery");
+    await page.goto("/shop/checkout?branch=main&type=delivery");
     await expect(page.getByRole("heading", { name: /Place your order/ })).toBeVisible();
     await expectNoSeriousAxe(page, `checkout ${width}`);
 
     // Info pages.
-    await page.goto("/s/shop/contact");
+    await page.goto("/shop/contact");
     await expect(page.getByRole("heading", { name: "Contact us" })).toBeVisible();
     await expectNoSeriousAxe(page, `contact ${width}`);
-    await page.goto("/s/shop/branches");
+    await page.goto("/shop/branches");
     await expect(page.getByRole("heading", { name: "Our branches" })).toBeVisible();
     await expectNoSeriousAxe(page, `branches ${width}`);
 
@@ -121,7 +121,7 @@ for (const width of [360, 768]) {
     await page.addInitScript(() => {
       sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03001234567");
     });
-    await page.goto(`/s/shop/order/DK-main-1#t=${token}`);
+    await page.goto(`/shop/order/DK-main-1#t=${token}`);
     await expect(page.getByText(/Waiting/).first()).toBeVisible();
     await expectNoSeriousAxe(page, `order status ${width}`);
 
@@ -146,7 +146,7 @@ for (const width of [360, 768]) {
 test("keyboard journey: skip link, gate comboboxes, popup focus return", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await mockApi(page, state());
-  await page.goto("/s/shop");
+  await page.goto("/shop");
 
   // Gate: city combobox by keyboard only (type + Enter picks).
   const city = page.getByLabel("City");

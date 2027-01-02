@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { originState } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
+import { Banknote, Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
+import { NowLine, OpsDashboardHeader, OrderStepper, orderStage, type OrderStage } from "@/components/shared/OpsDashboard";
 import { Button } from "@/components/ui/button";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Input, Select } from "@/components/ui/input";
@@ -276,6 +277,77 @@ function DeliveryBoard() {
   });
   const activeTab = DELIVERY_TABS.find((t) => t.status === status) ?? DELIVERY_TABS[0];
 
+  // Ops dashboard (prototype-ops-dashboards): Next strip + guide + KPIs
+  // from the real board only. Cash sums the real COD due per order
+  // (order-total fallback inside codState); a truncated board/COD list
+  // is labelled, never presented as the whole truth.
+  const byOldest = [...items].sort(
+    (a, b) => new Date(a.createdAtUtc).getTime() - new Date(b.createdAtUtc).getTime(),
+  );
+  const toSend = byOldest.filter((i) => Number(i.deliveryStatus) === 2);
+  const onItsWay = byOldest.filter((i) => Number(i.deliveryStatus) === 3);
+  const failed = byOldest.filter((i) => Number(i.deliveryStatus) === 5);
+  const readyToSend = toSend.filter((i) => isOrderReady(i.orderStatus));
+  const readyNoRider = readyToSend.filter((i) => !i.assignedRiderUserId);
+  const cashDueOf = (i: DeliveryBoardItem) => codState(i, codByOrder.get(i.orderId) ?? null).due;
+  const cashToCollect = items.reduce((sum, i) => sum + cashDueOf(i), 0);
+  const cashTruncated = !!board.data?.truncated || !!codRows.data?.truncated;
+  const oldestCashOut = onItsWay.find((i) => cashDueOf(i) > 0);
+  const opsNext = readyNoRider[0]
+    ? `Pick a rider for order ${readyNoRider[0].orderNumber}, then send it out.`
+    : readyToSend[0]
+      ? `Send order ${readyToSend[0].orderNumber} out with ${riderName(readyToSend[0].assignedRiderUserId)}.`
+      : failed[0]
+        ? `Delivery failed for order ${failed[0].orderNumber} — check it and send it out again.`
+        : oldestCashOut
+          ? `Collect ${pkr(cashDueOf(oldestCashOut))} cash for order ${oldestCashOut.orderNumber} when it is delivered.`
+          : toSend[0]
+            ? `Order ${toSend[0].orderNumber} is waiting for the kitchen — pick its rider while it cooks.`
+            : onItsWay[0]
+              ? `Order ${onItsWay[0].orderNumber} is on its way — mark it delivered when the rider is back.`
+              : "Nothing to send right now — new delivery orders will appear here by themselves.";
+  const opsHeader = (
+    <OpsDashboardHeader
+      next={opsNext}
+      guide={["Pick rider", "Send out", "Collect cash", "Mark delivered"]}
+      kpis={[
+        {
+          label: "To send",
+          value: toSend.length,
+          urgent: readyToSend.length > 0,
+          hint:
+            toSend.length === 0
+              ? "nothing waiting"
+              : `${readyToSend.length} ready${readyNoRider.length ? ` · ${readyNoRider.length} no rider` : ""}${toSend.length > readyToSend.length ? ` · ${toSend.length - readyToSend.length} with kitchen` : ""}`,
+          icon: Bike,
+        },
+        {
+          label: "On its way",
+          value: onItsWay.length,
+          hint: onItsWay.length === 0 ? "no riders out" : "riders out now",
+          icon: Truck,
+        },
+        {
+          label: "Cash to collect",
+          value: pkr(cashToCollect),
+          hint: cashTruncated
+            ? "shown orders only — list is truncated, real total may be more"
+            : codRows.isError
+              ? "from order totals — cash list could not load"
+              : "cash on delivery still due",
+          icon: Banknote,
+        },
+        {
+          label: "Failed",
+          value: failed.length,
+          urgent: failed.length > 0,
+          hint: failed.length === 0 ? "none failed" : "send again or check",
+          icon: CircleX,
+        },
+      ]}
+    />
+  );
+
   return (
     <div>
       {header}
@@ -300,6 +372,7 @@ function DeliveryBoard() {
           )}
         </p>
       ) : null}
+      {opsHeader}
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -396,7 +469,7 @@ function DeliveryBoard() {
       {shown.length === 0 ? (
         <EmptyState kind="waiting" title={activeTab.empty} body="Orders in this step will appear here when they reach it." />
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid min-w-0 gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {shown.map((item) => (
             <DeliveryCard
               key={item.orderId}
@@ -559,9 +632,37 @@ function DeliveryCard({
   const ready = isOrderReady(item.orderStatus);
   const busy = [...busyKeys].some((k) => k.endsWith(item.orderId));
   const map = mapsLink(item.deliveryLatitude, item.deliveryLongitude);
+  const cod = codState(item, codRow);
+  // Compact tracking, same journey as Dashboard: delivery step wins
+  // once sent (Ready = give out, Delivered = Done, Failed = back at
+  // Ready to send again); before that the order's own stage shows.
+  const stage: OrderStage =
+    status === 4 ? 4 : status === 3 || status === 5 ? 3 : (orderStage(item.orderStatus) ?? (ready ? 3 : 2));
+  const nowText =
+    status === 4
+      ? cod.due > 0
+        ? `Delivered — ${pkr(cod.due)} cash is still to collect.`
+        : ready
+          ? "Delivered and paid — complete the order to finish."
+          : "Delivered."
+      : status === 5
+        ? item.assignedRiderUserId
+          ? `Delivery failed — send it out again with ${riderName}, or pick another rider.`
+          : "Delivery failed — pick a rider, then send it out again."
+        : status === 3
+          ? cod.due > 0
+            ? `On its way${item.assignedRiderUserId ? ` with ${riderName}` : ""} — collect ${pkr(cod.due)} cash, then mark delivered.`
+            : `On its way${item.assignedRiderUserId ? ` with ${riderName}` : ""} — mark delivered when it reaches the customer.`
+          : !ready
+            ? item.assignedRiderUserId
+              ? `Waiting for kitchen — ${riderName} takes it when it is ready.`
+              : "Waiting for kitchen — pick the rider while it cooks."
+            : item.assignedRiderUserId
+              ? `Food is ready — send it out with ${riderName}.`
+              : "Food is ready — pick a rider first, then send it out.";
 
   return (
-    <ListCard as="li" divide={false} className="p-4">
+    <ListCard as="li" divide={false} className="min-w-0 break-words p-3 shadow-none sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base font-semibold text-ink">Order {item.orderNumber}</span>
         <Badge tone={status === 4 ? "success" : status === 5 ? "danger" : status === 3 ? "info" : "warning"}>
@@ -638,6 +739,8 @@ function DeliveryCard({
         {item.dispatchedAtUtc ? ` · Sent out ${formatDateTime(item.dispatchedAtUtc)}` : ""}
         {item.deliveredAtUtc ? ` · Delivered ${formatDateTime(item.deliveredAtUtc)}` : ""}
       </p>
+      <OrderStepper stage={stage} className="mt-2" />
+      <NowLine text={nowText} className="mt-1" />
 
       <div className="mt-2 flex flex-wrap gap-2">
         {map ? (
@@ -699,6 +802,21 @@ function DeliveryCard({
               disabled={busy}
             />
           </Field>
+          {ready && actions.sendOut && !riderValue ? (
+            <Button
+              variant="accent"
+              size="lg"
+              className="mb-2 min-h-touch w-full"
+              disabled={busy}
+              onClick={() => {
+                const picker = document.getElementById(`rider-${item.orderId}`);
+                picker?.scrollIntoView({ block: "center" });
+                picker?.focus();
+              }}
+            >
+              <Bike className="h-4 w-4" aria-hidden /> Pick rider first
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             className="w-full sm:w-auto"
@@ -707,6 +825,13 @@ function DeliveryCard({
           >
             {busyKeys.has(`assign-${item.orderId}`) ? "Please wait…" : "Save rider"}
           </Button>
+          {!busy && riderValue === (item.assignedRiderUserId ?? "") ? (
+            <p className="mt-1 text-sm text-muted" role="note">
+              {item.assignedRiderUserId
+                ? `${riderName} is saved as the rider — pick someone else above to change.`
+                : "No rider picked yet — pick one above, then tap Save rider."}
+            </p>
+          ) : null}
 
           {actions.delivered && codState(item, codRow).due > 0 && !canCollectCod ? (
             <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
@@ -716,41 +841,41 @@ function DeliveryCard({
           ) : null}
           {!ready ? (
             <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-              Waiting for kitchen — this order can be sent out once the kitchen marks it ready.
+              Send out appears once the kitchen marks this order ready. Picking the rider now saves time then.
             </p>
           ) : (
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               {actions.sendOut ? (
                 <Button
                   size="lg"
-                  className="flex-1"
+                  className="min-h-touch flex-1"
                   disabled={busy}
                   onClick={() =>
                     onTransition(3, status === 5 ? "Sent out again." : "Sent out for delivery.")
                   }
                 >
-                  {status === 5 ? "Send again" : "Send out"}
+                  {busy ? "Please wait…" : status === 5 ? "Send again" : "Send out"}
                 </Button>
               ) : null}
               {actions.delivered ? (
                 codState(item, codRow).due > 0 ? (
                   <Button
                     size="lg"
-                    className="flex-1"
+                    className="min-h-touch flex-1"
                     disabled={busy || !canCollectCod}
                     onClick={onDeliverWithCod}
                   >
-                    Collect {pkr(codState(item, codRow).due)} &amp; delivered
+                    {busy ? "Please wait…" : <>Collect {pkr(cod.due)} &amp; delivered</>}
                   </Button>
                 ) : (
-                  <Button size="lg" className="flex-1" disabled={busy} onClick={onFinishDelivered}>
-                    Delivered — finish order
+                  <Button size="lg" className="min-h-touch flex-1" disabled={busy} onClick={onFinishDelivered}>
+                    {busy ? "Please wait…" : "Delivered — finish order"}
                   </Button>
                 )
               ) : null}
               {actions.failed ? (
-                <Button size="lg" variant="outline" className="flex-1" disabled={busy} onClick={onFail}>
-                  Delivery failed
+                <Button size="lg" variant="outline" className="min-h-touch flex-1" disabled={busy} onClick={onFail}>
+                  {busy ? "Please wait…" : "Delivery failed"}
                 </Button>
               ) : null}
             </div>

@@ -42,7 +42,7 @@ test("storefront: sizes/add-ons visible, sheet prices and live total", async ({ 
   await page.addInitScript(() =>
     localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" })));
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("2 sizes")).toBeVisible();
   await expect(page.getByText("Extra choices")).toBeVisible();
   await expect(page.getByText(/Starting/)).toBeVisible();

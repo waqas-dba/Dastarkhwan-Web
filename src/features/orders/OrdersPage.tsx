@@ -2,16 +2,17 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { useT } from "@/lib/messages/messages";
 import { workflowMessages } from "@/lib/messages/workflows";
 import { PERM } from "@/lib/permissions";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { originState } from "@/lib/navigation/origin";
-import { useQuery } from "@tanstack/react-query";
-import { Download, Ellipsis, Search, SlidersHorizontal } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Clock, Download, Ellipsis, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager, SectionCard } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager, SectionCard, SuccessNote } from "@/components/shared";
+import { NowLine, OpsDashboardHeader, OrderStepper, orderStage } from "@/components/shared/OpsDashboard";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { ApiProblem } from "@/lib/api/problem";
@@ -49,7 +50,8 @@ const ALL_FILTER_KEYS = ["search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
 
 export default function OrdersPage() {
   const t = useT(workflowMessages);
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
+  const queryClient = useQueryClient();
   const branchCtx = useBranch();
   const gate = usePlanGate();
   const planBlocked = gate.state !== "loading" && gate.state !== "entitled";
@@ -58,6 +60,9 @@ export default function OrdersPage() {
   const here = `${location.pathname}${location.search}`;
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
   const extraFilterCount = EXTRA_FILTER_KEYS.filter((key) => !!params.get(key)).length;
   const hasAnyFilter = ALL_FILTER_KEYS.some((key) => !!params.get(key));
   // A link that already carries filters opens with them showing, so a shared
@@ -219,6 +224,64 @@ export default function OrdersPage() {
   };
   const needsCheckN = needsCheckCount(counts.data);
 
+  // Ops dashboard header (prototype): Next + guide + KPIs from the
+  // real counts read above. Unknown counts show "—", never fake 0.
+  const newN = queueGroupCount(counts.data, "new");
+  const preparingN = queueGroupCount(counts.data, "preparing");
+  const readyN = queueGroupCount(counts.data, "ready");
+  const opsNext =
+    newN === null
+      ? counts.isError
+        ? "Order counts could not be checked — work the New queue below, oldest first."
+        : "Checking orders…"
+      : newN > 0
+        ? `Answer ${newN} new order${newN === 1 ? "" : "s"} — oldest first.${needsCheckN ? ` ${needsCheckN} need${needsCheckN === 1 ? "s" : ""} a check.` : ""}`
+        : readyN
+          ? `Give out ${readyN} ready order${readyN === 1 ? "" : "s"} — food is waiting.`
+          : needsCheckN
+            ? `Check ${needsCheckN} order${needsCheckN === 1 ? "" : "s"} that need${needsCheckN === 1 ? "s" : ""} a look.`
+            : preparingN
+              ? `${preparingN} order${preparingN === 1 ? " is" : "s are"} being prepared — nothing waiting for your answer.`
+              : "No orders waiting. New orders will appear here by themselves.";
+
+  // One small green next-step button per card (compact tracking):
+  // Accept / Start preparing / Food is ready run here; Ready opens
+  // the order, where give-out + cash finish in one checklist.
+  const advance = async (o: { id: string; orderNumber: string; branchId: string; status: string | number; concurrencyStamp?: string | null }) => {
+    const stage = orderStage(o.status);
+    if (busyId !== null || stage === null || stage > 2) return;
+    const target = stage + 1;
+    setBusyId(o.id);
+    setActionMsg(null);
+    setActionErr(null);
+    try {
+      if (!canInBranch(PERM.ordersUpdate, o.branchId) && canInBranch(PERM.kitchenUpdate, o.branchId)) {
+        await ordersApi.kitchenTransition(o.id, target, null);
+      } else {
+        await ordersApi.transition(o.id, target, null, o.concurrencyStamp ?? undefined);
+      }
+      setActionMsg(
+        target === 1
+          ? `Order ${o.orderNumber} accepted. Next: kitchen starts cooking.`
+          : target === 2
+            ? `Order ${o.orderNumber} — cooking started.`
+            : `Order ${o.orderNumber} — food is ready. Give it out now.`,
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["orders", "list"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders", "counts"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders", o.id] }),
+        queryClient.invalidateQueries({ queryKey: ["delivery", "board"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions"] }),
+      ]);
+    } catch (e) {
+      setActionErr(problemMessage(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const setParam = (key: string, value: string) => {
     if ((params.get(key) ?? "") === value) return;
     const next = new URLSearchParams(params);
@@ -315,6 +378,18 @@ export default function OrdersPage() {
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
       ) : null}
+      <OpsDashboardHeader
+        next={opsNext}
+        guide={["Accept", "Cook", "Give food", "Cash → Done"]}
+        kpis={[
+          { label: "New — answer", value: newN ?? "—", urgent: (newN ?? 0) > 0, hint: "oldest first" },
+          { label: "Preparing", value: preparingN ?? "—", hint: "accepted + cooking" },
+          { label: "Ready — give out", value: readyN ?? "—", hint: "food waiting" },
+          { label: "Needs check", value: needsCheckN ?? "—", urgent: (needsCheckN ?? 0) > 0, hint: "look before you accept" },
+        ]}
+      />
+      {actionMsg ? <div className="mb-3" aria-live="polite"><SuccessNote>{actionMsg}</SuccessNote></div> : null}
+      {actionErr ? <div className="mb-3"><ErrorState message={actionErr} /></div> : null}
       {/* Deep review: search first; mobile gets a visible status
           selector (all statuses, reliable counts) plus Needs check
           and Filters — never a sideways-scrolling tab strip.
@@ -594,61 +669,120 @@ export default function OrdersPage() {
         list={
           <>
       <ul className="space-y-2">
-        {(orders.data?.items ?? []).map((o) => (
+        {(orders.data?.items ?? []).map((o) => {
+          const stage = orderStage(o.status);
+          const late = isEscalated(o);
+          const canUpdate = canInBranch(PERM.ordersUpdate, o.branchId);
+          const canKitchen = canInBranch(PERM.kitchenUpdate, o.branchId);
+          const nextLabel =
+            stage === 0 ? "Accept order" : stage === 1 ? "Start preparing" : stage === 2 ? "Food is ready" : stage === 3 ? "Give food + cash" : null;
+          const canAdvance =
+            !planBlocked && stage !== null && stage <= 2 && !o.needsSuspiciousCheck &&
+            (canUpdate || (canKitchen && stage >= 1));
+          const openOrder = (e: ReactMouseEvent) => {
+            if (window.matchMedia("(min-width: 1280px)").matches && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              selectOrder(o.id);
+            }
+          };
+          return (
           <li key={o.id}>
-            <Link
-              to={`/app/orders/${o.id}`}
-              state={originState(here, "Orders")}
+            {/* Compact tracking row (~103px, Dashboard pattern):
+                stepper + Now: on every card, one small 44px green
+                next-step button, many orders visible at once. */}
+            <article
               aria-current={o.id === selectedOrderId ? "true" : undefined}
-              onClick={(e) => {
-                if (window.matchMedia("(min-width: 1280px)").matches && !e.metaKey && !e.ctrlKey) {
-                  e.preventDefault();
-                  selectOrder(o.id);
-                }
-              }}
               className={cn(
-                "block border border-line bg-surface p-3 hover:border-brand rounded-card",
+                "grid grid-cols-[minmax(0,1fr)_112px] gap-2.5 rounded-card border bg-surface p-2.5 shadow-none max-[420px]:grid-cols-[minmax(0,1fr)_94px]",
+                late ? "border-line border-s-4 border-s-danger" : "border-line",
                 o.id === selectedOrderId && "border-brand ring-1 ring-brand",
               )}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-base font-bold">
-                  Order <bdi>{o.orderNumber}</bdi>
+              <Link
+                to={`/app/orders/${o.id}`}
+                state={originState(here, "Orders")}
+                onClick={openOrder}
+                aria-label={`Open order ${o.orderNumber}`}
+                className="min-w-0 rounded-control"
+              >
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-bold">
+                    Order <bdi>{o.orderNumber}</bdi>
+                  </span>
+                  <span className="rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+                    {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                  </span>
+                  {late ? (
+                    <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger">Late</span>
+                  ) : null}
+                  {o.needsSuspiciousCheck ? (
+                    <span className="rounded-badge bg-warning-soft px-1.5 py-0.5 text-[11px] font-bold text-warning">Needs check</span>
+                  ) : null}
                 </span>
-                <span className="ms-auto font-extrabold text-price">{pkr(o.total)}</span>
-              </div>
-              <p className="mt-1 text-base text-muted">
-                {o.customerName} ·{" "}
-                <span className="font-bold text-ink">
-                  {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
-                </span>{" "}
-                · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)} · {ageLabel(o.createdAtUtc)}
-                {o.branchName ? ` · ${o.branchName}` : ""}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <OrderStatusBadge status={o.status} />
-                <PaymentStatusBadge status={o.paymentStatus} />
-                <FulfillmentBadge status={o.fulfillmentStatus} />
-                {isEscalated(o) ? (
-                  <span className="text-base font-bold text-danger" role="alert">
+                <span className="mt-0.5 block truncate text-[12.5px] leading-[18px] text-muted">
+                  {o.customerName} · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
+                  {o.branchName ? ` · ${o.branchName}` : ""}
+                </span>
+                {stage !== null ? (
+                  <>
+                    <OrderStepper stage={stage} className="mt-1" />
+                    <NowLine stage={stage} className="mt-0.5" />
+                  </>
+                ) : (
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <OrderStatusBadge status={o.status} />
+                    <PaymentStatusBadge status={o.paymentStatus} />
+                    <FulfillmentBadge status={o.fulfillmentStatus} />
+                  </span>
+                )}
+                {late ? (
+                  <span className="block text-[12.5px] font-bold leading-[18px] text-danger" role="alert">
                     Waiting too long — not accepted for over {unacceptedThresholdMinutes()} minutes
                   </span>
                 ) : null}
                 {o.needsSuspiciousCheck ? (
-                  <span className="text-base font-semibold text-warning">
+                  <span className="block text-[12.5px] font-semibold leading-[18px] text-warning">
                     Needs check — {suspiciousReasonsOf(o).map(suspiciousReasonLabel).join("; ")}
-                    {o.suspiciousMatchedOrderNumber
-                      ? ` (earlier order ${o.suspiciousMatchedOrderNumber})`
-                      : ""}
+                    {o.suspiciousMatchedOrderNumber ? ` (earlier order ${o.suspiciousMatchedOrderNumber})` : ""}
                   </span>
                 ) : null}
                 {o.amountPaid > 0 && o.amountPaid < o.total ? (
-                  <span className="text-base font-medium text-warning">{pkr(o.amountPaid)} paid so far</span>
+                  <span className="block text-[12.5px] font-medium leading-[18px] text-warning">{pkr(o.amountPaid)} paid so far</span>
+                ) : null}
+              </Link>
+              <div className="flex min-w-0 flex-col items-stretch gap-1">
+                <span className="text-end text-[15px] font-extrabold leading-5 text-price">{pkr(o.total)}</span>
+                <span className={cn("flex items-center justify-end gap-1 text-end text-xs leading-4", late ? "font-extrabold text-danger" : "text-muted")}>
+                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden /> {ageLabel(o.createdAtUtc)}
+                </span>
+                <span className="flex justify-end">
+                  <PaymentStatusBadge status={o.paymentStatus} />
+                </span>
+                {nextLabel && canAdvance ? (
+                  <Button
+                    className="mt-auto min-h-touch w-full px-1.5 text-[13px] leading-4"
+                    disabled={busyId !== null}
+                    aria-label={`${nextLabel} ${o.orderNumber}`}
+                    onClick={() => void advance(o)}
+                  >
+                    {busyId === o.id ? "Please wait…" : nextLabel}
+                  </Button>
+                ) : nextLabel && (stage === 3 || o.needsSuspiciousCheck || planBlocked) && (canUpdate || canKitchen) ? (
+                  <Link
+                    to={`/app/orders/${o.id}`}
+                    state={originState(here, "Orders")}
+                    onClick={openOrder}
+                    aria-label={`${o.needsSuspiciousCheck ? "Check order" : nextLabel} ${o.orderNumber} — opens the order`}
+                    className="mt-auto inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-1.5 text-center text-[13px] font-semibold leading-4 text-on-brand"
+                  >
+                    {o.needsSuspiciousCheck ? "Check order" : nextLabel}
+                  </Link>
                 ) : null}
               </div>
-            </Link>
+            </article>
           </li>
-        ))}
+          );
+        })}
       </ul>
       {orders.data?.truncated ? (
         <p className="mt-3 text-sm text-muted" role="note">

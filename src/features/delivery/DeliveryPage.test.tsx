@@ -574,3 +574,29 @@ describe("delivery settings contextual visibility", () => {
     expect(screen.getByLabelText(/Delivery fee/)).toBeInTheDocument();
   });
 });
+
+describe("ops dashboard header + compact tracking (prototype-ops-dashboards)", () => {
+  it("Next names no-rider first, KPIs sum real cash, card has stepper/Now/amber pick-rider", async () => {
+    state.board = [
+      item(),
+      item({ orderId: "o2", orderNumber: "1002", deliveryStatus: 3, assignedRiderUserId: "r1" }),
+      item({ orderId: "o3", orderNumber: "1003", deliveryStatus: 5 }),
+    ];
+    renderPage();
+    expect(
+      await screen.findByText(/Pick a rider for order 1001, then send it out/),
+    ).toBeInTheDocument();
+    // Guide steps, in order.
+    for (const step of ["Pick rider", "Send out", "Collect cash", "Mark delivered"])
+      expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    // KPIs from the real board: cash = 1250 COD row + 1250 + 1250 totals.
+    expect(screen.getByText("Cash to collect")).toBeInTheDocument();
+    expect(screen.getByText(/3,750/)).toBeInTheDocument();
+    expect(screen.getByText(/1 ready · 1 no rider/)).toBeInTheDocument();
+    // Compact tracking on the card + amber plain action, never silent.
+    expect(screen.getByLabelText(/Order progress: step 4 of 5, Ready/)).toBeInTheDocument();
+    expect(screen.getByText(/Food is ready — pick a rider first, then send it out/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pick rider first/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Send out$/ })).toBeEnabled();
+  });
+});

@@ -6,7 +6,7 @@ import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { ErrorState, PageHeader, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
-import { OrderStatusBadge } from "@/components/shared/StatusBadge";
+import { NowLine, OpsDashboardHeader, OrderStepper, orderStage } from "@/components/shared/OpsDashboard";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS } from "@/lib/enums";
@@ -213,6 +213,34 @@ export default function KitchenPage() {
       ? `Branch ${derivedBranchIds.indexOf(activeBranch) + 1} (…${activeBranch.slice(-6)})`
       : null);
   const discovering = !canReadStore && (liveConfirmed.isLoading || livePreparing.isLoading);
+
+  // Ops dashboard header (prototype): Next + guide + KPIs from the
+  // real queue. Food only — no money, no customer name/phone.
+  const queueOrders = queue.data?.orders ?? [];
+  const byStatus = (name: string) => queueOrders.filter((o) => enumName(o.status, ORDER_STATUS) === name);
+  const waitingOrders = byStatus("Confirmed");
+  const cookingOrders = byStatus("Preparing");
+  const readyOrders = byStatus("Ready");
+  const oldestOf = (list: typeof queueOrders) =>
+    list.length ? [...list].sort((a, b) => Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc))[0] : undefined;
+  const oldestWaiting = oldestOf(waitingOrders);
+  const oldestAny = oldestOf(queueOrders);
+  const kitchenNext = !activeBranch
+    ? discovering
+      ? "Finding your branch…"
+      : "No branch yet — kitchen orders will appear here."
+    : queue.isLoading && !queue.data
+      ? "Loading kitchen orders…"
+      : queue.isError && !queue.data
+        ? "Kitchen queue could not be checked — try again below."
+        : oldestWaiting
+          ? `Start cooking ${oldestWaiting.orderNumber} — waiting ${elapsedLabel(oldestWaiting.createdAtUtc)}.`
+          : cookingOrders.length
+            ? `Finish cooking — ${cookingOrders.length} order${cookingOrders.length === 1 ? "" : "s"} on the fire.`
+            : readyOrders.length
+              ? `Give out ${readyOrders.length} ready order${readyOrders.length === 1 ? "" : "s"}.`
+              : "No orders waiting. All caught up.";
+
   const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
 
   if (gated || queueForbidden) {
@@ -297,6 +325,16 @@ export default function KitchenPage() {
             </Select>
           ) : undefined
         }
+      />
+      <OpsDashboardHeader
+        next={kitchenNext}
+        guide={["Start cooking", "Food is ready", "Give out", "Done"]}
+        kpis={[
+          { label: "Waiting to cook", value: queue.data ? waitingOrders.length : "—", urgent: waitingOrders.length > 0, hint: oldestWaiting ? `oldest ${elapsedLabel(oldestWaiting.createdAtUtc)}` : "not started" },
+          { label: "Cooking now", value: queue.data ? cookingOrders.length : "—", hint: "on the fire" },
+          { label: "Ready — give out", value: queue.data ? readyOrders.length : "—", hint: "waiting to go out" },
+          { label: "Oldest wait", value: oldestAny ? elapsedLabel(oldestAny.createdAtUtc) : queue.data ? "—" : "—", urgent: !!oldestAny && orderAgeMinutes(oldestAny.createdAtUtc) >= unacceptedThresholdMinutes(), hint: queue.data?.hasMore ? `of ${queue.data.totalCount} in queue` : "in this queue" },
+        ]}
       />
       <JobTools
         job="Kitchen"
@@ -383,97 +421,108 @@ export default function KitchenPage() {
           return true;
         });
         const columns = [
-          { title: "Not started", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed") },
-          { title: "Cooking now", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) !== "Confirmed") },
+          { title: "Not started", hint: "Tap Start cooking when the pan goes on.", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed") },
+          { title: "Cooking now", hint: "Tap Food is ready when it leaves the pass.", list: orders.filter((o) => !["Confirmed", "Ready"].includes(enumName(o.status, ORDER_STATUS))) },
+          { title: "Ready — give out", hint: "Counter, rider or waiter gives it out.", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Ready") },
         ];
         return (
-          <div className="grid items-start gap-6 lg:grid-cols-2">
+          <div className="grid items-start gap-3 min-[700px]:grid-cols-3">
             {columns.map((col) => (
-              <section key={col.title} aria-label={col.title}>
-                <h2 className="mb-3 text-xl font-extrabold">
+              <section key={col.title} aria-label={col.title} className="min-w-0 rounded-card bg-white/10 p-2.5 shadow-none">
+                <h2 className="text-base font-extrabold leading-6">
                   {col.title} ({col.list.length})
                 </h2>
+                <p className="mb-2.5 text-xs leading-4 text-white/85">{col.hint}</p>
                 {col.list.length === 0 ? (
-                  <p className="rounded-card bg-white/10 p-4 text-center text-lg">Nothing here.</p>
+                  <p className="rounded-card bg-white/10 p-3 text-center text-sm">Nothing here.</p>
                 ) : null}
-                <div className="grid gap-4">
+                <div className="grid gap-2">
                   {col.list.map((o) => {
-          const status = enumName(o.status, ORDER_STATUS);
-          return (
-            <article key={o.id} className="rounded-card bg-surface p-4 text-ink shadow">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-2xl font-bold">
-                  <bdi>{o.orderNumber}</bdi>
-                </span>
-                <span className="flex items-center gap-1 text-base font-medium text-warning">
-                  <Clock className="h-5 w-5" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
-                  {orderAgeMinutes(o.createdAtUtc) >= unacceptedThresholdMinutes() ? (
-                    <span className="font-bold text-danger" role="alert">
-                      {status === "Confirmed" ? "Waiting to start — long" : "Cooking long"}
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-              <p className="mb-2 flex flex-wrap items-center gap-2 text-base text-muted">
-                <span>
-                  {o.customerName} ·{" "}
-                  <span className="text-lg font-extrabold text-ink">
-                    {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
-                  </span>
-                </span>
-                <OrderStatusBadge status={o.status} />
-                <span>{status === "Confirmed" ? "Not started yet" : "Cooking now"}</span>
-              </p>
-              <ul className="mb-3 space-y-1 text-lg">
-                {o.items.map((item) => (
-                  <li key={item.id}>
-                    <bdi className="font-bold">{item.quantity} ×</bdi> {item.productName}
-                    {item.variantName ? ` (${item.variantName})` : ""}
-                    <DealComponentsLine item={item} mode="cook" />
-                    {item.modifiers.length > 0 ? (
-                      <span className="block ps-6 text-base text-muted">{item.modifiers.map((m) => m.modifierName).join(", ")}</span>
-                    ) : null}
-                    {item.notes ? <span className="block ps-6 text-base text-muted">Note: {item.notes}</span> : null}
-                    {item.prepNotes ? <span className="block ps-6 text-base font-medium text-warning">{item.prepNotes}</span> : null}
-                  </li>
-                ))}
-              </ul>
-              {o.notes ? <p className="mb-3 text-base text-muted">Order note: {o.notes}</p> : null}
-              {canActFor(activeBranch) ? (
-                status === "Confirmed" ? (
-                  <Button
-                    size="lg"
-                    className="min-h-touchxl w-full text-lg"
-                    disabled={busyId !== null}
-                    aria-label={`Start cooking order ${o.orderNumber}`}
-                    onClick={() => void act(o.id, o.orderNumber, 2)}
-                  >
-                    <ChefHat className="h-6 w-6" aria-hidden />
-                    {busyId === o.id ? "Please wait…" : "Start cooking"}
-                  </Button>
-                ) : (
-                  <Button
-                    size="lg"
-                    variant="accent"
-                    className="min-h-touchxl w-full text-lg"
-                    disabled={busyId !== null}
-                    aria-label={`Mark order ${o.orderNumber} ready`}
-                    onClick={() => void act(o.id, o.orderNumber, 3)}
-                  >
-                    <CheckCircle2 className="h-6 w-6" aria-hidden />
-                    {busyId === o.id ? "Please wait…" : "Food is ready"}
-                  </Button>
-                )
-              ) : null}
-              {canPrintKitchen ? (
-                <KitchenPrintButton
-                  order={o}
-                  branchName={activeBranchName}
-                  onError={setErr}
-                />
-              ) : null}
-            </article>
-          );
+                    const status = enumName(o.status, ORDER_STATUS);
+                    const stage = orderStage(o.status) ?? 2;
+                    const late = orderAgeMinutes(o.createdAtUtc) >= unacceptedThresholdMinutes();
+                    return (
+                      <article
+                        key={o.id}
+                        className={`min-w-0 rounded-card border border-line bg-surface p-2.5 text-ink shadow-none ${late ? "border-s-4 border-s-danger" : ""}`}
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="text-base font-extrabold leading-6">
+                            <bdi>{o.orderNumber}</bdi>
+                          </span>
+                          <span className="rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+                            {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                          </span>
+                          {late ? (
+                            <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger" role="alert">
+                              {status === "Confirmed" ? "Waiting to start — long" : status === "Ready" ? "Ready — long" : "Cooking long"}
+                            </span>
+                          ) : null}
+                          <span className={`ms-auto flex items-center gap-1 text-[13px] font-semibold ${late ? "text-danger" : "text-warning"}`}>
+                            <Clock className="h-4 w-4 shrink-0" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
+                          </span>
+                        </div>
+                        <ul className="mt-1 space-y-0.5 text-[15px] leading-[21px]">
+                          {o.items.map((item) => (
+                            <li key={item.id} className="min-w-0 break-words">
+                              <bdi className="font-bold">{item.quantity} ×</bdi> {item.productName}
+                              {item.variantName ? ` (${item.variantName})` : ""}
+                              <DealComponentsLine item={item} mode="cook" />
+                              {item.modifiers.length > 0 ? (
+                                <span className="block ps-6 text-sm text-muted">{item.modifiers.map((m) => m.modifierName).join(", ")}</span>
+                              ) : null}
+                              {item.notes ? <span className="block ps-6 text-sm text-muted">Note: {item.notes}</span> : null}
+                              {item.prepNotes ? <span className="block ps-6 text-sm font-medium text-warning">{item.prepNotes}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                        {o.notes ? <p className="mt-1 break-words text-sm text-muted">Order note: {o.notes}</p> : null}
+                        <OrderStepper stage={stage} className="mt-1.5" />
+                        <NowLine
+                          className="mt-0.5"
+                          text={
+                            status === "Confirmed"
+                              ? "Accepted — tap Start cooking."
+                              : status === "Ready"
+                                ? "Food is ready. Give it out now."
+                                : "Cooking now — tap Food is ready when done."
+                          }
+                        />
+                        {canActFor(activeBranch) && status === "Confirmed" ? (
+                          <Button
+                            className="mt-2 min-h-touch w-full text-base"
+                            disabled={busyId !== null}
+                            aria-label={`Start cooking order ${o.orderNumber}`}
+                            onClick={() => void act(o.id, o.orderNumber, 2)}
+                          >
+                            <ChefHat className="h-5 w-5" aria-hidden />
+                            {busyId === o.id ? "Please wait…" : "Start cooking"}
+                          </Button>
+                        ) : canActFor(activeBranch) && status !== "Confirmed" && status !== "Ready" ? (
+                          <Button
+                            variant="accent"
+                            className="mt-2 min-h-touch w-full text-base"
+                            disabled={busyId !== null}
+                            aria-label={`Mark order ${o.orderNumber} ready`}
+                            onClick={() => void act(o.id, o.orderNumber, 3)}
+                          >
+                            <CheckCircle2 className="h-5 w-5" aria-hidden />
+                            {busyId === o.id ? "Please wait…" : "Food is ready"}
+                          </Button>
+                        ) : status === "Ready" && can(PERM.ordersView) ? (
+                          <Link
+                            to="/app/orders?group=ready"
+                            aria-label={`Give out order ${o.orderNumber} in Orders`}
+                            className="mt-2 inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-3 text-base font-semibold text-on-brand"
+                          >
+                            Give out in Orders
+                          </Link>
+                        ) : null}
+                        {canPrintKitchen ? (
+                          <KitchenPrintButton order={o} branchName={activeBranchName} onError={setErr} />
+                        ) : null}
+                      </article>
+                    );
                   })}
                 </div>
               </section>

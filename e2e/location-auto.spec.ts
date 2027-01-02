@@ -74,7 +74,7 @@ test("located on tap only: no prompt on open, nearest city filled, sorted, confi
   // Customer standing beside the Mirpur Main branch.
   await context.setGeolocation({ latitude: 33.701, longitude: 73.001 });
   await mockBranches(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // No automatic prompt/fill on open: city is still empty.
   await expect(page.getByRole("combobox", { name: "City" })).toHaveAttribute("value", "");
@@ -105,7 +105,7 @@ test("located on tap only: no prompt on open, nearest city filled, sorted, confi
 test("denied after tap: plain message, manual city+branch flow unchanged", async ({ page }) => {
   // No geolocation grant: Chromium answers PERMISSION_DENIED.
   await mockBranches(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // No prompt on open; denial only follows the customer's tap.
   await expect(

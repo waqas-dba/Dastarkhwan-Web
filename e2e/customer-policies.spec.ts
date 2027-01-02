@@ -26,7 +26,7 @@ async function seedLocation(page: Page) {
 }
 
 async function toCheckout(page: Page) {
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await page.getByRole("button", { name: "Add to Cart — Zinger Burger" }).first().click();
   await page.getByRole("button", { name: /Cart/ }).first().click();
@@ -83,28 +83,28 @@ test("unpublished policies: no consent checkbox, no legal links, order places", 
 test("published policies: footer legal links link the shop policy pages", async ({ page }) => {
   await mockApi(page, state({ customerPolicies: { privacyPublished: true, termsPublished: true } }));
   await seedLocation(page);
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   const footer = page.locator("footer");
   await expect(footer.getByRole("link", { name: "Privacy", exact: true })).toHaveAttribute(
     "href",
-    "/s/shop/privacy",
+    "/shop/privacy",
   );
   await expect(footer.getByRole("link", { name: "Ordering Terms", exact: true })).toHaveAttribute(
     "href",
-    "/s/shop/ordering-terms",
+    "/shop/ordering-terms",
   );
 });
 
 test("policy pages are readable before the location pick; unpublished is honest", async ({ page }) => {
   await mockApi(page, state({ customerPolicies: { termsPublished: true } }));
   // No seeded location: the mandatory gate must not block reading.
-  await page.goto("/s/shop/ordering-terms");
+  await page.goto("/shop/ordering-terms");
   await expect(page.getByText(mockOrderingTerms.content)).toBeVisible();
   await expect(page.getByText(`Version ${mockOrderingTerms.version}`)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Choose your location" })).toHaveCount(0);
 
-  await page.goto("/s/shop/privacy");
+  await page.goto("/shop/privacy");
   await expect(page.getByText(/Privacy Policy has not been published by Shop yet/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Choose your location" })).toHaveCount(0);
 });
@@ -180,7 +180,8 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
   await loginTo(page, "/app/store?tab=policies");
 
   await expect(page.getByText(/Live now — version 2\. Customers see this Privacy Policy\./)).toBeVisible();
-  await expect(page.getByText(/Customers still see published version 2/)).toBeVisible();
+  // Status banner + preview note both carry this sentence.
+  await expect(page.getByText(/Customers still see published version 2/).first()).toBeVisible();
   await expect(page.getByText(/Current — customers see this/)).toBeVisible();
   await page.getByText(/Live now — version 2\. Customers see this Privacy Policy\./).scrollIntoViewIfNeeded();
   await shot(page, "policies-editor");
@@ -197,7 +198,7 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
   await expect(dialog.getByText(/History is kept/)).toBeVisible();
   await dialog.getByRole("button", { name: "Take offline" }).click();
   await expect(page.getByText(/Not live — customers cannot see it/)).toBeVisible();
-  await page.goto("/s/shop/privacy");
+  await page.goto("/shop/privacy");
   await expect(page.getByText(/has not been published by Shop yet/)).toBeVisible();
 
   // Restore version 1 from history; it is live again.
@@ -208,7 +209,7 @@ test("editor: history, view old version, unpublish, restore (mock management)", 
     .getByRole("button", { name: "Restore version 1" })
     .click();
   await expect(page.getByText(/Live now — version 1\. Customers see this Privacy Policy\./)).toBeVisible();
-  await page.goto("/s/shop/privacy");
+  await page.goto("/shop/privacy");
   await expect(page.getByText("Published privacy words version one.")).toBeVisible();
   expect(s.customerPolicies?.calls).toContain(
     "POST /store/customer-policies/PrivacyPolicy/unpublish",

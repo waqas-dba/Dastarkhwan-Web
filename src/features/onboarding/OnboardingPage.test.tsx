@@ -506,7 +506,7 @@ describe("onboarding wizard resume", () => {
     // menu address is an approve-a-suggestion sentence (D4b).
     await waitFor(() => expect(screen.getByLabelText(/Shop name/)).toHaveValue("Khan Foods"));
     expect(screen.getByText(/Your menu address will be/)).toBeInTheDocument();
-    expect(screen.getByText(/\/s\/khan-foods/)).toBeInTheDocument();
+    expect(screen.getByText(/\/khan-foods/)).toBeInTheDocument();
   });
 
   it("kind of business is optional: Continue works blank, nothing invented (2026-12-13)", async () => {
@@ -1410,7 +1410,7 @@ describe("Phase 3 onboarding simplification (D4)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/already taken/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Use \/s\/khan-kitchen-2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Use \/khan-kitchen-2/ }));
     expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
     const creates = state.calls.filter((c) => c.path === "/store" && c.method === "POST");
     expect(creates[creates.length - 1]?.body).toMatchObject({ slug: "khan-kitchen-2" });
@@ -1612,7 +1612,7 @@ describe("Phase 3 onboarding simplification (D4)", () => {
       target: { value: "کراہی ہاؤس" },
     });
     expect(screen.getByText(/cannot make a menu address by itself/)).toBeInTheDocument();
-    expect(screen.queryByText(/\/s\/your-shop/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/your-shop/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(/write one in English letters, like karahi-house/)).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/store" && c.method === "POST")).toBe(false);

@@ -1194,7 +1194,7 @@ function OnboardingWizard() {
                 error={errors.obSlug}
               >
                 <div className="flex items-center gap-1">
-                  <span className="text-muted">/s/</span>
+                  <span className="text-muted">/</span>
                   <Input
                     id="obSlug"
                     maxLength={80}
@@ -1214,7 +1214,7 @@ function OnboardingWizard() {
                   {slugify(slug || storeName) ? (
                     <>
                       Your menu address will be{" "}
-                      <span className="font-bold">/s/{slugify(slug || storeName)}</span>.
+                      <span className="font-bold">/{slugify(slug || storeName)}</span>.
                       Customers open it to see your menu and order. You can change it later — old
                       printed links keep working.{" "}
                     </>
@@ -1222,7 +1222,7 @@ function OnboardingWizard() {
                     <>
                       Your shop name cannot make a menu address by itself — menu addresses use
                       English letters and numbers. Tap Change and write one in English letters,
-                      like <span className="font-bold">/s/karahi-house</span>.{" "}
+                      like <span className="font-bold">/karahi-house</span>.{" "}
                     </>
                   ) : (
                     <>Your menu address will be made from your shop name.{" "}</>
@@ -1253,7 +1253,7 @@ function OnboardingWizard() {
                   void saveShopStep(slugSuggestion);
                 }}
               >
-                Use /s/{slugSuggestion} and continue
+                Use /{slugSuggestion} and continue
               </Button>
             ) : null}
           </div>
@@ -2897,7 +2897,7 @@ function FinishStep({
             <p className="mb-4 text-muted">Your shop is open and your menu is live. Customers can find you at your online menu address:</p>
             <p className="mb-4">
               <a href={`/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
-                /s/{slug}
+                /{slug}
               </a>
             </p>
           </>
@@ -2914,7 +2914,7 @@ function FinishStep({
             <h1 className="mb-2 text-xl font-semibold">Your shop is open, but customers cannot order yet</h1>
             <p className="mb-4 text-muted">
               {menuLeg.detail} Finish the step below, then customers can order at{" "}
-              <span className="break-all font-semibold">/s/{slug}</span>.
+              <span className="break-all font-semibold">/{slug}</span>.
             </p>
           </>
         ) : (
@@ -2922,7 +2922,7 @@ function FinishStep({
             <h1 className="mb-2 text-xl font-semibold">Your shop is set up, but not open yet</h1>
             <p className="mb-4 text-muted">
               Customers cannot order yet. Finish every step below, then open your shop. Your online
-              menu address will be <span className="break-all font-semibold">/s/{slug}</span>.
+              menu address will be <span className="break-all font-semibold">/{slug}</span>.
             </p>
           </>
         )}

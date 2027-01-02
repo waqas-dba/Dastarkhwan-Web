@@ -15,7 +15,7 @@ function state(): MockState {
 test("first visit: mandatory popup, no dismissal, menu absent until Continue", async ({ page }) => {
   await mockApi(page, state());
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // Single branch preselects its real city + branch…
   await expect(page.getByRole("combobox", { name: "City" })).toHaveAttribute("value", "Mirpur");
@@ -37,10 +37,10 @@ test("first visit: mandatory popup, no dismissal, menu absent until Continue", a
 
 test("deep links cannot bypass: checkout and cart ask location first; stale branch re-asks", async ({ page }) => {
   await mockApi(page, state());
-  await page.goto("/s/shop/checkout?branch=main&type=delivery");
+  await page.goto("/shop/checkout?branch=main&type=delivery");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Place order/ })).toHaveCount(0);
-  await page.goto("/s/shop?cart=1");
+  await page.goto("/shop?cart=1");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await expect(page.getByText("Zinger Burger")).toHaveCount(0);
   // Stale stored branch: plain note, still gated.
@@ -60,7 +60,7 @@ test("deep links cannot bypass: checkout and cart ask location first; stale bran
 test("confirm delivery + branch enables ordering and is remembered", async ({ page }) => {
   await mockApi(page, state());
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -97,7 +97,7 @@ test("searchable city filters branches; changing city clears branch", async ({ p
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(branches) }),
   );
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("/s/shop");
+  await page.goto("/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   // Branch disabled until city chosen; no arbitrary auto-select.
   await expect(page.getByRole("combobox", { name: "Branch" })).toBeDisabled();
@@ -130,7 +130,7 @@ test("no horizontal overflow at 360/375/390/430/768/1280", async ({ page }) => {
   await mockApi(page, state());
   for (const width of [360, 375, 390, 430, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/s/shop");
+    await page.goto("/shop");
     await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

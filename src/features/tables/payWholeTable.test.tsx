@@ -288,3 +288,25 @@ describe("guest capture once at table open (UX-020)", () => {
     expect(window.localStorage.length).toBe(0);
   });
 });
+
+describe("ops dashboard header + tile tracking (prototype-ops-dashboards)", () => {
+  it("Next/KPIs from the real floor; tile has stepper, Now line and green next step", async () => {
+    renderFloor();
+    expect(await screen.findByText(/Seat the next guests — 1 of 1 tables free/)).toBeInTheDocument();
+    for (const step of ["Open table", "Add food rounds", "Bill asked", "Take cash + close"])
+      expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    expect(screen.getByText("Total tables")).toBeInTheDocument();
+    expect(screen.getByText(/nobody waiting to pay/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Order progress: step 1 of 5, New/)).toBeInTheDocument();
+    expect(screen.getByText(/Free and ready — open the table/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start order \(staff\)/ })).toBeEnabled();
+  });
+
+  it("session detail: Now line names bill-asked cash, each bill order has a stepper", async () => {
+    renderSession();
+    expect(
+      await screen.findByText(/Bill asked — take .*1,500.* cash \+ close to free this table/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/Order progress: step 4 of 5, Ready/)).toHaveLength(2);
+  });
+});
