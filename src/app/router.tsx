@@ -27,6 +27,7 @@ const HowItWorksPage = lazyDefault(() => import("@/features/marketing/pages"), "
 const PricingPage = lazyDefault(() => import("@/features/marketing/pages"), "PricingPage");
 const FaqPage = lazyDefault(() => import("@/features/marketing/pages"), "FaqPage");
 const ContactPage = lazyDefault(() => import("@/features/marketing/pages"), "ContactPage");
+const PublicStatusPage = lazyDefault(() => import("@/features/platform/ServerStatus"), "default");
 const LegalPage = lazyDefault(() => import("@/features/marketing/pages"), "LegalPage");
 // DEV-only: separate module + conditional lazy import keeps the showcase
 // out of the production bundle entirely (prod serves NotFound).
@@ -155,6 +156,7 @@ export const router = createBrowserRouter([
       { path: "how-it-works", element: wrap(<HowItWorksPage />) },
       { path: "pricing", element: wrap(<PricingPage />) },
       { path: "faq", element: wrap(<FaqPage />) },
+      { path: "status", element: wrap(<PublicStatusPage />) },
       { path: "contact", element: <CustomDomainRoot shopElement={<ShopCustomRoute>{wrap(<ShopContactPage />)}</ShopCustomRoute>}>{wrap(<ContactPage />)}</CustomDomainRoot> },
       { path: "design-system", element: DesignSystemPage ? wrap(<DesignSystemPage />) : wrap(<NotFoundPage />) },
       { path: "privacy", element: <CustomDomainRoot shopElement={<ShopCustomRoute>{wrap(<ShopPolicyPage kind="PrivacyPolicy" />)}</ShopCustomRoute>}>{wrap(<LegalPage kind="privacy" />)}</CustomDomainRoot> },

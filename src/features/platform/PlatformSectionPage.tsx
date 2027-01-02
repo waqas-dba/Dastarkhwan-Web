@@ -14,7 +14,7 @@ const VIEW_ICONS: Record<string, LucideIcon> = {
   instructions: Landmark, "feature-flags": ToggleLeft, erasure: Trash2,
 };
 const VIEW_SHORT: Record<string, string> = {
-  overview: "Needs you", operations: "Health", tenants: "Tenants",
+  overview: "Needs you", operations: "Server", tenants: "Tenants",
   payments: "Payments", dues: "Dues", subscriptions: "Plans",
   members: "Staff", instructions: "Pay ways", "feature-flags": "Flags",
   erasure: "Danger",

@@ -7,6 +7,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
+import { ServerBanner, stateBadge, useServerState, type ServerState } from "./ServerStatus";
 import { listPlatformModules } from "./featureFlags";
 import {
   formatMediaBytes, formatMediaPercent, mediaProviderLabel, mediaTenantStatusLabel,
@@ -17,20 +18,57 @@ import {
  *  subscriptionLifecycle:{...}} — there is no overall status or checks list. */
 export default function OperationsPage() {
   const query = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth });
+  const probe = useServerState();
+  const serverState: ServerState = probe.isLoading ? "checking" : (probe.data ?? "unknown");
   const data = query.data;
   const summary = operationsSummary(data);
   const life = data?.subscriptionLifecycle;
   return (
     <div className="space-y-4">
       <PageHeader icon={<Activity />}
-        title="Operations"
-        subtitle="Are background messages stuck, and is the subscription lifecycle keeping up? Counts only — message contents are never shown here."
+        title="Server"
+        subtitle="Is Dastarkhwan running? Checked every minute. Private — platform admin only. Unknown is never shown as healthy."
         action={
           <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
             {query.isFetching ? "Refreshing…" : "Refresh"}
           </Button>
         }
       />
+      <ServerBanner state={serverState} checkedAt={probe.dataUpdatedAt || undefined} />
+      <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm" role="note">
+        {serverState === "working" ? <><b>Next: nothing to do.</b> We check again every minute.</>
+          : serverState === "problem" ? <><b>Next: check the database first.</b> Customer menus may still open, but orders cannot be saved.</>
+          : serverState === "unknown" ? <><b>Next: check if the whole server or internet is down.</b> No news can mean the server stopped — do not assume all is fine. Same-server checks cannot prove the whole server is alive; an outside ping check is still needed.</>
+          : <><b>Next: wait for the check.</b> Checking is not healthy until the server answers.</>}
+      </p>
+      <SectionCard title="Services">
+        <p className="mb-2 text-sm text-muted">Each part in plain words — from the live readiness check. Parts we cannot check say Not checked, never green.</p>
+        <ul className="divide-y divide-line text-sm">
+          {([
+            ["Customer ordering", "Menus open, customers can order"],
+            ["Shop management", "Owners and staff can sign in and work"],
+            ["Backend application", "The program that saves orders and bills"],
+            ["Database", "Where shops, menus and orders are saved"],
+            ["Table QR menus", "Guests scan and order at tables"],
+          ] as const).map(([name, desc]) => (
+            <li key={name} className="flex items-center gap-3 py-2.5">
+              <span className="min-w-0 flex-1"><b className="block">{name}</b><span className="text-xs text-muted">{desc}</span></span>
+              {stateBadge(serverState)}
+            </li>
+          ))}
+          {([
+            ["Email sending", "Sign-in, bills and alert emails"],
+            ["Backups & restore test", "A backup counts only when checked — never assumed good"],
+            ["Security certificate (SSL)", "Days left before it expires"],
+            ["Disk / memory / processor", "Server space and power"],
+          ] as const).map(([name, desc]) => (
+            <li key={name} className="flex items-center gap-3 py-2.5">
+              <span className="min-w-0 flex-1"><b className="block">{name}</b><span className="text-xs text-muted">{desc}</span></span>
+              <Badge tone="neutral">Not checked</Badge>
+            </li>
+          ))}
+        </ul>
+      </SectionCard>
       <ModuleInventory />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
@@ -63,6 +101,13 @@ export default function OperationsPage() {
               </tbody>
             </TableShell>
             )}
+          </SectionCard>
+          <SectionCard title="App version">
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-muted">Version</dt><dd className="font-medium">{data.build?.version ?? "Not reported"}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Build</dt><dd className="font-medium">{data.build?.commit ?? "Not reported"}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Built</dt><dd className="font-medium">{data.build?.builtAtUtc ? formatDateTime(data.build.builtAtUtc) : "Not reported"}</dd></div>
+            </dl>
           </SectionCard>
           <MediaDashboard raw={data.media} />
           <SectionCard title="Subscription lifecycle">
