@@ -133,7 +133,7 @@ test("Prices easy owner journey (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "Save Price of Seekh Kebab at Thori branch (Rs)" }).click();
   await expect(page.getByText(/Customers see it now/)).toBeVisible();
   await expect(page.getByText("Changed now").last()).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(kebab).toHaveValue("450");
   await expect(page.getByText("Changed now")).toHaveCount(1); // legend only
 
@@ -153,11 +153,11 @@ test("Prices easy owner journey (mock)", async ({ page }) => {
   await shot(page, "bulk");
   await expect(dialog.getByText(/Chicken Karahi: Rs\s*850\s*→\s*Rs\s*940/)).toBeVisible();
   await dialog.getByRole("button", { name: "Apply to Thori branch" }).click();
-  await expect(page.getByText(/Bulk change done at Thori branch/)).toBeVisible();
+  await expect(page.getByText(/Bulk change done at Thori branch/).last()).toBeVisible();
   const batchCalls = world.calls.filter((c) => c.path.includes("branch-differences/batch"));
   expect(batchCalls).toHaveLength(1);
   expect(batchCalls[0].body).toMatchObject({ targetBranchId: "b1", operation: 1, bulkKind: 0, bulkValue: 10 });
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByLabel("Price of Chicken Karahi at Thori branch (Rs)", { exact: true })).toHaveValue("850");
   const afterUndo = world.calls.filter((c) => c.path.includes("branch-differences/batch"));
   expect(afterUndo).toHaveLength(2);

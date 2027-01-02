@@ -5,11 +5,16 @@ import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useTimers } from "@/lib/useTimers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Copy, CreditCard, History, Layers, Percent, Receipt, Wallet } from "lucide-react";
+import { BellRing, Check, Copy, Crown, Download, History, IdCard, Percent, Receipt, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { Sheet } from "@/components/ui/sheet";
+import BillingDetailsTab from "./BillingDetailsTab";
+import { ListTools, NumberedPager, UsageMeter, pageSlice } from "./planBillsUi";
+import { entitlementView } from "./entitlements";
+import { storeApi } from "@/features/store-admin/api";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -264,6 +269,12 @@ export default function SubscriptionPage() {
   // error so a real bill is never hidden by a failed read. Same
   // query key the lazy tab
   // uses, so opening it reuses this summary.
+  const branchesUsage = useQuery({
+    queryKey: ["store", "branches", "usage"],
+    queryFn: storeApi.listBranches,
+    enabled: canView,
+    retry: false,
+  });
   const commissionSummary = useQuery({
     queryKey: ["subscription", "commission", "summary"],
     queryFn: subscriptionApi.commissionSummaryLite,
@@ -288,32 +299,30 @@ export default function SubscriptionPage() {
   // One tab state, in the URL (deep-linkable, Back works): the five
   // one-job tabs. "overview" is the old name for the plan tab and is
   // still accepted so saved links keep working.
-  type SubTab = "home" | "plan" | "pay" | "bills" | "commission" | "payments" | "history";
+  // Six tabs exact prototype (owner 2027-01-02): Plan | Bills |
+  // Payments | Commission (absent while dark) | History | Details.
+  // Old links keep working: home/overview/plan-details -> Plan,
+  // payment-history -> Payments, pay -> Plan + pay sheet opens.
+  type SubTab = "plan" | "bills" | "payments" | "commission" | "history" | "details";
   const rawTab = searchParams.get("tab");
   const tab: SubTab =
-    rawTab === "plan" || rawTab === "plan-details" || rawTab === "overview"
-      ? "plan"
-      : rawTab === "pay" || rawTab === "bills" || rawTab === "history"
-        ? rawTab
-        : rawTab === "payments" || rawTab === "payment-history"
-          ? "payments"
-          : rawTab === "commission" && showCommissionTab
-            ? "commission"
-            : "home";
+    rawTab === "bills" || rawTab === "history" || rawTab === "details"
+      ? rawTab
+      : rawTab === "payments" || rawTab === "payment-history"
+        ? "payments"
+        : rawTab === "commission" && showCommissionTab
+          ? "commission"
+          : "plan";
   // Compact page (owner 2026-12-30): status + amount + How to pay /
   // I've paid are the page; everything secondary lives in ONE tab
   // below, shown only when chosen (deep links select it). Home/pay
   // show no secondary tab, so the primary action needs no scroll.
-  const secondaryTab: SubTab | null =
-    tab === "bills" || tab === "payments" || tab === "plan" ||
-    tab === "commission" || tab === "history"
-      ? tab
-      : null;
+  const secondaryTab: SubTab = tab;
   // History is a controlled <details>: ?tab=history opens it (not
   // just the audit fetch), the merchant can close it again, and
   // tapping History in the nav re-opens + scrolls even when the
   // URL already says tab=history.
-  const [historyOpen, setHistoryOpen] = useState(rawTab === "history");
+  const [, setHistoryOpen] = useState(rawTab === "history");
   // Scroll timers must die with the page (see useTimers).
   const schedule = useTimers();
   const scheduleScroll = (id: string, delay = 50) => {
@@ -322,15 +331,17 @@ export default function SubscriptionPage() {
     }, delay);
   };
   const sectionIdForTab = (value: SubTab) =>
-    value === "pay" ? "how-to-pay"
-    : value === "plan" ? "your-plan"
+    value === "plan" ? "your-plan"
     : value === "bills" ? "bills"
     : value === "payments" ? "payments"
     : value === "commission" ? "commission"
+    : value === "details" ? "billing-details"
     : "history";
+  const [paySheetOpen, setPaySheetOpen] = useState(rawTab === "pay");
+  const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
   const setTab = (next: SubTab) => {
     const params = new URLSearchParams(searchParams);
-    if (next === "home") params.delete("tab");
+    if (next === "plan") params.delete("tab");
     else params.set("tab", next);
     setSearchParams(params);
   };
@@ -345,7 +356,7 @@ export default function SubscriptionPage() {
   // One page: ?tab= values are aliases landing on their section of
   // the same page; navigation pushes so browser Back returns here.
   useEffect(() => {
-    if (tab === "home") return;
+    if (tab === "plan") return;
     if (tab === "history") setHistoryOpen(true);
     const id = sectionIdForTab(tab);
     const t = setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
@@ -358,7 +369,7 @@ export default function SubscriptionPage() {
     queryKey: qk.subscriptionAudit,
     queryFn: subscriptionApi.audit,
     // The activity list loads when History is opened, not on every visit.
-    enabled: canView && historyOpen,
+    enabled: canView && tab === "history",
   });
   /** Client-side "Show more" slice sizes; derivations use the full lists. */
   const [visible, setVisible] = useState({
@@ -370,6 +381,11 @@ export default function SubscriptionPage() {
   });
   const showMore = (key: keyof typeof visible) =>
     setVisible((v) => ({ ...v, [key]: v[key] + SUBSCRIPTION_PAGE_SIZE }));
+  // Bills/Payments/History search + chips + numbered pages over the
+  // loaded lists (derivations need every row; rendering pages).
+  const [billTools, setBillTools] = useState({ search: "", chip: "all", page: 1, size: 5 });
+  const [payTools, setPayTools] = useState({ search: "", chip: "all", page: 1, size: 5 });
+  const [histTools, setHistTools] = useState({ search: "", chip: "all", page: 1, size: 6, allTime: false });
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -642,15 +658,9 @@ export default function SubscriptionPage() {
   const panelSettling = noSubscription && history.isLoading;
 
   const scrollTo = (id: string) => {
-    // How-to-pay / latest-payment live on the Plan (home) tab only:
-    // from a secondary tab (e.g. Plan details "See how to pay")
-    // switch home first, then scroll once it renders — otherwise
-    // the tap is dead (top-tabs change, owner 2027-01-01).
-    if (secondaryTab) {
-      setTab("home");
-      scheduleScroll(id, 80);
-      return;
-    }
+    // Pay flow is a sheet (prototype): opens over any tab.
+    if (id === "how-to-pay") { setPaySheetOpen(true); return; }
+    if (id === "latest-payment") { setTab("payments"); scheduleScroll(id, 80); return; }
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
   const retrySetup = () =>
@@ -677,8 +687,7 @@ export default function SubscriptionPage() {
       }));
       setProofUrl(null);
     }
-    if (secondaryTab) setTab("home");
-    scheduleScroll("how-to-pay");
+    setPaySheetOpen(true);
   };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
@@ -707,8 +716,7 @@ export default function SubscriptionPage() {
       }));
     else if (invoiceId) setPayForm((f) => ({ ...f, invoiceId: "", amount: "" }));
     setProofUrl(null);
-    if (secondaryTab) setTab("home");
-    scheduleScroll("how-to-pay");
+    setPaySheetOpen(true);
   };
 
   const cycleLockedNote = (
@@ -1265,12 +1273,18 @@ export default function SubscriptionPage() {
           <dt className="text-muted">Status</dt>
           <dd>{subscriptionStatusLabel(displaySubscriptionStatus(sub))}</dd>
         </div>
-        {planBillDue ? (
+        {invoices.isError ? (
+          <p className="pt-1 text-sm text-warning">
+            We could not load your bills, so please do not pay yet.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void invoices.refetch()}>Try again</button>
+          </p>
+        ) : planBillDue ? (
           <div className="flex flex-wrap justify-between gap-x-3 font-semibold">
             <dt>Amount to pay</dt>
-            <dd><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi> by {formatDate(planBillDue.dueAtUtc)}</dd>
+            <dd><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi> by {formatDate(planBillDue.dueAtUtc)}{pendingInvoices.has(planBillDue.id) ? " · payment waiting for checking" : ""}</dd>
           </div>
-        ) : sub.agreedPrice === 0 && status === "Active" ? (
+        ) : !invoices.isSuccess ? null
+        : sub.agreedPrice === 0 && status === "Active" ? (
           <p className="pt-1 font-medium">Free plan — no payment due.</p>
         ) : status === "Trialing" ? (
           <p className="pt-1">Free trial — no plan price to pay now. After the trial: {money(sub.agreedPrice, sub.currency)} {cycle === 1 ? "per year" : "per month"}. We never charge you automatically.</p>
@@ -1673,6 +1687,8 @@ export default function SubscriptionPage() {
                   senderName: payForm.senderName.trim(),
                   senderMobile: payForm.senderMobile.trim(),
                 });
+                setPaySheetOpen(false);
+                setTab("payments");
                 return `Payment details submitted${payRef ? ` — reference ${payRef}` : ""}. Status: Under review (waiting for confirmation) — not confirmed yet. You do not need to pay again.`;
               });
             }}
@@ -1845,23 +1861,131 @@ export default function SubscriptionPage() {
     };
   })();
 
-  const activeTabValue: SubTab = tab === "pay" ? "home" : tab;
+  const activeTabValue: SubTab = tab;
+  // ---- Bills / Payments / History tools (prototype) ----
+  const billState = (i: (typeof invoiceItems)[number]) =>
+    pendingInvoices.has(i.id)
+      ? "checking"
+      : isPayableInvoice(i)
+        ? "to-pay"
+        : invoiceStatusLabel(i.status) === "Paid"
+          ? "paid"
+          : "other";
+  const billCounts = {
+    all: invoiceItems.length,
+    "to-pay": invoiceItems.filter((i) => billState(i) === "to-pay").length,
+    checking: invoiceItems.filter((i) => billState(i) === "checking").length,
+    paid: invoiceItems.filter((i) => billState(i) === "paid").length,
+  };
+  const filteredBills = invoiceItems.filter((i) => {
+    if (billTools.chip !== "all" && billState(i) !== billTools.chip) return false;
+    const q = billTools.search.trim().toLowerCase();
+    if (!q) return true;
+    return [i.number, invoicePurposeLabel(i.purpose) ?? "", invoiceStatusLabel(i.status), String(i.total)]
+      .join(" ").toLowerCase().includes(q);
+  });
+  const payState = (pay: (typeof paymentItems)[number]) =>
+    isPendingReview(pay.status) ? "checking" : isRejected(pay.status) ? "fix" : "accepted";
+  const payCounts = {
+    all: paymentItems.length,
+    checking: paymentItems.filter((x) => payState(x) === "checking").length,
+    accepted: paymentItems.filter((x) => payState(x) === "accepted").length,
+    fix: paymentItems.filter((x) => payState(x) === "fix").length,
+  };
+  const filteredPayments = paymentItems.filter((pay) => {
+    if (payTools.chip !== "all" && payState(pay) !== payTools.chip) return false;
+    const q = payTools.search.trim().toLowerCase();
+    if (!q) return true;
+    const billNo = pay.invoiceNumber ?? invoiceItems.find((i) => i.id === pay.invoiceId)?.number ?? "";
+    return [submissionReference(pay), pay.reference, billNo, pay.senderName ?? "", paymentMethodLabel(pay.method), String(pay.amount)]
+      .join(" ").toLowerCase().includes(q);
+  });
+  type TimelineItem = { id: string; kind: string; title: string; sub: string; date: string };
+  const timeline: TimelineItem[] = [
+    ...invoiceItems.map((i) => ({
+      id: `bill-${i.id}`, kind: "bills",
+      title: `Bill ${i.number}${invoicePurposeLabel(i.purpose) ? ` (${invoicePurposeLabel(i.purpose)})` : ""} — ${money(i.total, i.currency)}`,
+      sub: `${invoiceStatusLabel(i.status)} · due ${formatDate(i.dueAtUtc)}${Number(i.paid) > 0 ? ` · ${money(i.paid, i.currency)} paid` : ""}`,
+      date: i.periodStartUtc ?? i.dueAtUtc,
+    })),
+    ...paymentItems.map((pay) => ({
+      id: `pay-${pay.id}`, kind: "payments",
+      title: `${submissionReference(pay)} — ${money(pay.amount, pay.currency)} by ${paymentMethodLabel(pay.method)}`,
+      sub: `${paymentStatusLabel(pay.status)}${pay.senderName ? ` · from ${pay.senderName}` : ""}${isRejected(pay.status) && pay.rejectionReason ? ` · ${pay.rejectionReason}` : ""}`,
+      date: pay.submittedAtUtc,
+    })),
+    ...auditItems.map((a) => ({
+      id: `audit-${a.id}`,
+      kind: /commission/i.test(a.operation) ? "commission" : /plan/i.test(a.operation) ? "plan" : "bills",
+      title: auditOperationLabel(a.operation),
+      sub: a.reason ? `Note: ${a.reason}` : "Recorded by Dastarkhwan",
+      date: a.occurredAtUtc,
+    })),
+    ...historyItems.filter((h) => h.id !== sub?.id).map((h) => ({
+      id: `ep-${h.id}`, kind: "plan",
+      title: `${h.planName} — ${subscriptionStatusLabel(h.status)}`,
+      sub: `${money(h.agreedPrice, h.currency)} ${Number(h.billingCycle) === 1 ? "per year" : "per month"}`,
+      date: h.startsAtUtc,
+    })),
+  ].sort((a, b) => +new Date(b.date) - +new Date(a.date));
+  const monthAgo = Date.now() - 31 * 86_400_000;
+  const histInRange = histTools.allTime ? timeline : timeline.filter((x) => +new Date(x.date) >= monthAgo);
+  const histCounts = {
+    all: histInRange.length,
+    bills: histInRange.filter((x) => x.kind === "bills").length,
+    payments: histInRange.filter((x) => x.kind === "payments").length,
+    plan: histInRange.filter((x) => x.kind === "plan").length,
+    commission: histInRange.filter((x) => x.kind === "commission").length,
+  };
+  const filteredTimeline = histInRange.filter((x) => {
+    if (histTools.chip !== "all" && x.kind !== histTools.chip) return false;
+    const q = histTools.search.trim().toLowerCase();
+    return !q || `${x.title} ${x.sub}`.toLowerCase().includes(q);
+  });
+  const selectedBill = invoiceItems.find((i) => i.id === selectedBillId) ?? null;
+  const termsRows = [
+    { label: "Plan", value: sub ? `${sub.planName} — ${sub.agreedPrice === 0 ? "Free" : `${money(sub.agreedPrice, sub.currency)} ${cycle === 1 ? "per year" : "per month"}`}` : "No active plan" },
+    { label: "Renewal", value: sub?.currentPeriodEndsAtUtc ? formatDate(sub.currentPeriodEndsAtUtc) : "—" },
+    { label: "Price change", value: "Only at renewal" },
+    { label: "Commission", value: showCommissionTab ? (commissionSummary.data?.consentRecorded ? "Accepted — separate bill" : "See Commission tab") : "Not charged" },
+    { label: "How you pay", value: "Bank / wallet transfer, or cash in person" },
+    { label: "Online payment", value: "None — never asked" },
+  ];
+  const termsCopy = [
+    "Dastarkhwan Plan & bills",
+    ...termsRows.map((r) => `${r.label}: ${r.value}`),
+    planBillDue ? `Bill due: ${planBillDue.number} ${money(planBillDue.outstanding, planBillDue.currency)} by ${formatDate(planBillDue.dueAtUtc)}` : "No plan bill due",
+    latest.plan ? `Latest payment: ${submissionReference(latest.plan)}` : "No payment sent yet",
+  ].join("\n");
+  const downloadStatement = () => {
+    const text = ["Dastarkhwan — money history", `Made ${new Date().toLocaleString()}`, "",
+      ...filteredTimeline.map((x) => `${formatDate(x.date)} — ${x.title} — ${x.sub}`)].join("\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "dastarkhwan-money-history.txt"; a.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <div>
       <PageHeader
         compact
         title={t("sub.title")}
-        subtitle="Your plan, bills and payments for the whole business. When a bill is due, pay it, then tap I've paid and add the sender name, mobile and transaction ID."
+        subtitle="What you pay Dastarkhwan, what you already paid, and what happens next — in plain words."
         chip={
-          planBillDue ? (
+          sub ? (
+            <>
+              <span aria-hidden className={`h-2 w-2 rounded-full ${planBillDue ? "bg-warning" : "bg-success"}`} />
+              {sub.planName}
+              {planBillDue
+                ? invoiceStatusLabel(planBillDue.status) === "Overdue"
+                  ? " · Overdue"
+                  : " · Bill due"
+                : ` · ${subscriptionStatusLabel(displaySubscriptionStatus(sub))}`}
+            </>
+          ) : planBillDue ? (
             <>
               <span aria-hidden className="h-2 w-2 rounded-full bg-warning" />
               Bill due
-            </>
-          ) : sub ? (
-            <>
-              <span aria-hidden className="h-2 w-2 rounded-full bg-success" />
-              {subscriptionStatusLabel(displaySubscriptionStatus(sub))}
             </>
           ) : undefined
         }
@@ -1871,10 +1995,7 @@ export default function SubscriptionPage() {
               size="tool"
               className="lg:min-h-[40px]"
               aria-label={`Pay bill ${money(planBillDue.outstanding, planBillDue.currency)}`}
-              onClick={() => {
-                setTab("home");
-                scheduleScroll("how-to-pay", 80);
-              }}
+              onClick={() => (pendingInvoices.has(planBillDue.id) ? setPaySheetOpen(true) : onPayBill(planBillDue.id))}
             >
               <Wallet className="h-[18px] w-[18px] shrink-0" aria-hidden />
               <span className="max-sm:hidden" aria-hidden>Pay bill</span>
@@ -1884,10 +2005,21 @@ export default function SubscriptionPage() {
         }
       />
       {canView ? (
+        panelSettling ? (
+          <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-3">
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="mt-2 h-5 w-3/4" />
+          </SectionCard>
+        ) : (
+          <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
+        )
+      ) : null}
+      {canView ? (
         <Tabs
           idPrefix="subscription"
           label="Plan and bills sections"
           variant="app"
+          fitAll
           className="mb-3"
           value={activeTabValue}
           onChange={(next) => {
@@ -1895,7 +2027,7 @@ export default function SubscriptionPage() {
             setTab(next);
           }}
           items={[
-            { value: "home" as const, label: "Plan", icon: Layers },
+            { value: "plan" as const, label: "Plan", icon: Crown },
             {
               value: "bills" as const,
               label: "Bills",
@@ -1904,12 +2036,12 @@ export default function SubscriptionPage() {
               countTone: "action" as const,
               countLabel: "to pay",
             },
-            { value: "payments" as const, label: "Payment history", shortLabel: "Payments", icon: CreditCard },
-            { value: "plan" as const, label: "Plan details", shortLabel: "Details", icon: Wallet },
+            { value: "payments" as const, label: "Payments", icon: Wallet },
             ...(showCommissionTab
               ? [{ value: "commission" as const, label: "Commission", icon: Percent }]
               : []),
             { value: "history" as const, label: "History", icon: History },
+            { value: "details" as const, label: "Details", icon: IdCard },
           ]}
         />
       ) : null}
@@ -1928,71 +2060,140 @@ export default function SubscriptionPage() {
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {canView ? (
         <>
-          {/* Status/amount/due under the tabs on every tab
-              (prototype); the Plan tab carries the status panel,
-              How to pay and latest payment. Free/trial/no-bill
-              claims wait for bills to load. */}
-          {sub ? (
-            <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-line bg-surface px-3 py-2 text-sm" aria-label="Plan and amount summary">
-              <span className="font-semibold">{sub.planName}</span>
-              <Badge tone={status === "Active" || status === "Trialing" ? "success" : status === "PastDue" || status === "Pending" ? "warning" : "danger"}>
-                {subscriptionStatusLabel(displaySubscriptionStatus(sub))}
-              </Badge>
-              {planBillDue ? (
-                <span>Amount to pay <strong><bdi>{money(planBillDue.outstanding, planBillDue.currency)}</bdi></strong> · Bill <bdi>{planBillDue.number}</bdi> · due {formatDate(planBillDue.dueAtUtc)}{pendingInvoices.has(planBillDue.id) ? " · payment waiting for checking" : ""}</span>
-              ) : !invoices.isSuccess ? null
-              : sub.agreedPrice === 0 && status === "Active" ? (
-                <span>Free plan — no payment due.</span>
-              ) : status === "Trialing" ? (
-                <span>Free trial — no plan price to pay now.</span>
-              ) : unpaidInvoices.length === 0 ? (
-                <span>No bill is waiting to be paid right now.</span>
-              ) : null}
-              {commissionBillDue ? (
-                <span>Commission bill <strong><bdi>{money(commissionBillDue.outstanding, commissionBillDue.currency)}</bdi></strong> due {formatDate(commissionBillDue.dueAtUtc)}</span>
-              ) : null}
-              {overpayCredit > 0 ? <span>Credit saved up: <strong>{money(overpayCredit, creditCurrency)}</strong></span> : null}
-              {commissionCredit > 0 ? <span>Commission credit: <strong>{money(commissionCredit, creditCurrency)}</strong></span> : null}
-            </p>
-          ) : null}
-          {secondaryTab === null ? (
-            <>
-              {panelSettling ? (
-                <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-4">
-                  <Skeleton className="h-6 w-1/2" />
-                  <Skeleton className="mt-2 h-5 w-3/4" />
-                </SectionCard>
-              ) : (
-                <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
-              )}
-              {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
-              {showConsentRecovery ? (
-                <div className="mb-4">
-                  <Suspense fallback={null}>
-                    <CommissionDisclosureCard />
-                  </Suspense>
-                </div>
-              ) : null}
-              <div className="mb-3">{howToPaySection}</div>
-              {latestSection}
-            </>
-          ) : null}
           {secondaryTab === "plan" && !currentLoadError ? (
             sub ? (
               <div className="mb-4">
+                <div className="mb-4 grid items-stretch gap-4 lg:grid-cols-2">
+                  <section aria-label="Your plan now" className="rounded-card bg-brand-deep p-4 text-white">
+                    <p className="text-caption font-bold uppercase tracking-wide text-white/80">Your plan now</p>
+                    <h2 className="mt-1 break-words text-2xl font-bold">{sub.planName}</h2>
+                    <p className="mt-1 text-lg">
+                      {sub.agreedPrice === 0 ? "Free — no plan price" : `${money(sub.agreedPrice, sub.currency)} ${cycle === 1 ? "per year" : "per month"}`}
+                      {" · "}{subscriptionStatusLabel(displaySubscriptionStatus(sub))}
+                    </p>
+                    {sub.currentPeriodEndsAtUtc ? (
+                      <p className="mt-1 text-white/90">
+                        {status === "Trialing" ? "Free trial ends" : status === "Active" && sub.agreedPrice !== 0 ? "Paid until" : "Current period ends"}{" "}
+                        {formatDate(sub.currentPeriodEndsAtUtc)}
+                        {daysLeftText(sub.currentPeriodEndsAtUtc) ? ` · ${daysLeftText(sub.currentPeriodEndsAtUtc)}` : ""}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-sm text-white/80">Extra time to pay (grace) counts inside the period — it does not add free days after.</p>
+                    {(sub.entitlements ?? []).length > 0 ? (
+                      <ul className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                        {(sub.entitlements ?? []).map((e) => {
+                          const v = entitlementView(e);
+                          const off = v.state === "not-included";
+                          return (
+                            <li key={e.featureKey} className="flex min-w-0 items-start gap-1.5">
+                              <span aria-hidden className={off ? "text-white/50" : "text-white"}>{off ? "✕" : "✓"}</span>
+                              <span className="min-w-0 break-words">{v.label}{v.state === "limit" || v.state === "unlimited" ? ` — ${v.text}` : off ? " — not included" : ""}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                    <p className="mt-3 text-sm text-white/80">Your price stays the same until renewal. It can only change at renewal, and we tell you before.</p>
+                  </section>
+                  <SectionCard ariaLabel="What you are using" className="flex flex-col">
+                    <h2 className="mb-3 text-base font-semibold">What you are using</h2>
+                    <div className="flex flex-1 flex-col justify-between gap-4">
+                      <UsageMeter
+                        label="Branches"
+                        text={branchesUsage.data ? `${branchesUsage.data.branchCount} of ${branchesUsage.data.isUnlimited ? "unlimited" : branchesUsage.data.branchLimit ?? "—"} branches` : "Loading…"}
+                        state={branchesUsage.data?.isOverLimit ? "Over limit" : "Within plan"}
+                        used={branchesUsage.data?.branchCount ?? null}
+                        limit={branchesUsage.data?.isUnlimited ? null : branchesUsage.data?.branchLimit ?? null}
+                      />
+                      {(() => {
+                        const people = (sub.entitlements ?? []).find((e) => e.featureKey === "store.max_employees_per_branch");
+                        const v = people ? entitlementView(people) : null;
+                        return (
+                          <UsageMeter
+                            label="People per branch"
+                            text={v ? v.text : "Not set up yet"}
+                            state={v && v.state !== "not-included" ? "Within plan" : "Not included"}
+                            used={null}
+                            limit={null}
+                          />
+                        );
+                      })()}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <span className="text-muted">Commission</span>
+                        <span className="flex items-center gap-2 font-semibold">
+                          {showCommissionTab ? "On — separate bill" : "Not charged"}
+                          {showCommissionTab ? (
+                            <Button size="sm" variant="outline" onClick={() => setTab("commission")}>See commission</Button>
+                          ) : null}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <span className="text-muted">Terms accepted</span>
+                        <span className="font-semibold">{agreement.data ? "Yes — see Details" : "Plan terms at signup"}</span>
+                      </div>
+                      {overpayCredit > 0 ? <p className="text-sm">Credit saved up: <strong>{money(overpayCredit, creditCurrency)}</strong> — taken off your next bill.</p> : null}
+                      {commissionCredit > 0 ? <p className="text-sm">Commission credit: <strong>{money(commissionCredit, creditCurrency)}</strong> — reduces your next commission bill.</p> : null}
+                    </div>
+                  </SectionCard>
+                </div>
+                {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+                {showConsentRecovery ? (
+                  <div className="mb-4">
+                    <Suspense fallback={null}>
+                      <CommissionDisclosureCard />
+                    </Suspense>
+                  </div>
+                ) : null}
                 {summarySection}
                 {planSection}
                 {changePlanSection}
               </div>
             ) : (
-              <div className="mb-4">{noPlanSection}</div>
+              <div className="mb-4">
+                {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+                {noPlanSection}
+              </div>
             )
           ) : null}
-          {/* No-plan setup/renewal actions stay reachable without
-              hunting: when there is no plan, Plan details content
-              is the next action, so it shows by default too. */}
-          {!sub && !currentLoadError && secondaryTab === null && canView ? (
-            <div className="mb-4">{noPlanSection}</div>
+          {secondaryTab === "details" ? (
+            <div id="billing-details" className="mb-4 scroll-mt-20">
+              <BillingDetailsTab
+                canManage={canManage}
+                terms={termsRows}
+                copyText={termsCopy}
+                billDetail={selectedBill ? (
+                  <SectionCard ariaLabel="Bill details" className="mb-4">
+                    <h2 className="mb-2 text-base font-semibold">
+                      Bill <bdi>{selectedBill.number}</bdi>
+                      {invoicePurposeLabel(selectedBill.purpose) ? ` (${invoicePurposeLabel(selectedBill.purpose)})` : ""}
+                    </h2>
+                    <dl className="space-y-1 text-base">
+                      <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">What for</dt><dd>{invoicePurposeLabel(selectedBill.purpose) ?? "Plan"} · {formatDate(selectedBill.periodStartUtc)} – {formatDate(selectedBill.periodEndUtc)}</dd></div>
+                      <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Amount</dt><dd className="font-semibold"><bdi>{money(selectedBill.total, selectedBill.currency)}</bdi>{Number(selectedBill.paid) > 0 ? ` · ${money(selectedBill.paid, selectedBill.currency)} paid` : ""}</dd></div>
+                      <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Pay by</dt><dd>{formatDate(selectedBill.dueAtUtc)}</dd></div>
+                      <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Status</dt><dd>{pendingInvoices.has(selectedBill.id) ? "Payment waiting for checking — do not pay again" : invoiceStatusLabel(selectedBill.status)}</dd></div>
+                      <div className="flex flex-wrap justify-between gap-x-3"><dt className="text-muted">Next step</dt><dd>{isPayableInvoice(selectedBill) && !pendingInvoices.has(selectedBill.id) ? "Pay this bill, then tell us" : pendingInvoices.has(selectedBill.id) ? "Wait — we are checking" : "Nothing to do"}</dd></div>
+                    </dl>
+                    {(selectedBill.lines ?? []).length > 0 ? (
+                      <ul className="mt-2 space-y-0.5 text-sm text-muted">
+                        {selectedBill.lines.map((l, idx) => (
+                          <li key={idx} className="flex flex-wrap justify-between gap-2">
+                            <span className="min-w-0 break-words">{l.description}{l.quantity !== 1 ? ` × ${l.quantity}` : ""}</span>
+                            <bdi>{money(l.amount, selectedBill.currency)}</bdi>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <span className="mt-3 flex flex-wrap gap-2">
+                      {isPayableInvoice(selectedBill) && canSubmit && !pendingInvoices.has(selectedBill.id) ? (
+                        <Button onClick={() => onPayBill(selectedBill.id)}>Pay this bill</Button>
+                      ) : null}
+                      <Button variant="outline" onClick={() => setTab("bills")}>Back to bills</Button>
+                    </span>
+                  </SectionCard>
+                ) : undefined}
+              />
+            </div>
           ) : null}
         </>
       ) : null}
@@ -2029,8 +2230,55 @@ export default function SubscriptionPage() {
       ) : null}
 
       {canView && secondaryTab === "bills" ? (
-      <SectionCard ariaLabel="Bills" id="bills" className="mb-4 scroll-mt-20">
+      <div id="bills" className="mb-4 scroll-mt-20">
+      {unpaidInvoices.length > 0 ? (
+        <SectionCard ariaLabel="To pay now" className="mb-4">
+          <h2 className="mb-2 text-base font-semibold">To pay now</h2>
+          <ul className="divide-y divide-line">
+            {unpaidInvoices.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0 break-words">
+                  <strong>{isCommissionPurpose(i.purpose) ? "Commission bill" : "Plan bill"}</strong>{" "}
+                  <bdi>{i.number}</bdi> · pay by {formatDate(i.dueAtUtc)}
+                  {pendingInvoices.has(i.id) ? " · payment waiting for checking — do not pay again" : ""}
+                  {isCommissionPurpose(i.purpose) ? <span className="block text-sm text-muted">Separate from your plan bill. Unpaid commission never stops ordering.</span> : null}
+                </span>
+                <span className="flex items-center gap-2">
+                  <bdi className="font-semibold">{money(i.outstanding, i.currency)}</bdi>
+                  {canSubmit && !pendingInvoices.has(i.id) ? (
+                    <Button size="sm" onClick={() => onPayBill(i.id)}>Pay this bill</Button>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      ) : null}
+      <SectionCard ariaLabel="If a bill is late" className="mb-4">
+        <h2 className="mb-2 text-base font-semibold">If a bill is late</h2>
+        <ol className="grid gap-2 text-sm sm:grid-cols-3">
+          <li className="rounded-control bg-brand-soft/60 px-3 py-2"><strong>Due date</strong><span className="block text-muted">Pay by this date. Extra time to pay counts inside the period.</span></li>
+          <li className="rounded-control bg-brand-soft/60 px-3 py-2"><strong>Checking</strong><span className="block text-muted">You paid and told us — shop keeps working while we check. Do not pay again.</span></li>
+          <li className="rounded-control bg-brand-soft/60 px-3 py-2"><strong>Overdue</strong><span className="block text-muted">Ordering pauses until payment is accepted. Your menu, orders and customers stay saved.</span></li>
+        </ol>
+      </SectionCard>
+      <SectionCard ariaLabel="Bills">
         <h2 className="mb-3 text-base font-semibold">{t("sub.bills")}</h2>
+        <ListTools
+          search={billTools.search}
+          onSearch={(v) => setBillTools((x) => ({ ...x, search: v, page: 1 }))}
+          searchLabel="Search bills"
+          searchPlaceholder="Search bill number…"
+          chips={[
+            { value: "all", label: "All", count: billCounts.all },
+            { value: "to-pay", label: "To pay", count: billCounts["to-pay"] },
+            { value: "checking", label: "Checking", count: billCounts.checking },
+            { value: "paid", label: "Paid", count: billCounts.paid },
+          ]}
+          chip={billTools.chip}
+          onChip={(v) => setBillTools((x) => ({ ...x, chip: v, page: 1 }))}
+          onClear={() => setBillTools((x) => ({ ...x, search: "", chip: "all", page: 1 }))}
+        />
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
         ) : invoices.isError ? (
@@ -2040,7 +2288,7 @@ export default function SubscriptionPage() {
         ) : (
           <>
             <ul className="divide-y divide-line">
-              {invoiceItems.slice(0, visible.invoices).map((i) => (
+              {pageSlice(filteredBills, billTools.page, billTools.size).map((i) => (
                 <li key={i.id} className="py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
@@ -2061,8 +2309,11 @@ export default function SubscriptionPage() {
                       ) : isPayableInvoice(i) && pendingInvoices.has(i.id) ? (
                         <span className="text-sm text-muted">Payment waiting for confirmation</span>
                       ) : null}
-                      <Badge tone={invoiceStatusLabel(i.status) === "Paid" ? "success" : invoiceStatusLabel(i.status) === "Overdue" ? "danger" : "neutral"}>
-                        {invoiceStatusLabel(i.status)}
+                      <Button size="sm" variant="outline" onClick={() => { setSelectedBillId(i.id); setTab("details"); }}>
+                        Details
+                      </Button>
+                      <Badge tone={pendingInvoices.has(i.id) ? "warning" : invoiceStatusLabel(i.status) === "Paid" ? "success" : invoiceStatusLabel(i.status) === "Overdue" ? "danger" : "neutral"}>
+                        {pendingInvoices.has(i.id) ? "Checking" : invoiceStatusLabel(i.status)}
                       </Badge>
                     </span>
                   </div>
@@ -2079,20 +2330,62 @@ export default function SubscriptionPage() {
                 </li>
               ))}
             </ul>
-            <ShowMore
-              shown={Math.min(invoiceItems.length, visible.invoices)}
-              total={invoiceItems.length}
-              onMore={() => showMore("invoices")}
-              what="bills"
+            {filteredBills.length === 0 ? (
+              <p className="py-3 text-sm text-muted">No bills match — clear the search or filter to see all bills.</p>
+            ) : null}
+            <NumberedPager
+              page={billTools.page} pageSize={billTools.size} total={filteredBills.length} noun="bills"
+              onPage={(pg) => setBillTools((x) => ({ ...x, page: pg }))}
+              onPageSize={(sz) => setBillTools((x) => ({ ...x, size: sz, page: 1 }))}
             />
+            <ol className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+              <li className="rounded-control border border-line px-3 py-2"><strong>1. Pay</strong><span className="block text-muted">Bank or wallet transfer, or cash in person.</span></li>
+              <li className="rounded-control border border-line px-3 py-2"><strong>2. Tell us</strong><span className="block text-muted">Sender name, mobile and transaction ID.</span></li>
+              <li className="rounded-control border border-line px-3 py-2"><strong>3. We check</strong><span className="block text-muted">We confirm here — submitting alone does not start the plan.</span></li>
+            </ol>
           </>
         )}
       </SectionCard>
-
+      </div>
       ) : null}
       {canView && secondaryTab === "payments" ? (
-      <SectionCard ariaLabel="Payments you told us about" id="payments" className="mb-4 scroll-mt-20">
-        <h2 className="mb-3 text-base font-semibold">Payment history</h2>
+      <div id="payments" className="mb-4 scroll-mt-20">
+      {latestSection}
+      <div className="mb-4 grid items-stretch gap-4 lg:grid-cols-2">
+        <SectionCard ariaLabel="Payments you sent">
+          <h2 className="mb-2 text-base font-semibold">Payments you sent</h2>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-control bg-brand-soft/60 px-2 py-3"><p className="text-xl font-bold">{payCounts.checking}</p><p className="text-sm text-muted">Checking</p></div>
+            <div className="rounded-control bg-brand-soft/60 px-2 py-3"><p className="text-xl font-bold">{payCounts.accepted}</p><p className="text-sm text-muted">Accepted</p></div>
+            <div className="rounded-control bg-brand-soft/60 px-2 py-3"><p className="text-xl font-bold">{payCounts.fix}</p><p className="text-sm text-muted">Fix details</p></div>
+          </div>
+        </SectionCard>
+        <SectionCard ariaLabel="How checking works">
+          <h2 className="mb-2 text-base font-semibold">How checking works</h2>
+          <ol className="space-y-1 text-sm">
+            <li><strong>1. You tell us</strong> <span className="text-muted">— PAY- number is made. You do not need to pay again.</span></li>
+            <li><strong>2. We check</strong> <span className="text-muted">— amount, sender and transaction ID against our account.</span></li>
+            <li><strong>3. Accepted or fix details</strong> <span className="text-muted">— accepted starts/continues the plan; fix details shows the reason and Send again.</span></li>
+          </ol>
+        </SectionCard>
+      </div>
+      <SectionCard ariaLabel="Payments you told us about">
+        <h2 className="mb-3 text-base font-semibold">Payments</h2>
+        <ListTools
+          search={payTools.search}
+          onSearch={(v) => setPayTools((x) => ({ ...x, search: v, page: 1 }))}
+          searchLabel="Search payments"
+          searchPlaceholder="Search PAY- number, sender…"
+          chips={[
+            { value: "all", label: "All", count: payCounts.all },
+            { value: "checking", label: "Checking", count: payCounts.checking },
+            { value: "accepted", label: "Accepted", count: payCounts.accepted },
+            { value: "fix", label: "Fix details", count: payCounts.fix },
+          ]}
+          chip={payTools.chip}
+          onChip={(v) => setPayTools((x) => ({ ...x, chip: v, page: 1 }))}
+          onClear={() => setPayTools((x) => ({ ...x, search: "", chip: "all", page: 1 }))}
+        />
         {payments.isLoading ? (
           <SectionSkeleton label="payments" />
         ) : payments.isError ? (
@@ -2102,7 +2395,7 @@ export default function SubscriptionPage() {
         ) : (
           <>
             <ul className="divide-y divide-line">
-              {paymentItems.slice(0, visible.payments).map((p) => (
+              {pageSlice(filteredPayments, payTools.page, payTools.size).map((p) => (
                 <li key={p.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
@@ -2157,101 +2450,93 @@ export default function SubscriptionPage() {
                   {isRejected(p.status) && canSubmit && unpaidInvoices.some((i) => i.id === p.invoiceId) && !pendingInvoices.has(p.invoiceId) ? (
                     <span className="mt-1 block">
                       <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => onResubmit(p.invoiceId)}>
-                        Send corrected details
+                        Send again
                       </Button>
                     </span>
                   ) : null}
                 </li>
               ))}
             </ul>
-            <ShowMore
-              shown={Math.min(paymentItems.length, visible.payments)}
-              total={paymentItems.length}
-              onMore={() => showMore("payments")}
-              what="payments"
+            {filteredPayments.length === 0 ? (
+              <p className="py-3 text-sm text-muted">No payments match — clear the search or filter to see all payments.</p>
+            ) : null}
+            <NumberedPager
+              page={payTools.page} pageSize={payTools.size} total={filteredPayments.length} noun="payments"
+              onPage={(pg) => setPayTools((x) => ({ ...x, page: pg }))}
+              onPageSize={(sz) => setPayTools((x) => ({ ...x, size: sz, page: 1 }))}
             />
           </>
         )}
       </SectionCard>
-
+      </div>
       ) : null}
       {/* G11: History tab — past plan episodes and what happened, in
           plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
       {canView && secondaryTab === "history" ? (
       <SectionCard ariaLabel="History" id="history" className="mb-4 scroll-mt-20">
-        <details open={historyOpen}>
-          {/* Controlled toggle: the summary click owns the state.
-              Native toggle + onToggle sync races (the toggle event
-              lands after a nav re-open and closes it again). */}
-          <summary
-            className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-base font-semibold"
-            onClick={(e) => {
-              e.preventDefault();
-              setHistoryOpen((open) => !open);
-            }}
-          >
-            History
-          </summary>
-          <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
-          <h3 className="mb-2 font-semibold">Past plans</h3>
-          {history.isLoading ? (
-            <SectionSkeleton label="past plans" />
-          ) : history.isError ? (
-            <ErrorState message={problemMessage(history.error)} onRetry={() => void history.refetch()} />
-          ) : historyItems.filter((h) => h.id !== sub?.id).length === 0 ? (
-            <p className="text-sm text-muted">
-              {sub ? "No past plans yet — your current plan is above." : "Nothing yet."}
-            </p>
-          ) : (
-            <>
-              <ul className="space-y-1 text-sm text-muted">
-                {historyItems.filter((h) => h.id !== sub?.id).slice(0, visible.history).map((h) => (
-                  <li key={h.id} className="break-words">
-                    <span className="font-medium text-ink">{h.planName}</span> — {subscriptionStatusLabel(h.status)} ·{" "}
-                    {formatDate(h.startsAtUtc)}
-                    {h.currentPeriodEndsAtUtc ? ` – ${formatDate(h.currentPeriodEndsAtUtc)}` : ""} ·{" "}
-                    {money(h.agreedPrice, h.currency)} {Number(h.billingCycle) === 1 ? "per year" : "per month"}
-                  </li>
-                ))}
-              </ul>
-              <ShowMore
-                shown={Math.min(historyItems.filter((h) => h.id !== sub?.id).length, visible.history)}
-                total={historyItems.filter((h) => h.id !== sub?.id).length}
-                onMore={() => showMore("history")}
-                what="past plans"
-              />
-            </>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">History</h2>
+          <Button size="sm" variant="outline" disabled={filteredTimeline.length === 0} onClick={downloadStatement}>
+            <Download className="h-4 w-4" aria-hidden /> Download statement
+          </Button>
+        </div>
+        <p className="mb-3 text-sm text-muted">Everything about money, in order. Last 1 month is shown first — older history loads with All time.</p>
+        <ListTools
+          search={histTools.search}
+          onSearch={(v) => setHistTools((x) => ({ ...x, search: v, page: 1 }))}
+          searchLabel="Search history"
+          searchPlaceholder="Search bills, PAY- numbers…"
+          chips={[
+            { value: "all", label: "All", count: histCounts.all },
+            { value: "bills", label: "Bills", count: histCounts.bills },
+            { value: "payments", label: "Payments", count: histCounts.payments },
+            { value: "plan", label: "Plan changes", count: histCounts.plan },
+            { value: "commission", label: "Commission", count: histCounts.commission },
+          ]}
+          chip={histTools.chip}
+          onChip={(v) => setHistTools((x) => ({ ...x, chip: v, page: 1 }))}
+          onClear={() => setHistTools((x) => ({ ...x, search: "", chip: "all", page: 1 }))}
+          extra={(
+            <span className="flex gap-1.5" role="group" aria-label="History time range">
+              <Button size="sm" variant={histTools.allTime ? "outline" : undefined} aria-pressed={!histTools.allTime} onClick={() => setHistTools((x) => ({ ...x, allTime: false, page: 1 }))}>Last 1 month</Button>
+              <Button size="sm" variant={histTools.allTime ? undefined : "outline"} aria-pressed={histTools.allTime} onClick={() => setHistTools((x) => ({ ...x, allTime: true, page: 1 }))}>All time</Button>
+            </span>
           )}
-          <h3 className="mb-2 mt-5 font-semibold">What happened</h3>
-          {audit.isPending || audit.isLoading ? (
-            <SectionSkeleton label="what happened" />
-          ) : audit.isError ? (
-            <ErrorState message={problemMessage(audit.error)} onRetry={() => void audit.refetch()} />
-          ) : auditItems.length === 0 ? (
-            <p className="text-sm text-muted">Nothing recorded yet.</p>
-          ) : (
-            <>
-              <ul className="divide-y divide-line">
-                {auditItems.slice(0, visible.audit).map((a) => (
-                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                    <span className="min-w-0 break-words">
-                      <span className="font-medium text-ink">{auditOperationLabel(a.operation)}</span>
-                      {a.reason ? <span className="block text-muted">Note: {a.reason}</span> : null}
-                    </span>
-                    <span className="text-muted">{formatDate(a.occurredAtUtc)}</span>
-                  </li>
-                ))}
-              </ul>
-              <ShowMore
-                shown={Math.min(auditItems.length, visible.audit)}
-                total={auditItems.length}
-                onMore={() => showMore("audit")}
-                what="history"
-              />
-            </>
-          )}
-        </details>
+        />
+        {history.isLoading || audit.isLoading ? (
+          <SectionSkeleton label="history" />
+        ) : history.isError || audit.isError ? (
+          <ErrorState inCard message={problemMessage(history.error ?? audit.error)} onRetry={() => { void history.refetch(); void audit.refetch(); }} />
+        ) : filteredTimeline.length === 0 ? (
+          <p className="py-3 text-sm text-muted">
+            {histTools.search || histTools.chip !== "all"
+              ? "Nothing matches — clear the search or filter."
+              : histTools.allTime
+                ? "Nothing recorded yet."
+                : "Nothing in the last 1 month — tap All time to see older history."}
+          </p>
+        ) : (
+          <>
+            <ul className="divide-y divide-line">
+              {pageSlice(filteredTimeline, histTools.page, histTools.size).map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <span className="min-w-0 break-words">
+                    <span className="font-medium text-ink">{x.title}</span>
+                    <span className="block text-muted">{x.sub}</span>
+                  </span>
+                  <span className="text-muted">{formatDate(x.date)}</span>
+                </li>
+              ))}
+            </ul>
+            <NumberedPager
+              page={histTools.page} pageSize={histTools.size} total={filteredTimeline.length} noun="history items"
+              perPageOptions={[6, 12, 24]}
+              onPage={(pg) => setHistTools((x) => ({ ...x, page: pg }))}
+              onPageSize={(sz) => setHistTools((x) => ({ ...x, size: sz, page: 1 }))}
+            />
+          </>
+        )}
       </SectionCard>
       ) : null}
 
@@ -2285,6 +2570,9 @@ export default function SubscriptionPage() {
       ) : null}
 
       </TabPanel>
+      <Sheet open={paySheetOpen && canView} onClose={() => setPaySheetOpen(false)} title="Pay bill" size="lg">
+        {howToPaySection}
+      </Sheet>
       {confirmConfig ? (
         <ConfirmDialog
           open

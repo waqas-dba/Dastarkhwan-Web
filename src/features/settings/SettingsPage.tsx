@@ -57,7 +57,7 @@ function AccountCard({
     <section
       aria-label={title}
       className={`flex flex-col rounded-card border p-3.5 sm:p-4 ${
-        tone === "saffron" ? "border-accent/50 bg-warning-soft/50" : "border-line bg-surface"
+        tone === "saffron" ? "border-warning/50 bg-warning-soft/50" : "border-line bg-surface"
       }`}
     >
       <h2 className="flex items-center gap-2 text-base font-bold text-ink">

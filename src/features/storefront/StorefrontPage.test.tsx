@@ -190,14 +190,14 @@ vi.mock("@/lib/api/client", () => ({
   }),
 }));
 
-function renderShop(initial = "/s/shop") {
+function renderShop(initial = "/shop") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[initial]}>
         <Routes>
-          <Route path="/s/:slug" element={<StorefrontPage />} />
-          <Route path="/s/:slug/b/:branchCode" element={<StorefrontPage />} />
+          <Route path="/:slug" element={<StorefrontPage />} />
+          <Route path="/:slug/b/:branchCode" element={<StorefrontPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -252,7 +252,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
   });
 
   it("cart deep link (?cart=1) cannot bypass the gate", async () => {
-    renderShop("/s/shop?cart=1");
+    renderShop("/shop?cart=1");
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
     expect(screen.queryByText("Zinger Burger")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -355,10 +355,10 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
   });
 
-  it("unknown branch is a plain not-found with a way back", async () => {
-    renderShop("/s/shop/b/nope");
-    expect(await screen.findByText(/could not find this branch/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Go to the shop page" })).toBeTruthy();
+  it("branch link lands on the shop page gate — no branch links (owner 2027-01-02)", async () => {
+    renderShop("/shop/b/nope");
+    // Branch choice happens inside the shop page gate, never by link.
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
   });
 
   it("published theme reaches customers via .sf-root vars; default is brand green", async () => {

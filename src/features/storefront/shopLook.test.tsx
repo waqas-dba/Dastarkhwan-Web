@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import {
   DEFAULT_STOREFRONT_CONFIG,
   THEME_COLOR_NAMES,
@@ -287,7 +287,7 @@ describe("published shop-look on the public shop", () => {
 describe("one shop footer (identity, links, branch facts)", () => {
   it("no branch known: identity + links + © only; published shop policies linked", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter
           profile={{
             ...profile,
@@ -297,52 +297,52 @@ describe("one shop footer (identity, links, branch facts)", () => {
             hasPublishedOrderingTerms: true,
           }}
         />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.queryByText(/Main Bazaar Road/)).toBeNull();
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
     expect(screen.queryByText(/Your branch/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/s/shop/contact");
-    expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/s/shop/branches");
+    expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/shop/contact");
+    expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/shop/branches");
     // Legal links are this shop's own published policies (checkpoint
     // wins, owner hybrid ruling) — never the platform legal pages.
-    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
-    expect(screen.getByRole("link", { name: "Ordering Terms" }).getAttribute("href")).toBe("/s/shop/ordering-terms");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/shop/privacy");
+    expect(screen.getByRole("link", { name: "Ordering Terms" }).getAttribute("href")).toBe("/shop/ordering-terms");
     expect(screen.queryByRole("link", { name: /Dastarkhwan (privacy|terms)/i })).toBeNull();
     expect(screen.getByText(/Powered by/)).toBeTruthy();
   });
 
   it("unpublished shop policies are never linked; each flag gates its own link", () => {
     const { unmount } = render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
     expect(screen.getByRole("link", { name: "Contact" })).toBeTruthy();
     unmount();
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter
           profile={{ ...profile, hasPublishedPrivacyPolicy: true, hasPublishedOrderingTerms: false }}
         />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/shop/privacy");
     expect(screen.queryByRole("link", { name: "Ordering Terms" })).toBeNull();
   });
 
   it("saved branch: Your branch line, status, hours trigger, call/WhatsApp with numbers in labels", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter profile={profile} branch={branch} branchLabelKind="your" />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.getByText(/Your branch: Main, Cantt, Mirpur/)).toBeTruthy();
     expect(screen.getByText(/Open now/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Hours" }).getAttribute("href")).toBe("/s/shop/hours");
+    expect(screen.getByRole("link", { name: "Hours" }).getAttribute("href")).toBe("/shop/hours");
     expect(
       screen.getByRole("link", { name: "Call +923001234567" }).getAttribute("href"),
     ).toBe("tel:+923001234567");
@@ -354,12 +354,12 @@ describe("one shop footer (identity, links, branch facts)", () => {
   it("order/table branch is named only — never Your branch; shop fallback numbers labelled as the shop's", () => {
     const branchNoNumbers: PublicBranch = { ...branch, phone: null, whatsAppNumber: null };
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter
           profile={{ ...profile, phone: "+923219876543", whatsAppNumber: "+923219876543" }}
           branch={branchNoNumbers}
         />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.getByText(/Main, Cantt, Mirpur/)).toBeTruthy();
     expect(screen.queryByText(/Your branch/)).toBeNull();
@@ -369,7 +369,7 @@ describe("one shop footer (identity, links, branch facts)", () => {
 
   it("unconfigured facts hide; showHours off hides the footer Hours link but keeps status", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopFooter
           profile={{
             ...profile,
@@ -382,7 +382,7 @@ describe("one shop footer (identity, links, branch facts)", () => {
           branch={{ ...branch, phone: null, whatsAppNumber: null }}
           branchLabelKind="your"
         />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
@@ -451,7 +451,7 @@ describe("announcementOf expiry boundary", () => {
 describe("approved top nav (2026-12-31)", () => {
   it("cart no outer box: Cart word, count badge, food total; no Call, no Change", () => {
     const { container } = render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopNavbar
           profile={profile}
           cartCount={2}
@@ -463,7 +463,7 @@ describe("approved top nav (2026-12-31)", () => {
           method="delivery"
           onChangeLocation={() => {}}
         />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     const cart = screen.getByRole("button", { name: /^2 Cart Rs/ });
     expect(cart.getAttribute("data-cart-ticket")).not.toBeNull();
@@ -485,18 +485,18 @@ describe("approved top nav (2026-12-31)", () => {
 
   it("empty cart: quiet Empty, no badge, no fake total; large cart keeps count+total", () => {
     const { rerender } = render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopNavbar profile={profile} cartCount={0} cartTotal={0} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     const empty = screen.getByRole("button", { name: "Cart Empty" });
     expect(empty.textContent).toContain("Empty");
     expect(empty.textContent).not.toContain("Rs");
     expect(empty.className).not.toContain("border");
     rerender(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopNavbar profile={profile} cartCount={12} cartTotal={12450} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     const large = screen.getByRole("button", { name: /^12 Cart Rs/ });
     expect(large.textContent).toContain("12");
@@ -505,9 +505,9 @@ describe("approved top nav (2026-12-31)", () => {
 
   it("phone configured or not: no Call anywhere in nav", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/shop"]}><Routes><Route path="/:slug" element={
         <ShopNavbar profile={{ ...profile, phone: null }} cartCount={0} onCart={() => {}} homeHref="/s/shop" locationLabel={null} onChangeLocation={() => {}} />
-      </MemoryRouter>,
+      } /></Routes></MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
   });

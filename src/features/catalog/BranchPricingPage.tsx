@@ -661,7 +661,7 @@ function PricesToast({ change }: { change: ReturnType<typeof useBranchChange> })
           type="button"
           disabled={change.busy}
           onClick={() => void change.retry?.run()}
-          className="min-h-touch px-1 font-extrabold text-accent disabled:opacity-50 lg:min-h-10"
+          className="min-h-touch px-1 font-extrabold text-white underline underline-offset-4 disabled:opacity-50 lg:min-h-10"
         >
           {change.retry.label}
         </button>
@@ -671,7 +671,7 @@ function PricesToast({ change }: { change: ReturnType<typeof useBranchChange> })
           type="button"
           disabled={change.busy}
           onClick={() => void change.undo?.run()}
-          className="min-h-touch px-1 font-extrabold text-accent disabled:opacity-50 lg:min-h-10"
+          className="min-h-touch px-1 font-extrabold text-white underline underline-offset-4 disabled:opacity-50 lg:min-h-10"
         >
           {change.undo.label}
         </button>

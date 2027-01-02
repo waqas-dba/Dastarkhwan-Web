@@ -1515,6 +1515,12 @@ function b11Handle(
     return done(w.defaultPlan ?? { current: null, eligiblePlans: [], history: [], attention: { assignmentFailures: [], planLessTenantCount: 0 } });
   }
   if (path === "/subscription/agreement") return done(null);
+  if (path === "/subscription/billing-details" && method === "GET")
+    return done({ legalName: null, shopName: w.businessName, billingEmail: null, billingMobile: null, address: null, taxNumber: null });
+  if (path === "/subscription/billing-details" && method === "PUT") {
+    record();
+    return done({ ...body, shopName: w.businessName });
+  }
   if (path === "/subscription/commission/summary")
     return done({
       currency: "PKR", enablementMode: "None", effectiveRatePercent: null,

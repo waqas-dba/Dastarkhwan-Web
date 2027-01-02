@@ -31,7 +31,6 @@ test("plan & billing: one page from amount due to waiting for confirmation", asy
   await expect(page.getByText(/Your payment is due/)).toBeVisible();
   await expect(page.getByText(/Pay exactly/)).toBeVisible();
   await expect(page.getByLabel("Which bill?")).toHaveAttribute("value", "inv1");
-  await expect(page.getByText("Latest payment")).toBeVisible();
   await shot(page, "plan-billing-due");
 
   await page.getByLabel("Transaction ID").fill("REF-E2E-1");
@@ -43,5 +42,6 @@ test("plan & billing: one page from amount due to waiting for confirmation", asy
   await expect(page.getByText(/PAY-111111112222/).first()).toBeVisible();
   await expect(page.getByText(/Under review/).first()).toBeVisible();
   await expect(page.getByText(/not confirmed yet/).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^Details/ })).toBeVisible();
   await shot(page, "plan-billing-sent-not-confirmed");
 });

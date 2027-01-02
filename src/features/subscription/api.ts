@@ -308,7 +308,23 @@ const allPages = async <T,>(path: string): Promise<T[]> => {
   return items;
 };
 
+/** Billing details (Plan & bills Details tab, owner 2027-01-02):
+ *  name/contact used on bills, customers never see these. LegalName
+ *  null = same as shop name (do not type it again). Optional fields
+ *  empty = fine, no error. */
+export interface BillingDetails {
+  legalName: string | null;
+  shopName: string;
+  billingEmail: string | null;
+  billingMobile: string | null;
+  address: string | null;
+  taxNumber: string | null;
+}
+
 export const subscriptionApi = {
+  billingDetails: () => apiRequest<BillingDetails>(`${base}/billing-details`),
+  updateBillingDetails: (body: Omit<BillingDetails, "shopName">) =>
+    apiRequest<BillingDetails>(`${base}/billing-details`, { method: "PUT", body }),
   // GET /subscription/plans answers a PAGE ({items:[...]}), not a bare
   // array — reading it as PlanDto[] crashed /pricing with
   // "(plans.data ?? []).map is not a function" (live-found 2026-12-10).

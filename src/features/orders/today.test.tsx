@@ -363,7 +363,7 @@ describe("Today home", () => {
     expect(await screen.findByText(/8,200/)).toBeInTheDocument();
     expect(screen.getByText(/Income today/)).toBeInTheDocument();
     expect(screen.getByText("8 finished of 9 orders")).toBeInTheDocument();
-    expect(screen.getByText("Cash")).toBeInTheDocument();
+    expect(screen.getAllByText("Cash").length).toBeGreaterThan(0);
     expect(screen.getByText(/5,900/)).toBeInTheDocument();
     expect(screen.getByText("Bank")).toBeInTheDocument();
     expect(screen.getByText(/1,100/)).toBeInTheDocument();
@@ -486,7 +486,7 @@ describe("Today Do-now queue and honest sales", () => {
 });
 
 describe("Today priority order (owner 2027-01-02)", () => {
-  it("Live, Money, Menu full width, then Shop; no duplicate Menu Live/Alerts rows", async () => {
+  it("Live, Money, Menu in masonry, then Shop; no duplicate Menu Live/Alerts rows", async () => {
     renderToday();
     const shopPlan = await screen.findByLabelText("Shop and plan");
     const menu = await screen.findByLabelText("Menu");
@@ -495,7 +495,7 @@ describe("Today priority order (owner 2027-01-02)", () => {
     // Urgent > Live > Money > Menu > Branches > Team > Shop.
     expect(doNow.compareDocumentPosition(ordersNow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(menu.compareDocumentPosition(shopPlan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(menu.className).toContain("md:col-span-2");
+    expect(menu.closest("[data-masonry]")).not.toBeNull();
     expect(shopPlan.textContent).not.toContain("unread");
     expect(shopPlan.textContent).not.toContain("Live");
     expect(menu.textContent).toContain("Live");
@@ -574,7 +574,7 @@ describe("Today prototype contextual cards", () => {
     const shopPlan = screen.getByLabelText("Shop and plan");
     await waitFor(() => expect(shopPlan.textContent).toContain("Starter · active"));
     expect(shopPlan.textContent).toContain("27 days left");
-    expect(menu.className).toContain("md:col-span-2");
+    expect(menu.closest("[data-masonry]")).not.toBeNull();
     expect(shopPlan.textContent).not.toContain("unread");
   });
 });

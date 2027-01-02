@@ -258,7 +258,7 @@ describe("reopen bill-asked table (MVP-08)", () => {
 describe("guest capture once at table open (UX-020)", () => {
   it("optional details, opt-in remember only, prefilled with a check-me note next time", async () => {
     renderFloor();
-    fireEvent.click(await screen.findByRole("button", { name: /Open table/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start order \(staff\)/ }));
     expect(await screen.findByText(/Guest name and mobile are optional/)).toBeInTheDocument();
     expect(screen.getByText(/you will not be asked again for this table/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Guest name/), { target: { value: "Ali" } });
@@ -281,7 +281,7 @@ describe("guest capture once at table open (UX-020)", () => {
 
   it("opening with no guest details at all still works and remembers nothing", async () => {
     renderFloor();
-    fireEvent.click(await screen.findByRole("button", { name: /Open table/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start order \(staff\)/ }));
     fireEvent.click((await screen.findAllByRole("button", { name: /^Open table$/ })).at(-1)!);
     await waitFor(() => expect(state.openedBody).not.toBeNull());
     expect(state.openedBody).toMatchObject({ customerName: null, customerPhone: null });

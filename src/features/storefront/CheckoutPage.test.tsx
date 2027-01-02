@@ -129,12 +129,12 @@ interface FakeWindow {
 let fakeWindows: FakeWindow[] = [];
 let openBlocked = false;
 
-function renderCheckout(entry = "/s/shop/checkout?branch=main&type=pickup") {
+function renderCheckout(entry = "/shop/checkout?branch=main&type=pickup") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[entry]}>
-        <Routes><Route path="/s/:slug/checkout" element={<CheckoutPage />} /></Routes>
+        <Routes><Route path="/:slug/checkout" element={<CheckoutPage />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -215,7 +215,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("checkout order-type switch (root-cause regression)", () => {
   it("saved location method preselects checkout; tap Delivery: address, fee and COD appear; placed body is delivery", async () => {
-    renderCheckout("/s/shop/checkout?branch=main");
+    renderCheckout("/shop/checkout?branch=main");
     await fillContact();
     // The mandatory gate means a method was explicitly chosen with
     // the branch; checkout preselects that saved method (pickup).
@@ -260,7 +260,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
   });
 
   it("Delivery preselected → tap Pickup: delivery fields and fee hide, body is takeaway", async () => {
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await fillContact();
     expect(document.querySelector("#co-address")).toBeTruthy();
     tapType("0");
@@ -296,7 +296,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
   });
 
   it("direct checkout URL without branch finds the storefront cart", async () => {
-    renderCheckout("/s/shop/checkout");
+    renderCheckout("/shop/checkout");
     await screen.findByRole("button", { name: /Place order/i });
     expect(screen.queryByText(/Your order is empty/i)).toBeNull();
   });
@@ -310,7 +310,7 @@ describe("published Ordering Terms acceptance", () => {
     await fillContact();
     expect(await screen.findByText(/Please agree to this shop’s Ordering Terms/)).toBeTruthy();
     expect(placeButton()).toBeDisabled();
-    expect(screen.getAllByRole("link", { name: "Ordering Terms" }).some((link) => link.getAttribute("href") === "/s/shop/ordering-terms")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Ordering Terms" }).some((link) => link.getAttribute("href") === "/shop/ordering-terms")).toBe(true);
 
     fireEvent.click(screen.getByRole("checkbox", { name: /I agree to this shop’s Ordering Terms/ }));
     await placeReady();
@@ -340,7 +340,7 @@ describe("published Ordering Terms acceptance", () => {
     expect(await screen.findByText(/Please agree to this shop’s Ordering Terms/)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href"),
-    ).toBe("/s/shop/privacy");
+    ).toBe("/shop/privacy");
     expect(screen.queryByText(/has not published a Privacy Policy/)).toBeNull();
   });
   it("privacy-only shop: privacy is readable at checkout, no checkbox, order places", async () => {
@@ -785,7 +785,7 @@ describe("order summary + fixed place-order dock (PS-01)", () => {
     sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([
       { key: "X||", orderCode: "1-0.0", name: "Item", unitPrice: 1570, quantity: 1, modifiers: [], currency: "PKR" },
     ]));
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     const summary = await screen.findByLabelText("Your order");
     expect(summary.textContent).toContain("78.50");
     expect(summary.textContent).toContain("1,798.50");
@@ -834,7 +834,7 @@ describe("remembered guest details (saved on this phone)", () => {
       "dk.guest.shop",
       JSON.stringify({ name: "Guest One", phone: "03217778888", address: "House 1, Cantt" }),
     );
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await screen.findByRole("button", { name: /Place order/i });
     expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("Guest One");
     expect((document.querySelector("#co-phone") as HTMLInputElement).value).toBe("03217778888");
@@ -866,7 +866,7 @@ describe("remembered guest details (saved on this phone)", () => {
 
 describe("guest details opt-in (privacy, shared phones)", () => {
   it("unchecked by default: placed order saves nothing", async () => {
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await fillContact();
     const remember = screen.getByRole("checkbox", {
       name: /Save my name and phone on this phone for next time/,
@@ -882,7 +882,7 @@ describe("guest details opt-in (privacy, shared phones)", () => {
   });
 
   it("ticked: name, phone and address saved under the same opt-in", async () => {
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await fillContact();
     fireEvent.click(
       screen.getByRole("checkbox", { name: /Save my name and phone on this phone/ }),
@@ -904,7 +904,7 @@ describe("guest details opt-in (privacy, shared phones)", () => {
       "dk.guest.shop",
       JSON.stringify({ name: "Guest One", phone: "03217778888", address: "House 1, Cantt" }),
     );
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await screen.findByRole("button", { name: /Place order/i });
     expect(screen.getByText(/Saved on this phone/)).toBeTruthy();
     const remember = screen.getByRole("checkbox", {
@@ -925,7 +925,7 @@ describe("guest details opt-in (privacy, shared phones)", () => {
 describe("unknown delivery fee", () => {
   it("null fee never renders Free; total is partial and placement blocks plainly (E-13)", async () => {
     fx.deliveryFeeAmount = null;
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     const summary = await screen.findByLabelText("Your order");
     expect(summary.textContent).toContain("Delivery fee");
     expect(summary.textContent).toContain("The shop will confirm the fee");
@@ -943,7 +943,7 @@ describe("unknown delivery fee", () => {
 
 describe("pay-cash line honesty (review P1-1)", () => {
   it("known total + cash offered: exact Pay Rs. X in cash line shows", async () => {
-    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    renderCheckout("/shop/checkout?branch=main&type=pickup");
     expect(
       await screen.findByText(/Pay Rs\.?\s*100 in cash at the counter\./),
     ).toBeTruthy();
@@ -951,7 +951,7 @@ describe("pay-cash line honesty (review P1-1)", () => {
 
   it("pickup with tax unknown: no exact cash line, never blames the delivery fee", async () => {
     fx.taxRatePercent = null;
-    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    renderCheckout("/shop/checkout?branch=main&type=pickup");
     const summary = await screen.findByLabelText("Your order");
     // The unknown is named truthfully in the summary…
     expect(summary.textContent).toContain("Tax");
@@ -966,7 +966,7 @@ describe("pay-cash line honesty (review P1-1)", () => {
 
   it("money unknown (delivery fee unknown): no exact cash line even with COD offered", async () => {
     fx.deliveryFeeAmount = null;
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(await screen.findByText("Cash on delivery")).toBeTruthy();
     expect(screen.queryByText(/Pay Rs\.?\s*[\d,]+ in cash/)).toBeNull();
     expect(screen.queryByText(/delivery fee is still to be confirmed/i)).toBeNull();
@@ -976,7 +976,7 @@ describe("pay-cash line honesty (review P1-1)", () => {
 
   it("no payment options offered: no cash promise, plain pay-the-shop line only", async () => {
     fx.paymentMethodsAbsent = true;
-    renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    renderCheckout("/shop/checkout?branch=main&type=pickup");
     expect(await screen.findByText(/Pay the shop directly/)).toBeTruthy();
     expect(screen.queryByText(/Pay Rs\.?\s*[\d,]+ in cash/)).toBeNull();
     expect(screen.queryByText("Cash at the counter")).toBeNull();
@@ -986,7 +986,7 @@ describe("pay-cash line honesty (review P1-1)", () => {
 describe("COD-off and no-area honesty (E-03/E-04)", () => {
   it("COD off: delivery not offered, plain reason, no pay-on-arrival promise", async () => {
     fx.cashOnDelivery = false;
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(
       (await screen.findAllByText(/does not take cash on delivery/i)).length,
     ).toBeGreaterThan(0);
@@ -997,7 +997,7 @@ describe("COD-off and no-area honesty (E-03/E-04)", () => {
 
   it("all delivery areas off: delivery not offered with plain reason", async () => {
     fx.deliveryZones = [];
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(
       (await screen.findAllByText(/not delivering right now/i)).length,
     ).toBeGreaterThan(0);
@@ -1006,7 +1006,7 @@ describe("COD-off and no-area honesty (E-03/E-04)", () => {
 
   it("no area set up (null zones, no legacy geometry): delivery not offered", async () => {
     fx.deliveryZones = null;
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(
       (await screen.findAllByText(/no delivery area is set up/i)).length,
     ).toBeGreaterThan(0);
@@ -1036,7 +1036,7 @@ describe("checkout menu-check fail-closed (R-02)", () => {
 describe("mandatory location gate on checkout deep links", () => {
   it("no saved location: checkout content absent, popup non-dismissible, Continue enters checkout", async () => {
     localStorage.removeItem("dk.location.shop");
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Place order/i })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
@@ -1055,7 +1055,7 @@ describe("mandatory location gate on checkout deep links", () => {
     localStorage.setItem("dk.location.shop", JSON.stringify({
       method: "delivery", branchCode: "gone", city: null, area: null,
     }));
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Place order/i })).toBeNull();
   });
@@ -1201,7 +1201,7 @@ describe("Q-13b/Q-13i validation + refresh draft", () => {
         paymentIntent: 1,
       }),
     );
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await screen.findByRole("button", { name: /Place order/i });
     expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("Draft Guest");
     expect((document.querySelector("#co-address") as HTMLTextAreaElement).value).toBe(
@@ -1236,7 +1236,7 @@ describe("Q-13b/Q-13i validation + refresh draft", () => {
     // Draft says delivery, the customer explicitly arrived as pickup:
     // pickup wins; the typed draft details still restore.
     draft(2);
-    const first = renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    const first = renderCheckout("/shop/checkout?branch=main&type=pickup");
     await screen.findByRole("button", { name: /Place order/i });
     expect(checked("0")).toBe(true);
     expect(checked("2")).toBe(false);
@@ -1246,7 +1246,7 @@ describe("Q-13b/Q-13i validation + refresh draft", () => {
 
     // And the mirror: draft pickup, explicit delivery arrival.
     draft(0);
-    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    renderCheckout("/shop/checkout?branch=main&type=delivery");
     await screen.findByRole("button", { name: /Place order/i });
     expect(checked("2")).toBe(true);
     expect(checked("0")).toBe(false);

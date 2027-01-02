@@ -98,7 +98,7 @@ test("owner: upgrade difference, pay, pending — shop keeps working (mock)", as
 
   await page.goto(`/login?returnTo=${encodeURIComponent("/app/subscription")}`);
   await signIn(page);
-  await page.getByRole("tab", { name: /Plan details/ }).click();
+  await page.getByRole("tab", { name: /^Plan/ }).click();
   await page.getByRole("button", { name: "Change to Premium" }).click();
   await expect(page.getByText("Upgrade to Premium?")).toBeVisible();
   await expect(page.getByText(/You pay only the difference for the days left/)).toBeVisible();

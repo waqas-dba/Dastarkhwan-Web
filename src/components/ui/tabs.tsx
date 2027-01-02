@@ -249,6 +249,7 @@ export function Tabs<T extends string>({
   responsive = false,
   actions,
   overflowSheetTitle,
+  fitAll = false,
 }: {
   idPrefix: string;
   label: string;
@@ -278,22 +279,31 @@ export function Tabs<T extends string>({
    *  every section as a card; the current section is always
    *  promoted into the row. Defaults to the tablist label. */
   overflowSheetTitle?: string;
+  /** Plan & bills six tabs (owner 2027-01-02): every tab stays
+   *  visible on every device — phone becomes a 3-column grid
+   *  (3x2 for six tabs) instead of 4 + More. No tab scrolling. */
+  fitAll?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   // Fit-or-More caps by device class (tabCapForWidth): desktop 8
   // folder tabs, tablet 6 app tabs, phone 5 or 4 + More.
   const slotsFor = () =>
-    typeof window === "undefined" ? 8 : tabCapForWidth(window.innerWidth, items.length);
+    fitAll
+      ? items.length
+      : typeof window === "undefined"
+        ? 8
+        : tabCapForWidth(window.innerWidth, items.length);
   const [slots, setSlots] = useState<number>(slotsFor);
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     if (variant !== "app") return;
-    const onResize = () => setSlots(tabCapForWidth(window.innerWidth, items.length));
+    const onResize = () =>
+      setSlots(fitAll ? items.length : tabCapForWidth(window.innerWidth, items.length));
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [variant, items.length]);
+  }, [variant, items.length, fitAll]);
   const sheetTitle = overflowSheetTitle ?? label;
   const overflow = variant === "app" && items.length > slots;
   const visibleItems = (() => {
@@ -444,8 +454,10 @@ export function Tabs<T extends string>({
         app && renderCount === 2 && "max-lg:grid-cols-2",
         app && renderCount === 3 && "max-lg:grid-cols-3",
         app && renderCount === 4 && "max-lg:grid-cols-4",
-        app && renderCount === 5 && "max-lg:grid-cols-5",
-        app && renderCount === 6 && "max-lg:grid-cols-6",
+        app && renderCount === 5 && !fitAll && "max-lg:grid-cols-5",
+        app && renderCount === 6 && !fitAll && "max-lg:grid-cols-6",
+        app && fitAll && renderCount === 6 && "max-sm:grid-cols-3 sm:max-lg:grid-cols-6",
+        app && fitAll && renderCount === 5 && "max-sm:grid-cols-3 sm:max-lg:grid-cols-5",
         app && renderCount === 7 && "max-lg:grid-cols-7",
         selector && "max-md:hidden",
         segmented && "max-md:grid max-md:border-b-0",

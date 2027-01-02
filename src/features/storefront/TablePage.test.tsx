@@ -427,7 +427,7 @@ describe("table identity + guest details (design lane)", () => {
     expect(identity).toBeTruthy();
     expect(identity!.parentElement!.className).toContain("flex-wrap");
     const link = screen.getByRole("link", { name: "Leave table ordering — shop page" });
-    expect(link.getAttribute("href")).toBe("/s/shop");
+    expect(link.getAttribute("href")).toBe("/shop");
     expect(link.className).toContain("min-h-touch"); // 44px phone target
   });
 

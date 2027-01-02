@@ -43,6 +43,7 @@ import { Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, formatDate, pkr } from "@/lib/format";
 import { isEscalated } from "./urgency";
+import { MasonryCards, OrderStepper } from "./dashboardMasonry";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -1134,6 +1135,23 @@ export default function DashboardPage() {
       ) : null}
       </div>
 
+      <div
+        className="mb-3.5 flex gap-1.5 rounded-card border border-brand/25 bg-brand-soft/50 px-2.5 py-2 text-xs font-semibold"
+        aria-label="Order steps: Accept, Cook, Serve, Cash"
+      >
+        {["Accept", "Cook", "Serve", "Cash"].map((s, i) => (
+          <span key={s} className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span
+              aria-hidden
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white"
+            >
+              {i + 1}
+            </span>
+            <span className="truncate">{s}</span>
+          </span>
+        ))}
+      </div>
+
       {msg ? (
         <div className="mb-4" aria-live="polite">
           <SuccessNote>{msg}</SuccessNote>
@@ -1160,10 +1178,11 @@ export default function DashboardPage() {
         </SectionCard>
       ) : null}
 
-      <div className="grid items-stretch gap-3.5 md:grid-cols-2 lg:grid-cols-[1.55fr_1fr]">
+      <MasonryCards>
         {showDoNow ? (
           <section
             aria-label="Do now"
+            data-span="2"
             className={`${cardCls} border-t-danger`}
           >
             <h2 className={headCls}>
@@ -1266,6 +1285,7 @@ export default function DashboardPage() {
                             </span>
                           </Link>
                           <span className="text-sm font-semibold">{pkr(o.total)}</span>
+                          <div className="w-full"><OrderStepper status={0} /></div>
                           {canAnswer ? (
                             <span className="flex gap-2 max-sm:w-full">
                               <Button
@@ -1415,6 +1435,7 @@ export default function DashboardPage() {
                         </span>
                         <span className="font-semibold">{pkr(o.total)}</span>
                         <OrderStatusBadge status={o.status} />
+                        <span className="block w-full"><OrderStepper status={typeof o.status === "number" ? o.status : 1} /></span>
                       </Link>
                     </li>
                   );
@@ -1560,7 +1581,7 @@ export default function DashboardPage() {
         ) : null}
 
         {showMenuCard ? (
-          <section aria-label="Menu" className={`${cardCls} border-t-brand md:col-span-2`}>
+          <section aria-label="Menu" className={`${cardCls} border-t-brand`}>
             <h2 className={headCls}>
               <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Menu
               {menu.data ? (
@@ -1912,7 +1933,7 @@ export default function DashboardPage() {
             </div>
           </section>
         ) : null}
-      </div>
+      </MasonryCards>
 
       <MarkSoldOutSheet
         open={soldOutOpen}

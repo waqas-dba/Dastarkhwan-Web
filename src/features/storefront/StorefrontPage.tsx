@@ -122,10 +122,12 @@ function StorefrontInner({
   profile,
   branch,
   branches,
+  onBranchConfirmed,
 }: {
   slug: string;
   profile: StoreProfile;
   branch?: PublicBranch;
+  onBranchConfirmed?: (branchCode: string) => void;
   /** The one branch list (public branches endpoint, profile fallback). */
   branches: PublicBranch[];
 }) {
@@ -412,6 +414,7 @@ function StorefrontInner({
     // appearing/disappearing with the branch change.
     if (branch && next.branchCode !== branch.code) {
       noteBranchSwitchCart(slug, branch.code, next.branchCode);
+      onBranchConfirmed?.(next.branchCode);
       navigate(shopPagePath(base, "home"));
     }
   };
@@ -1228,6 +1231,7 @@ const ChoiceChips = memo(function ChoiceChips({ item }: { item: PublicMenuItem }
 });
 
 export default function StorefrontPage() {
+  const [confirmedBranchCode, setConfirmedBranchCode] = useState<string | null>(null);
   const { base } = useShopRoute();
   const { slug } = useShopRoute();
   const branchCode = undefined;
@@ -1357,16 +1361,25 @@ export default function StorefrontPage() {
       // itself in a multi-branch shop.
       requiredBranchCode={branchCode ? (branch?.code ?? null) : null}
       onConfirmed={(next) => {
+        setConfirmedBranchCode(next.branchCode);
         if (branch && next.branchCode !== branch.code) {
           navigate(shopPagePath(base, "home"));
         }
       }}
     >
-      {() => (
-        <CartProvider slug={slug} branchCode={branch?.code ?? null}>
-          <StorefrontInner slug={slug} profile={profile} branch={branch} branches={branches} />
-        </CartProvider>
-      )}
+      {(location) => {
+        // Clean routes (owner 2027-01-02): no branch in the URL, so
+        // the confirmed gate location is the branch truth — switching
+        // branch must re-key cart/menu immediately, not stay on the
+        // branch that was saved when the page first loaded.
+        const activeBranch =
+          branches.find((b) => b.code === (confirmedBranchCode ?? location?.branchCode)) ?? branch;
+        return (
+          <CartProvider slug={slug} branchCode={activeBranch?.code ?? null}>
+            <StorefrontInner slug={slug} profile={profile} branch={activeBranch} branches={branches} onBranchConfirmed={setConfirmedBranchCode} />
+          </CartProvider>
+        );
+      }}
     </LocationGate>
   );
 }
