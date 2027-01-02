@@ -91,8 +91,8 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   // measured mid-load geometry and flaked tab widths.
   const waitForQueue = async (w: number) => {
     if (w >= 768) {
-      await expect(page.getByRole("tab")).toHaveCount(4);
-      await expect(page.getByRole("tab", { name: /New \(\d+\)/ })).toBeVisible();
+      await expect(page.getByRole("tab")).toHaveCount(7);
+      await expect(page.getByRole("tab", { name: /New — accept \(\d+\)/ })).toBeVisible();
       await expect(page.getByText(/Counts cover/)).toBeVisible();
     } else {
       await expect(page.locator("#ordersStatusSelect")).toBeVisible();
@@ -105,7 +105,7 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
     await page.setViewportSize({ width: w, height: 900 });
     await waitForQueue(w);
     const before = await measure(page, `${PREFIX}-orders-${w}-before-select`);
-    const tab = page.getByRole("tab").nth(1);
+    const tab = page.getByRole("tab").nth(2);
     if (await tab.isVisible().catch(() => false)) {
       await tab.click();
       await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -129,10 +129,10 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   await page.goto("/app/orders");
   await page.waitForTimeout(800);
   if (ASSERT) {
-    // 02: four work-queue groups, not eight status tabs.
+    // One-page job-owner stages (owner 2027-01-02), not status tabs.
     const tabs = page.getByRole("tab");
-    await expect(tabs).toHaveCount(4);
-    await expect(tabs).toHaveText([/New/, /Preparing/, /Ready/, /History/]);
+    await expect(tabs).toHaveCount(7);
+    await expect(tabs).toHaveText([/All/, /New — accept/, /Cooking/, /Ready — give out/, /Assign rider/, /Cash/, /Done/]);
     await expect(page.getByText(/Counts cover/)).toBeVisible();
     // Default queue is New (action-first): the overdue new order shows.
     await expect(page.getByText("DK-201")).toBeVisible();
@@ -140,10 +140,10 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
     await expect(page.getByText("DK-205")).toHaveCount(0);
     await expect(page.getByText("DK-207")).toHaveCount(0);
     // Preparing merges Accepted + Preparing.
-    await page.getByRole("tab", { name: /Preparing/ }).click();
+    await page.getByRole("tab", { name: /Cooking/ }).click();
     await expect(page.getByText("DK-202")).toBeVisible();
     await expect(page.getByText("DK-203")).toBeVisible();
-    await page.getByRole("tab", { name: /History/ }).click();
+    await page.getByRole("tab", { name: /Done/ }).click();
     await expect(page.getByText("DK-205")).toBeVisible();
     await expect(page.getByText("DK-207")).toBeVisible();
     // Search finds across groups.
@@ -164,15 +164,17 @@ test("ORD-UX work queue, detail, alerts, kitchen, back (mock)", async ({ page })
   await page.waitForTimeout(700);
   await shot(page, "orders-mobile");
   if (ASSERT) {
+    // One page: tapping a card opens its journey here, same page.
     await page.getByText("DK-201").first().click();
-    await expect(page).toHaveURL(/\/app\/orders\/o-new/);
-    await expect(page.getByRole("heading", { name: "Next step" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Accept order" })).toBeVisible();
-    await shot(page, "order-detail-mobile");
-    await page.getByRole("link", { name: /Back to Orders/ }).click();
     await expect(page).toHaveURL(/\/app\/orders(\?|$)/);
-    // Receipt Back returns to the order, order Back to the queue.
-    await page.getByText("DK-201").first().click();
+    await expect(page.getByLabel("Order journey")).toBeVisible();
+    await expect(page.getByText(/you are here/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Accept order/ })).toBeVisible();
+    await shot(page, "order-detail-mobile");
+    // Full order (refuse/cancel/refund/print) via More; receipt Back
+    // returns to the order, order Back to the queue.
+    await page.getByRole("link", { name: /More — refuse/ }).click();
+    await expect(page).toHaveURL(/\/app\/orders\/o-new/);
     await page.getByRole("link", { name: /Bill \/ receipt/ }).click();
     await expect(page).toHaveURL(/receipt/);
     await shot(page, "receipt-mobile");

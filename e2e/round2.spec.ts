@@ -22,7 +22,7 @@ async function openOnItsWay(page: Page) {
     await expect(selector).toBeVisible();
     await selector.click();
     await expect(page.getByRole("option")).toHaveText([
-      /To send out \(\d+\)/, /On its way \(\d+\)/, /Failed \(\d+\)/, /Delivered \(\d+\)/,
+      /To send \(\d+\)/, /On its way \(\d+\)/, /Failed \(\d+\)/, /Done \(\d+\)/,
     ]);
     await page.getByRole("option", { name: /On its way/ }).click();
     await expect(selector).toHaveAttribute("value", "3");

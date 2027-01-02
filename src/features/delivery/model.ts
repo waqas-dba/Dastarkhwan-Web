@@ -12,10 +12,10 @@ export const DELIVERY_TABS = [
   // Status 2 holds every not-yet-sent delivery order, including ones
   // the kitchen has not finished — "Ready to send" would lie about
   // those; each card says waiting-for-kitchen until it is ready.
-  { status: 2, label: "To send out", empty: "No delivery orders are waiting to be sent." },
-  { status: 3, label: "On its way", empty: "No orders are out for delivery right now." },
-  { status: 5, label: "Failed", empty: "No failed deliveries. Good." },
-  { status: 4, label: "Delivered", empty: "No delivered orders yet." },
+  { status: 2, label: "To send", empty: "Nothing to send. Ready delivery orders appear here — assign a rider early while food cooks." },
+  { status: 3, label: "On its way", empty: "No rider is out right now. Sent orders wait here until cash comes back." },
+  { status: 5, label: "Failed", empty: "No failed deliveries. A failed order returns here to call and send again." },
+  { status: 4, label: "Done", empty: "Nothing finished in this view yet." },
 ] as const;
 
 /**

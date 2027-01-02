@@ -356,18 +356,19 @@ export function queueGroupCount(
  *  when a status holds more than a page. */
 export function mergeQueuePage<T extends { id: string; createdAtUtc: string }>(
   pages: readonly (readonly T[])[],
-  group: QueueGroup,
+  group: QueueGroup | string,
   limit = 30,
 ): T[] {
   return mergeQueueOrders(pages, group).slice(0, limit);
 }
 export function mergeQueueOrders<T extends { id: string; createdAtUtc: string }>(
   pages: readonly (readonly T[])[],
-  group: QueueGroup,
+  group: QueueGroup | string,
 ): T[] {
   const byId = new Map<string, T>();
   for (const page of pages) for (const o of page) if (!byId.has(o.id)) byId.set(o.id, o);
-  const dir = group === "history" ? -1 : 1;
+  // History/Done merge newest-first; every live queue oldest-first.
+  const dir = group === "history" || group === "done" ? -1 : 1;
   return [...byId.values()].sort(
     (a, b) =>
       dir * (Date.parse(a.createdAtUtc) - Date.parse(b.createdAtUtc)) ||

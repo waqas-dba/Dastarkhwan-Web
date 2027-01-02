@@ -65,15 +65,15 @@ test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", a
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  await expect(page.getByRole("tab", { name: /^New/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
   await sweepWidths(page, async () => {
     // Phone: work-queue select; tablet/desktop: queue tabs.
     const w = page.viewportSize()?.width ?? 0;
     if (w < 768) await expect(page.getByRole("combobox", { name: "Work queue" })).toBeVisible();
-    else await expect(page.getByRole("tab", { name: /^New/ })).toBeVisible();
+    else await expect(page.getByRole("tab", { name: /^New — accept/ })).toBeVisible();
   });
   // At 1024 (lg) compact density returns: tab + search shrink below 44.
-  const tabBox = await page.getByRole("tab", { name: /^New/ }).boundingBox();
+  const tabBox = await page.getByRole("tab", { name: /^New — accept/ }).boundingBox();
   expect(tabBox?.height).toBeLessThanOrEqual(40);
   const searchBox = await page
     .getByLabel(/Search by order number/)
@@ -81,7 +81,7 @@ test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", a
   expect(searchBox?.height).toBeLessThanOrEqual(40);
   // And at 768 the same controls are full touch height.
   await page.setViewportSize({ width: 768, height: 900 });
-  const tab768 = await page.getByRole("tab", { name: /^New/ }).boundingBox();
+  const tab768 = await page.getByRole("tab", { name: /^New — accept/ }).boundingBox();
   expect(tab768?.height).toBeGreaterThanOrEqual(44);
 });
 
@@ -91,25 +91,26 @@ test("Orders + Delivery tabs: arrow/Home/End keyboard pattern (mock)", async ({ 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/login?returnTo=%2Fapp%2Forders");
   await signIn(page);
-  // ORD-UX-02: the tablist is the four work-queue groups.
-  const all = page.getByRole("tab", { name: /^New/ });
+  // One-page stages: All first, then New — accept, Cooking … Done.
+  const all = page.getByRole("tab", { name: /^All/ });
   await expect(all).toBeVisible();
-  await all.focus();
+  const newTab = page.getByRole("tab", { name: /^New — accept/ });
+  await newTab.focus();
   await page.keyboard.press("ArrowRight");
-  const newTab = page.getByRole("tab", { name: /^Preparing/ });
-  await expect(newTab).toBeFocused();
-  await expect(newTab).toHaveAttribute("aria-selected", "true");
+  const cookingTab = page.getByRole("tab", { name: /^Cooking/ });
+  await expect(cookingTab).toBeFocused();
+  await expect(cookingTab).toHaveAttribute("aria-selected", "true");
   const panel = page.getByRole("tabpanel");
-  await expect(panel).toHaveAttribute("aria-labelledby", "orders-tab-preparing");
-  await expect(newTab).toHaveAttribute("aria-controls", "orders-panel-preparing");
+  await expect(panel).toHaveAttribute("aria-labelledby", "orders-tab-cooking");
+  await expect(cookingTab).toHaveAttribute("aria-controls", "orders-panel-cooking");
   await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: /^History/ })).toBeFocused();
+  await expect(page.getByRole("tab", { name: /^Done/ })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(all).toBeFocused();
   await expect(all).toHaveAttribute("aria-selected", "true");
 
   await page.goto("/app/delivery");
-  const ready = page.getByRole("tab", { name: /To send out/ });
+  const ready = page.getByRole("tab", { name: /To send/ });
   await expect(ready).toBeVisible();
   await ready.focus();
   await page.keyboard.press("ArrowRight");
@@ -119,7 +120,7 @@ test("Orders + Delivery tabs: arrow/Home/End keyboard pattern (mock)", async ({ 
   // Delivery settings moved out of this tablist (admin IA: branch-only
   // picker); End/Home still drive the delivery tablist itself.
   await page.keyboard.press("End");
-  const delivered = page.getByRole("tab", { name: /Delivered/ });
+  const delivered = page.getByRole("tab", { name: /Done/ });
   await expect(delivered).toBeFocused();
   await expect(delivered).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Home");

@@ -15,7 +15,7 @@ const en = {
   "dash.wholeShopNamed": "Whole shop: {name}",
   // Orders
   "orders.title": "Orders",
-  "orders.subtitle": "New orders need Accept or Refuse. Tap an order to see it and take the next step.",
+  "orders.subtitle": "One page for every role and stage. Tap an order — it opens here. You only tap stages your role owns.",
   "orders.saveCopyCsv": "Save a copy (CSV)",
   "orders.status": "Order status",
   "orders.all": "All orders",

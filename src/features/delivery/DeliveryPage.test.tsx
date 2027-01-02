@@ -244,12 +244,12 @@ describe("delivery board", () => {
     ];
     renderPage();
     expect(await screen.findByText("Order 1001")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /To send out \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /To send \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /On its way \(1\)/ })).toBeInTheDocument();
     expect(screen.getByText(/House 4, Main Road/)).toBeInTheDocument();
     // Q-14 (L6-06): matched delivery area named on the board card.
     expect(screen.getByText(/Delivery area:/)).toBeInTheDocument();
-    expect(screen.getByText(/City centre/)).toBeInTheDocument();
+    expect(screen.getAllByText(/City centre/).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /03001234567/ }).getAttribute("href")).toBe(
       "tel:03001234567",
     );
@@ -257,14 +257,14 @@ describe("delivery board", () => {
       "openstreetmap.org/directions?to=31.51%2C74.31",
     );
     expect(screen.getByRole("link", { name: /View order/ }).getAttribute("href")).toBe("/app/orders/o1");
-    expect(screen.getByRole("button", { name: /^Send out$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Send without rider$/ })).toBeInTheDocument();
   });
 
   it("waiting-for-kitchen orders get no step buttons", async () => {
     state.board = [item({ orderStatus: 2 })];
     renderPage();
-    expect(await screen.findByText(/Waiting for kitchen/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Send out$/ })).toBeNull();
+    expect((await screen.findAllByText(/Waiting for kitchen/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Send without rider$/ })).toBeNull();
   });
 
   it("view-only staff see the board without actions", async () => {
@@ -272,7 +272,7 @@ describe("delivery board", () => {
     state.board = [item()];
     renderPage();
     expect(await screen.findByText("Order 1001")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Send out$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Send without rider$/ })).toBeNull();
     expect(screen.queryByLabelText(/Who will deliver/)).toBeNull();
     expect(screen.queryByRole("tab", { name: /Delivery settings/ })).toBeNull();
   });
@@ -293,7 +293,7 @@ describe("delivery board", () => {
         options: { method: "POST", body: { riderUserId: "r1" } },
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Send out$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send without rider$/ }));
     await waitFor(() =>
       expect(state.calls).toContainEqual({
         path: "/delivery/orders/o1/transition",
@@ -329,7 +329,7 @@ describe("delivery board", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
     expect(await screen.findByText(/Cash to collect:/)).toBeInTheDocument();
     expect(screen.getByText(/do not have permission to take payments/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Collect .* & delivered/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /back — cash received/ })).toBeDisabled();
   });
 
   it("B7: payments.confirm collects exact COD first, then delivered, then completed", async () => {
@@ -337,7 +337,7 @@ describe("delivery board", () => {
     state.board = [item({ deliveryStatus: 3 })];
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /back — cash received/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
     await waitFor(() =>
       expect(state.calls.some((c) => c.path === "/delivery/orders/o1/transition")).toBe(true),
@@ -367,7 +367,7 @@ describe("delivery board", () => {
     state.failOrderTransition = true;
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /back — cash received/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
     expect(
       await screen.findByText(/Cash collected and Delivered — done\. Completing the order did not work/),
@@ -382,7 +382,7 @@ describe("delivery board", () => {
     state.failDeliveryTransition = true;
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /back — cash received/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
     expect(
       await screen.findByText(/Cash collected — done\. Marking delivered did not work/),
@@ -398,7 +398,7 @@ describe("delivery board", () => {
     ];
     state.holdOrderId = "o1";
     renderPage();
-    const sendButtons = await screen.findAllByRole("button", { name: /^Send out$/ });
+    const sendButtons = await screen.findAllByRole("button", { name: /^Send without rider$/ });
     expect(sendButtons).toHaveLength(2);
     fireEvent.click(sendButtons[0]!);
     fireEvent.click(sendButtons[0]!); // double-tap same order: dropped
@@ -439,7 +439,7 @@ describe("delivery board", () => {
   it("empty tab is honest", async () => {
     renderPage();
     expect(
-      await screen.findByText("No delivery orders are waiting to be sent."),
+      (await screen.findAllByText(/Nothing to send/))[0],
     ).toBeInTheDocument();
   });
 });
@@ -587,16 +587,16 @@ describe("ops dashboard header + compact tracking (prototype-ops-dashboards)", (
       await screen.findByText(/Pick a rider for order 1001, then send it out/),
     ).toBeInTheDocument();
     // Guide steps, in order.
-    for (const step of ["Pick rider", "Send out", "Collect cash", "Mark delivered"])
+    for (const step of ["Assign rider", "Send out", "Collect cash", "Delivered"])
       expect(screen.getAllByText(step).length).toBeGreaterThan(0);
     // KPIs from the real board: cash = 1250 COD row + 1250 + 1250 totals.
-    expect(screen.getByText("Cash to collect")).toBeInTheDocument();
-    expect(screen.getByText(/3,750/)).toBeInTheDocument();
-    expect(screen.getByText(/1 ready · 1 no rider/)).toBeInTheDocument();
+    expect(screen.getAllByText("Cash to collect").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/3,750/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 with no rider yet/)).toBeInTheDocument();
     // Compact tracking on the card + amber plain action, never silent.
     expect(screen.getByLabelText(/Order progress: step 4 of 5, Ready/)).toBeInTheDocument();
     expect(screen.getByText(/Food is ready — pick a rider first, then send it out/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pick rider first/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /^Send out$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Send without rider$/ })).toBeEnabled();
   });
 });

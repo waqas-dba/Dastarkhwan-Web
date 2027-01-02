@@ -2,7 +2,7 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChefHat, Clock } from "lucide-react";
+import { Bike, CheckCircle2, ChefHat, Clock, MoreHorizontal, ShoppingBag, UtensilsCrossed, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { ErrorState, PageHeader, SectionCard, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
@@ -11,7 +11,7 @@ import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS } from "@/lib/enums";
 import { dineInTableLabel, orderTypeLabel } from "./model";
-import { orderAgeMinutes, unacceptedThresholdMinutes } from "./urgency";
+import { orderAgeMinutes } from "./urgency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { showBranchSelector } from "@/lib/branch/branchScope";
@@ -24,6 +24,11 @@ import { Link } from "react-router-dom";
 import { ApiProblem } from "@/lib/api/problem";
 import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
 import { JobTools, JobFilterSelect, JobFilterToggle } from "@/components/shared/JobTools";
+import { Dialog } from "@/components/ui/dialog";
+import PauseOrdersShortcut from "./PauseOrdersShortcut";
+import { MarkSoldOutSheet } from "./todayExtras";
+import { catalogApi, publishAffectedMenus, publishOutcomeNote } from "@/features/catalog/api";
+import { useOrderSound } from "@/lib/orderAlerts";
 
 /** A 403 from the queue / a kitchen move: the board is not available
  *  on this shop's plan right now. Polling stops and the board explains
@@ -173,6 +178,21 @@ export default function KitchenPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [moreOrder, setMoreOrder] = useState<string | null>(null);
+  const [soldOutOpen, setSoldOutOpen] = useState(false);
+  const { soundMode, setSound } = useOrderSound();
+  const soundOn = soundMode === "on";
+  const canMarkSoldOut = canTenant(PERM.catalogManage);
+  const soldOutMenu = useQuery({
+    queryKey: ["catalog", "menus", "default"],
+    queryFn: catalogApi.getDefaultMenu,
+    enabled: soldOutOpen && canMarkSoldOut,
+  });
+  const soldOutDetail = useQuery({
+    queryKey: ["catalog", "menus", soldOutMenu.data?.id],
+    queryFn: () => catalogApi.getMenu(soldOutMenu.data!.id),
+    enabled: soldOutOpen && canMarkSoldOut && !!soldOutMenu.data?.id,
+  });
 
   const chooseBranch = (id: string) => {
     setBranchId(id);
@@ -333,9 +353,51 @@ export default function KitchenPage() {
           { label: "Waiting to cook", value: queue.data ? waitingOrders.length : "—", urgent: waitingOrders.length > 0, hint: oldestWaiting ? `oldest ${elapsedLabel(oldestWaiting.createdAtUtc)}` : "not started" },
           { label: "Cooking now", value: queue.data ? cookingOrders.length : "—", hint: "on the fire" },
           { label: "Ready — give out", value: queue.data ? readyOrders.length : "—", hint: "waiting to go out" },
-          { label: "Oldest wait", value: oldestAny ? elapsedLabel(oldestAny.createdAtUtc) : queue.data ? "—" : "—", urgent: !!oldestAny && orderAgeMinutes(oldestAny.createdAtUtc) >= unacceptedThresholdMinutes(), hint: queue.data?.hasMore ? `of ${queue.data.totalCount} in queue` : "in this queue" },
+          { label: "Late (15+ min)", value: queue.data ? queueOrders.filter((o) => orderAgeMinutes(o.createdAtUtc) >= 15).length : "—", urgent: queueOrders.some((o) => orderAgeMinutes(o.createdAtUtc) >= 15), hint: oldestAny ? `oldest ${elapsedLabel(oldestAny.createdAtUtc)}` : "none late" },
         ]}
       />
+      {(() => {
+        const inKitchen = waitingOrders.length + cookingOrders.length;
+        const load = inKitchen <= 2 ? 0 : inKitchen <= 5 ? 1 : inKitchen <= 8 ? 2 : 3;
+        const loadWords = ["Quiet", "Steady", "Busy", "Very busy"][load];
+        return (
+          <section aria-label="Kitchen load" className="mb-3 rounded-card border border-line bg-surface p-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <b className="text-sm">Kitchen load: {queue.data ? loadWords : "—"}</b>
+              <span className="text-xs text-muted">
+                {queue.data ? `${inKitchen} order${inKitchen === 1 ? "" : "s"} waiting or cooking` : "checking…"}
+              </span>
+              <span className="ms-auto flex items-center gap-2">
+                <span className="text-xs font-semibold text-muted">New-order sound</span>
+                <button
+                  type="button"
+                  aria-pressed={soundOn}
+                  aria-label={`New-order sound ${soundOn ? "on" : "off"} — tap to turn ${soundOn ? "off" : "on"}`}
+                  onClick={() => setSound(soundOn ? "off" : "on")}
+                  className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line px-2.5 text-sm font-semibold lg:min-h-control"
+                >
+                  {soundOn ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
+                  {soundOn ? "On" : "Off"}
+                </button>
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden>
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className={`h-2 rounded-full ${queue.data && i <= load ? (load >= 3 ? "bg-danger" : load === 2 ? "bg-warning" : "bg-brand") : "bg-line"}`} />
+              ))}
+            </div>
+            <div className="mt-1 flex justify-between text-[11px] font-semibold text-muted" aria-hidden>
+              <span>Quiet</span><span>Steady</span><span>Busy</span><span>Very busy</span>
+            </div>
+            {queue.data && load >= 3 ? (
+              <div className="mt-2">
+                <p className="text-sm text-muted">Kitchen is very busy. Owner or manager can pause new orders for a short time — accepted orders keep cooking.</p>
+                <PauseOrdersShortcut planBlocked={false} knownBranches={branches.data?.items} />
+              </div>
+            ) : null}
+          </section>
+        );
+      })()}
       <JobTools
         job="Kitchen"
         search={jobSearch}
@@ -433,6 +495,16 @@ export default function KitchenPage() {
                   {col.title} ({col.list.length})
                 </h2>
                 <p className="mb-2.5 text-xs leading-4 text-white/85">{col.hint}</p>
+                {col.title === "Not started" ? (() => {
+                  const counts = new Map<string, number>();
+                  for (const o of col.list) for (const i of o.items) counts.set(i.productName, (counts.get(i.productName) ?? 0) + 1);
+                  const together = [...counts.entries()].filter(([, n]) => n >= 2);
+                  return together.length ? (
+                    <p className="mb-2 rounded-control bg-white/10 px-2 py-1.5 text-xs font-semibold" role="note">
+                      Cook together: {together.map(([name, n]) => `${name} in ${n} waiting orders`).join(" · ")}
+                    </p>
+                  ) : null;
+                })() : null}
                 {col.list.length === 0 ? (
                   <p className="rounded-card bg-white/10 p-3 text-center text-sm">Nothing here.</p>
                 ) : null}
@@ -440,7 +512,8 @@ export default function KitchenPage() {
                   {col.list.map((o) => {
                     const status = enumName(o.status, ORDER_STATUS);
                     const stage = orderStage(o.status) ?? 2;
-                    const late = orderAgeMinutes(o.createdAtUtc) >= unacceptedThresholdMinutes();
+                    const ageMin = orderAgeMinutes(o.createdAtUtc);
+                    const late = ageMin >= 15;
                     return (
                       <article
                         key={o.id}
@@ -450,15 +523,24 @@ export default function KitchenPage() {
                           <span className="text-base font-extrabold leading-6">
                             <bdi>{o.orderNumber}</bdi>
                           </span>
-                          <span className="rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+                          <span className="inline-flex items-center gap-1 rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+                            {dineInTableLabel(o) ? <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden /> : orderTypeLabel(o.orderType) === "Delivery" ? <Bike className="h-3.5 w-3.5" aria-hidden /> : <ShoppingBag className="h-3.5 w-3.5" aria-hidden />}
                             {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
                           </span>
+                          <button
+                            type="button"
+                            aria-label={`More for order ${o.orderNumber}`}
+                            onClick={() => setMoreOrder(o.id)}
+                            className="inline-flex min-h-touch min-w-touch items-center justify-center rounded-control border border-line lg:min-h-control lg:min-w-control"
+                          >
+                            <MoreHorizontal className="h-5 w-5" aria-hidden />
+                          </button>
                           {late ? (
                             <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger" role="alert">
                               {status === "Confirmed" ? "Waiting to start — long" : status === "Ready" ? "Ready — long" : "Cooking long"}
                             </span>
                           ) : null}
-                          <span className={`ms-auto flex items-center gap-1 text-[13px] font-semibold ${late ? "text-danger" : "text-warning"}`}>
+                          <span className={`ms-auto flex items-center gap-1 text-[13px] font-semibold ${ageMin >= 20 ? "text-danger" : ageMin >= 12 ? "text-warning" : "text-muted"}`}>
                             <Clock className="h-4 w-4 shrink-0" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
                           </span>
                         </div>
@@ -478,6 +560,10 @@ export default function KitchenPage() {
                         </ul>
                         {o.notes ? <p className="mt-1 break-words text-sm text-muted">Order note: {o.notes}</p> : null}
                         <OrderStepper stage={stage} className="mt-1.5" />
+                        <span className="block text-[12.5px] leading-[18px] text-muted">
+                          Step {status === "Confirmed" ? 2 : status === "Ready" ? 4 : 3} of 4 · Next:{" "}
+                          {status === "Ready" ? "Counter gives out" : "Kitchen"}
+                        </span>
                         <NowLine
                           className="mt-0.5"
                           text={
@@ -513,7 +599,7 @@ export default function KitchenPage() {
                           </Button>
                         ) : status === "Ready" && can(PERM.ordersView) ? (
                           <Link
-                            to="/app/orders?group=ready"
+                            to="/app/orders?stage=ready"
                             aria-label={`Give out order ${o.orderNumber} in Orders`}
                             className="mt-2 inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-3 text-base font-semibold text-on-brand lg:min-h-control"
                           >
@@ -533,6 +619,67 @@ export default function KitchenPage() {
         );
       })()}
       </div>
+      {(() => {
+        const o = queueOrders.find((x) => x.id === moreOrder);
+        if (!o) return null;
+        const status = enumName(o.status, ORDER_STATUS);
+        return (
+          <Dialog open onClose={() => setMoreOrder(null)} title={`Order ${o.orderNumber}`} mobileSheet>
+            <div className="grid gap-2">
+              <p className="text-sm text-muted">
+                {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · waiting {elapsedLabel(o.createdAtUtc)}.
+                Kitchen sees food only — no money, no customer phone.
+              </p>
+              <Button
+                variant="outline" size="lg" className="min-h-touch justify-start"
+                onClick={() => { setMoreOrder(null); setSoldOutOpen(true); }}
+              >
+                Food finished — tell counter
+              </Button>
+              {status === "Ready" ? (
+                <p className="rounded-control bg-warning-soft px-3 py-2 text-sm" role="note">
+                  Not ready after all? Tell the counter now — do not give it out. There is no
+                  “back to Cooking” tap yet, so the counter handles it from Orders.
+                </p>
+              ) : null}
+              {can(PERM.ordersView) ? (
+                <Link to={`/app/orders/${o.id}`} className="inline-flex min-h-touch items-center rounded-control border border-line px-3 text-sm font-semibold">
+                  Open full order
+                </Link>
+              ) : null}
+            </div>
+          </Dialog>
+        );
+      })()}
+      {canMarkSoldOut ? (
+        <MarkSoldOutSheet
+          open={soldOutOpen}
+          onClose={() => setSoldOutOpen(false)}
+          foods={(soldOutDetail.data?.items ?? []).map((i) => ({ id: i.id, name: i.productName, isAvailable: i.isAvailable !== false }))}
+          onMark={async (food, mode) => {
+            if (!soldOutMenu.data) throw new Error("Menu is still loading — wait a moment and tap again.");
+            await catalogApi.bulkAvailability({ menuId: soldOutMenu.data.id, menuItemIds: [food.id], target: 0, isAvailable: false, branchId: null, soldOutMode: mode });
+            const outcome = await publishAffectedMenus({ onlyMenuIds: [soldOutMenu.data.id] });
+            await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+            if (outcome.failed.length > 0)
+              throw new Error(`${food.name} is marked sold out, but customers do not see it yet. Tap “Mark sold out” again to put it live.`);
+            setMsg(`${mode === "today" ? `${food.name} is sold out today. It comes back tomorrow morning by itself.` : `${food.name} is sold out until you turn it back on in Menu.`} Orders already accepted still cook. ${publishOutcomeNote(outcome)}`);
+          }}
+        />
+      ) : (
+        <Dialog open={soldOutOpen} onClose={() => setSoldOutOpen(false)} title="Food finished — tell counter" mobileSheet>
+          <p className="text-sm text-muted">
+            Tell the counter which food is finished. Counter or manager marks it sold out in
+            Menu so customers stop ordering it. Orders already accepted still cook. Turn it
+            back on in Menu when food is back.
+          </p>
+          {can(PERM.ordersView) ? (
+            <Link to="/app/orders" className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-3 font-semibold text-on-brand">
+              Go to Orders (counter)
+            </Link>
+          ) : null}
+        </Dialog>
+      )}
     </div>
   );
 }

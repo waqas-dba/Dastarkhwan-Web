@@ -69,15 +69,15 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       await expect(status).toBeVisible();
       await status.click();
       await expect(page.getByRole("option")).toHaveText([
-        /New \(0\)/, /Preparing \(2\)/, /Ready \(0\)/, /History \(0\)/,
+        /All \(2\)/, /New — accept \(0\)/, /Cooking \(2\)/, /Ready — give out \(0\)/, /Assign rider/, /Cash/, /Done \(0\)/,
       ]);
-      await page.getByRole("option", { name: "Preparing (2)" }).click();
+      await page.getByRole("option", { name: "Cooking (2)" }).click();
       await expect(page.getByRole("button", { name: "Needs check (0)" })).toBeVisible();
       await expect(page.getByRole("button", { name: /Filters/ })).toBeVisible();
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();
     } else {
       await expect(page.getByLabel("Orders sections")).toHaveCount(0);
-      await page.getByRole("tab", { name: "Preparing (2)" }).click();
+      await page.getByRole("tab", { name: "Cooking (2)" }).click();
       await expect(page.getByRole("combobox", { name: "Work queue" })).toBeHidden();
     }
     await expect(page.locator('a[href="/app/orders/new"]:visible')).toHaveCount(1);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { originState } from "@/lib/navigation/origin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
+import { Banknote, Bike, CircleCheck, CircleX, Clock, MapPin, MoreHorizontal, PauseCircle, Phone, PlayCircle, Truck } from "lucide-react";
 import { NowLine, OpsDashboardHeader, OrderStepper, orderStage, type OrderStage } from "@/components/shared/OpsDashboard";
 import { Button } from "@/components/ui/button";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -245,7 +245,7 @@ function DeliveryBoard() {
   const header = (
     <PageHeader
       title="Delivery"
-      subtitle="Orders to deliver and who is taking them. Give each order to a rider, then collect the cash when it is delivered."
+      subtitle="Rider + cash only. Assign early, send when ready, cash back finishes the order."
       scope={branchScopeLine("Show branch", scopeOptions, effectiveBranchId)}
     />
   );
@@ -276,6 +276,13 @@ function DeliveryBoard() {
     return true;
   });
   const activeTab = DELIVERY_TABS.find((t) => t.status === status) ?? DELIVERY_TABS[0];
+  // Prototype order: ready with no rider first, then ready, then
+  // still cooking; oldest first inside each group.
+  const shownSorted = [...shown].sort((x, y) => {
+    const rank = (i: DeliveryBoardItem) =>
+      isOrderReady(i.orderStatus) && !i.assignedRiderUserId ? 0 : isOrderReady(i.orderStatus) ? 1 : 2;
+    return rank(x) - rank(y) || new Date(x.createdAtUtc).getTime() - new Date(y.createdAtUtc).getTime();
+  });
 
   // Ops dashboard (prototype-ops-dashboards): Next strip + guide + KPIs
   // from the real board only. Cash sums the real COD due per order
@@ -309,16 +316,13 @@ function DeliveryBoard() {
   const opsHeader = (
     <OpsDashboardHeader
       next={opsNext}
-      guide={["Pick rider", "Send out", "Collect cash", "Mark delivered"]}
+      guide={["Assign rider", "Send out", "Collect cash", "Delivered"]}
       kpis={[
         {
-          label: "To send",
-          value: toSend.length,
-          urgent: readyToSend.length > 0,
-          hint:
-            toSend.length === 0
-              ? "nothing waiting"
-              : `${readyToSend.length} ready${readyNoRider.length ? ` · ${readyNoRider.length} no rider` : ""}${toSend.length > readyToSend.length ? ` · ${toSend.length - readyToSend.length} with kitchen` : ""}`,
+          label: "To send — food ready",
+          value: readyToSend.length,
+          urgent: readyNoRider.length > 0,
+          hint: readyNoRider.length ? `${readyNoRider.length} with no rider yet` : readyToSend.length ? "all have a rider" : "nothing ready",
           icon: Bike,
         },
         {
@@ -332,17 +336,15 @@ function DeliveryBoard() {
           value: pkr(cashToCollect),
           hint: cashTruncated
             ? "shown orders only — list is truncated, real total may be more"
-            : codRows.isError
-              ? "from order totals — cash list could not load"
-              : "cash on delivery still due",
+            : `${pkr(onItsWay.reduce((sum, i) => sum + cashDueOf(i), 0))} with riders now`,
           icon: Banknote,
         },
         {
-          label: "Failed",
-          value: failed.length,
+          label: "Delivered today",
+          value: items.filter((i) => Number(i.deliveryStatus) === 4 && i.deliveredAtUtc && new Date(i.deliveredAtUtc).toDateString() === new Date().toDateString()).length,
           urgent: failed.length > 0,
-          hint: failed.length === 0 ? "none failed" : "send again or check",
-          icon: CircleX,
+          hint: failed.length ? `${failed.length} failed — call and send again` : "none failed",
+          icon: CircleCheck,
         },
       ]}
     />
@@ -450,6 +452,8 @@ function DeliveryBoard() {
         ]}
       />
       <p className="mb-2 text-sm text-muted">This board updates by itself when orders change — no need to refresh. Cash is collected before Delivered, always.</p>
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <section aria-label="Delivery work" className="min-w-0">
       <Tabs
         idPrefix="delivery-step"
         label="Delivery step"
@@ -466,11 +470,11 @@ function DeliveryBoard() {
       />
 
       <TabPanel idPrefix="delivery-step" value={String(status)}>
-      {shown.length === 0 ? (
+      {shownSorted.length === 0 ? (
         <EmptyState kind="waiting" title={activeTab.empty} body="Orders in this step will appear here when they reach it." />
       ) : (
         <ul className="grid min-w-0 gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {shown.map((item) => (
+          {shownSorted.map((item) => (
             <DeliveryCard
               key={item.orderId}
               item={item}
@@ -510,6 +514,80 @@ function DeliveryBoard() {
         </ul>
       )}
       </TabPanel>
+      </section>
+      <div className="grid min-w-0 gap-3">
+        <section aria-label="Riders" className="rounded-card border border-line bg-surface p-3">
+          <h2 className="text-sm font-bold">Riders</h2>
+          {(() => {
+            const riderIds = [...new Set(items.map((i) => i.assignedRiderUserId).filter(Boolean))] as string[];
+            return riderIds.length === 0 ? (
+              <p className="mt-1 text-sm text-muted">No rider assigned yet. Pick a rider on an order — assign early while food cooks.</p>
+            ) : (
+              <ul className="mt-2 space-y-1.5">
+                {riderIds.map((id) => {
+                  const out = items.filter((i) => i.assignedRiderUserId === id && Number(i.deliveryStatus) === 3).length;
+                  const assigned = items.filter((i) => i.assignedRiderUserId === id && [2, 5].includes(Number(i.deliveryStatus))).length;
+                  return (
+                    <li key={id} className="flex min-w-0 items-center gap-2 text-sm">
+                      <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${out ? "bg-warning" : "bg-brand"}`} />
+                      <b className="min-w-0 break-words">{riderName(id)}</b>
+                      <span className="ms-auto shrink-0 text-muted">{out ? `Out · ${out} order${out === 1 ? "" : "s"}` : assigned ? `Assigned · ${assigned}` : "Free"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
+        </section>
+        <section aria-label="Cash" className="rounded-card border border-line bg-surface p-3">
+          <h2 className="text-sm font-bold">Cash</h2>
+          <p className="mt-1 text-xs text-muted">Cash on delivery only — no card, no online payment.</p>
+          <dl className="mt-2 space-y-1 text-sm">
+            <div className="flex justify-between gap-2"><dt>With riders now</dt><dd className="font-bold tabular-nums">{pkr(onItsWay.reduce((sum, i) => sum + cashDueOf(i), 0))}</dd></div>
+            <div className="flex justify-between gap-2"><dt>Still in shop (to send)</dt><dd className="font-bold tabular-nums">{pkr(cashToCollect - onItsWay.reduce((sum, i) => sum + cashDueOf(i), 0))}</dd></div>
+            <div className="flex justify-between gap-2 border-t border-line pt-1"><dt>Total to collect</dt><dd className="font-bold tabular-nums">{pkr(cashToCollect)}</dd></div>
+          </dl>
+          {cashTruncated ? <p className="mt-1 text-xs text-warning">Shown orders only — list is truncated, real total may be more.</p> : null}
+        </section>
+        <section aria-label="Delivery pause" className="rounded-card border border-line bg-surface p-3">
+          <h2 className="text-sm font-bold">Delivery {deliverySettings.data && !deliverySettings.data.enabled ? "is paused" : "pause"}</h2>
+          <p className="mt-1 text-xs text-muted">Pause delivery only — pickup and tables keep working. Orders already out still finish.</p>
+          {settingsBranchId && deliverySettings.data && (canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, settingsBranchId)) ? (
+            <Button
+              variant={deliverySettings.data.enabled ? "accent" : undefined}
+              size="lg"
+              className="mt-2 min-h-touch w-full"
+              disabled={busyKeys.has("pause-delivery")}
+              onClick={() => {
+                const saved = deliverySettings.data!;
+                const next = !saved.enabled;
+                void run(
+                  "pause-delivery",
+                  async () => {
+                    await deliveryApi.updateSettings(settingsBranchId, {
+                      enabled: next,
+                      deliveryFeeAmount: saved.deliveryFeeAmount,
+                      deliveryRadiusKm: saved.deliveryRadiusKm,
+                      deliveryAreaType: saved.deliveryAreaType,
+                      deliveryPolygon: saved.deliveryPolygon,
+                    });
+                    await queryClient.invalidateQueries({ queryKey: qk.deliverySettings(settingsBranchId) });
+                  },
+                  next ? "Delivery is back on — customers can order delivery again." : "Delivery paused — pickup and tables keep working.",
+                );
+              }}
+            >
+              {deliverySettings.data.enabled ? <PauseCircle className="h-5 w-5" aria-hidden /> : <PlayCircle className="h-5 w-5" aria-hidden />}
+              {deliverySettings.data.enabled ? "Pause delivery" : "Turn delivery back on"}
+            </Button>
+          ) : (
+            <p className="mt-2 text-sm text-muted">
+              {settingsBranchId ? "Owner or manager can pause delivery." : "Pick one branch above to pause its delivery."}
+            </p>
+          )}
+        </section>
+      </div>
+      </div>
 
       <Dialog
         open={codFor !== null}
@@ -626,6 +704,8 @@ function DeliveryCard({
   onFail: () => void;
 }) {
   const [riderId, setRiderId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [waitNote, setWaitNote] = useState<string | null>(null);
   const riderValue = riderId ?? item.assignedRiderUserId ?? "";
   const status = Number(item.deliveryStatus);
   const actions = deliveryActions(status);
@@ -679,8 +759,27 @@ function DeliveryCard({
           )}
           {deliveryStatusLabel(status)}
         </Badge>
+        {item.deliveryZoneName ? (
+          <span className="inline-flex items-center gap-1 rounded-badge bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-deep">
+            <MapPin className="h-3.5 w-3.5" aria-hidden /> {item.deliveryZoneName}
+          </span>
+        ) : null}
+        {status === 5 ? <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger">Failed once</span> : null}
+        {status !== 4 && Date.now() - new Date(item.createdAtUtc).getTime() >= 20 * 60_000 ? (
+          <span className="rounded-badge bg-danger-soft px-1.5 py-0.5 text-[11px] font-bold text-danger">Late</span>
+        ) : null}
         {branchName ? <span className="text-sm text-muted">{branchName}</span> : null}
-        <span className="ms-auto text-sm text-muted">{formatDateTime(item.createdAtUtc)}</span>
+        <span className={`ms-auto text-sm font-semibold ${status !== 4 && Date.now() - new Date(item.createdAtUtc).getTime() >= 20 * 60_000 ? "text-danger" : "text-muted"}`}>
+          {Math.max(0, Math.floor((Date.now() - new Date(item.createdAtUtc).getTime()) / 60_000))} min
+        </span>
+        <button
+          type="button"
+          aria-label={`More for order ${item.orderNumber}`}
+          onClick={() => setMoreOpen(true)}
+          className="inline-flex min-h-touch min-w-touch items-center justify-center rounded-control border border-line lg:min-h-control lg:min-w-control"
+        >
+          <MoreHorizontal className="h-5 w-5" aria-hidden />
+        </button>
       </div>
 
       <p className="mt-2 text-base text-ink">
@@ -732,6 +831,8 @@ function DeliveryCard({
             {cod.collectedByName ? <span className="font-normal text-muted"> by {cod.collectedByName}</span> : null}
             {cod.collectedAtUtc ? <span className="font-normal text-muted"> · {formatDateTime(cod.collectedAtUtc)}</span> : null}
           </p>
+        ) : status !== 4 ? (
+          <p className="mt-1 text-base font-semibold text-ink">Already paid — collect Rs. 0</p>
         ) : null;
       })()}
       <p className="mt-1 text-sm text-muted">
@@ -740,7 +841,12 @@ function DeliveryCard({
         {item.deliveredAtUtc ? ` · Delivered ${formatDateTime(item.deliveredAtUtc)}` : ""}
       </p>
       <OrderStepper stage={stage} className="mt-2" />
+      <span className="block text-[12.5px] leading-[18px] text-muted">
+        Step {status === 4 ? 5 : status === 3 ? 4 : status === 5 || (ready && item.assignedRiderUserId) ? 3 : ready ? 2 : 1} of 5 · Next:{" "}
+        {status === 4 ? "Done" : status === 3 ? `Rider ${riderName}` : !ready && status === 2 ? "Kitchen" : "Counter"}
+      </span>
       <NowLine text={nowText} className="mt-1" />
+      {waitNote ? <p className="mt-1 text-sm font-medium text-warning" role="note">{waitNote}</p> : null}
 
       <div className="mt-2 flex flex-wrap gap-2">
         {map ? (
@@ -839,7 +945,22 @@ function DeliveryCard({
               payments. Ask a team member who can take payments to collect the cash and finish it.
             </p>
           ) : null}
-          {!ready ? (
+          {!ready && status === 2 ? (
+            <Button
+              variant="outline"
+              size="lg"
+              className="mt-3 min-h-touch w-full"
+              onClick={() =>
+                setWaitNote(
+                  item.assignedRiderUserId
+                    ? `Order ${item.orderNumber} is still cooking — ${riderName} is assigned and ready to go.`
+                    : `Order ${item.orderNumber} is still cooking — assign a rider now so food never waits.`,
+                )
+              }
+            >
+              Waiting for kitchen
+            </Button>
+          ) : !ready ? (
             <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
               Send out appears once the kitchen marks this order ready. Picking the rider now saves time then.
             </p>
@@ -854,7 +975,7 @@ function DeliveryCard({
                     onTransition(3, status === 5 ? "Sent out again." : "Sent out for delivery.")
                   }
                 >
-                  {busy ? "Please wait…" : status === 5 ? "Send again" : "Send out"}
+                  {busy ? "Please wait…" : status === 5 ? `Send again with ${riderName}` : item.assignedRiderUserId ? `Send with ${riderName}` : "Send without rider"}
                 </Button>
               ) : null}
               {actions.delivered ? (
@@ -865,7 +986,7 @@ function DeliveryCard({
                     disabled={busy || !canCollectCod}
                     onClick={onDeliverWithCod}
                   >
-                    {busy ? "Please wait…" : <>Collect {pkr(cod.due)} &amp; delivered</>}
+                    {busy ? "Please wait…" : <>{riderName} back — cash received {pkr(cod.due)}</>}
                   </Button>
                 ) : (
                   <Button size="lg" className="min-h-touch flex-1" disabled={busy} onClick={onFinishDelivered}>
@@ -882,6 +1003,41 @@ function DeliveryCard({
           )}
         </div>
       ) : null}
+      <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title={`Order ${item.orderNumber}`} mobileSheet>
+        <div className="grid gap-2">
+          <p className="text-sm text-muted">
+            {item.customerName}{item.deliveryAddress ? ` · ${item.deliveryAddress}` : ""} ·{" "}
+            {cod.due > 0 ? `${pkr(cod.due)} cash to collect` : "Already paid"}
+            {item.assignedRiderUserId ? ` · Rider: ${riderName}` : ""}
+          </p>
+          {item.customerPhone ? (
+            <a href={`tel:${item.customerPhone}`} className="inline-flex min-h-touch items-center gap-2 rounded-control border border-line px-3 font-semibold">
+              <Phone className="h-4 w-4" aria-hidden /> Call customer
+            </a>
+          ) : null}
+          {canUpdate && (status === 2 || status === 5) && item.assignedRiderUserId ? (
+            <Button variant="outline" size="lg" className="min-h-touch justify-start" onClick={() => { setMoreOpen(false); document.getElementById(`rider-${item.orderId}`)?.focus(); }}>
+              Change rider
+            </Button>
+          ) : null}
+          {canUpdate && ready && (status === 2 || status === 5) && item.assignedRiderUserId ? (
+            <Button variant="outline" size="lg" className="min-h-touch justify-start" disabled={busy} onClick={() => { setMoreOpen(false); onAssign(null); }}>
+              Remove rider — send without rider (own vehicle)
+            </Button>
+          ) : null}
+          {canUpdate && status === 3 ? (
+            <Button variant="outline" size="lg" className="min-h-touch justify-start" disabled={busy} onClick={() => { setMoreOpen(false); onFail(); }}>
+              Delivery failed — bring it back
+            </Button>
+          ) : null}
+          <Link to={`/app/orders/${item.orderId}/receipt`} state={originState("/app/delivery", "Delivery")} className="inline-flex min-h-touch items-center rounded-control border border-line px-3 font-semibold">
+            Print receipt
+          </Link>
+          <Link to={`/app/orders/${item.orderId}`} state={originState("/app/delivery", "Delivery")} className="inline-flex min-h-touch items-center rounded-control border border-line px-3 font-semibold">
+            View order
+          </Link>
+        </div>
+      </Dialog>
     </ListCard>
   );
 }
