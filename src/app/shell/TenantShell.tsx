@@ -50,10 +50,6 @@ import { Breadcrumb } from "./Breadcrumb";
 import { useT } from "@/lib/messages/messages";
 import { commonMessages } from "@/lib/messages/common";
 import { NavSearch } from "./NavSearch";
-import { ContextualShortcutsBar, shortcutRole } from "./contextualShortcuts";
-import { subscriptionApi } from "@/features/subscription/api";
-import { onboardingApi } from "@/features/onboarding/api";
-import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
 
 
 /** Flat one-level nav list (P0, owner approved 2026-12-30): the
@@ -590,62 +586,15 @@ function TenantShellInner() {
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
     myTenants.data?.[0];
-  // Contextual shortcuts (expert main-menu app prototype
-  // 2027-01-02): one row outside the main menu, derived from real
-  // waiting/setup/bill signals + role/plan/branch + active home.
-  // Counts/invoices/onboarding share the Dashboard/Plan caches —
-  // no second read of the same truth. Dashboard itself is exempt
-  // below: Today already carries Do-now + Frequent tools (the same
-  // contextual set with live badges), so the row would duplicate.
-  const shortcutCounts = useQuery({
+  // Sidebar job badges (Orders new waiting / Kitchen waiting to
+  // cook) from the real counts read, scoped to the working branch.
+  const orderCounts = useQuery({
     queryKey: ["orders", "counts", branchCtx.selectedBranchId ?? "all"],
     queryFn: () => ordersApi.counts(branchCtx.selectedBranchId ?? undefined),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
     retry: false,
   });
-  const shortcutInvoices = useQuery({
-    queryKey: ["subscription", "invoices"],
-    queryFn: subscriptionApi.invoices,
-    enabled: canTenant(PERM.subscriptionView),
-    retry: false,
-  });
-  const shortcutIsOwner = access?.isOwner === true || currentBusiness?.isOwner === true;
-  const shortcutSetup = useQuery({
-    queryKey: ["onboarding", "status"],
-    queryFn: onboardingApi.status,
-    enabled: shortcutIsOwner,
-    retry: false,
-  });
-  const shortcutKitchen = useKitchenBoardAccess();
-  const shortcutInput = {
-    role: shortcutRole(shortcutIsOwner, [
-      ...(access?.roles ?? []),
-      ...branchCtx.branches.flatMap((b) => b.roles),
-    ]),
-    planBlocked: ["no-plan", "pending-payment", "suspended", "ended"].includes(planGate.state),
-    kitchenNotIncluded: shortcutKitchen.notIncluded,
-    waitingCount: shortcutCounts.data ? shortcutCounts.data.pendingConfirmation : null,
-    setupDue:
-      shortcutSetup.data?.readiness?.scope === "tenant" &&
-      shortcutSetup.data.readiness.setupComplete === false,
-    billDue: (shortcutInvoices.data ?? []).some(
-      (i) =>
-        Number(i.outstanding) > 0 &&
-        (!i.dueAtUtc || new Date(i.dueAtUtc).getTime() <= Date.now() + 7 * 86_400_000),
-    ),
-    activeHome: currentHome,
-    permissions: {
-      ordersView: can(PERM.ordersView),
-      catalogManage: can(PERM.catalogManage) || canTenant(PERM.catalogManage),
-      storeManageTenant: canTenant(PERM.storeManage),
-      branchesManage: can(PERM.branchesManage),
-      paymentsConfirm: can(PERM.paymentsConfirm),
-      tablesView: can(PERM.tablesView) || can(PERM.tablesManage),
-      kitchenView: can(PERM.kitchenView),
-      subscriptionView: canTenant(PERM.subscriptionView),
-    },
-  };
   const [switchError, setSwitchError] = useState<string | null>(null);
   const switchBusiness = async (tenantId: string) => {
     if (!tenantId || tenantId === currentBusiness?.tenantId) return;
@@ -895,7 +844,7 @@ function TenantShellInner() {
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">{t("shell.loading")}</p>
           ) : (
-            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: shortcutCounts.data?.pendingConfirmation ?? 0, kitchen: shortcutCounts.data?.confirmed ?? 0 }} mode="rail" collapsed={collapsed} dark />
+            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: orderCounts.data?.pendingConfirmation ?? 0, kitchen: orderCounts.data?.confirmed ?? 0 }} mode="rail" collapsed={collapsed} dark />
           )}
         </nav>
         {/* Tablet: expand the rail into a drawer. Desktop: collapse toggle. */}
@@ -973,7 +922,7 @@ function TenantShellInner() {
             {isLoading ? (
               <p className="px-3 py-2 text-sm text-muted">{t("shell.loading")}</p>
             ) : (
-              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: shortcutCounts.data?.pendingConfirmation ?? 0, kitchen: shortcutCounts.data?.confirmed ?? 0 }} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
+              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: orderCounts.data?.pendingConfirmation ?? 0, kitchen: orderCounts.data?.confirmed ?? 0 }} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
             )}
             <button type="button" onClick={() => void signOut()} disabled={signingOut} aria-busy={signingOut} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10 disabled:opacity-60">
               <LogOut className="h-5 w-5 shrink-0" aria-hidden /> {signingOut ? t("shell.signingOut") : t("shell.signOut")}
@@ -1114,9 +1063,6 @@ function TenantShellInner() {
                 <div className="sm:hidden">
                   <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} origin={readOrigin(location.state)} parentOrigin={readParentOrigin(location.state)} />
                 </div>
-              ) : null}
-              {location.pathname !== "/app" ? (
-                <ContextualShortcutsBar input={shortcutInput} />
               ) : null}
               <PlanGateBanner />
               {/* Exact order (owner 2027-01-01 Foods): shell header >
