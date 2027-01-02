@@ -30,10 +30,26 @@ const canFor = (permissions: string[]) => (permission: string) => permissions.in
 const labels = (permissions: string[]) => visibleNav(canFor(permissions)).map((item) => item.label);
 
 describe("permission-true task navigation", () => {
-  it("shows the owner exactly the 8 flat homes; all 22 destinations map into them", () => {
+  it("shows the owner exactly the 11 separate homes, grouped; all destinations map into them", () => {
     const owner = visibleNav(() => true);
     expect(owner.map((item) => item.label)).toEqual([
-      "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+      "Dashboard", "Orders", "Kitchen", "Delivery", "Tables",
+      "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    // Separate sidebar homes (2027-01-02): group heading + plain
+    // description ride every home row, in sidebar order.
+    expect(owner.map((item) => [item.group, item.description])).toEqual([
+      ["Run today", "See today, urgent first"],
+      ["Run today", "Answer + find"],
+      ["Run today", "Cook only"],
+      ["Run today", "Rider + cash"],
+      ["Run today", "Floor + bills"],
+      ["Run shop", "Foods, deals, prices"],
+      ["Run shop", "Branches and setup"],
+      ["Run shop", "Sales and customer book"],
+      ["Run shop", "People and jobs"],
+      ["Account", "Pay and receipts"],
+      ["Account", "My account and this app"],
     ]);
     // Capability matrix: every pre-P0 sidebar destination (22) plus the
     // inner Shop/Settings/Advanced destinations (13) has exactly one
@@ -42,7 +58,13 @@ describe("permission-true task navigation", () => {
     expect(children).toHaveLength(34);
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
     expect(byHome("today")).toEqual(["Today"]);
-    expect(byHome("orders")).toEqual(["Orders", "New order", "Kitchen", "Delivery", "Tables", "Alerts"]);
+    // Kitchen/Delivery/Tables are their own homes now, not Orders
+    // children; Alerts still maps to Orders for active state/search
+    // (topbar bell, never a nav row).
+    expect(byHome("orders")).toEqual(["Orders", "New order", "Alerts"]);
+    expect(byHome("kitchen")).toEqual(["Kitchen"]);
+    expect(byHome("delivery")).toEqual(["Delivery"]);
+    expect(byHome("tables")).toEqual(["Tables"]);
     expect(byHome("menu")).toEqual(["Foods", "Extra choices", "Deals", "Menu", "Prices", "Preview", "Import & export"]);
     // Final Shop order, frequent first, no Overview (owner 2026-12-31).
     expect(byHome("shop")).toEqual([
@@ -65,25 +87,42 @@ describe("permission-true task navigation", () => {
   });
 
   it("keeps homes within each job's permissions (role-aware subsets)", () => {
-    expect(labels(MANAGER)).toEqual(["Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Settings"]);
-    expect(labels(WAITER)).toEqual(["Today", "Orders", "Menu", "Shop", "Settings"]);
-    expect(labels(KITCHEN)).toEqual(["Today", "Orders", "Shop", "Settings"]);
-    expect(labels(CASHIER)).toEqual(["Today", "Orders", "Menu", "Shop", "Reports & customers", "Settings"]);
-    expect(labels([])).toEqual(["Today", "Settings"]);
-    // Landing follows the job: waiter Menu opens Foods, kitchen Orders
-    // opens Orders (orders.view), shop for branch staff opens Branches.
+    // Separate homes stay permission-true subsets of the owner's 11:
+    // no kitchen.view = no Kitchen home (manager/waiter/cashier),
+    // no tables.view = no Tables home (kitchen/cashier).
+    expect(labels(MANAGER)).toEqual(["Dashboard", "Orders", "Delivery", "Tables", "Menu", "Shop", "Reports & customers", "Team", "Settings"]);
+    expect(labels(WAITER)).toEqual(["Dashboard", "Orders", "Delivery", "Tables", "Menu", "Shop", "Settings"]);
+    expect(labels(KITCHEN)).toEqual(["Dashboard", "Orders", "Kitchen", "Delivery", "Shop", "Settings"]);
+    expect(labels(CASHIER)).toEqual(["Dashboard", "Orders", "Delivery", "Menu", "Shop", "Reports & customers", "Settings"]);
+    expect(labels([])).toEqual(["Dashboard", "Settings"]);
+    // Landing follows the job: waiter Menu opens Foods, each
+    // Run-today home opens its own screen, shop for branch staff
+    // opens Branches.
     const waiter = visibleNav(canFor(WAITER));
     expect(waiter.find((i) => i.label === "Menu")?.to).toBe("/app/menu/products");
     expect(waiter.find((i) => i.label === "Shop")?.to).toBe("/app/store?tab=branches");
+    expect(waiter.find((i) => i.label === "Tables")?.to).toBe("/app/tables");
     const kitchenOnly = visibleNav(canFor(["kitchen.view"]));
-    expect(kitchenOnly.map((i) => i.label)).toEqual(["Today", "Orders", "Settings"]);
-    expect(kitchenOnly.find((i) => i.label === "Orders")?.to).toBe("/app/kitchen");
-    // In-home children stay permission-true.
-    // P1 tabs: New order is a shell action, never an Orders tab.
+    expect(kitchenOnly.map((i) => i.label)).toEqual(["Dashboard", "Kitchen", "Settings"]);
+    expect(kitchenOnly.find((i) => i.label === "Kitchen")?.to).toBe("/app/kitchen");
+    expect(kitchenOnly.map((i) => i.label)).not.toContain("Orders");
+    // In-home children stay permission-true. Orders home is Orders
+    // only (New order is a shell action, Alerts the topbar bell);
+    // Kitchen/Delivery/Tables each hold only their own screen.
     expect(homeChildren(canFor(WAITER), canFor(WAITER), undefined, "orders").map((i) => i.label))
-      .toEqual(["Orders", "Delivery", "Tables"]);
+      .toEqual(["Orders"]);
+    expect(homeChildren(canFor(WAITER), canFor(WAITER), undefined, "kitchen")).toEqual([]);
+    expect(homeChildren(canFor(WAITER), canFor(WAITER), undefined, "delivery").map((i) => i.label))
+      .toEqual(["Delivery"]);
+    expect(homeChildren(canFor(WAITER), canFor(WAITER), undefined, "tables").map((i) => i.label))
+      .toEqual(["Tables"]);
     expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), undefined, "orders").map((i) => i.label))
-      .toEqual(["Orders", "Kitchen", "Delivery"]);
+      .toEqual(["Orders"]);
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), undefined, "kitchen").map((i) => i.label))
+      .toEqual(["Kitchen"]);
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), undefined, "delivery").map((i) => i.label))
+      .toEqual(["Delivery"]);
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), undefined, "tables")).toEqual([]);
   });
 
   it("Shop subset: branches.manage-only lands Shop on Delivery settings", () => {
@@ -101,14 +140,21 @@ describe("permission-true task navigation", () => {
     expect(requirementMet(branchManager, noTenant, routeRequirement("/app/store", "?tab=branches"))).toBe(false);
   });
 
-  it("uses the bottom bar for daily work and flat homes in More", () => {
+  it("uses the bottom bar for daily work and the remaining separate homes in More", () => {
     expect(mobileBarTabs(() => true).map((item) => item.label)).toEqual(["Today", "Orders", "New order", "Menu"]);
     expect(mobileBarTabs(canFor(KITCHEN)).map((item) => item.label)).toEqual([
       "Today", "Orders", "Kitchen", "Delivery",
     ]);
     const more = mobileMoreNav(() => true);
+    // Bar homes (Dashboard/Orders/Menu) never repeat; the other
+    // Run-today homes (Kitchen/Delivery/Tables) sit in More.
     expect(more.map((item) => item.label)).toEqual([
+      "Kitchen", "Delivery", "Tables",
       "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    expect(more.map((item) => item.group)).toEqual([
+      "Run today", "Run today", "Run today",
+      "Run shop", "Run shop", "Run shop", "Account", "Account",
     ]);
     for (const role of [MANAGER, CASHIER, WAITER, KITCHEN, []])
       expect(mobileMoreNav(canFor(role)).map((item) => item.label)).not.toContain("Plan & bills");
@@ -185,9 +231,16 @@ describe("permission-true task navigation", () => {
 
 describe("navigation state and active location", () => {
   it("builds clear breadcrumbs and lights the home for a shop tab", () => {
-    expect(breadcrumbFor("/app")).toBeNull();
+    // Dashboard home label vs the "Today" destination label: the
+    // breadcrumb group is the home label (route handle still says
+    // "Today" — parent to confirm that visible crumb is wanted).
+    expect(breadcrumbFor("/app")?.group).toBe("Dashboard");
     expect(breadcrumbFor("/app/orders")).toBeNull(); // home repeats the title
-    expect(breadcrumbFor("/app/kitchen")?.group).toBe("Orders");
+    // Kitchen/Delivery/Tables are their own homes: their home label
+    // repeats the screen title, so no breadcrumb (not "Orders").
+    expect(breadcrumbFor("/app/kitchen")).toBeNull();
+    expect(breadcrumbFor("/app/delivery")).toBeNull();
+    expect(breadcrumbFor("/app/tables")).toBeNull();
     expect(breadcrumbFor("/app/customers")?.group).toBe("Reports & customers");
     expect(breadcrumbFor("/app/store/branches/x/hours")).toMatchObject({
       group: "Shop",
@@ -199,9 +252,19 @@ describe("navigation state and active location", () => {
     for (const tab of ["details", "look", "domain", "online", "policies", "delivery", "tables-qr", "tax", "business", "branches"])
       expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", `?tab=${tab}`), tab).toBe(true);
     expect(isNavItemActive(owner, byLabel("Shop"), "/app/store/branches/x/hours")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Orders"), "/app/kitchen")).toBe(true);
+    // Each Run-today home lights only on its own screen; Orders
+    // still lights on Alerts (bell destination maps to Orders).
+    expect(isNavItemActive(owner, byLabel("Kitchen"), "/app/kitchen")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Delivery"), "/app/delivery")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Tables"), "/app/tables")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Orders"), "/app/kitchen")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Orders"), "/app/delivery")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Orders"), "/app/tables")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/notifications")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Today"), "/app/orders")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Dashboard"), "/app/orders")).toBe(false);
+    expect(homeForPath("/app/kitchen")).toBe("kitchen");
+    expect(homeForPath("/app/delivery")).toBe("delivery");
+    expect(homeForPath("/app/tables")).toBe("tables");
     expect(homeForPath("/app/menu/products/abc")).toBe("menu");
     expect(homeForPath("/app/customers/abc")).toBe("reports");
     expect(homeForPath("/app/settings", "?section=printing")).toBe("settings");
@@ -214,7 +277,7 @@ describe("navigation state and active location", () => {
   });
 });
 
-describe("P1 Menu/Orders tabs and actions", () => {
+describe("Menu tabs and separate Run-today homes", () => {
   it("Menu tabs are Foods/Extra choices/Deals/Prices (single menu, no Menu tab); Import is the only beside-tab action, Preview stays search/deep-link", () => {
     expect(homeChildren(() => true, () => true, undefined, "menu").map((i) => i.label))
       .toEqual(["Foods", "Extra choices", "Deals", "Prices"]);
@@ -223,9 +286,17 @@ describe("P1 Menu/Orders tabs and actions", () => {
     expect(homeActions(() => true, () => true, undefined, "orders")).toEqual([]);
     expect(searchableNav(() => true).map((i) => i.label)).toContain("Preview");
   });
-  it("Orders tabs are Orders/Kitchen/Delivery/Tables, contextual by plan and role", () => {
+  it("Orders/Kitchen/Delivery/Tables are separate single-screen homes, contextual by plan and role", () => {
+    // No Orders tab strip any more: each job is its own home holding
+    // only its own screen (New order/Alerts excluded from Orders).
     expect(homeChildren(() => true, () => true, undefined, "orders").map((i) => i.label))
-      .toEqual(["Orders", "Kitchen", "Delivery", "Tables"]);
+      .toEqual(["Orders"]);
+    expect(homeChildren(() => true, () => true, undefined, "kitchen").map((i) => i.label))
+      .toEqual(["Kitchen"]);
+    expect(homeChildren(() => true, () => true, undefined, "delivery").map((i) => i.label))
+      .toEqual(["Delivery"]);
+    expect(homeChildren(() => true, () => true, undefined, "tables").map((i) => i.label))
+      .toEqual(["Tables"]);
     const basic = {
       entitlementsKnown: true,
       hasEntitlement: (k: string) => k === "ordering.delivery",
@@ -235,7 +306,14 @@ describe("P1 Menu/Orders tabs and actions", () => {
     };
     // Basic: no Kitchen board, no Tables, no Deals, no Prices (1 branch).
     expect(homeChildren(() => true, () => true, basic, "orders").map((i) => i.label))
-      .toEqual(["Orders", "Delivery"]);
+      .toEqual(["Orders"]);
+    expect(homeChildren(() => true, () => true, basic, "kitchen")).toEqual([]);
+    expect(homeChildren(() => true, () => true, basic, "delivery").map((i) => i.label))
+      .toEqual(["Delivery"]);
+    expect(homeChildren(() => true, () => true, basic, "tables")).toEqual([]);
+    // Not-included Kitchen/Tables homes are absent, not empty rows.
+    expect(visibleNav(() => true, () => true, basic).map((i) => i.label)).not.toContain("Kitchen");
+    expect(visibleNav(() => true, () => true, basic).map((i) => i.label)).not.toContain("Tables");
     expect(homeChildren(() => true, () => true, basic, "menu").map((i) => i.label))
       .toEqual(["Foods"]);
     // Attempt by name still finds Deals/Kitchen and lands on the explain page.
@@ -273,8 +351,12 @@ describe("J-06 entitlement-true ordinary nav (five states)", () => {
     expect(labels).toContain("Deals");
     expect(labels).toContain("Delivery");
     expect(labels).toContain("Menu");
-    // Homes themselves stay: each still has an included child.
-    expect(visibleNav(() => true, () => true, basicCtx).map((i) => i.label)).toHaveLength(8);
+    // Homes themselves stay: each of the 11 still has an included
+    // child (Kitchen kept — no not_included verdict in basicCtx).
+    expect(visibleNav(() => true, () => true, basicCtx).map((i) => i.label)).toEqual([
+      "Dashboard", "Orders", "Kitchen", "Delivery", "Tables",
+      "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
   });
   it("attempt-by-name search still finds not-included; ordinary search does not list them", () => {
     expect(searchNav(attemptNav(() => true), "colours").map((i) => i.label)).toContain("Look & colours");
@@ -405,10 +487,17 @@ describe("role x subscription contextual absence (owner 2027-01-01 matrix)", () 
       expect(homeActions(canFor(role), canFor(role), premium, "menu")).toEqual([]);
     }
   });
-  it("kitchen role: no Menu home foods tab (no catalog permission), Kitchen only when plan includes it", () => {
+  it("kitchen role: no Menu home foods tab (no catalog permission), Kitchen home only when plan includes it", () => {
     expect(menuTabs(KITCHEN, premium)).toEqual([]);
-    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), premium, "orders").map((i) => i.label)).toContain("Kitchen");
-    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), basic, "orders").map((i) => i.label)).not.toContain("Kitchen");
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), premium, "kitchen").map((i) => i.label)).toEqual(["Kitchen"]);
+    expect(homeChildren(canFor(KITCHEN), canFor(KITCHEN), basic, "kitchen")).toEqual([]);
+    expect(visibleNav(canFor(KITCHEN), canFor(KITCHEN), premium).map((i) => i.label)).toContain("Kitchen");
+    // Basic (no Kitchen board): Kitchen home absent; Orders/Delivery
+    // homes the role may open stay.
+    const basicLabels = visibleNav(canFor(KITCHEN), canFor(KITCHEN), basic).map((i) => i.label);
+    expect(basicLabels).not.toContain("Kitchen");
+    expect(basicLabels).toContain("Orders");
+    expect(basicLabels).toContain("Delivery");
   });
   it("no-plan/unknown verdicts never false-hide nav (writes pause instead)", () => {
     expect(menuTabs(null, { branchCount: 3 })).toEqual(["Foods", "Extra choices", "Deals", "Prices"]);

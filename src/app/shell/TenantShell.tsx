@@ -4,7 +4,7 @@ import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { usePushForeground } from "@/lib/push/usePushForeground";
 import { revokePushBindingForOtherUser } from "@/lib/push/pushClient";
 import { PERM } from "@/lib/permissions";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
@@ -71,6 +71,7 @@ export function NavList({
   pathname,
   search = "",
   unreadCount,
+  homeCounts = {},
   mode,
   collapsed = false,
   onNavigate,
@@ -82,6 +83,8 @@ export function NavList({
   /** Query string, so tab deep links (Shop workspace) light correctly. */
   search?: string;
   unreadCount: number;
+  /** Real waiting counts by home (Orders new, Kitchen waiting). */
+  homeCounts?: Partial<Record<string, number>>;
   mode: "rail" | "expanded" | "more";
   collapsed?: boolean;
   onNavigate?: () => void;
@@ -112,22 +115,34 @@ export function NavList({
   const iconOnly = mode === "rail" && (collapsed || belowLg);
 
   const isActive = (item: NavItem) => isNavItemActive(allItems, item, pathname, search);
-  const hasBadge = (item: NavItem) =>
-    (item.homeKey === "orders" || item.to === "/app/orders" || item.to === "/app/notifications") &&
-    unreadCount > 0;
+  const badgeCount = (item: NavItem) =>
+    item.homeKey && homeCounts[item.homeKey]
+      ? homeCounts[item.homeKey]!
+      : (item.homeKey === "orders" || item.to === "/app/orders" || item.to === "/app/notifications")
+        ? unreadCount
+        : 0;
+  const hasBadge = (item: NavItem) => badgeCount(item) > 0;
 
   return (
     <div className="space-y-0.5">
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = isActive(item);
         const badge = hasBadge(item);
+        const showGroup =
+          mode !== "rail" && item.group && item.group !== items[idx - 1]?.group;
         return (
+          <Fragment key={`${item.homeKey ?? item.to}`}>
+          {showGroup ? (
+            <h3 className={cn("px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide", dark ? "text-white/60" : "text-muted")}>
+              {item.group}
+            </h3>
+          ) : null}
           <Link
             key={`${item.homeKey ?? item.to}`}
             to={item.to}
             title={iconOnly ? item.label : undefined}
             onClick={onNavigate}
-            aria-label={badge ? t("shell.unread", { label: item.label, count: unreadCount }) : item.label}
+            aria-label={badge ? t("shell.unread", { label: item.label, count: badgeCount(item) }) : item.label}
             aria-current={active ? "page" : undefined}
             className={cn(
               // Density (B6): 44px touch rows at/below 1023; compact 36px
@@ -148,7 +163,7 @@ export function NavList({
             <item.icon className="h-5 w-5 shrink-0" aria-hidden />
             <span className={cn("min-w-0", iconOnly && "sr-only")}>
               <span className="block truncate">{item.label}</span>
-              {mode === "more" && item.description ? (
+              {(mode === "more" || mode === "expanded") && item.description ? (
                 <span className={cn("block truncate text-xs font-normal", active ? "text-brand-deep/80" : "text-muted")}>
                   {item.description}
                 </span>
@@ -158,12 +173,20 @@ export function NavList({
               iconOnly ? (
                 <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-badge bg-danger" />
               ) : (
-                <CountBadge count={unreadCount} className="ms-auto" />
+                <CountBadge count={badgeCount(item)} className="ms-auto" />
               )
             ) : null}
           </Link>
+          </Fragment>
         );
       })}
+      {mode === "expanded" ? (
+        <div className={cn("mx-1 mt-3 rounded-control border p-3 text-xs", dark ? "border-white/15 text-white/80" : "border-line text-muted")}>
+          <b className={dark ? "text-white" : "text-ink"}>One order travels</b>
+          <p className="mt-1">Separate homes are separate staff jobs — not separate order kinds. The green button moves the order to the next job.</p>
+          <p className="mt-2 font-semibold">1 Answer · 2 Cook · 3 Send · 4 Table</p>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -872,7 +895,7 @@ function TenantShellInner() {
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">{t("shell.loading")}</p>
           ) : (
-            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark />
+            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: shortcutCounts.data?.pendingConfirmation ?? 0, kitchen: shortcutCounts.data?.confirmed ?? 0 }} mode="rail" collapsed={collapsed} dark />
           )}
         </nav>
         {/* Tablet: expand the rail into a drawer. Desktop: collapse toggle. */}
@@ -950,7 +973,7 @@ function TenantShellInner() {
             {isLoading ? (
               <p className="px-3 py-2 text-sm text-muted">{t("shell.loading")}</p>
             ) : (
-              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
+              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} homeCounts={{ orders: shortcutCounts.data?.pendingConfirmation ?? 0, kitchen: shortcutCounts.data?.confirmed ?? 0 }} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
             )}
             <button type="button" onClick={() => void signOut()} disabled={signingOut} aria-busy={signingOut} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10 disabled:opacity-60">
               <LogOut className="h-5 w-5 shrink-0" aria-hidden /> {signingOut ? t("shell.signingOut") : t("shell.signOut")}

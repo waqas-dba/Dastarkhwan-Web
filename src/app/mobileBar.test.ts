@@ -100,12 +100,23 @@ describe("mobile bottom bar tabs", () => {
 });
 
 describe("mobile More sheet destinations", () => {
-  it("owner: More is the flat homes not in the bar, incl. Plan & bills", () => {
+  it("owner: More is the separate homes not in the bar, incl. Plan & bills", () => {
     const more = mobileMoreNav(() => true);
     expect(more.map((i) => i.label)).toEqual([
+      "Kitchen", "Delivery", "Tables",
       "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
-    // Bar homes (Today/Orders/Menu) never repeat in More.
+    expect(more.map((i) => i.group)).toEqual([
+      "Run today", "Run today", "Run today",
+      "Run shop", "Run shop", "Run shop", "Account", "Account",
+    ]);
+    expect(more.map((i) => i.description)).toEqual([
+      "Cook only", "Rider + cash", "Floor + bills",
+      "Branches and setup", "Sales and customer book", "People and jobs",
+      "Pay and receipts", "My account and this app",
+    ]);
+    // Bar homes (Dashboard/Orders/Menu) never repeat in More.
+    expect(more.map((i) => i.home)).not.toContain("today");
     expect(more.map((i) => i.home)).not.toContain("orders");
     expect(more.map((i) => i.home)).not.toContain("menu");
   });

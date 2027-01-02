@@ -23,6 +23,7 @@ import { KitchenPrintButton } from "@/features/printing/PrintActions";
 import { Link } from "react-router-dom";
 import { ApiProblem } from "@/lib/api/problem";
 import { useKitchenBoardAccess } from "@/features/subscription/kitchenAccess";
+import { JobTools, JobFilterSelect, JobFilterToggle } from "@/components/shared/JobTools";
 
 /** A 403 from the queue / a kitchen move: the board is not available
  *  on this shop's plan right now. Polling stops and the board explains
@@ -72,6 +73,10 @@ export default function KitchenPage() {
   // before; a queue 403 (loss mid-service) also stops polling.
   const kitchenAccess = useKitchenBoardAccess();
   const [boardRefused, setBoardRefused] = useState(false);
+  const [jobSearch, setJobSearch] = useState("");
+  const [jobKind, setJobKind] = useState("");
+  const [jobLate, setJobLate] = useState(false);
+  const [jobNote, setJobNote] = useState(false);
   const gated = kitchenAccess.notIncluded || boardRefused;
   const boardMayPoll = kitchenAccess.settled && !gated;
   // Acting gates on the branch whose queue is shown, not any branch.
@@ -293,6 +298,28 @@ export default function KitchenPage() {
           ) : undefined
         }
       />
+      <JobTools
+        job="Kitchen"
+        search={jobSearch}
+        onSearch={setJobSearch}
+        searchLabel="Search order no or food"
+        activeFilters={[
+          ...(jobKind ? [{ label: `Food for: ${jobKind}`, onRemove: () => setJobKind("") }] : []),
+          ...(jobLate ? [{ label: "Late only", onRemove: () => setJobLate(false) }] : []),
+          ...(jobNote ? [{ label: "Kitchen note", onRemove: () => setJobNote(false) }] : []),
+        ]}
+        onClearFilters={() => { setJobKind(""); setJobLate(false); setJobNote(false); setJobSearch(""); }}
+        filterFields={<>
+          <JobFilterSelect label="Food for" value={jobKind} onChange={setJobKind} options={[["", "All kinds"], ["Delivery", "Delivery"], ["Pickup", "Pickup"], ["Dine-in", "Table"]]} />
+          <JobFilterToggle label="Late only (10+ min)" on={jobLate} onToggle={() => setJobLate((v) => !v)} />
+          <JobFilterToggle label="With kitchen note" on={jobNote} onToggle={() => setJobNote((v) => !v)} />
+        </>}
+        options={[
+          { label: "Mark food sold out", note: "Tell the counter fast; customers stop ordering it.", to: "/app/menu/products" },
+          { label: "New order sound", note: "Sound when accepted food reaches the kitchen.", to: "/app/settings?section=preferences" },
+          { label: "Cook from Orders", note: "Basic-plan fallback when the Kitchen board is not included.", to: "/app/orders" },
+        ]}
+      />
       <div className="kitchen-root min-h-[60vh] rounded-card bg-brand-fixed p-4 text-white sm:p-6">
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {msg ? <div className="mb-4" aria-live="polite"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -347,7 +374,14 @@ export default function KitchenPage() {
         </p>
       ) : null}
       {(() => {
-        const orders = queue.data?.orders ?? [];
+        const orders = (queue.data?.orders ?? []).filter((o) => {
+          const q = jobSearch.trim().toLowerCase();
+          if (q && !`${o.orderNumber} ${o.items.map((i) => i.productName).join(" ")}`.toLowerCase().includes(q)) return false;
+          if (jobKind && orderTypeLabel(o.orderType) !== jobKind && !(jobKind === "Dine-in" && dineInTableLabel(o))) return false;
+          if (jobLate && orderAgeMinutes(o.createdAtUtc) < 10) return false;
+          if (jobNote && !o.notes && !o.items.some((i) => i.notes || i.prepNotes)) return false;
+          return true;
+        });
         const columns = [
           { title: "Not started", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed") },
           { title: "Cooking now", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) !== "Confirmed") },

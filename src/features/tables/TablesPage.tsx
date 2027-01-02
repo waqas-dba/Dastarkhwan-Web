@@ -17,6 +17,7 @@ import {
   StaleDataBanner,
   SuccessNote,
   BackIcon, problemMessage, SectionCard } from "@/components/shared";
+import { JobTools, JobFilterSelect } from "@/components/shared/JobTools";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, SESSION_STATUS } from "@/lib/enums";
@@ -158,6 +159,8 @@ export function TablesPage() {
   });
 
   const [view, setView] = useState<"mine" | "all" | null>(null);
+  const [jobSearch, setJobSearch] = useState("");
+  const [jobState, setJobState] = useState("");
   const effectiveView = view ?? (isFloorStaff ? "mine" : "all");
 
   const liveByTable = useMemo(() => {
@@ -170,9 +173,17 @@ export function TablesPage() {
 
   const visibleTables = useMemo(() => {
     const all = tables.data ?? [];
-    if (effectiveView === "all") return all;
-    return all.filter((t) => visibleInMyTables(t, liveByTable.get(t.id), user?.id ?? null));
-  }, [tables.data, effectiveView, liveByTable, user?.id]);
+    const scoped = effectiveView === "all" ? all : all.filter((t) => visibleInMyTables(t, liveByTable.get(t.id), user?.id ?? null));
+    const q = jobSearch.trim().toLowerCase();
+    return scoped.filter((t) => {
+      if (q && !t.name.toLowerCase().includes(q)) return false;
+      const sess = liveByTable.get(t.id);
+      if (jobState === "free" && sess) return false;
+      if (jobState === "eating" && (!sess || sess.status === "BillRequested")) return false;
+      if (jobState === "bill" && sess?.status !== "BillRequested") return false;
+      return true;
+    });
+  }, [tables.data, effectiveView, liveByTable, user?.id, jobSearch, jobState]);
 
   const groups = useMemo(
     () => groupTablesBySection(visibleTables, sections.data ?? []),
@@ -300,6 +311,25 @@ export function TablesPage() {
               </Button>
             </div>
           </div>
+          <JobTools
+            job="Tables"
+            search={jobSearch}
+            onSearch={setJobSearch}
+            searchLabel="Search table"
+            activeFilters={[
+              ...(jobState ? [{ label: jobState === "bill" ? "Bill asked" : jobState === "eating" ? "Eating" : "Free tables", onRemove: () => setJobState("") }] : []),
+              ...(effectiveView === "mine" ? [{ label: "My tables + free", onRemove: () => setView("all") }] : []),
+            ]}
+            onClearFilters={() => { setJobState(""); setJobSearch(""); setView("all"); }}
+            filterFields={<>
+              <JobFilterSelect label="Table state" value={jobState} onChange={setJobState} options={[["", "All states"], ["bill", "Bill asked — take cash first"], ["eating", "Eating"], ["free", "Free"]]} />
+              <JobFilterSelect label="Tables to show" value={effectiveView} onChange={(v) => setView(v as "mine" | "all")} options={[["all", "All tables"], ["mine", "My tables + free"]]} />
+            </>}
+            options={[
+              { label: "Set up tables & QR", note: "Add tables, areas and print QR cards in Shop.", to: "/app/store?tab=tables-qr" },
+              { label: "Orders", note: "Answer new orders, including table orders.", to: "/app/orders" },
+            ]}
+          />
           {effectiveView === "mine" ? (
             <p className="mb-3 text-sm text-muted">
               Showing tables assigned to you, plus free tables so you can seat the next guests.

@@ -119,7 +119,8 @@ const REPORTS: PermissionRequirement = {
  *  (in-page section strip, Shop hub, Settings sections) and by
  *  search shortcut; none is search-only. */
 export type NavHomeKey =
-  | "today" | "orders" | "menu" | "shop" | "reports" | "team" | "plan" | "settings";
+  | "today" | "orders" | "kitchen" | "delivery" | "tables"
+  | "menu" | "shop" | "reports" | "team" | "plan" | "settings";
 
 export interface NavItem {
   to: string;
@@ -128,8 +129,9 @@ export interface NavItem {
   requirement?: PermissionRequirement;
   /** The one sidebar home this destination lives under. */
   home: NavHomeKey;
-  /** Set only on the eight primary home items visibleNav returns. */
+  /** Set only on the primary home items visibleNav returns. */
   homeKey?: NavHomeKey;
+  group?: NavHome["group"];
   /** One plain line saying what is inside — phone More rows only
    *  (deep review: flat More with explanations, sidebar order). */
   description?: string;
@@ -237,13 +239,13 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, home: "orders", entitlement: "kitchen.display", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, home: "kitchen", entitlement: "kitchen.display", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
   {
     to: "/app/delivery",
     entitlement: "ordering.delivery",
     label: "Delivery",
     icon: Bike,
-    home: "orders",
+    home: "delivery",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["delivery board", "delivery orders", "riders", "rider", "dispatch"],
   },
@@ -252,7 +254,7 @@ export const NAV: NavItem[] = [
     entitlement: "ordering.dine_in",
     label: "Tables",
     icon: UtensilsCrossed,
-    home: "orders",
+    home: "tables",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
     synonyms: ["tables now", "tables", "dine in", "table sessions", "live tables", "open tables"],
   },
@@ -384,6 +386,8 @@ export const NAV: NavItem[] = [
 export interface NavHome {
   key: NavHomeKey;
   label: string;
+  /** Sidebar group heading (separate homes prototype 2027-01-02). */
+  group: "Run today" | "Run shop" | "Account";
   /** Plain explanation shown under the label in phone More. */
   description: string;
   icon: LucideIcon;
@@ -394,16 +398,22 @@ export interface NavHome {
   landings: string[];
 }
 
-/** Exactly eight homes, in sidebar order (owner P0 2026-12-30). */
+/** Separate sidebar homes (owner 2027-01-02, exact prototype):
+ *  eleven homes grouped Run today / Run shop / Account. Orders,
+ *  Kitchen, Delivery and Tables are separate staff jobs — not
+ *  separate order kinds; one order travels between them. */
 export const NAV_HOMES: NavHome[] = [
-  { key: "today", label: "Today", description: "Shop status, new orders and today's money", icon: CalendarCheck, landings: ["/app"] },
-  { key: "orders", label: "Orders", description: "Take orders — kitchen, delivery and tables", icon: ReceiptText, landings: ["/app/orders", "/app/kitchen", "/app/tables", "/app/delivery", "/app/orders/new"] },
-  { key: "menu", label: "Menu", description: "Foods, extra choices, deals and your live menu", icon: BookOpen, landings: ["/app/menu/products"] },
-  { key: "shop", label: "Shop", description: "Branches, delivery, tables and shop setup", icon: StoreIcon, landings: ["/app/store?tab=branches", "/app/store?tab=delivery", "/app/store?tab=tables-qr"] },
-  { key: "reports", label: "Reports & customers", description: "Sales reports and your customer book", icon: ChartColumn, landings: ["/app/reports", "/app/customers"] },
-  { key: "team", label: "Team", description: "Employees, roles and who may do what", icon: Users, landings: ["/app/team"] },
-  { key: "plan", label: "Plan & bills", description: "Your plan, bills and payments", icon: Wallet, landings: ["/app/subscription"] },
-  { key: "settings", label: "Settings", description: "Your account, alerts and printing", icon: SettingsIcon, landings: ["/app/settings"] },
+  { key: "today", label: "Dashboard", group: "Run today", description: "See today, urgent first", icon: CalendarCheck, landings: ["/app"] },
+  { key: "orders", label: "Orders", group: "Run today", description: "Answer + find", icon: ReceiptText, landings: ["/app/orders", "/app/orders/new"] },
+  { key: "kitchen", label: "Kitchen", group: "Run today", description: "Cook only", icon: ChefHat, landings: ["/app/kitchen"] },
+  { key: "delivery", label: "Delivery", group: "Run today", description: "Rider + cash", icon: Bike, landings: ["/app/delivery"] },
+  { key: "tables", label: "Tables", group: "Run today", description: "Floor + bills", icon: UtensilsCrossed, landings: ["/app/tables"] },
+  { key: "menu", label: "Menu", group: "Run shop", description: "Foods, deals, prices", icon: BookOpen, landings: ["/app/menu/products"] },
+  { key: "shop", label: "Shop", group: "Run shop", description: "Branches and setup", icon: StoreIcon, landings: ["/app/store?tab=branches", "/app/store?tab=delivery", "/app/store?tab=tables-qr"] },
+  { key: "reports", label: "Reports & customers", group: "Run shop", description: "Sales and customer book", icon: ChartColumn, landings: ["/app/reports", "/app/customers"] },
+  { key: "team", label: "Team", group: "Run shop", description: "People and jobs", icon: Users, landings: ["/app/team"] },
+  { key: "plan", label: "Plan & bills", group: "Account", description: "Pay and receipts", icon: Wallet, landings: ["/app/subscription"] },
+  { key: "settings", label: "Settings", group: "Account", description: "My account and this app", icon: SettingsIcon, landings: ["/app/settings"] },
 ];
 
 export function navHomeLabel(key: NavHomeKey): string {
@@ -488,6 +498,7 @@ export function visibleNav(
       icon: home.icon,
       home: home.key,
       homeKey: home.key,
+      group: home.group,
     });
   }
   return homes;

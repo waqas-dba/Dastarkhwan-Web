@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { originState } from "@/lib/navigation/origin";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Search, SlidersHorizontal } from "lucide-react";
+import { Download, Ellipsis, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -63,6 +63,7 @@ export default function OrdersPage() {
   // A link that already carries filters opens with them showing, so a shared
   // or bookmarked view never hides what is narrowing the list.
   const [filtersOpen, setFiltersOpen] = useState(extraFilterCount > 0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -368,7 +369,41 @@ export default function OrdersPage() {
           <SlidersHorizontal className="h-5 w-5" aria-hidden /> Filters
           {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
         </Button>
+        <Button
+          variant="outline"
+          className="min-h-touch lg:min-h-control"
+          aria-expanded={optionsOpen}
+          onClick={() => setOptionsOpen((open) => !open)}
+        >
+          <Ellipsis className="h-5 w-5" aria-hidden /> Options
+        </Button>
       </FilterBar>
+      {optionsOpen ? (
+        <section aria-label="Options — Orders" className="mb-3 rounded-card border border-line bg-surface p-3">
+          <h2 className="text-sm font-bold">Options — Orders</h2>
+          <p className="mt-0.5 text-xs text-muted">Useful actions for this job, kept out of the order cards until needed.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {canDownloadOrdersCsv(can) && !multiStatusGroup ? (
+              <button type="button" onClick={() => void exportCsv()} className="rounded-control border border-line p-3 text-start hover:bg-brand-soft/50">
+                <b className="block text-sm">Download orders</b>
+                <span className="text-xs text-muted">CSV with the same filters. Owner/manager only.</span>
+              </button>
+            ) : null}
+            <Link to="/app/settings?section=preferences" className="rounded-control border border-line p-3 hover:bg-brand-soft/50">
+              <b className="block text-sm">Order alerts</b>
+              <span className="text-xs text-muted">Sound and phone alerts for new orders.</span>
+            </Link>
+            <Link to="/app/kitchen" className="rounded-control border border-line p-3 hover:bg-brand-soft/50">
+              <b className="block text-sm">Kitchen</b>
+              <span className="text-xs text-muted">Cook only — accepted orders waiting to cook.</span>
+            </Link>
+            <Link to="/app/delivery" className="rounded-control border border-line p-3 hover:bg-brand-soft/50">
+              <b className="block text-sm">Delivery</b>
+              <span className="text-xs text-muted">Rider + cash for delivery orders.</span>
+            </Link>
+          </div>
+        </section>
+      ) : null}
       <div className="mb-2 min-h-5">
       {counts.data ? (
         <p className="text-sm text-muted" role="status">

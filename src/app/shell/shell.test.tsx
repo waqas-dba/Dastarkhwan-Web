@@ -142,35 +142,71 @@ describe("Breadcrumb", () => {
   });
 });
 
-describe("NavList flat one-level homes (P0 2026-12-30)", () => {
+describe("NavList separate grouped homes (2027-01-02)", () => {
   const items = visibleNav(() => true);
 
-  it("owner sidebar is exactly the 8 homes as direct links, no group buttons", () => {
-    render(
+  it("owner sidebar is exactly the 11 homes as direct links, no group buttons", () => {
+    const { unmount } = render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed={false} dark />
       </MemoryRouter>,
     );
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
-      "Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+      "Dashboard", "Orders", "Kitchen", "Delivery", "Tables",
+      "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
     ]);
     expect(screen.queryByRole("button")).toBeNull();
     expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    // Rail mode: no group headings, descriptions or journey note —
+    // those belong to the expanded drawer / phone More.
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByText("See today, urgent first")).toBeNull();
+    expect(screen.queryByText("One order travels")).toBeNull();
     // Alerts is topbar-only, never a nav row.
     expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBe("page");
+    unmount();
+    // Expanded drawer: same 11 direct links under Run today /
+    // Run shop / Account headings, each with its description,
+    // plus the one-order journey note. Headings are not buttons.
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="expanded" dark />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
+      "Dashboard", "Orders", "Kitchen", "Delivery", "Tables",
+      "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Run today", "Run shop", "Account",
+    ]);
+    expect(screen.queryByRole("button")).toBeNull();
+    for (const description of [
+      "See today, urgent first", "Answer + find", "Cook only", "Rider + cash",
+      "Floor + bills", "Foods, deals, prices", "Branches and setup",
+      "Sales and customer book", "People and jobs", "Pay and receipts",
+      "My account and this app",
+    ])
+      expect(screen.getByText(description)).toBeTruthy();
+    expect(screen.getByText("One order travels")).toBeTruthy();
+    expect(screen.getByText(/Separate homes are separate staff jobs/)).toBeTruthy();
+    expect(screen.getByText("1 Answer · 2 Cook · 3 Send · 4 Table")).toBeTruthy();
   });
 
-  it("active home lights on child routes; unread count rides Orders", () => {
+  it("Kitchen home lights on its own route; unread count rides Orders, not Kitchen", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app/kitchen" unreadCount={3} mode="rail" collapsed={false} dark />
       </MemoryRouter>,
     );
     const orders = screen.getByRole("link", { name: "Orders, 3 unread" });
-    expect(orders.getAttribute("aria-current")).toBe("page");
+    expect(orders.getAttribute("aria-current")).toBeNull();
     expect(orders.textContent).toContain("3");
-    expect(screen.getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Kitchen" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Delivery" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Tables" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
   });
 
   it("icon-only rail keeps every home a direct labelled link (tablet/desktop collapsed)", () => {
@@ -179,7 +215,7 @@ describe("NavList flat one-level homes (P0 2026-12-30)", () => {
         <NavList items={items} allItems={items} pathname="/app/store" search="?tab=tax" unreadCount={0} mode="rail" collapsed dark />
       </MemoryRouter>,
     );
-    expect(screen.getAllByRole("link")).toHaveLength(8);
+    expect(screen.getAllByRole("link")).toHaveLength(11);
     expect(screen.queryByRole("button")).toBeNull();
     const shop = screen.getByRole("link", { name: "Shop" });
     expect(shop.getAttribute("title")).toBe("Shop");
@@ -188,7 +224,7 @@ describe("NavList flat one-level homes (P0 2026-12-30)", () => {
     expect(shop.className).toContain("lg:min-h-button");
   });
 
-  it("More rows stay 44px at every width and stay flat", () => {
+  it("More rows stay 44px at every width, grouped under headings", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="more" />
@@ -199,24 +235,37 @@ describe("NavList flat one-level homes (P0 2026-12-30)", () => {
       expect(el.className).not.toContain("lg:min-h-button");
     }
     expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Run today", "Run shop", "Account",
+    ]);
+    // Journey note is expanded-drawer only, not phone More.
+    expect(screen.queryByText("One order travels")).toBeNull();
   });
 });
 
 describe("HomeSubNav in-home tabs (P1)", () => {
-  it("Orders tabs are Orders/Kitchen/Delivery/Tables; New order and Alerts absent", () => {
-    const children = homeChildren(() => true, () => true, undefined, "orders");
-    render(
-      <MemoryRouter>
-        <HomeSubNav homeLabel="Orders" items={children} pathname="/app/kitchen" />
-      </MemoryRouter>,
-    );
-    expect(screen.getByLabelText("Orders sections")).toBeTruthy();
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
-      "Orders", "Kitchen", "Delivery", "Tables",
-    ]);
-    expect(screen.getByRole("link", { name: "Kitchen" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "New order" })).toBeNull();
+  it("Orders/Kitchen/Delivery/Tables homes render no tab strip; New order and Alerts absent", () => {
+    // Separate homes: each holds only its own screen, so there is
+    // no in-home tab strip to render (single child, no actions).
+    for (const [home, label, path] of [
+      ["orders", "Orders", "/app/orders"],
+      ["kitchen", "Kitchen", "/app/kitchen"],
+      ["delivery", "Delivery", "/app/delivery"],
+      ["tables", "Tables", "/app/tables"],
+    ] as const) {
+      const children = homeChildren(() => true, () => true, undefined, home);
+      expect(children.map((i) => i.label)).toEqual([label]);
+      const { container, unmount } = render(
+        <MemoryRouter>
+          <HomeSubNav homeLabel={label} items={children} pathname={path} />
+        </MemoryRouter>,
+      );
+      expect(container.textContent).toBe("");
+      expect(screen.queryByLabelText(`${label} sections`)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "New order" })).toBeNull();
+      unmount();
+    }
   });
   it("Menu tabs plus Import action only (no Preview duplicate), no workflow line, tabs never shrink, tools wrap", () => {
     const children = homeChildren(() => true, () => true, undefined, "menu");
@@ -252,19 +301,22 @@ describe("HomeSubNav in-home tabs (P1)", () => {
 });
 
 describe("Deep review visual levels", () => {
-  it("Orders workspace: app tabs icon+word one row, no selector, desktop folder", () => {
-    const children = homeChildren(() => true, () => true, undefined, "orders");
+  it("Menu workspace: app tabs icon+word one row, no selector, desktop folder", () => {
+    // Tab-strip visual levels now live on multi-screen homes
+    // (Menu/Shop/…); Orders/Kitchen/Delivery/Tables are separate
+    // single-screen homes with no strip (asserted above).
+    const children = homeChildren(() => true, () => true, undefined, "menu");
     render(
       <MemoryRouter>
-        <HomeSubNav homeLabel="Orders" items={children} pathname="/app/orders" counts={{ "/app/orders": 3 }} />
+        <HomeSubNav homeLabel="Menu" items={children} pathname="/app/menu/products" counts={{ "/app/menu/products": 3 }} />
       </MemoryRouter>,
     );
-    expect(screen.queryByLabelText("Orders section")).toBeNull();
-    const kitchen = screen.getByRole("link", { name: "Kitchen" });
-    expect(kitchen.querySelector("svg")).toBeTruthy();
-    expect(kitchen.className).toContain("max-lg:flex-col");
-    expect(kitchen.className).toContain("lg:rounded-t-control");
-    expect(screen.getByRole("link", { name: "Orders, 3 needing attention" })).toBeTruthy();
+    expect(screen.queryByLabelText("Menu section")).toBeNull();
+    const deals = screen.getByRole("link", { name: "Deals" });
+    expect(deals.querySelector("svg")).toBeTruthy();
+    expect(deals.className).toContain("max-lg:flex-col");
+    expect(deals.className).toContain("lg:rounded-t-control");
+    expect(screen.getByRole("link", { name: "Foods, 3 needing attention" })).toBeTruthy();
   });
 
   it("absent-tab deep link: no tab claims current, absent tab not rendered", () => {
@@ -298,7 +350,7 @@ describe("Deep review visual levels", () => {
     expect(screen.queryByRole("link", { name: "Menu" })).toBeNull(); // single menu: no Menu tab
   });
 
-  it("More rows are flat, sidebar order, with plain explanations", () => {
+  it("More rows are grouped, sidebar order, with plain explanations", () => {
     const homes = visibleNav(() => true);
     render(
       <MemoryRouter>
@@ -306,14 +358,20 @@ describe("Deep review visual levels", () => {
       </MemoryRouter>,
     );
     expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "TodayShop status, new orders and today's money",
-      "OrdersTake orders — kitchen, delivery and tables",
-      "MenuFoods, extra choices, deals and your live menu",
-      "ShopBranches, delivery, tables and shop setup",
-      "Reports & customersSales reports and your customer book",
-      "TeamEmployees, roles and who may do what",
-      "Plan & billsYour plan, bills and payments",
-      "SettingsYour account, alerts and printing",
+      "DashboardSee today, urgent first",
+      "OrdersAnswer + find",
+      "KitchenCook only",
+      "DeliveryRider + cash",
+      "TablesFloor + bills",
+      "MenuFoods, deals, prices",
+      "ShopBranches and setup",
+      "Reports & customersSales and customer book",
+      "TeamPeople and jobs",
+      "Plan & billsPay and receipts",
+      "SettingsMy account and this app",
+    ]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Run today", "Run shop", "Account",
     ]);
   });
 });

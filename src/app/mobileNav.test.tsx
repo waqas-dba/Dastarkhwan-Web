@@ -68,8 +68,9 @@ describe("TenantShell mobile More menu (G1)", () => {
     // New order absent everywhere, header and bottom bar alike.
     expect(screen.queryAllByRole("link", { name: /New order/ })).toHaveLength(0);
     fireEvent.click(button);
-    // Flat More (P0): homes directly, no group headers to expand;
-    // Alerts stays in the topbar, never a More row.
+    // More: separate homes directly under plain group headings
+    // (headings, never expand/collapse buttons); Alerts stays in
+    // the topbar, never a More row.
     expect(screen.queryByRole("button", { name: /group/ })).toBeNull();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     // Desktop sidebar is also in the DOM; the mobile menu entry is last.
@@ -98,14 +99,23 @@ describe("TenantShell mobile More menu (G1)", () => {
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("More is flat homes only — nothing collapsed, Plan & bills visible (P0)", async () => {
+  it("More is separate homes only — nothing collapsed, Plan & bills visible", async () => {
     state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
     renderShell();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     const dialog = await screen.findByRole("dialog", { name: "More" });
     const { within } = await import("@testing-library/react");
+    // This owner holds orders.view (Delivery home) but no
+    // kitchen.view/tables.view, so Kitchen/Tables homes are absent
+    // and Delivery leads More (bar holds Dashboard/Orders/Menu).
     expect(within(dialog).getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual([
-      "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+      "Delivery", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings",
+    ]);
+    expect(within(dialog).queryByRole("link", { name: "Kitchen" })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: "Tables" })).toBeNull();
+    // Group headings in order, as headings — nothing to expand.
+    expect(within(dialog).getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Run today", "Run shop", "Account",
     ]);
     expect(within(dialog).queryByRole("button", { name: /group/ })).toBeNull();
     // Child destinations are not duplicated in More; they live in-home.

@@ -40,6 +40,7 @@ import {
   isOrderReady,
   mapsLink,
 } from "./model";
+import { JobTools, JobFilterSelect, JobFilterToggle } from "@/components/shared/JobTools";
 
 /**
  * Delivery board (admin IA): orders to deliver only. Delivery settings
@@ -88,6 +89,10 @@ function DeliveryBoard() {
   const [err, setErr] = useState<string | null>(null);
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const [failFor, setFailFor] = useState<DeliveryBoardItem | null>(null);
+  const [jobSearch, setJobSearch] = useState("");
+  const [jobRider, setJobRider] = useState("");
+  const [jobCash, setJobCash] = useState("");
+  const [jobLate, setJobLate] = useState(false);
 
   const branches = useQuery({
     queryKey: qk.branches,
@@ -259,7 +264,16 @@ function DeliveryBoard() {
     );
 
   const items = board.data?.items ?? [];
-  const shown = items.filter((i) => Number(i.deliveryStatus) === status);
+  const shown = items.filter((i) => {
+    if (Number(i.deliveryStatus) !== status) return false;
+    const q = jobSearch.trim().toLowerCase();
+    if (q && !`${i.orderNumber} ${i.customerName}`.toLowerCase().includes(q)) return false;
+    if (jobRider === "none" && i.assignedRiderUserId) return false;
+    if (jobRider && jobRider !== "none" && i.assignedRiderUserId !== jobRider) return false;
+    if (jobCash === "due" && !(Number(i.total) > 0)) return false;
+    if (jobLate && Date.now() - new Date(i.createdAtUtc).getTime() < 15 * 60_000) return false;
+    return true;
+  });
   const activeTab = DELIVERY_TABS.find((t) => t.status === status) ?? DELIVERY_TABS[0];
 
   return (
@@ -341,6 +355,27 @@ function DeliveryBoard() {
         </Field>
       ) : null}
 
+      <JobTools
+        job="Delivery"
+        search={jobSearch}
+        onSearch={setJobSearch}
+        searchLabel="Search order or customer"
+        activeFilters={[
+          ...(jobRider ? [{ label: jobRider === "none" ? "No rider yet" : "Rider chosen", onRemove: () => setJobRider("") }] : []),
+          ...(jobCash ? [{ label: "Cash to collect", onRemove: () => setJobCash("") }] : []),
+          ...(jobLate ? [{ label: "Late only", onRemove: () => setJobLate(false) }] : []),
+        ]}
+        onClearFilters={() => { setJobRider(""); setJobCash(""); setJobLate(false); setJobSearch(""); }}
+        filterFields={<>
+          <JobFilterSelect label="Rider" value={jobRider} onChange={setJobRider} options={[["", "All riders"], ["none", "No rider yet"]]} />
+          <JobFilterSelect label="Cash" value={jobCash} onChange={setJobCash} options={[["", "Any cash"], ["due", "Cash to collect"]]} />
+          <JobFilterToggle label="Late only (15+ min)" on={jobLate} onToggle={() => setJobLate((v) => !v)} />
+        </>}
+        options={[
+          { label: "Delivery settings", note: "Fee, area and delivery ON/OFF live in Shop.", to: "/app/store?tab=delivery" },
+          { label: "Orders", note: "Answer new orders before they reach delivery.", to: "/app/orders" },
+        ]}
+      />
       <p className="mb-2 text-sm text-muted">This board updates by itself when orders change — no need to refresh. Cash is collected before Delivered, always.</p>
       <Tabs
         idPrefix="delivery-step"
