@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Landmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton, Switch } from "@/components/ui/misc";
@@ -70,7 +70,7 @@ export default function InstructionsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Landmark />}
         title="Payment instructions"
         subtitle="The accounts tenants send money to — one account per method, shown to tenants word for word. Cash instructions tell tenants how to pay in person; our team records cash payments, tenants never submit them."
         action={

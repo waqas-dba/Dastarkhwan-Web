@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { Link } from "react-router-dom";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2, ListChecks } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -150,7 +150,7 @@ export default function FeaturesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<ListChecks />}
         title="Features"
         subtitle="What plans can include — on/off features and numeric limits. Pick from the list of keys the system reads; the name is what shops read, the key is the permanent code behind it."
         action={

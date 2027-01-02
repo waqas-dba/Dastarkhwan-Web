@@ -591,8 +591,55 @@ export function ConfirmDialog({
  *  In a shell the row portals into the shell header slot ABOVE the
  *  tabs; embedded tab content stays inline as an h2. Back is Shop/
  *  Store sections only (chevron-in-box C + words, to Shop home). */
+
+/** Icon-only Back (owner 2027-01-01): no visible text wherever a
+ *  Back control sits in a header/toolbar — the destination lives in
+ *  the accessible label + tooltip, contextual behaviour (route,
+ *  state, dirty-confirm onClick) is exactly the caller's. 44px
+ *  target, aligned with the title row. In-body recovery links
+ *  ("Back to the menu" in an empty state) keep their words for
+ *  low-literacy customers — this is for navigation chrome only. */
+export function BackIcon({
+  label,
+  to,
+  state,
+  onClick,
+  className,
+  tone = "light",
+}: {
+  /** Full destination, e.g. "Back to Branches". */
+  label: string;
+  to?: string;
+  state?: unknown;
+  onClick?: () => void;
+  className?: string;
+  tone?: "light" | "dark";
+}) {
+  const cls = cn(
+    "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control transition active:scale-95 lg:h-10 lg:w-10",
+    tone === "dark"
+      ? "text-white hover:bg-white/10"
+      : "border border-line bg-brand-soft text-brand-deep hover:bg-brand-soft/70",
+    className,
+  );
+  const icon = <ChevronLeft className="h-5 w-5" aria-hidden />;
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} aria-label={label} title={label} className={cls}>
+        {icon}
+      </button>
+    );
+  }
+  return (
+    <Link to={to ?? "#"} state={state} aria-label={label} title={label} className={cls}>
+      {icon}
+    </Link>
+  );
+}
+
 export function PageHeader({
   title,
+  icon,
   subtitle,
   help,
   helpWord,
@@ -607,6 +654,9 @@ export function PageHeader({
   compact = false,
 }: {
   title: string;
+  /** Suitable Lucide icon beside the title, aligned with Back/title
+   *  (owner 2027-01-01 platform icons everywhere). Decorative. */
+  icon?: ReactNode;
   /** Explanation only — shown behind the (i), not as a subtitle line.
    *  Pass data/consequence facts via `chip`/`fact` instead. */
   subtitle?: string;
@@ -649,31 +699,12 @@ export function PageHeader({
     <div className={cn("mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1", compact ? "min-h-touch lg:mb-0 lg:min-h-0" : "min-h-[48px]")} data-compact-header>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         {back ? (
-          back.onClick ? (
-            <button
-              type="button"
-              onClick={back.onClick}
-              aria-label={back.label}
-              className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand-deep lg:min-h-control"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-line bg-brand-soft">
-                <ChevronLeft className="h-5 w-5" aria-hidden />
-              </span>
-              {back.label.replace(/^Back to /, "")}
-            </button>
-          ) : (
-            <Link
-              to={back.to ?? "#"}
-              state={back.state}
-              aria-label={back.label}
-              className="inline-flex min-h-touch items-center gap-1.5 rounded-control pr-1 font-semibold text-brand-deep lg:min-h-control"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-control border border-line bg-brand-soft">
-                <ChevronLeft className="h-5 w-5" aria-hidden />
-              </span>
-              {back.label.replace(/^Back to /, "")}
-            </Link>
-          )
+          <BackIcon label={back.label} to={back.to} state={back.state} onClick={back.onClick} />
+        ) : null}
+        {icon ? (
+          <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-brand-soft text-brand-deep [&>svg]:h-5 [&>svg]:w-5">
+            {icon}
+          </span>
         ) : null}
         <Heading className="text-title leading-tight text-ink">{title}</Heading>
         {chipNode ? (

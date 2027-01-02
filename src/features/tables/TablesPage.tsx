@@ -16,7 +16,7 @@ import {
   EmptyState,
   StaleDataBanner,
   SuccessNote,
-  problemMessage, SectionCard } from "@/components/shared";
+  BackIcon, problemMessage, SectionCard } from "@/components/shared";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, SESSION_STATUS } from "@/lib/enums";
@@ -843,9 +843,7 @@ export function SessionDetailPage() {
 
   return (
     <div>
-      <Link to={back.to} state={back.state} className="mb-2 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand">
-        ← Back to {back.label}
-      </Link>
+      <BackIcon label={`Back to ${back.label}`} to={back.to} state={back.state} className="mb-2" />
       <PageHeader
         title={
           session.tableName

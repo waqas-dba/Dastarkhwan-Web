@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, Alert } from "@/components/shared";
+import { BackIcon, ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, Alert } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Building2, History, LayoutDashboard, ReceiptText, Wallet, type LucideIcon } from "lucide-react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Building2, History, LayoutDashboard, ReceiptText, Wallet, type LucideIcon } from "lucide-react";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -502,10 +502,8 @@ export default function TenantDetailPage() {
     const shopName = commissionName.data?.items[0]?.tenantName ?? null;
     return (
       <div className="space-y-4">
-        <Link to="/platform/money?view=commission" className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-control">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Money → Commission
-        </Link>
-        <PageHeader
+        <BackIcon label="Back to Money — Commission" to="/platform/money?view=commission" />
+        <PageHeader icon={<Building2 />}
           scope={t("scope.oneBusinessCommission")}
           title={shopName ? t("title.commissionFor", { name: shopName }) : t("title.shopCommission")}
           help={PLATFORM_HELP.commissionOnly}
@@ -562,7 +560,7 @@ export default function TenantDetailPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Building2 />}
         back={{ to: backTo, label: `Back to ${t("action.allTenants")}` }}
         scope={t("scope.oneBusiness", { name: tenant.name })}
         title={tenant.name}

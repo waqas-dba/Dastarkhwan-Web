@@ -482,7 +482,11 @@ export function LocationSheet({
               type="button"
               disabled={!enabled}
               aria-pressed={method === value}
-              onClick={() => setMethod(value)}
+              onClick={() => {
+                setMethod(value);
+                const picked = eligible.find((b) => b.code === branchCode);
+                if (picked && !branchOffers(picked, value)) setBranchCode("");
+              }}
               className={cn(
                 "flex min-h-touch items-center justify-center gap-2 rounded-control px-3 text-[15px] font-bold transition active:scale-[0.99] lg:min-h-control",
                 method === value ? "bg-brand font-extrabold text-on-brand shadow-sm underline underline-offset-4" : "text-ink hover:bg-brand-soft",
@@ -576,7 +580,12 @@ export function LocationSheet({
               disabled={!cityMandatory}
               placeholder={cityMandatory ? "Search your city" : "City not set"}
               emptyText="No city found."
-              options={cities.map((c) => ({ value: c, label: c }))}
+              options={cities.map((c) => {
+                const n = eligible.filter(
+                  (b) => (b.address?.city ?? "").trim().toLowerCase() === c.trim().toLowerCase(),
+                ).length;
+                return { value: c, label: c, sub: `${n} ${n === 1 ? "branch" : "branches"}` };
+              })}
             />
             <SearchableSelect
               id="location-branch"
@@ -586,7 +595,7 @@ export function LocationSheet({
               onChange={pickBranch}
               loading={loading}
               disabled={cityMandatory && !city}
-              placeholder={cityMandatory && !city ? "Pick a city first" : "Search your branch"}
+              placeholder={cityMandatory && !city ? "Pick a city first" : `Search ${cityBranches.length} ${cityBranches.length === 1 ? "branch" : "branches"}`}
               emptyText={city ? "No branch in this city." : "No branch found."}
               options={cityBranches.map((branch) => {
                 const offers = [
@@ -616,6 +625,24 @@ export function LocationSheet({
                 };
               })}
             />
+            {selected ? (
+              <p role="status" className="flex items-center gap-2 rounded-control bg-brand-soft px-3 py-2.5 text-sm font-bold text-brand-deep">
+                <Check className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="min-w-0 truncate">
+                  {locationMethodLabel(method)} · {selected.name}
+                  {areaOf(selected) ? `, ${areaOf(selected)}` : ""}
+                  {selected.availability
+                    ? isBranchClosed(selected)
+                      ? " · Closed now"
+                      : " · Open now"
+                    : ""}
+                </span>
+              </p>
+            ) : city ? (
+              <p className="text-center text-sm font-semibold text-muted">
+                Pick your branch in {city} to continue.
+              </p>
+            ) : null}
           </>
         )}
       </div>

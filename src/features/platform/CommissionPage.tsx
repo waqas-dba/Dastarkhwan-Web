@@ -1,3 +1,4 @@
+import { Percent } from "lucide-react";
 /**
  * Money → Commission (BILL-09, D-174): the cross-shop queue — orders
  * waiting for a rate, commission bills made, and the standard rate.
@@ -242,7 +243,7 @@ export default function CommissionPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Percent />}
         title="Commission"
         subtitle="Commission is a percent of each completed order's full total, billed to the shop afterwards on its own bill — separate from the plan bill. Fix orders waiting for a rate here; set shop/branch rates and switch a shop Shadow/Live on its Subscription tab."
       />

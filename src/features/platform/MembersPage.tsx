@@ -3,7 +3,7 @@ import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, TableShell, t
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Tabs } from "@/components/ui/tabs";
-import { KeyRound, Users } from "lucide-react";
+import { KeyRound, Users, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -335,7 +335,7 @@ export default function MembersPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Staff & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
+      <PageHeader icon={<ShieldCheck />} title="Staff & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
       <Feedback success={success} error={error} />
       {canSeeStaffTab && canSeeRolesTab ? (
         <Tabs

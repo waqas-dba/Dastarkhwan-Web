@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   BadgeCheck,
   Banknote,
   Bike,
@@ -22,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { useTimers } from "@/lib/useTimers";
 import { Badge } from "@/components/ui/misc";
 import { Input, Textarea } from "@/components/ui/input";
-import { ConfirmDialog, Field } from "@/components/shared";
+import { BackIcon, ConfirmDialog, Field } from "@/components/shared";
 import { SHOP_CARD_CLASS } from "./shopCard";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
@@ -685,12 +684,7 @@ export default function OrderStatusPage() {
       >
         <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-3 sm:px-7">
           <div className="flex items-center justify-between gap-3">
-            <Link
-              to={`/s/${slug}`}
-              className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
-            </Link>
+            <BackIcon label="Back to menu" tone="dark" to={`/s/${slug}`} />
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
                 <ShopLogo

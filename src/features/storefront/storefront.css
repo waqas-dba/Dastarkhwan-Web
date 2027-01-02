@@ -178,3 +178,84 @@
   border-radius: 6px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
+
+/* ── v7 upgrade (owner-approved prototype, 2027-01-01) ─────────────
+   Same GloriaFood-type layout; rejected hero/nav/cards premium
+   pass NOT included. Minimum shadow/animation, container-adaptive
+   menu/cards, mobile-app bottom nav + sheets, safe areas. */
+
+/* Minimum shadow: cards/inputs flat (border + top accent only);
+   one subtle shadow for floating surfaces (dialog/sheet/toast/bar). */
+.sf-root .shadow-sm,
+.sf-root .shadow-card {
+  box-shadow: none;
+}
+.sf-root .shadow-pop {
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.18);
+}
+.sf-root .sf-added-toast {
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+  bottom: calc(4.75rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  .sf-root .sf-added-toast {
+    bottom: 1rem;
+  }
+}
+
+/* Minimum animation: 120–200ms transform/opacity/colour only. */
+.sf-root :is(button, a, label, input, select, textarea) {
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+.sf-root .sf-item-card {
+  transition: border-top-color 150ms ease-out, transform 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-root *,
+  .sf-root *::before,
+  .sf-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Container-adaptive menu: cards adapt to the menu container width,
+   not only the viewport (split view / embedded widths included). */
+.sf-menu-container {
+  container-type: inline-size;
+  container-name: sf-menu;
+}
+@container sf-menu (max-width: 340px) {
+  .sf-cards-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@container sf-menu (min-width: 341px) and (max-width: 620px) {
+  .sf-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@container sf-menu (min-width: 900px) {
+  .sf-cards-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Mobile-app bottom navigation (phone only): Menu / Search / Cart /
+   Track / More, icon+word, safe-area padded, above content and
+   below dialogs/sheets. */
+.sf-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
+}
+.sf-has-bottom-nav {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  .sf-has-bottom-nav {
+    padding-bottom: 2rem;
+  }
+}

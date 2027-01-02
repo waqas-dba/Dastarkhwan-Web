@@ -34,7 +34,7 @@ export default function PlatformDomainsPage() {
   const items = filtered.slice((safePage - 1) * PAGE, safePage * PAGE);
   return (
     <div>
-      <PageHeader title="Domains" subtitle="Own web addresses businesses have connected to their shops. Read-only — businesses manage these themselves." />
+      <PageHeader icon={<Globe />} title="Domains" subtitle="Own web addresses businesses have connected to their shops. Read-only — businesses manage these themselves." />
       {all.length > 0 ? (
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import {
-  ArrowLeft,
+  ChevronLeft,
   ArrowRight,
   Archive,
   Check,
@@ -14,8 +14,7 @@ import {
   Rocket,
   Search,
   Settings2,
-  Star,
-} from "lucide-react";
+  Star, Layers } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -258,7 +257,7 @@ export default function PlansPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Layers />}
         title="Plans"
         subtitle="The subscription plans shops can buy. A plan is the offer; each published version fixes its price and features until the next version. Changes are prepared as a draft version, then published."
         action={
@@ -1410,11 +1409,13 @@ export function PlanWizard({
         <Button
           type="button"
           variant="outline"
-          className="w-full sm:w-auto"
+          className={step === 0 ? "w-full sm:w-auto" : "w-11 shrink-0 px-0"}
           disabled={saveMut.isPending}
+          aria-label={step === 0 ? undefined : "Back"}
+          title={step === 0 ? undefined : "Back"}
           onClick={() => (step === 0 ? requestClose() : setStep(step - 1))}
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
+          {step === 0 ? "Cancel" : <ChevronLeft className="h-5 w-5" aria-hidden />}
         </Button>
         {step < STEPS.length - 1 ? (
           <Button

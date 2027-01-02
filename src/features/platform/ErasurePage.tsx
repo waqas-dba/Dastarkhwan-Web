@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
+import { ShieldAlert, Trash2 } from "lucide-react";
 import { ConfirmDialog, Field, PageHeader, SectionCard } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -86,7 +86,7 @@ export default function ErasurePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Trash2 />}
         title="Danger zone"
         subtitle="Actions here cannot be undone. Check the business name twice before continuing."
       />

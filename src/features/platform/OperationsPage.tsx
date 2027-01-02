@@ -22,7 +22,7 @@ export default function OperationsPage() {
   const life = data?.subscriptionLifecycle;
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Activity />}
         title="Operations"
         subtitle="Are background messages stuck, and is the subscription lifecycle keeping up? Counts only — message contents are never shown here."
         action={

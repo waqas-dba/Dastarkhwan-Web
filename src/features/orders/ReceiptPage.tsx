@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { resolveBack } from "@/lib/navigation/origin";
 import { PERM } from "@/lib/permissions";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, problemMessage, SectionCard } from "@/components/shared";
+import { BackIcon, ErrorState, problemMessage, SectionCard } from "@/components/shared";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -94,9 +94,7 @@ export default function ReceiptPage() {
   return (
     <div>
       <div className="no-print mb-4 flex items-center justify-between">
-        <Link to={back.to} state={back.state} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-          <ArrowLeft className="h-5 w-5" aria-hidden /> Back to {back.label}
-        </Link>
+        <BackIcon label={`Back to ${back.label}`} to={back.to} state={back.state} />
         {/* Hidden while the branch print policy or the printing flag
             verdict loads — same convention as order detail (review
             F-4a): no disabled placeholder for an action that may not

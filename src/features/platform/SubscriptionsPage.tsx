@@ -1,3 +1,4 @@
+import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, ErrorState, ListCard, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { useQuery } from "@tanstack/react-query";
@@ -35,7 +36,7 @@ export default function SubscriptionsPage() {
   const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return (
     <div className="space-y-4">
-      <PageHeader title="Subscriptions" subtitle="Every subscription episode — open a business to assign plans, overrides and payments." />
+      <PageHeader icon={<CalendarClock />} title="Subscriptions" subtitle="Every subscription episode — open a business to assign plans, overrides and payments." />
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
           Status

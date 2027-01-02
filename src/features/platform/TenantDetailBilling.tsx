@@ -6,7 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Tabs } from "@/components/ui/tabs";
-import { ListChecks, Percent, Receipt, Wallet, type LucideIcon } from "lucide-react";
+import { ListChecks, Percent, Receipt, Wallet, type LucideIcon, ChevronLeft } from "lucide-react";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel, paymentStatusLabel, pendingUpgradeCalc, submissionReference } from "@/features/subscription/model";
 import {
@@ -1396,9 +1396,10 @@ export default function TenantDetailBilling({
             ) : null}
             <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row">
               {manageActions.length > 0 && hasCurrentSubscription ? (
-                <Button type="button" variant="outline" className="flex-1" disabled={subMut.isPending}
+                <Button type="button" variant="outline" className="w-11 shrink-0 px-0" disabled={subMut.isPending}
+                  aria-label="Back" title="Back"
                   onClick={() => setManageAction(null)}>
-                  Back
+                  <ChevronLeft className="h-5 w-5" aria-hidden />
                 </Button>
               ) : (
                 <Button type="button" variant="outline" className="flex-1" disabled={subMut.isPending}

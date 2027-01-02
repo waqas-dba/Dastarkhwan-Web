@@ -3,15 +3,15 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import { TabToolsSlot } from "@/components/shared";
 import { SkeletonPage } from "@/components/ui/misc";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
-import { Banknote, Building2, Globe, History, Inbox, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ShieldAlert, ToggleLeft, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Banknote, Building2, CalendarClock, Globe, Inbox, Landmark, Layers, LayoutDashboard, ListChecks, Percent, Receipt, ScrollText, ShieldCheck, ToggleLeft, Trash2, Users, type LucideIcon } from "lucide-react";
 
 /** Approved icons (owner 2026-12-30), one meaning one icon. */
 const VIEW_ICONS: Record<string, LucideIcon> = {
-  overview: LayoutDashboard, operations: History, requests: Inbox, tenants: Building2,
+  overview: LayoutDashboard, operations: Activity, requests: Inbox, tenants: Building2,
   domains: Globe, plans: Layers, features: ListChecks,
-  payments: Banknote, dues: Receipt, subscriptions: Wallet,
-  commission: Percent, members: Users, users: Users, activity: History,
-  instructions: Wallet, "feature-flags": ToggleLeft, erasure: ShieldAlert,
+  payments: Banknote, dues: Receipt, subscriptions: CalendarClock,
+  commission: Percent, members: ShieldCheck, users: Users, activity: ScrollText,
+  instructions: Landmark, "feature-flags": ToggleLeft, erasure: Trash2,
 };
 const VIEW_SHORT: Record<string, string> = {
   overview: "Needs you", operations: "Health", tenants: "Tenants",

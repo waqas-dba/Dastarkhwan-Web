@@ -8,7 +8,6 @@ import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
-  Bell,
   Bike,
   CalendarDays,
   ChartColumn,
@@ -235,12 +234,6 @@ export default function DashboardPage() {
     queryFn: () => catalogApi.getMenu(menu.data!.id),
     enabled: (checklistReadsNeeded || canSeeShopCard) && !!menu.data && can(PERM.catalogView),
     retry: false,
-  });
-  const unread = useQuery({
-    queryKey: qk.unreadCount(scopeBranchId),
-    queryFn: () => ordersApi.unreadCount(scopeBranchId),
-    enabled: can(PERM.ordersView),
-    refetchInterval: visibleRefetchInterval(30_000),
   });
   const newOrders = useQuery({
     queryKey: ["orders", "list", "dashboard-new", scopeBranchId ?? "all"],
@@ -1372,101 +1365,8 @@ export default function DashboardPage() {
           </section>
         ) : null}
 
-        {showMenuCard ? (
-          <section aria-label="Menu" className={`${cardCls} border-t-brand`}>
-            <h2 className={headCls}>
-              <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Menu
-              {menu.data ? (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    menuLive && !menu.data.hasUnpublishedChanges
-                      ? "bg-success-soft text-success"
-                      : "bg-warning-soft text-warning"
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5" aria-hidden />
-                  {menuLive
-                    ? menu.data.hasUnpublishedChanges
-                      ? "Draft changes not live"
-                      : "Live"
-                    : "Not live yet"}
-                </span>
-              ) : null}
-              <span className={hintCls}>
-                {menu.isError
-                  ? "Menu state could not be loaded"
-                  : menuLive && menu.data?.hasUnpublishedChanges
-                    ? "Customers see the old menu"
-                    : menuLive
-                      ? "Customers see this menu"
-                      : menu.data
-                        ? "Customers cannot see it yet"
-                        : "Checking…"}
-              </span>
-            </h2>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {(
-                [
-                  { label: "Foods", icon: UtensilsCrossed, value: foodsCount },
-                  { label: "Groups", icon: Layers, value: groupsCount },
-                  { label: "Sold out", icon: OctagonX, value: soldOutCount },
-                  ...(dealsKnownAbsent
-                    ? []
-                    : [{ label: "Deals", icon: Tag, value: dealsCount }]),
-                ] as const
-              ).map((stat) => (
-                <div key={stat.label} className={cellCls}>
-                  <span className={cellLabelCls}>
-                    <stat.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-                    {stat.label}
-                  </span>
-                  <span className="mt-0.5 block text-base font-semibold">
-                    {shownCount(
-                      publishCheck.isLoading && setupMenuDetail.isLoading,
-                      publishCheck.isError && setupMenuDetail.isError,
-                      stat.value,
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {menuDraft && canTenant(PERM.catalogManage) ? (
-                <Link to="/app/menu/builder" className={buttonClasses({ className: "min-h-touch lg:min-h-[42px]" })}>
-                  Put live now
-                </Link>
-              ) : null}
-              {canTenant(PERM.catalogManage) ? (
-                <Link to="/app/menu/products/new" className={toolCls}>
-                  <Plus className="h-[18px] w-[18px] text-brand" aria-hidden /> Add food
-                </Link>
-              ) : null}
-              {soldOutTo ? (
-                <Link to={soldOutTo} className={toolCls}>
-                  <OctagonX className="h-[18px] w-[18px] text-brand" aria-hidden /> Mark sold out
-                </Link>
-              ) : null}
-              {store.data?.slug && store.data.isPublic && menuLive ? (
-                <a href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer" className={toolCls}>
-                  See as customer
-                </a>
-              ) : can(PERM.catalogView) ? (
-                <Link to="/app/menu/preview" className={toolCls}>
-                  See as customer
-                </Link>
-              ) : null}
-            </div>
-            {planBlocked && soldOutTo === "/app/menu/builder" ? (
-              <p className="text-sm text-muted" role="note">
-                Menu changes are paused by your plan, so sold-out cannot be marked right now.
-                You can still look at the menu.
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-
         {showShopPlan ? (
-          <section aria-label="Shop and plan" className={`${cardCls} border-t-brand`}>
+          <section aria-label="Shop and plan" className={`${cardCls} border-t-brand lg:col-start-1`}>
             <h2 className={headCls}>
               <StoreIcon className="h-[18px] w-[18px] text-brand" aria-hidden /> Shop &amp; plan
               {!canTenant(PERM.subscriptionView) ? (
@@ -1555,34 +1455,6 @@ export default function DashboardPage() {
                     : store.data?.name ?? "…"}
                 </span>
               </div>
-              {canSeeShopCard ? (
-                <div className={cellCls}>
-                  <span className={cellLabelCls}>
-                    <ClipboardList className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Menu
-                  </span>
-                  <span className={cellValueCls}>
-                    {menu.isError
-                      ? "—"
-                      : !menu.data
-                        ? "…"
-                        : menuLive
-                          ? menu.data.hasUnpublishedChanges
-                            ? "Live · draft changes"
-                            : "Live"
-                          : "Not live yet"}
-                  </span>
-                </div>
-              ) : null}
-              {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className={`${cellCls} hover:bg-brand-soft/60`}>
-                  <span className={cellLabelCls}>
-                    <Bell className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Alerts
-                  </span>
-                  <span className={cellValueCls}>
-                    {shownCount(unread.isLoading, unread.isError, unread.data)} unread
-                  </span>
-                </Link>
-              ) : null}
             </div>
 
             {canTenant(PERM.subscriptionView) && planSummaryGate.state !== "loading" ? (
@@ -1656,6 +1528,99 @@ export default function DashboardPage() {
                 Plan &amp; bills: messages not read:{" "}
                 <strong>{shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}</strong>
               </Link>
+            ) : null}
+          </section>
+        ) : null}
+
+        {showMenuCard ? (
+          <section aria-label="Menu" className={`${cardCls} border-t-brand lg:col-start-2`}>
+            <h2 className={headCls}>
+              <ClipboardList className="h-[18px] w-[18px] text-brand" aria-hidden /> Menu
+              {menu.data ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    menuLive && !menu.data.hasUnpublishedChanges
+                      ? "bg-success-soft text-success"
+                      : "bg-warning-soft text-warning"
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden />
+                  {menuLive
+                    ? menu.data.hasUnpublishedChanges
+                      ? "Draft changes not live"
+                      : "Live"
+                    : "Not live yet"}
+                </span>
+              ) : null}
+              <span className={hintCls}>
+                {menu.isError
+                  ? "Menu state could not be loaded"
+                  : menuLive && menu.data?.hasUnpublishedChanges
+                    ? "Customers see the old menu"
+                    : menuLive
+                      ? "Customers see this menu"
+                      : menu.data
+                        ? "Customers cannot see it yet"
+                        : "Checking…"}
+              </span>
+            </h2>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { label: "Foods", icon: UtensilsCrossed, value: foodsCount },
+                  { label: "Groups", icon: Layers, value: groupsCount },
+                  { label: "Sold out", icon: OctagonX, value: soldOutCount },
+                  ...(dealsKnownAbsent
+                    ? []
+                    : [{ label: "Deals", icon: Tag, value: dealsCount }]),
+                ] as const
+              ).map((stat) => (
+                <div key={stat.label} className={cellCls}>
+                  <span className={cellLabelCls}>
+                    <stat.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                    {stat.label}
+                  </span>
+                  <span className="mt-0.5 block text-base font-semibold">
+                    {shownCount(
+                      publishCheck.isLoading && setupMenuDetail.isLoading,
+                      publishCheck.isError && setupMenuDetail.isError,
+                      stat.value,
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {menuDraft && canTenant(PERM.catalogManage) ? (
+                <Link to="/app/menu/builder" className={buttonClasses({ className: "min-h-touch lg:min-h-[42px]" })}>
+                  Put live now
+                </Link>
+              ) : null}
+              {canTenant(PERM.catalogManage) ? (
+                <Link to="/app/menu/products/new" className={toolCls}>
+                  <Plus className="h-[18px] w-[18px] text-brand" aria-hidden /> Add food
+                </Link>
+              ) : null}
+              {soldOutTo ? (
+                <Link to={soldOutTo} className={toolCls}>
+                  <OctagonX className="h-[18px] w-[18px] text-brand" aria-hidden /> Mark sold out
+                </Link>
+              ) : null}
+              {store.data?.slug && store.data.isPublic && menuLive ? (
+                <a href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer" className={toolCls}>
+                  See as customer
+                </a>
+              ) : can(PERM.catalogView) ? (
+                <Link to="/app/menu/preview" className={toolCls}>
+                  See as customer
+                </Link>
+              ) : null}
+            </div>
+            {planBlocked && soldOutTo === "/app/menu/builder" ? (
+              <p className="text-sm text-muted" role="note">
+                Menu changes are paused by your plan, so sold-out cannot be marked right now.
+                You can still look at the menu.
+              </p>
             ) : null}
           </section>
         ) : null}

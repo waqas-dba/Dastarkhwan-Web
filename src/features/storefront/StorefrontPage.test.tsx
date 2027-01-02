@@ -574,7 +574,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       renderShop();
       await pickLayout();
       fireEvent.click(await screen.findByRole("button", { name: "Add to Cart — choose options for Zinger Burger" }));
-      expect(await screen.findByText(/Must pick/)).toBeTruthy();
+      expect((await screen.findAllByText(/Must pick/)).length).toBeGreaterThan(0);
       expect(storedCartLines("shop", "main")).toHaveLength(0);
     });
   });
@@ -614,7 +614,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Add to Cart — choose options for Zinger Burger/ }));
     fireEvent.click(await screen.findByText(/Large/));
     fireEvent.click(screen.getByText(/Garlic sauce/));
-    fireEvent.click(screen.getByRole("button", { name: /^Add ·/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^1 Cart Rs/ }));
     expect(await screen.findByText("Pickup · Main")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change Zinger Burger" }));

@@ -3,8 +3,7 @@ import { PageHeader, ErrorState, SectionCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import {
   Activity, ArrowRight, Building2, Clock, CreditCard, Globe, RefreshCw,
-  ShieldAlert, Trash2, Wallet,
-} from "lucide-react";
+  ShieldAlert, Trash2, Wallet, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -238,7 +237,7 @@ export default function OverviewPage() {
 
   return (
     <div className="platform-overview">
-      <PageHeader
+      <PageHeader icon={<LayoutDashboard />}
         title="Platform overview"
         subtitle="The work that needs attention across Dastarkhwan."
         action={hasAttentionScope || canHealth ? (

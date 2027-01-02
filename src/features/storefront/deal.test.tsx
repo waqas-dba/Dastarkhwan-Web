@@ -65,9 +65,10 @@ describe("storefront deal display", () => {
     const onAdd = vi.fn();
     render(<ItemSheet item={deal} open onClose={vi.fn()} onAdd={onAdd} />);
     expect(screen.getByText("In this deal")).toBeTruthy();
-    expect(screen.getByText("Burger ×1")).toBeTruthy();
-    expect(screen.getByText("Chips ×1")).toBeTruthy();
-    expect(screen.getByText("Soda ×1")).toBeTruthy();
+    expect(screen.getByText("Burger")).toBeTruthy();
+    expect(screen.getByText("Chips")).toBeTruthy();
+    expect(screen.getByText("Soda")).toBeTruthy();
+    expect(screen.getAllByText("×1")).toHaveLength(3);
     expect(screen.getByText(/Save Rs 101/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
     expect(onAdd).toHaveBeenCalledTimes(1);

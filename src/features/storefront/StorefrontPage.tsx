@@ -3,12 +3,19 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Clock,
+  Ellipsis,
+  MapPin,
+  MessageCircle,
+  PackageSearch,
   Plus,
   Phone,
   Search,
+  ShoppingBag,
   UtensilsCrossed,
   X,
 } from "lucide-react";
+import { Sheet } from "@/components/ui/sheet";
+import { hoursConfigured } from "./shopLook";
 import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -156,6 +163,11 @@ function StorefrontInner({
   const [editNote, setEditNote] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
   const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
+  // v7 mobile-app UI (phone): bottom nav sheets.
+  const [searchSheetOpen, setSearchSheetOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [trackSheetOpen, setTrackSheetOpen] = useState(false);
+  const [trackOrderNumber, setTrackOrderNumber] = useState("");
   // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
   const [addedCode, setAddedCode] = useState<string | null>(null);
   // v6: after-add "View cart" toast (transient — never a sticky cart
@@ -522,7 +534,7 @@ function StorefrontInner({
     // Q-04 (L2-12): bottom padding clears the fixed WhatsApp float
     // (button + its offset) so it never covers the last Add button
     // or footer content at scroll end.
-    <main id="main-content" tabIndex={-1} className="sf-root w-full pb-8 outline-none" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-has-bottom-nav w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopNavbar
         profile={profile}
         cartCount={cart.count}
@@ -537,6 +549,7 @@ function StorefrontInner({
         }
         method={locationConfirmed ? savedLocation.method : null}
         onChangeLocation={() => setSheetOpen(true)}
+        mobileApp
       />
       <ShopHero profile={profile} branch={branch} config={theme} />
       <ShopAnnouncement profile={profile} />
@@ -615,14 +628,14 @@ function StorefrontInner({
       {filteredSections.length > 1 ? (
         <div className="sticky top-0 z-40 border-b border-line bg-surface py-1">
           <GroupTabs
-            groups={filteredSections.map(({ section, idx }) => ({ idx, name: section.name ?? "Menu" }))}
+            groups={filteredSections.map(({ section, idx }) => ({ idx, name: section.name ?? "Menu", count: section.items.length }))}
             activeIdx={selectedCategoryIdx ?? activeSection ?? filteredSections[0]?.idx ?? 0}
             onSelect={scrollToSection}
           />
         </div>
       ) : null}
 
-        <div className="pt-1" id="menu">
+        <div className="sf-menu-container pt-1" id="menu">
           <h2 className="sr-only">Menu</h2>
           {!profile.digitalMenuEnabled ? (
             <div className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
@@ -775,7 +788,7 @@ function StorefrontInner({
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className={`${MENU_GROUP_SECTION_CLASS} scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]`}>
                       <MenuGroupHeader name={section.name ?? "Menu"} count={section.items.length} />
                       {viewMode === "compact" ? (
-                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : `grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-2`}>
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `sf-cards-grid grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : `grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-2`}>
                           {section.items.map((item) => (
                             // E-17: the card is NOT one big button wrapping
                             // the Add button (nested interactives break
@@ -824,7 +837,7 @@ function StorefrontInner({
                                   {item.description ? (
                                     <p className="mb-2 mt-1 line-clamp-2 break-words text-sm leading-snug text-muted">{item.description}</p>
                                   ) : null}
-                                  <DealInfo item={item} />
+                                  <DealInfo item={item} onViewDeal={() => setSelectedItem(item)} />
                                   <ChoiceChips item={item} />
                                   {item.isAvailable !== false ? (
                                     <button
@@ -846,7 +859,7 @@ function StorefrontInner({
                           ))}
                         </div>
                       ) : viewMode === "list" ? (
-                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : "sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"}>
+                        <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `sf-cards-grid grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} lg:grid-cols-3` : "sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3"}>
                           {section.items.map((item) => (
                             // E-17: same single-interactive rule as compact.
                             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- tap-anywhere convenience; keyboard/SR use the food-name button inside
@@ -876,7 +889,7 @@ function StorefrontInner({
                                     {item.description}
                                   </p>
                                 ) : null}
-                                <DealInfo item={item} />
+                                <DealInfo item={item} onViewDeal={() => setSelectedItem(item)} />
                                 <p className={cn("mt-auto whitespace-nowrap pt-3 text-[18px] font-semibold tabular-nums leading-none text-brand-deep sm:text-[20px]", item.isDeal && "text-[18px] sm:text-[20px]")}>
                                   {item.variants.length > 0 ? <span className="mb-1 block text-caption font-bold uppercase tracking-wide text-muted">Starting</span> : null}
                                   <ItemPriceLabel item={item} />
@@ -931,14 +944,15 @@ function StorefrontInner({
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
                                 report 2026-12-15). */}
-                            <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-3 lg:grid-cols-3` : `grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} min-[430px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4`}>
+                            <div className={(section.items.length > 0 && section.items.every((i) => i.isDeal)) ? `sf-cards-grid grid grid-cols-2 ${MENU_GROUP_GRID_GAP_CLASS} md:grid-cols-3 lg:grid-cols-3` : `sf-cards-grid grid grid-cols-1 ${MENU_GROUP_GRID_GAP_CLASS} min-[430px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4`}>
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
                                   className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
                                 >
                                   <div className={cn("sf-item-card relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition duration-200 hover:-translate-y-0.5 hover:shadow-card", item.isDeal && "sf-deal-card")}>
-                                    <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
+                                    {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- E-17: tap-anywhere convenience; keyboard/SR use the food-name button inside */}
+                                    <div onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 cursor-pointer flex-col">
                                       <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-card bg-warm">
                                         {item.imageUrl ? (
                                           <img
@@ -961,20 +975,22 @@ function StorefrontInner({
                                       </div>
                                       <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-start">
                                         <h4 className={cn("break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg", item.isDeal && "text-[18px] sm:text-[18px]")} title={item.name}>
-                                          {item.name}
+                                          <button type="button" aria-label={`See ${item.name}`} onClick={(e) => { e.stopPropagation(); setSelectedItem(item); }} className="min-h-touch text-start">
+                                            {item.name}
+                                          </button>
                                         </h4>
                                         {item.description ? (
                                           <p className="line-clamp-2 w-full break-words text-start text-label font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
-                                        <DealInfo item={item} />
+                                        <DealInfo item={item} onViewDeal={() => setSelectedItem(item)} />
                                         <ChoiceChips item={item} />
                                         <p className={cn("mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-end text-[19px] font-semibold tabular-nums text-brand-deep", item.isDeal && "text-[18px]")}>
                                           {item.variants.length > 0 ? <span className="align-top text-caption font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>
-                                    </button>
+                                    </div>
                                     {item.isAvailable === false ? (
                                       <span className="absolute bottom-2 end-2 z-10 rounded-badge bg-warm px-3 py-1 text-sm font-extrabold text-ink ring-1 ring-strong">
                                         Finished
@@ -1061,6 +1077,212 @@ function StorefrontInner({
           </button>
         </div>
       ) : null}
+      {/* v7 mobile-app bottom navigation (phone only, iPhone +
+          Android): Menu / Search / Cart / Track / More — icon+word,
+          56px targets, safe-area padded. Desktop/tablet keep the
+          top nav and header cart. */}
+      <nav
+        aria-label="Shop navigation"
+        className="sf-bottom-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface sm:hidden"
+      >
+        {[
+          {
+            label: "Menu",
+            Icon: UtensilsCrossed,
+            active: true,
+            onClick: () => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }),
+          },
+          {
+            label: "Search",
+            Icon: Search,
+            active: false,
+            onClick: () => setSearchSheetOpen(true),
+          },
+          {
+            label: "Cart",
+            Icon: ShoppingBag,
+            active: false,
+            badge: cart.count,
+            onClick: () => setDrawerOpen(true),
+          },
+          {
+            label: "Track",
+            Icon: PackageSearch,
+            active: false,
+            onClick: () => setTrackSheetOpen(true),
+          },
+          {
+            label: "More",
+            Icon: Ellipsis,
+            active: false,
+            onClick: () => setMoreSheetOpen(true),
+          },
+        ].map(({ label, Icon, active, badge, onClick }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={onClick}
+            aria-current={active ? "page" : undefined}
+            aria-label={label === "Cart" && badge ? `Cart, ${badge} items` : label}
+            className={cn(
+              "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition active:scale-95",
+              active ? "text-brand-deep" : "text-muted",
+            )}
+          >
+            {active ? (
+              <span aria-hidden className="absolute inset-x-4 top-0 h-[3px] rounded-full bg-accent" />
+            ) : null}
+            <span className="relative">
+              <Icon className="h-5 w-5" aria-hidden />
+              {badge ? (
+                <span aria-hidden className="absolute -end-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold leading-none text-white">
+                  {badge}
+                </span>
+              ) : null}
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <Sheet
+        open={searchSheetOpen}
+        onClose={() => setSearchSheetOpen(false)}
+        title="Search food"
+        initialFocusContainer
+      >
+        <div className="relative mb-3">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            type="search"
+            autoComplete="off"
+            enterKeyHint="search"
+            placeholder="Search food…"
+            aria-label="Search food"
+            className="min-h-[52px] rounded-control border-line bg-surface ps-10 text-base"
+          />
+        </div>
+        {search.trim() ? (
+          filteredSections.length === 0 ? (
+            <p className="py-3 text-center text-sm text-muted">No food found. Try another word.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {filteredSections
+                .flatMap(({ section }) =>
+                  section.items.map((item) => ({ item, group: section.name ?? "Menu" })),
+                )
+                .slice(0, 12)
+                .map(({ item, group }) => (
+                  <li key={item.orderCode}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchSheetOpen(false);
+                        setSelectedItem(item);
+                      }}
+                      className="flex min-h-[52px] w-full items-center justify-between gap-3 py-2 text-start"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold text-ink">{item.name}</span>
+                        <span className="block text-xs text-muted">{group}</span>
+                      </span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-brand-deep">
+                        <ItemPriceLabel item={item} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          )
+        ) : (
+          <p className="py-3 text-center text-sm text-muted">Type a food name, like biryani or burger.</p>
+        )}
+      </Sheet>
+
+      <Sheet
+        open={trackSheetOpen}
+        onClose={() => setTrackSheetOpen(false)}
+        title="Track your order"
+        initialFocusContainer
+      >
+        <p className="mb-3 text-sm text-muted">
+          Write your order number from your order confirmation. We will ask for your
+          mobile number on the next screen.
+        </p>
+        <label htmlFor="track-order-number" className="mb-1 block text-sm font-bold text-ink">
+          Order number
+        </label>
+        <Input
+          id="track-order-number"
+          value={trackOrderNumber}
+          onChange={(e) => setTrackOrderNumber(e.target.value)}
+          autoComplete="off"
+          enterKeyHint="go"
+          placeholder="For example: 1042"
+          className="min-h-[52px] rounded-control border-line bg-surface text-base"
+        />
+        <Button
+          size="lg"
+          className="mt-3 min-h-[52px] w-full rounded-control text-base font-extrabold"
+          disabled={!trackOrderNumber.trim()}
+          onClick={() => {
+            setTrackSheetOpen(false);
+            navigate(`/s/${slug}/order/${encodeURIComponent(trackOrderNumber.trim())}`);
+          }}
+        >
+          Track order
+        </Button>
+      </Sheet>
+
+      <Sheet
+        open={moreSheetOpen}
+        onClose={() => setMoreSheetOpen(false)}
+        title={profile.name}
+        initialFocusContainer
+      >
+        <nav aria-label="More shop pages" className="flex flex-col gap-1">
+          {hoursConfigured(profile) ? (
+            <Link to={`/s/${slug}/hours`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+              <Clock className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Open time
+            </Link>
+          ) : null}
+          <Link to={`/s/${slug}/branches`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+            <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Find us
+          </Link>
+          <Link to={`/s/${slug}/contact`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+            <MessageCircle className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Contact us
+          </Link>
+          {profile.hasPublishedOrderingTerms ? (
+            <Link to={`/s/${slug}/ordering-terms`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+              <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Ordering terms
+            </Link>
+          ) : null}
+          {profile.hasPublishedPrivacyPolicy ? (
+            <Link to={`/s/${slug}/privacy`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
+              <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Privacy policy
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              setMoreSheetOpen(false);
+              setSheetOpen(true);
+            }}
+            className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-start text-base font-bold text-ink hover:bg-brand-soft"
+          >
+            <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
+            Change branch
+            {locationConfirmed && branch ? (
+              <span className="ms-auto truncate text-sm font-semibold text-muted">
+                {locationMethodLabel(savedLocation.method)} · {branch.name}
+              </span>
+            ) : null}
+          </button>
+        </nav>
+      </Sheet>
+
       <LocationSheet
         open={showSheet}
         shopName={profile.name}

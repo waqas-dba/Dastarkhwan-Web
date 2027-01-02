@@ -5,7 +5,6 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  ArrowLeft,
   Banknote,
   Bike,
   Check,
@@ -24,7 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useTimers } from "@/lib/useTimers";
 import { Input, Textarea } from "@/components/ui/input";
-import { Field, problemMessage } from "@/components/shared";
+import { BackIcon, Field, problemMessage } from "@/components/shared";
 import { SHOP_CARD_CLASS } from "./shopCard";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
@@ -2392,12 +2391,11 @@ function CheckoutInner({
       >
         <div className="mx-auto w-full max-w-6xl px-4 pb-6 pt-3 sm:px-7">
           <div className="flex items-center justify-between gap-3">
-            <Link
+            <BackIcon
+              label="Back to menu"
+              tone="dark"
               to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-              className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
-            </Link>
+            />
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
                 <ShopLogo

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { EmptyState, ErrorState, PageHeader, Pager, TableShell, tdCls, thCls, ListCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { MessageCircle, Search } from "lucide-react";
+import { MessageCircle, Search, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
@@ -34,7 +34,7 @@ export default function DuesPage() {
   const totals = duesTotalsByCurrency(items).map((t) => money(t.total, t.currency)).join(" + ");
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<Receipt />}
         title="Dues to chase"
         chip={items.length > 0 ? `${items.length} open · ${totals} outstanding` : undefined}
         subtitle="A due date is 14 days after the bill was sent; the shop's grace deadline can differ."

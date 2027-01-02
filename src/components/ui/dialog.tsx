@@ -400,7 +400,7 @@ export function useModalBehaviour(
   }, [open, initialFocusClose, ref, dismissible, focusContainer, closeOnBack]);
 }
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "sm" | "md" | "lg" | "xl";
 
 export function Dialog({
   open,
@@ -494,11 +494,12 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           "relative flex max-h-[92dvh] w-full min-w-0 flex-col overflow-hidden bg-surface shadow-pop",
-          mobileSheet && "max-h-[95dvh] rounded-t-dialog sm:max-h-[92dvh] sm:rounded-dialog",
+          mobileSheet && "max-h-[97dvh] rounded-t-dialog sm:max-h-[94dvh] sm:rounded-dialog",
           !mobileSheet && (compact ? "rounded-none" : "rounded-dialog"),
           effectiveSize === "sm" && "sm:max-w-[400px]",
           effectiveSize === "md" && "sm:max-w-[520px]",
           effectiveSize === "lg" && "sm:max-w-[700px]",
+          effectiveSize === "xl" && "sm:max-w-[920px]",
         )}
       >
         <div

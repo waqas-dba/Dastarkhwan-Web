@@ -439,23 +439,21 @@ describe("Today Do-now queue and honest sales", () => {
   });
 });
 
-describe("Today unread alerts branch scope (regression hardening)", () => {
-  it("switching branch refetches the unread count for that branch, never stale cache", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const tree = () => (
-      <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={["/app"]}>
-          <DashboardPage />
-        </MemoryRouter>
-      </QueryClientProvider>
-    );
-    const { rerender } = render(tree());
-    expect(await screen.findByText(/1 unread/)).toBeInTheDocument();
-    await waitFor(() => expect(state.unreadCalls).toContain("b1"));
-    state.selectedBranchId = "b2";
-    rerender(tree());
-    await waitFor(() => expect(state.unreadCalls).toContain("b2"));
-    expect(await screen.findByText(/7 unread/)).toBeInTheDocument();
+describe("Today Menu/Shop swap (owner 2027-01-01)", () => {
+  it("Shop & plan wide first, Menu narrow second; no duplicate Menu Live/Alerts rows", async () => {
+    renderToday();
+    const shopPlan = await screen.findByLabelText("Shop and plan");
+    const menu = await screen.findByLabelText("Menu");
+    // DOM order = grid order: Shop & plan takes the wide column.
+    expect(
+      shopPlan.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Explicit columns: swap holds even when Top foods card absent.
+    expect(shopPlan.className).toContain("lg:col-start-1");
+    expect(menu.className).toContain("lg:col-start-2");
+    expect(shopPlan.textContent).not.toContain("unread");
+    expect(shopPlan.textContent).not.toContain("Live");
+    expect(menu.textContent).toContain("Live");
   });
 });
 
@@ -513,7 +511,7 @@ describe("Today prototype contextual cards", () => {
     expect(tools.textContent).toContain("1,200");
   });
 
-  it("menu and shop-plan cards show real counts, plan and alerts", async () => {
+  it("menu and shop-plan cards show real counts and plan", async () => {
     state.permissions = [...state.permissions, "subscription.view"];
     renderToday();
     const menu = await screen.findByLabelText("Menu");
@@ -526,6 +524,9 @@ describe("Today prototype contextual cards", () => {
     const shopPlan = screen.getByLabelText("Shop and plan");
     await waitFor(() => expect(shopPlan.textContent).toContain("Starter · active"));
     expect(shopPlan.textContent).toContain("27 days left");
-    expect(shopPlan.textContent).toContain("1 unread");
+    // Explicit columns: swap holds even when Top foods card absent.
+    expect(shopPlan.className).toContain("lg:col-start-1");
+    expect(menu.className).toContain("lg:col-start-2");
+    expect(shopPlan.textContent).not.toContain("unread");
   });
 });

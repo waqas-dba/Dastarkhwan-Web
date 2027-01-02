@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, CheckCircle2, Clock, Inbox, Layers, Link2, RefreshCw, Search, XCircle } from "lucide-react";
+import { Banknote, CheckCircle2, ChevronLeft, Clock, Inbox, Layers, Link2, RefreshCw, Search, XCircle } from "lucide-react";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { useTimers } from "@/lib/useTimers";
 import { Button } from "@/components/ui/button";
@@ -345,7 +345,7 @@ export default function PaymentsPage({ variant = "payments" }: { variant?: "paym
               <Textarea id="pay-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required={dialog.mode !== "verify"} />
             </Field>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setDialog(null)}>Go back</Button>
+              <Button type="button" variant="outline" className="w-11 shrink-0 px-0" disabled={busy} onClick={() => setDialog(null)} aria-label="Back" title="Back"><ChevronLeft className="h-5 w-5" aria-hidden /></Button>
               <Button type="submit" variant={dialog.mode === "reject" ? "destructive" : "primary"} className="flex-1"
                 disabled={busy || (dialog.mode !== "verify" && !reason.trim()) || (dialog.mode === "verify" && !attested)}>
                 {busy ? "Please wait…" : dialog.mode === "verify" ? (factsFor(dialog.payment) ? verifyLabel(dialog.payment) : "Confirm payment") : dialog.mode === "correct" ? "Send correction request" : "Reject payment"}
@@ -396,8 +396,8 @@ export default function PaymentsPage({ variant = "payments" }: { variant?: "paym
                 onChange={(e) => setAcceptReason(e.target.value)} />
             </Field>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="outline" className="flex-1" disabled={acceptMut.isPending}
-                onClick={() => setAcceptTarget(null)}>Go back</Button>
+              <Button type="button" variant="outline" className="w-11 shrink-0 px-0" disabled={acceptMut.isPending}
+                onClick={() => setAcceptTarget(null)} aria-label="Back" title="Back"><ChevronLeft className="h-5 w-5" aria-hidden /></Button>
               <Button type="submit" className="flex-1" disabled={acceptMut.isPending}>
                 {acceptMut.isPending ? "Please wait…" : "Accept plan change"}
               </Button>
@@ -436,7 +436,7 @@ export default function PaymentsPage({ variant = "payments" }: { variant?: "paym
       : [];
     return (
       <div className="space-y-3">
-        <PageHeader
+        <PageHeader icon={<Inbox />}
           compact
           title="Requests"
           subtitle="Plan and payment requests from businesses, waiting longest first. Accept a payment only when the money has actually arrived."
@@ -646,7 +646,7 @@ export default function PaymentsPage({ variant = "payments" }: { variant?: "paym
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Payment verification" subtitle="Transfers businesses told us about. Open the receipt and confirm only when the money has actually arrived." />
+      <PageHeader icon={<Banknote />} title="Payment verification" subtitle="Transfers businesses told us about. Open the receipt and confirm only when the money has actually arrived." />
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
           <RefreshCw className="h-4 w-4" aria-hidden /> {query.isFetching ? "Refreshing…" : "Refresh"}

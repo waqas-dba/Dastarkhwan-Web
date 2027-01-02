@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ErrorState, Field, SectionCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -525,9 +526,10 @@ export default function MoneyCorrectionCard({
 
         {step > 1 ? (
           <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" className="flex-1" disabled={mut.isPending}
+            <Button variant="outline" className="w-11 shrink-0 px-0" disabled={mut.isPending}
+              aria-label="Back" title="Back"
               onClick={() => { setFormError(null); setStep((s) => (s - 1) as typeof step); }}>
-              Back
+              <ChevronLeft className="h-5 w-5" aria-hidden />
             </Button>
             {step === 2 ? (
               <Button className="flex-1" disabled={!targetReady} onClick={() => setStep(3)}>

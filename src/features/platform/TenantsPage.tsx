@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
@@ -95,7 +95,7 @@ export default function TenantsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
+      <PageHeader icon={<Building2 />} title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button> : undefined} />
       <Feedback success={success} error={error} />
       {showCreate && canCreate ? (

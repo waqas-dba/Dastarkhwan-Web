@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, Pager, TableShell, tdCls, thCls, SectionCard, ListCard } from "@/components/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Search, ShieldOff, Trash2 } from "lucide-react";
+import { KeyRound, Search, ShieldOff, Trash2, Users } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { PasswordInput } from "@/features/auth/components";
 import { P, usePlatformAccess } from "./platformAccess";
@@ -168,7 +168,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Users" subtitle="Every account. Reset an authenticator only when the person has lost it."
+      <PageHeader icon={<Users />} title="Users" subtitle="Every account. Reset an authenticator only when the person has lost it."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
       <Feedback success={success} error={error} />
 

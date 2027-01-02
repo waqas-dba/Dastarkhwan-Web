@@ -154,6 +154,7 @@ export function ShopNavbar({
   method,
   onChangeLocation,
   active = "menu",
+  mobileApp = false,
 }: {
   profile: StoreProfile;
   cartCount: number;
@@ -168,6 +169,10 @@ export function ShopNavbar({
   method?: "delivery" | "pickup" | "dinein" | null;
   onChangeLocation: () => void;
   active?: InfoPageKey | "menu";
+  /** v7 mobile-app menu page: phone uses the bottom navigation
+   *  (Menu/Search/Cart/Track/More), so the top link row and header
+   *  cart hide below 640px. Tablet/desktop unchanged. */
+  mobileApp?: boolean;
 }) {
   const t = useT(workflowMessages);
   const smallLabel = method === "pickup" ? "Picking up from" : method === "dinein" ? "Eating at" : "Delivering to";
@@ -234,12 +239,12 @@ export function ShopNavbar({
             ) : null}
           </span>
         </a>
-        <div className="order-3 flex w-full min-w-0 justify-center px-0 min-[768px]:order-2 min-[768px]:w-auto min-[768px]:flex-1 min-[768px]:px-1">
+        <div className={cn("order-3 flex w-full min-w-0 justify-center px-0 min-[768px]:order-2 min-[768px]:w-auto min-[768px]:flex-1 min-[768px]:px-1", mobileApp && "max-[639px]:hidden")}>
           <ShopHeaderNav slug={profile.slug} active={active} showHours={hoursConfigured(profile)} />
         </div>
         <div className="order-2 flex shrink-0 items-center justify-end gap-1.5 min-[640px]:gap-2.5 min-[768px]:order-3">
           <div className="hidden min-w-0 shrink items-center min-[1180px]:flex">{locationButton}</div>
-          <nav className="flex shrink-0 items-center" aria-label={t("shop.primary")}>
+          <nav className={cn("flex shrink-0 items-center", mobileApp && "max-[639px]:hidden")} aria-label={t("shop.primary")}>
             <button
               type="button"
               onClick={onCart}

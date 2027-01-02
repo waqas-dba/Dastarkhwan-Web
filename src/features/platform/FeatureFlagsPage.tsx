@@ -135,7 +135,7 @@ export default function FeatureFlagsPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Feature flags" />
+        <PageHeader icon={<ToggleLeft />} title="Feature flags" />
         <EmptyState
           kind="blocked" title="You don't have access to feature flags"
           body="Feature flags are managed by platform administration only. Ask a platform administrator if you need a flag changed."
@@ -146,7 +146,7 @@ export default function FeatureFlagsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<ToggleLeft />}
         title="Feature flags"
         subtitle="Control registered features. A feature is available only when its release switch, subscription plan and staff permission all allow it."
       />

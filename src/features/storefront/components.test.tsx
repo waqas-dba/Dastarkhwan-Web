@@ -69,7 +69,8 @@ describe("variant/add-on storefront truth", () => {
     const onAdd = vi.fn();
     render(<ItemSheet item={sized} open onClose={vi.fn()} onAdd={onAdd} />);
     // Nothing preselected in Sauce: adding asks instead of charging.
-    fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
+    // v7 footer names the missing choices on the button itself.
+    fireEvent.click(screen.getByRole("button", { name: /Choose 1 more ·/ }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Sauce");
     // Pick Plain (free), then Cola, then clear Cola by tapping it again.
@@ -302,7 +303,7 @@ describe("item sheet selection rules", () => {
     render(<ItemSheet item={platter} open onClose={vi.fn()} onAdd={onAdd} />);
     expect(screen.getByText(/Choose at least 2/)).toBeTruthy();
     expect(screen.getByText("Must pick")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Choose 1 more ·/ }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Sides");
     fireEvent.click(screen.getByLabelText(/Naan/));
@@ -481,7 +482,7 @@ describe("Q-04 required-choice feedback", () => {
     };
     const onAdd = vi.fn();
     render(<ItemSheet item={item} open onClose={vi.fn()} onAdd={onAdd} />);
-    fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Choose 2 more ·/ }));
     expect(onAdd).not.toHaveBeenCalled();
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Sauce");

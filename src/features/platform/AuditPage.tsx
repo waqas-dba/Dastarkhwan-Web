@@ -2,7 +2,7 @@ import { useState } from "react";
 import { EmptyState, ErrorState, PageHeader, Pager, TableShell, tdCls, thCls } from "@/components/shared";
 import { useQuery } from "@tanstack/react-query";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
-import { CircleUserRound, KeyRound, Wallet } from "lucide-react";
+import { CircleUserRound, KeyRound, Wallet, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -79,7 +79,7 @@ export default function AuditPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
+      <PageHeader icon={<ScrollText />}
         title="Audit"
         subtitle="Who changed what, and when. This record cannot be edited. Newest first."
       />

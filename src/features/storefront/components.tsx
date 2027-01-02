@@ -1,11 +1,16 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
+  Check,
+  ChevronDown,
   CircleSlash,
   Minus,
   Plus,
+  Search,
   Trash2,
+  X,
 } from "lucide-react";
+import { fitDealItems } from "./dealFit";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
@@ -151,41 +156,102 @@ export function itemSoldOut(item: PublicMenuItem): boolean {
  */
 export const DealInfo = memo(function DealInfo({
   item,
-  clampClass = "line-clamp-2",
+  onViewDeal,
 }: {
-  item: Pick<PublicMenuItem, "isDeal" | "components" | "savingsAmount" | "currency" | "price" | "displayPrice">;
-  clampClass?: string;
+  item: Pick<PublicMenuItem, "isDeal" | "components" | "savingsAmount" | "currency" | "price" | "displayPrice" | "variants" | "modifierGroups" | "name">;
+  /** Opens the full deal popup. Absent = plain text (cart/receipt). */
+  onViewDeal?: () => void;
 }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [width, setWidth] = useState(320);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth || 320);
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
   if (!item.isDeal) return null;
-  const line = dealComponentsLine(item.components);
+  const fit = fitDealItems(item.components, width);
   const savings = item.savingsAmount != null && item.savingsAmount > 0 ? item.savingsAmount : null;
-  if (!line && savings == null) return null;
+  if (fit.shown.length === 0 && savings == null) return null;
   // Genuine separate total: deal price + the backend's real saving.
-  // Shown struck only when that saving is really positive — the two
-  // numbers always reconcile, nothing is computed from components.
   const separateTotal =
     savings != null ? publicItemDisplayPrice(item as PublicMenuItem) + savings : null;
+  const requiredChoices =
+    (item.modifierGroups ?? []).filter((g) => g.isRequired || g.minSelections > 0).length +
+    ((item.variants?.length ?? 0) > 1 ? 1 : 0);
+  const hasAddons = (item.modifierGroups ?? []).some(
+    (g) => !g.isRequired && g.minSelections === 0,
+  );
   return (
-    <span className="mt-1 block">
+    <span ref={ref} className="mt-1 block">
       <span className="block text-xs font-semibold uppercase tracking-[0.14em] text-brand-deep">
         ◆ Deal
       </span>
-      {line ? (
-        <span className={cn("mt-0.5 block break-words text-xs font-semibold text-brand-deep", clampClass)}>{line}</span>
-      ) : null}
-      {savings != null ? (
-        <span className="mt-1 flex flex-wrap items-center gap-1.5">
-          {separateTotal != null ? (
-            <span className="text-sm font-semibold text-muted line-through">
-              <span className="sr-only">If bought separately </span>
-              {money(separateTotal, item.currency)}
-            </span>
+      {fit.shown.length > 0 ? (
+        <span className="mt-0.5 line-clamp-2 min-h-[2.5em] break-words text-xs font-semibold leading-snug text-brand-deep">
+          {fit.shown.join(" · ")}
+          {fit.truncated ? (
+            <>
+              {" … "}
+              {onViewDeal ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewDeal();
+                  }}
+                  aria-label={`View deal — ${item.name}, all ${fit.totalItems} items`}
+                  className="font-extrabold text-brand-deep underline underline-offset-2"
+                >
+                  View deal ›
+                </button>
+              ) : (
+                <span className="font-extrabold">View deal ›</span>
+              )}
+            </>
           ) : null}
+        </span>
+      ) : null}
+      <span className="mt-1 flex flex-wrap items-center gap-1.5">
+        {fit.totalItems > 0 ? (
+          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand-deep">
+            {fit.totalItems} {fit.totalItems === 1 ? "item" : "items"}
+          </span>
+        ) : null}
+        {requiredChoices > 0 ? (
+          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand-deep">
+            {requiredChoices} {requiredChoices === 1 ? "choice" : "choices"} to make
+          </span>
+        ) : fit.totalItems > 0 && !hasAddons ? (
+          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand-deep">
+            No choices
+          </span>
+        ) : null}
+        {hasAddons ? (
+          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand-deep">
+            Add-ons available
+          </span>
+        ) : null}
+        {separateTotal != null ? (
+          <span className="text-sm font-semibold text-muted line-through">
+            <span className="sr-only">If bought separately </span>
+            {money(separateTotal, item.currency)}
+          </span>
+        ) : null}
+        {savings != null ? (
           <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-semibold text-on-brand">
             Save {money(savings, item.currency)}
           </span>
-        </span>
-      ) : null}
+        ) : null}
+      </span>
     </span>
   );
 });
@@ -370,15 +436,41 @@ export function ItemSheet({
 }) {
   const [sel, setSel] = useState<SheetSelection | null>(null);
   const [showError, setShowError] = useState(false);
-  // Q-04 (L2-11): fieldset per modifier group, so a failed Add can
-  // scroll + focus the first missing choice instead of leaving the
-  // customer hunting a long sheet.
+  // v7 compact choose popup: maximum items visible, minimum
+  // scrolling — 2-column options, completed sections auto-collapse
+  // to a summary line (tap head to reopen), search when many
+  // choices, required first / optional last, sticky footer with
+  // progress + live total.
+  const [query, setQuery] = useState("");
+  const [includedQuery, setIncludedQuery] = useState("");
+  const [includedOpen, setIncludedOpen] = useState<boolean | null>(null);
+  const [override, setOverride] = useState<Record<string, "open" | "closed">>({});
+  const [variantTouched, setVariantTouched] = useState(false);
   const groupRefs = useRef<(HTMLFieldSetElement | null)[]>([]);
+  const headRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // Auto-collapse must not drop keyboard focus to <body>: move it to
+  // the section head that replaces the options.
+  const focusHead = (key: string) =>
+    window.setTimeout(() => headRefs.current[key]?.focus({ preventScroll: true }), 0);
 
   useEffect(() => {
     if (open && item) {
       setSel(initialLine ? selectionFromLine(item, initialLine) : initialSelection(item));
       setShowError(false);
+      setQuery("");
+      setIncludedQuery("");
+      setIncludedOpen(null);
+      setOverride(
+        initialLine
+          ? {
+              size: "open",
+              ...Object.fromEntries(
+                item.modifierGroups.map((_, gi) => [`g${gi}`, "open" as const]),
+              ),
+            }
+          : {},
+      );
+      setVariantTouched(!!initialLine);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item, initialLine?.key]);
@@ -407,9 +499,11 @@ export function ItemSheet({
     })
     .filter((gi) => gi >= 0);
   const invalidGroup = invalidGroups[0] ?? -1;
+  const requiredGroups = item.modifierGroups.filter(
+    (g) => g.isRequired || g.minSelections > 0,
+  );
+  const requiredDone = requiredGroups.length - invalidGroups.length;
 
-  // Required choices first; original indices are kept because modifier
-  // orderCodes (and the selection state) are addressed by them.
   const groupOrder = item.modifierGroups
     .map((g, gi) => ({ g, gi }))
     .sort((a, b) => {
@@ -417,19 +511,29 @@ export function ItemSheet({
       return req(a) - req(b) || a.gi - b.gi;
     });
 
+  const totalOptions =
+    item.variants.length +
+    item.modifierGroups.reduce((s, g) => s + g.modifiers.length, 0);
+  const showSearch = totalOptions > 8;
+  const q = query.trim().toLowerCase();
+  const matches = (name: string) => !q || name.toLowerCase().includes(q);
+
   const toggleModifier = (gi: number, code: string, max: number, min: number) => {
+    const currentCount = sel?.groups[gi]?.length ?? 0;
+    const adding = !(sel?.groups[gi] ?? []).includes(code);
+    if (min > 0 && adding && currentCount + 1 >= min && !override[`g${gi}`] && !q) {
+      focusHead(`g${gi}`);
+    }
     setSel((prev) => {
       if (!prev) return prev;
       const current = prev.groups[gi] ?? [];
       let next: string[];
       if (max === 1) {
-        // Optional single-choice group: tapping the chosen one again
-        // clears it (backend allows zero picks when min is 0).
         next = min === 0 && current.includes(code) ? [] : [code];
       } else if (current.includes(code)) {
         next = current.filter((c) => c !== code);
       } else {
-        if (current.length >= max) return prev; // at the limit — plain stop, no silent swap
+        if (current.length >= max) return prev;
         next = [...current, code];
       }
       return { ...prev, groups: { ...prev.groups, [gi]: next } };
@@ -441,34 +545,104 @@ export function ItemSheet({
     ? "Finished — this dish is finished for today. Please pick another dish."
     : disabledReason;
 
+  const sectionOpen = (key: string, complete: boolean) => {
+    if (q) return true; // searching reopens everything with matches
+    const o = override[key];
+    if (o) return o === "open";
+    return !complete;
+  };
+  const toggleSection = (key: string, complete: boolean) =>
+    setOverride((prev) => ({
+      ...prev,
+      [key]: sectionOpen(key, complete) ? "closed" : "open",
+    }));
+
   const handleAdd = () => {
     if (invalidGroup >= 0) {
       setShowError(true);
-      // Q-04: take the customer to the first missing choice — scroll
-      // it into view and focus its first option. Add stays enabled
-      // (discoverability); the error below names EVERY missing group.
+      setQuery("");
+      setOverride((prev) => ({ ...prev, [`g${invalidGroup}`]: "open" }));
       const fieldset = groupRefs.current[invalidGroup];
       fieldset?.scrollIntoView?.({
         behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "center",
       });
-      fieldset?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+      window.setTimeout(() => {
+        groupRefs.current[invalidGroup]
+          ?.querySelector<HTMLInputElement>("input")
+          ?.focus({ preventScroll: true });
+      }, 60);
       return;
     }
     onAdd(draft);
     onClose();
   };
 
+  const components = item.components ?? [];
+  const totalComponentItems = components.reduce(
+    (s, c) => s + Math.max(1, c.quantity || 1),
+    0,
+  );
+  const includedShown = includedOpen ?? totalComponentItems <= 8;
+  const includedList = includedQuery.trim()
+    ? components.filter((c) =>
+        c.name.toLowerCase().includes(includedQuery.trim().toLowerCase()),
+      )
+    : components;
+
+  const sectionHead = (
+    key: string,
+    number: number,
+    title: string,
+    status: string,
+    complete: boolean,
+    summary?: string,
+  ) => {
+    const isOpen = sectionOpen(key, complete);
+    return (
+      <button
+        type="button"
+        ref={(el) => {
+          headRefs.current[key] = el;
+        }}
+        aria-expanded={isOpen}
+        onClick={() => toggleSection(key, complete)}
+        className="flex min-h-[44px] w-full items-center gap-2 text-start"
+      >
+        <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand text-xs font-extrabold text-on-brand">
+          {complete ? <Check className="h-3.5 w-3.5" /> : number}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold text-ink">{title}</span>
+          {!isOpen && summary ? (
+            <span className="block truncate text-xs font-semibold text-muted">{summary}</span>
+          ) : null}
+        </span>
+        <span className={cn(
+          "shrink-0 rounded-badge px-2 py-0.5 text-xs font-extrabold",
+          complete ? "bg-brand text-on-brand" : "bg-brand-soft text-brand-deep",
+        )}>
+          {status}
+        </span>
+        <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-muted transition-transform duration-150", isOpen && "rotate-180")} />
+      </button>
+    );
+  };
+
+  let sectionNumber = 0;
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title={item.name}
+      size="xl"
+      mobileSheet
       compact
       initialFocusContainer={item.variants.length === 0 && item.modifierGroups.length === 0}
     >
-      <div className="space-y-2.5">
-        {item.imageUrl ? (
+      <div className="space-y-2">
+        {item.imageUrl && totalOptions <= 8 ? (
           <img
             src={resolveMediaUrl(item.imageUrl) ?? undefined}
             srcSet={mediaSrcSet(item.imageUrl)}
@@ -479,27 +653,94 @@ export function ItemSheet({
             loading="lazy"
             decoding="async"
             onError={(e) => { e.currentTarget.style.display = "none"; }}
-            className="aspect-[21/9] w-full rounded-control object-cover"
+            className="aspect-[21/9] max-h-36 w-full rounded-control object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="whitespace-pre-line break-words text-sm text-muted">{item.description}</p> : null}
-        {item.isDeal && (item.components?.length ?? 0) > 0 ? (
-          <div>
-            <p className="mb-1 text-sm font-bold text-ink">In this deal</p>
-            <ul className="space-y-0.5 text-sm text-muted">
-              {(item.components ?? []).map((c: PublicDealComponent, i: number) => (
-                <li key={`${c.name}-${i}`}>{c.name} ×{c.quantity}</li>
-              ))}
-            </ul>
-            {item.savingsAmount != null && item.savingsAmount > 0 ? (
-              <p className="mt-1.5">
-                <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
-                  Save {money(item.savingsAmount, item.currency)}
-                </span>
-              </p>
+
+        {showSearch ? (
+          <div className="relative">
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              type="search"
+              autoComplete="off"
+              enterKeyHint="search"
+              placeholder="Find a choice…"
+              aria-label="Find a choice"
+              className="min-h-[48px] w-full rounded-control border border-line bg-surface ps-10 pe-11 text-base text-ink"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery("")}
+                className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-control text-muted"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
             ) : null}
           </div>
         ) : null}
+
+        {item.isDeal && components.length > 0 ? (
+          <div className="rounded-control border border-line bg-warm/60 px-2.5 py-1">
+            <button
+              type="button"
+              aria-expanded={includedShown}
+              onClick={() => setIncludedOpen(!includedShown)}
+              className="flex min-h-[44px] w-full items-center gap-2 text-start"
+            >
+              <span className="min-w-0 flex-1 text-sm font-bold text-ink">
+                In this deal
+                <span className="ms-2 text-xs font-semibold text-muted">
+                  {totalComponentItems} {totalComponentItems === 1 ? "item" : "items"}
+                  {includedShown ? "" : " · tap to see"}
+                </span>
+              </span>
+              {item.savingsAmount != null && item.savingsAmount > 0 ? (
+                <span className="shrink-0 rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                  Save {money(item.savingsAmount, item.currency)}
+                </span>
+              ) : null}
+              <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-muted transition-transform duration-150", includedShown && "rotate-180")} />
+            </button>
+            {includedShown ? (
+              <>
+                {totalComponentItems > 8 ? (
+                  <div className="relative mb-2">
+                    <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                    <input
+                      value={includedQuery}
+                      onChange={(e) => setIncludedQuery(e.target.value)}
+                      type="search"
+                      autoComplete="off"
+                      placeholder="Find an item in this deal…"
+                      aria-label="Find an item in this deal"
+                      className="min-h-[44px] w-full rounded-control border border-line bg-surface ps-10 pe-3 text-base text-ink"
+                    />
+                  </div>
+                ) : null}
+                {includedList.length === 0 ? (
+                  <p className="pb-2 text-sm text-muted">No item found in this deal.</p>
+                ) : (
+                  <ul className="grid grid-cols-1 gap-x-4 pb-2 sm:grid-cols-2">
+                    {includedList.map((c: PublicDealComponent, i: number) => (
+                      <li key={`${c.name}-${i}`} className="flex items-center justify-between gap-2 py-1 text-sm text-ink">
+                        <span className="min-w-0 truncate">{c.name}</span>
+                        <span className="shrink-0 rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">
+                          ×{Math.max(1, c.quantity || 1)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
         {item.variants.length === 0 &&
         item.discountEnabled &&
         item.originalPrice != null &&
@@ -509,49 +750,58 @@ export function ItemSheet({
             <WasNow original={item.originalPrice} now={item.price} currency={item.currency} />
           </p>
         ) : null}
-        {/* No top price (PS-10): it went stale/double-counted once
-            extras were picked. The sticky footer + Add button carry
-            the one live total. */}
 
-        {item.variants.length > 0 ? (
+        {item.variants.length > 0 && item.variants.some((v) => matches(v.name)) ? (
           <fieldset>
-            <legend className="mb-1.5 text-sm font-bold text-ink">
-              Choose size — must pick one
-            </legend>
-            <div className="space-y-2">
-              {item.variants.map((v) => (
-                <label
-                  key={v.orderCode}
-                  className={cn(
-                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-control border px-2.5 py-1",
-                    sel.variantOrderCode === v.orderCode
-                      ? "border-brand bg-brand-soft"
-                      : "border-strong bg-surface",
-                  )}
-                >
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="variant"
-                      className="h-5 w-5 accent-brand"
-                      checked={sel.variantOrderCode === v.orderCode}
-                      onChange={() => setSel({ ...sel, variantOrderCode: v.orderCode })}
-                    />
-                    <span className="text-sm text-ink">{v.name}</span>
-                  </span>
-                  <span className="text-end font-semibold text-ink">
-                    {item.discountEnabled && v.originalPrice != null && v.originalPrice > v.price ? (
-                      <WasNow original={v.originalPrice} now={v.price} currency={item.currency} />
-                    ) : (
-                      money(v.price, item.currency)
+            <legend className="sr-only">Choose size — must pick one</legend>
+            {sectionHead(
+              "size",
+              ++sectionNumber,
+              "Choose size",
+              variantTouched ? "Done ✓" : "Must pick",
+              variantTouched,
+              item.variants.find((v) => v.orderCode === sel.variantOrderCode)?.name,
+            )}
+            {sectionOpen("size", variantTouched) ? (
+              <div className="grid grid-cols-2 gap-2 pb-1">
+                {item.variants.filter((v) => matches(v.name)).map((v) => (
+                  <label
+                    key={v.orderCode}
+                    className={cn(
+                      "flex min-h-[52px] cursor-pointer items-center justify-between gap-2 rounded-control border px-2.5 py-1.5 transition-colors duration-150",
+                      sel.variantOrderCode === v.orderCode
+                        ? "border-brand bg-brand-soft"
+                        : "border-strong bg-surface",
                     )}
-                    {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
-                      <span className="block text-xs font-semibold text-muted">+ required choices below</span>
-                    ) : null}
-                  </span>
-                </label>
-              ))}
-            </div>
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="radio"
+                        name="variant"
+                        className="h-5 w-5 shrink-0 accent-brand"
+                        checked={sel.variantOrderCode === v.orderCode}
+                        onChange={() => {
+                          setSel({ ...sel, variantOrderCode: v.orderCode });
+                          setVariantTouched(true);
+                          if (!override["size"] && !q) focusHead("size");
+                        }}
+                      />
+                      <span className="min-w-0 truncate text-[13px] text-ink sm:text-sm">{v.name}</span>
+                    </span>
+                    <span className="shrink-0 text-end text-sm font-semibold text-ink">
+                      {item.discountEnabled && v.originalPrice != null && v.originalPrice > v.price ? (
+                        <WasNow original={v.originalPrice} now={v.price} currency={item.currency} />
+                      ) : (
+                        money(v.price, item.currency)
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            ) : null}
+            {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
+              <p className="text-xs font-semibold text-muted">+ required choices below</p>
+            ) : null}
           </fieldset>
         ) : null}
 
@@ -560,6 +810,21 @@ export function ItemSheet({
           const selected = sel.groups[gi] ?? [];
           const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
           const groupInvalid = showError && invalidGroups.includes(gi);
+          const complete = min > 0 && selected.length >= min;
+          const visibleMods = g.modifiers.filter((m) => matches(m.name));
+          if (q && visibleMods.length === 0 && !matches(g.name)) return null;
+          const status =
+            min > 0
+              ? complete
+                ? "Done ✓"
+                : `${selected.length} of ${min} picked`
+              : selected.length > 0
+                ? `${selected.length} picked`
+                : "Optional";
+          const summary = selected
+            .map((code) => g.modifiers.find((m) => m.orderCode === code)?.name)
+            .filter(Boolean)
+            .join(" · ");
           return (
             <fieldset
               key={`${g.name}-${gi}`}
@@ -570,71 +835,78 @@ export function ItemSheet({
               aria-describedby={groupInvalid ? "item-sheet-required-error" : undefined}
               className={groupInvalid ? "rounded-control ring-2 ring-danger/60 ring-offset-2" : undefined}
             >
-              <legend className="mb-0.5 text-sm font-bold text-ink">{g.name}</legend>
-              <p className="mb-1.5 text-xs text-muted">
-                {min > 0 ? <span className="me-2 rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
-                {single
-                  ? min > 0
-                    ? "Choose one — must pick one"
-                    : "Choose one"
-                  : min > 0
-                    ? `Choose at least ${min} — must pick`
-                    : "Choose any you like"}
-                {g.maxSelections > 1 ? ` · up to ${g.maxSelections}` : ""}
-                {selected.length > 0 ? ` · ${selected.length} picked` : ""}
-              </p>
-              <div className="space-y-2">
-                {g.modifiers.map((m) => {
-                  const checked = selected.includes(m.orderCode);
-                  const atMax = !single && !checked && selected.length >= g.maxSelections;
-                  return (
-                    <label
-                      key={m.orderCode}
-                      className={cn(
-                        "flex min-h-touch items-center justify-between gap-3 rounded-control border px-2.5 py-1",
-                        checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
-                        atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
-                      )}
-                    >
-                      <span className="flex items-center gap-2">
-                        <input
-                          type={single ? "radio" : "checkbox"}
-                          name={`modgroup-${gi}`}
-                          className="h-5 w-5 accent-brand"
-                          aria-invalid={groupInvalid || undefined}
-                          checked={checked}
-                          disabled={atMax}
-                          onChange={() => toggleModifier(gi, m.orderCode, g.maxSelections, min)}
-                          onClick={() => {
-                            // A checked radio fires no change event; the
-                            // click is what lets an optional pick clear.
-                            if (single && checked && min === 0)
-                              toggleModifier(gi, m.orderCode, g.maxSelections, min);
-                          }}
-                        />
-                        <span className="text-sm text-ink">{m.name}</span>
-                      </span>
-                      <span className="font-semibold text-ink">
-                        {m.priceDelta === 0
-                          ? "Free"
-                          : m.priceDelta > 0
-                            ? `+ ${money(m.priceDelta, item.currency)}`
-                            : `\u2212 ${money(-m.priceDelta, item.currency)}`}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+              <legend className="sr-only">{g.name}</legend>
+              {sectionHead(`g${gi}`, ++sectionNumber, g.name, status, complete, summary || undefined)}
+              {sectionOpen(`g${gi}`, complete) ? (
+                <>
+                  <p className="mb-1.5 text-xs text-muted">
+                    {min > 0 ? <span className="me-2 rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
+                    {single
+                      ? min > 0
+                        ? "Choose one — must pick one"
+                        : "Choose one"
+                      : min > 0
+                        ? `Choose at least ${min} — must pick`
+                        : "Choose any you like"}
+                    {g.maxSelections > 1 ? ` · up to ${g.maxSelections}` : ""}
+                    {selected.length > 0 ? ` · ${selected.length} picked` : ""}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pb-1">
+                    {visibleMods.map((m) => {
+                      const checked = selected.includes(m.orderCode);
+                      const atMax = !single && !checked && selected.length >= g.maxSelections;
+                      return (
+                        <label
+                          key={m.orderCode}
+                          className={cn(
+                            "flex min-h-[52px] items-center justify-between gap-2 rounded-control border px-2.5 py-1.5 transition-colors duration-150",
+                            checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
+                            atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <input
+                              type={single ? "radio" : "checkbox"}
+                              name={`modgroup-${gi}`}
+                              className="h-5 w-5 shrink-0 accent-brand"
+                              aria-invalid={groupInvalid || undefined}
+                              checked={checked}
+                              disabled={atMax}
+                              onChange={() => toggleModifier(gi, m.orderCode, g.maxSelections, min)}
+                              onClick={() => {
+                                if (single && checked && min === 0)
+                                  toggleModifier(gi, m.orderCode, g.maxSelections, min);
+                              }}
+                            />
+                            <span className="min-w-0 truncate text-[13px] text-ink sm:text-sm">{m.name}</span>
+                          </span>
+                          <span className="shrink-0 text-sm font-semibold text-ink">
+                            {m.priceDelta === 0
+                              ? "Free"
+                              : m.priceDelta > 0
+                                ? `+ ${money(m.priceDelta, item.currency)}`
+                                : `\u2212 ${money(-m.priceDelta, item.currency)}`}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
             </fieldset>
           );
         })}
+
+        {q && totalOptions > 0 &&
+        !item.variants.some((v) => matches(v.name)) &&
+        !item.modifierGroups.some((g) => g.modifiers.some((m) => matches(m.name))) ? (
+          <p className="py-2 text-center text-sm text-muted">No choice found. Try another word.</p>
+        ) : null}
 
         <div>
           <label htmlFor="line-note" className="mb-1 block text-sm font-medium text-ink">
             Anything we should know? (optional)
           </label>
-          {/* Q-04 confirm-and-close: line notes 500 = backend limit
-              (order/address notes are 1000 at checkout) — FE matches. */}
           <Textarea
             id="line-note"
             maxLength={500}
@@ -646,11 +918,26 @@ export function ItemSheet({
 
         {showError && invalidGroups.length > 0 ? (
           <p id="item-sheet-required-error" role="alert" className="text-sm font-medium text-danger">
-            Please choose from: {invalidGroups.map((gi) => item.modifierGroups[gi]?.name ?? "").join(", ")}
+            Still to choose: {invalidGroups.map((gi) => item.modifierGroups[gi]?.name ?? "").join(", ")}
           </p>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-3 space-y-2 border-t border-line bg-surface px-3 pb-1 pt-2 sm:-mx-4 sm:px-4">
+        <div className="sticky bottom-0 -mx-3 space-y-2 border-t border-line bg-surface px-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-2 sm:-mx-4 sm:px-4">
+          {requiredGroups.length > 0 ? (
+            <div>
+              <p role="status" className="text-xs font-bold text-muted">
+                {invalidGroups.length === 0
+                  ? "All choices done ✓"
+                  : `${requiredDone} of ${requiredGroups.length} choices done`}
+              </p>
+              <div aria-hidden className="mt-1 h-1.5 overflow-hidden rounded-full bg-brand-soft">
+                <div
+                  className="h-full bg-brand transition-all duration-200"
+                  style={{ width: `${Math.round((requiredDone / requiredGroups.length) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-3">
             <QtyStepper
               quantity={sel.quantity}
@@ -664,8 +951,11 @@ export function ItemSheet({
               {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" className="min-h-touch w-full rounded-control text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
-            <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
+          <Button size="lg" className="min-h-[52px] w-full rounded-control text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
+            <Plus className="h-5 w-5" aria-hidden />{" "}
+            {invalidGroups.length > 0
+              ? `Choose ${invalidGroups.length} more · ${money(lineDisplayPrice(draft), draft.currency)}`
+              : `${initialLine ? "Update order" : "Add"} · ${money(lineDisplayPrice(draft), draft.currency)}`}
           </Button>
         </div>
       </div>
@@ -874,7 +1164,7 @@ export function CartDrawer({
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
-    <Dialog open={open} onClose={onClose} title="Your order" wide compact initialFocusContainer>
+    <Dialog open={open} onClose={onClose} title="Your order" wide compact mobileSheet initialFocusContainer>
       {showSteps ? (
         <div className="mb-3">
           <CheckoutSteps current={1} />

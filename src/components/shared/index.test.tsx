@@ -129,7 +129,10 @@ describe("P0 header/scope + card contract", () => {
     );
     const back = screen.getByRole("link", { name: "Back to Shop" });
     expect(back).toHaveAttribute("href", "/app/store?tab=branches");
-    expect(back.textContent).toContain("Shop");
+    // Icon-only Back (owner 2027-01-01): no visible text, destination
+    // in accessible label + tooltip.
+    expect(back.textContent).toBe("");
+    expect(back).toHaveAttribute("title", "Back to Shop");
     rerender(<PageHeader embedded title="Branches" />);
     expect(screen.getByRole("heading", { level: 2, name: "Branches" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
