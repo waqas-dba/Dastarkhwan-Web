@@ -26,7 +26,7 @@ import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
 import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, mergeQueuePage, needsCheckCount, orderChannelLabel, orderStatusCount, orderTypeLabel, queueGroupCount } from "./model";
-import { ROLE_ACCESS_ROWS, STAGE_DEFS, STAGE_TABS, canTapStage, currentStage, orderOnStageTab, stageKeysFor, stageTab, stageTabForLegacyGroup, typeNameOf, type StageTab } from "./onePageWorkflow";
+import { STAGE_DEFS, STAGE_TABS, canTapStage, currentStage, orderOnStageTab, stageKeysFor, stageTab, stageTabForLegacyGroup, typeNameOf, type StageTab } from "./onePageWorkflow";
 import { OnePageOrderPanel } from "./OnePageOrderPanel";
 import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
 import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
@@ -879,28 +879,6 @@ export default function OrdersPage() {
         }
       />
       </TabPanel>
-      {/* Role access — who taps what (one-page prototype). Manager
-          supervises exceptions; manager does not do every stage tap. */}
-      <details className="mt-4 rounded-card border border-line bg-surface p-3">
-        <summary className="min-h-touch cursor-pointer text-sm font-bold lg:min-h-control">
-          Role access — who taps what
-        </summary>
-        <p className="mt-1 text-xs text-muted">
-          One order travels Accept → Cook → Ready → Assign rider (delivery only) → Give out →
-          Cash → Done. You only tap stages your role owns; other stages say who is doing them.
-          Dashboard, Kitchen, Delivery and Tables are shortcuts to the same orders — processing
-          also happens here, on one page.
-        </p>
-        <ul className="mt-2 space-y-1.5">
-          {ROLE_ACCESS_ROWS.map((row) => (
-            <li key={row.stage} className="flex min-w-0 flex-wrap gap-x-2 text-sm">
-              <b className="shrink-0">{row.stage}:</b>
-              <span className="font-semibold text-brand-deep">{row.who}</span>
-              <span className="min-w-0 text-muted">{row.note}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
     </div>
   );
 }

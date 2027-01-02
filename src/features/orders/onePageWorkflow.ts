@@ -341,17 +341,3 @@ export function orderOnStageTab(order: StageOrderLike, tab: StageTab): boolean {
   return true;
 }
 
-/** Role-access matrix rows for the one page: who taps what. */
-export const ROLE_ACCESS_ROWS: readonly {
-  stage: string;
-  who: string;
-  note: string;
-}[] = [
-  { stage: "1. Accept", who: "Cashier / Manager", note: "Kitchen never accepts — no address or money view." },
-  { stage: "2. Cook", who: "Kitchen", note: "Basic plan: counter cooks from this page." },
-  { stage: "3. Ready", who: "Kitchen", note: "Counter or waiter owns the order after." },
-  { stage: "4. Assign rider (delivery)", who: "Cashier / Manager", note: "Early while cooking, or at Ready. Kitchen and Waiter never dispatch." },
-  { stage: "5. Give out", who: "Cashier / Manager · Waiter for tables", note: "Send with the named rider, hand over, or serve." },
-  { stage: "6. Cash", who: "Cashier / Manager", note: "Named rider brings the cash back; one tap finishes." },
-  { stage: "Exceptions", who: "Manager", note: "Refund, cancel after accept, discount, pause orders, day close." },
-];
