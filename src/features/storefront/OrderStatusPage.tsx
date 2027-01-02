@@ -46,6 +46,9 @@ import { dealComponentsLine, receiptPriceHistory } from "./cart";
 import { pollDelayMs, visibleRefetchInterval } from "@/lib/polling";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 import { ShopLogo, telHref } from "./shopInfo";
+import { ShopBottomNav } from "./BottomNav";
+import { storedCartCount } from "./cart";
+import { loadLocation } from "./location";
 
 /* One identical message for a wrong phone, a wrong/expired order link
  * and an unknown order — the lookup must never reveal which was wrong
@@ -674,7 +677,7 @@ export default function OrderStatusPage() {
     fulfillmentName === "DeliveryFailed";
 
   return (
-    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full outline-none" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey sf-has-bottom-nav w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Same restaurant journey header as checkout: shop identity and the
           order number stay in view; this page is the order's home. */}
@@ -1129,6 +1132,13 @@ export default function OrderStatusPage() {
         ) : null}
       </ConfirmDialog>
       <ShopJourneyFooter profile={profile} branch={orderBranchProfile} />
+      <ShopBottomNav
+        slug={slug}
+        profile={profile}
+        active="track"
+        cartCount={storedCartCount(slug, loadLocation(slug)?.branchCode)}
+        branchCode={loadLocation(slug)?.branchCode}
+      />
     </main>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, LayoutGrid, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Ellipsis, Search, X } from "lucide-react";
 import { Sheet } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
@@ -181,9 +181,9 @@ export function GroupTabs({
             aria-expanded={moreOpen}
             aria-label={`More — all ${groups.length} menu groups`}
             onClick={() => setMoreOpen(true)}
-            className="relative ms-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line bg-surface text-brand-deep transition active:scale-95"
+            className="relative ms-1 flex min-h-touch w-11 shrink-0 items-center justify-center self-center rounded-control border border-line bg-surface text-brand-deep transition active:scale-95"
           >
-            <LayoutGrid className="h-5 w-5" aria-hidden />
+            <Ellipsis className="h-5 w-5" aria-hidden />
             {hiddenCount > 0 ? (
               <span aria-hidden className="absolute -end-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold leading-none text-white">
                 {hiddenCount}

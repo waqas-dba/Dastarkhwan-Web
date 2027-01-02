@@ -325,15 +325,12 @@ describe("branch workspace component", () => {
     expect(screen.queryByRole("heading", { name: /Team at this branch/ })).toBeNull();
   });
 
-  it("address part names all four map places with links to their homes", async () => {
+  it("address part has the branch pin only — no building-area explainer", async () => {
     renderBranch("/app/store/branches/b1/address");
-    expect(await screen.findByText("Branch pin")).toBeInTheDocument();
-    expect(screen.getByText("Building area (whole shop)")).toBeInTheDocument();
-    expect(screen.getAllByText("Delivery areas").length).toBeGreaterThan(0);
-    expect(screen.getByText("Dine-in check (table guests)")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open building area" }).getAttribute("href")).toBe("/app/store?tab=boundary");
-    expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe("/app/store?tab=delivery&branchId=b1");
-    expect(screen.getByRole("link", { name: "Open dine-in check" }).getAttribute("href")).toBe("/app/store?tab=tables-qr&branchId=b1");
+    expect(await screen.findByText(/Where is the branch on the map/)).toBeInTheDocument();
+    expect(screen.queryByText("Building area (whole shop)")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open building area" })).toBeNull();
+    expect(screen.queryByText("Dine-in check (table guests)")).toBeNull();
   });
 });
 
@@ -412,7 +409,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const fee = await screen.findByLabelText(/Delivery fee/i);
     fireEvent.change(fee, { target: { value: "999" } });
-    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
+    const picker = screen.getByLabelText(/^Branch$/i) as HTMLSelectElement;
     fireEvent.click(picker);
     fireEvent.click(screen.getByRole("option", { name: /Second/ }));
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
@@ -432,7 +429,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const lifetime = await screen.findByLabelText(/How long a table stays open/i);
     fireEvent.change(lifetime, { target: { value: "48" } });
-    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
+    const picker = screen.getByLabelText(/^Branch$/i) as HTMLSelectElement;
     fireEvent.click(picker);
     fireEvent.click(screen.getByRole("option", { name: /Second/ }));
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
@@ -502,7 +499,7 @@ describe("fix cycle 1 Wave1+2 review: per-branch gates + hours errors", () => {
     expect(screen.queryByRole("heading", { name: /^Tables & QR codes/ })).toBeNull();
   });
 
-  it("Shop Tables & QR: non-managed branch is read-only, managed branch editable", async () => {
+  it("Shop Tables & QR: manager sees assigned branches only; deep link to another branch lands on theirs", async () => {
     fx.perms = ["store.view", "tables.manage"];
     fx.tenantPerms = [];
     fx.branchPerms = { b1: ["tables.manage"] };
@@ -514,14 +511,10 @@ describe("fix cycle 1 Wave1+2 review: per-branch gates + hours errors", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText(/changing them needs table/i)).toBeInTheDocument();
-    expect(screen.getByText(/They cannot be changed here/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Number of tables/i)).toBeNull();
-    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
-    expect(picker.value).toBe("b2");
-    fireEvent.change(picker, { target: { value: "b1" } });
-    expect(await screen.findByLabelText(/Number of tables/i)).toBeInTheDocument();
+    // Assigned branch (Main) is editable; Second is never offered.
+    expect(await screen.findByRole("button", { name: /Add tables/i })).toBeInTheDocument();
     expect(screen.queryByText(/changing them needs table/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Branch$/i)).toBeNull();
   });
 
   it("Shop Delivery: branch-only manager picker offers only the managed branch", async () => {

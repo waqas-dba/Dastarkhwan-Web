@@ -89,6 +89,10 @@ export interface MockState {
   /** Accepted table orders + every table-order attempt (consent
    *  enforcement journeys assert both). */
   tableOrders?: Record<string, unknown>[];
+  /** Guest table ordering paused (validate orderingPaused). */
+  tableOrderingPaused?: boolean;
+  /** Table QR calls recorded: "METHOD path" for print-same/pause journeys. */
+  tableQrCalls?: string[];
   tableOrderAttempts?: Record<string, unknown>[];
   /** Phone alerts (Notifications/FCM): status payload override for the
    *  settings card journeys. Absent = provider not configured, the
@@ -778,6 +782,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         activationMode: "scan_and_order",
         isOpen: true,
         dineInAvailable: true,
+        orderingPaused: !!state.tableOrderingPaused,
         hasPublishedOrderingTerms: terms,
         orderingTermsVersion: terms
           ? (state.customerPolicies?.termsVersion ?? mockOrderingTerms.version)
@@ -1303,6 +1308,18 @@ function b11Handle(
     // Branch workspace probes: tables/sections lists (empty world),
     // dine-in verification defaults, QR state.
     if ((rest === "/tables" || rest === "/sections") && method === "GET") return done([]);
+    // Table QR contract (2027-01-02): print-same never rotates,
+    // replace/stop owner-only, pause/resume per table.
+    const tableQr = /^\/tables\/([^/]+)\/(qr(?:\/(replace|revoke|image))?|pause-ordering|resume-ordering)$/.exec(rest);
+    if (tableQr && method === "POST") {
+      record();
+      if (tableQr[2] === "image") return done({});
+      if (tableQr[2] === "replace")
+        return done({ qr: { qrVersion: 2 }, rawToken: "mock-table-token-v2" });
+      if (rest.endsWith("/qr"))
+        return done({ qr: { qrVersion: 1 }, rawToken: "mock-table-token-v1" });
+      return done({ id: tableQr[1], orderingPaused: rest.endsWith("pause-ordering") });
+    }
     if (rest === "/dine-in-verification" && method === "GET")
       return done({
         branchId: branchMatch[1], areaMode: "disabled", policy: "qr_only",
@@ -1332,6 +1349,9 @@ function b11Handle(
   if (/^\/delivery\/branches\/[^/]+\/settings$/.test(path)) {
     if (method === "PUT") { record(); w.delivery = { ...w.delivery, ...body }; }
     return done(w.delivery);
+  }
+  if (/^\/delivery\/branches\/[^/]+\/check$/.test(path) && method === "POST") {
+    return done({ isAvailable: true, reasonCode: "ok", message: "", deliveryFeeAmount: 150, distanceKm: 1.2, pinRequired: true });
   }
   if (/^\/delivery\/branches\/[^/]+\/zones$/.test(path) && method === "GET") {
     return done({

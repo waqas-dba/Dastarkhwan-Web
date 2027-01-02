@@ -22,7 +22,6 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   Soup,
-  SquareDashed,
   Store as StoreIcon,
   Tag,
   TicketPercent,
@@ -139,7 +138,7 @@ export interface NavItem {
   activePrefixes?: string[];
   /** Extra ?tab= values on the same path that should also light this item up
    *  (e.g. Online storefront owns online, look, domain; Tables & QR owns
-   *  tables-qr, boundary). */
+   *  tables-qr). */
   activeTabs?: string[];
   /** Mobile bar only: the centre job tab, drawn raised and filled so the
    *  day's main action is findable by thumb and by eye. Only set on
@@ -347,7 +346,7 @@ export const NAV: NavItem[] = [
 
   // Shop sections in final frequent-first order (owner 2026-12-31,
   // no Overview): Branches, Delivery, Tables & QR, Details, Online,
-  // Look, Policies, Tax, Building area, Domain, Business. Search
+  // Look, Policies, Tax, Domain, Business. Search
   // words for the retired overview land on Branches (setup strip)
   // and Business (pause/close) — never a dead destination.
   { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, home: "shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "branch printers", "printer", "printers", "print receipt", "kitchen ticket", "my shop", "shop status", "before you open", "finish setup", "start shop"] },
@@ -358,7 +357,6 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=look", home: "shop", label: "Look & colours", icon: Palette, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] , entitlement: "storefront.customization", },
   { to: "/app/store?tab=policies", home: "shop", label: "Customer policies", icon: ShieldCheck, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["customer policies", "privacy", "privacy policy", "terms", "ordering terms", "legal & policies", "privacy & terms"] },
   { to: "/app/store?tab=tax", home: "shop", label: "Tax & charges", icon: Percent, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "discount", "charges", "orders & payments"] },
-  { to: "/app/store?tab=boundary", home: "shop", label: "Building area", icon: SquareDashed, childOnly: true, entitlement: "ordering.dine_in", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["building area", "boundary", "building", "map boundary", "geofence"] },
   { to: "/app/store?tab=domain", home: "shop", label: "Own web address", icon: Link2, childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] , entitlement: "store.custom_domain", grandfatheredBy: "domains", },
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, home: "shop", childOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity", "pause shop", "close shop", "re-open shop"] },
 

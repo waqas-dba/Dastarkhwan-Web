@@ -38,7 +38,7 @@ const ACTIVE: Record<string, unknown[]> = {
   "3": [order("o8", "DK-1040", "Sara", 840, 5, 3, 0)],
 };
 
-async function overrides(page: Page) {
+async function overrides(page: Page, empty = false) {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -76,9 +76,9 @@ async function overrides(page: Page) {
         branchIds: ["b1"],
       });
     if (path === "/orders/counts")
-      return json({ pendingConfirmation: 5, confirmed: 1, preparing: 1, ready: 1, completed: 18, rejected: 1, cancelled: 0, needsCheck: 0 });
+      return json(empty ? { pendingConfirmation: 0, confirmed: 0, preparing: 0, ready: 0, completed: 0, rejected: 0, cancelled: 0, needsCheck: 0 } : { pendingConfirmation: 5, confirmed: 1, preparing: 1, ready: 1, completed: 18, rejected: 1, cancelled: 0, needsCheck: 0 });
     if (path === "/orders/summary")
-      return json({ salesTotal: 18450, totalOrders: 32, collectedAmount: 17200, outstandingAmount: 1250 });
+      return json(empty ? { salesTotal: 0, totalOrders: 0, collectedAmount: 0, outstandingAmount: 0 } : { salesTotal: 18450, totalOrders: 32, collectedAmount: 17200, outstandingAmount: 1250 });
     if (path === "/orders/hourly-income")
       return json({
         date: url.searchParams.get("date"), branchId: url.searchParams.get("branchId"),
@@ -128,7 +128,7 @@ async function overrides(page: Page) {
       return json({ branchId: "b1", used: 4, limit: 5, isUnlimited: false, isConfigured: true, remaining: 1, isOverLimit: false });
     if (path === "/orders") {
       const status = url.searchParams.get("status") ?? "0";
-      const items = status === "0" ? PENDING : (ACTIVE[status] ?? []);
+      const items = empty ? [] : status === "0" ? PENDING : (ACTIVE[status] ?? []);
       return json({ items, totalCount: items.length, page: 1, pageSize: 30 });
     }
     const detail = [...PENDING, ...Object.values(ACTIVE).flat()].find(
@@ -179,9 +179,45 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
       await page.screenshot({ path: `${OUT}/today-${width}.png`, fullPage: true });
     }
 
+    // Balanced rows: Shop & plan wide + Menu narrow same row on
+    // desktop, equal heights; Menu cells 2x2; no duplicates.
+    const shop = await page.getByLabel("Shop and plan").boundingBox();
+    const menuCard = await page.getByRole("region", { name: "Menu", exact: true }).boundingBox();
+    expect(shop && menuCard).toBeTruthy();
+    if (width >= 1024) {
+      expect(Math.abs(shop!.y - menuCard!.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(shop!.height - menuCard!.height)).toBeLessThanOrEqual(2);
+      expect(shop!.width).toBeGreaterThan(menuCard!.width);
+    }
+    await expect(page.getByLabel("Shop setup")).toHaveCount(0);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("today empty: All clear, compact balanced cards, no setup duplicates", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockApi(page, { permissions: PERMS, placedOrders: [] });
+  await overrides(page, true);
+  await page.goto("/login?returnTo=%2Fapp");
+  await signIn(page);
+  for (const width of [1280, 834, 390, 320]) {
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 900 });
+    await page.goto("/app");
+    await expect(page.getByRole("heading", { name: "Do now" })).toBeVisible();
+    await expect(page.getByText("All clear")).toBeVisible();
+    await expect(page.getByText("No new orders right now")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Income today" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Orders now" })).toBeVisible();
+    await expect(page.getByLabel("Shop setup")).toHaveCount(0);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `empty overflow ${width}`).toBeLessThanOrEqual(0);
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true });
+      await page.screenshot({ path: `${OUT}/today-empty-${width}.png`, fullPage: true });
+    }
   }
 });

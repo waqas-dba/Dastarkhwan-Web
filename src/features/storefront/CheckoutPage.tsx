@@ -47,6 +47,8 @@ import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shop
 import { ShopLogo, statusLineOf, telHref } from "./shopInfo";
 import { BranchSwitchCartBanner, CartProvider, useCart, coveringBranch, dealComponentsLine, distanceKm, estimateTotals, insideAnyDeliveryZone, lineDisplayPrice, lineUnitDisplayPrice, menuItemForCartLine, moveCartToBranch, noteBranchSwitchCart, pointInPolygon, replaceCartLine, repriceLines, toPublicOrderLines, type CartLine } from "./cart";
 import { ItemSheet, CheckoutSteps } from "./components";
+import { ShopBottomNav } from "./BottomNav";
+import { storedCartCount } from "./cart";
 import { ORDER_STATUS } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { requestCurrentPosition } from "@/lib/geolocation";
@@ -1418,7 +1420,7 @@ function CheckoutForm({
       noValidate
       // Bottom padding clears the fixed place-order dock (button + hint,
       // plus one alert line) so no form content hides underneath it.
-      className="pb-[calc(17rem+env(safe-area-inset-bottom))] lg:pb-[calc(13rem+env(safe-area-inset-bottom))]"
+      className="pb-[calc(20.5rem+env(safe-area-inset-bottom))] sm:pb-[calc(17rem+env(safe-area-inset-bottom))] lg:pb-[calc(13rem+env(safe-area-inset-bottom))]"
     >
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(20rem,0.88fr)]">
         <div className="lg:col-span-2"><CheckoutSteps current={2} /></div>
@@ -2210,7 +2212,7 @@ function CheckoutForm({
           never a silent grey button. */}
       <div
         data-testid="place-order-bar"
-        className="fixed inset-x-0 bottom-0 z-40 max-h-[50dvh] overflow-y-auto px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:px-7"
+        className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 max-h-[50dvh] overflow-y-auto px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:bottom-0 sm:px-7"
         style={{ background: "var(--sf-paper-2, #f6f1e7)" }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
@@ -2380,7 +2382,7 @@ function CheckoutInner({
     branch?.phone ?? profile?.phone ?? branch?.whatsAppNumber ?? profile?.whatsAppNumber ?? null;
 
   const page = (
-    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full outline-none" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey sf-has-bottom-nav w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Journey header: the restaurant's own colours and name stay on
           screen from menu to confirmation, so checkout never feels like
@@ -2512,6 +2514,14 @@ function CheckoutInner({
             ? branch
             : undefined
         }
+      />
+      <ShopBottomNav
+        slug={slug}
+        profile={profile}
+        active="cart"
+        cartCount={storedCartCount(slug, branch?.code ?? branchCode)}
+        branchCode={branch?.code ?? branchCode}
+        onCart={() => document.getElementById("checkout-summary")?.scrollIntoView({ behavior: "smooth" })}
       />
     </main>
   );

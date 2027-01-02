@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { MapPin } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -13,7 +14,6 @@ import { DeliveryZones } from "./DeliveryZones";
 import { amountError } from "@/features/store-admin/validate";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
 import { useBranch } from "@/lib/branch/BranchContext";
-import { GeoConcepts } from "@/features/store-admin/GeoConcepts";
 import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
@@ -105,11 +105,11 @@ export function DeliverySettings({
     <div>
       <p className="mb-3 text-sm text-muted">
         {fixedBranchId
-          ? "Delivery on/off, fee and areas for this branch only — other branches keep their own."
-          : "Delivery on/off, fee and areas, one branch at a time. Pick the branch, then edit its settings."}
+          ? "Place & delivery for this branch only — pin, fee and areas. Other branches keep their own."
+          : "Place & delivery, one branch at a time. Pick the branch, then set its pin, fee and areas."}
       </p>
       {!fixedBranchId && items.length > 1 ? (
-        <Field label="Editing branch" htmlFor="deliveryBranch">
+        <Field label="Branch" htmlFor="deliveryBranch">
           <Select
             id="deliveryBranch"
             value={selectedId}
@@ -130,6 +130,7 @@ export function DeliverySettings({
       <BranchDeliverySettings
         key={selectedId}
         branchId={selectedId}
+        branchName={selectedName}
         mode={mode}
         embedded={embedded}
         onDirtyChange={(d) => {
@@ -145,18 +146,20 @@ export function DeliverySettings({
 
 function BranchDeliverySettings({
   branchId,
+  branchName,
   embedded = false,
   onDirtyChange,
   readOnly = false,
   mode = "all",
 }: {
   branchId: string;
+  branchName?: string;
   embedded?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   readOnly?: boolean;
   mode?: "all" | "settings" | "zones";
 }) {
-  const { can, canTenant, canInBranch } = usePermissions();
+  const { canTenant, canInBranch } = usePermissions();
   // Per-branch write gate, checked here as well as in the picker:
   // store.manage (whole shop) or branches.manage in THIS branch.
   const canManageHere =
@@ -263,16 +266,6 @@ function BranchDeliverySettings({
 
   return (
     <SectionCard ariaLabel="Delivery on/off & fee">
-      <GeoConcepts
-        branchId={branchId}
-        current="delivery"
-        canOpenPin={can(PERM.storeView)}
-        canOpenBoundary={canTenant(PERM.storeManage)}
-        canOpenDelivery={canManageHere}
-        canOpenDineIn={canInBranch(PERM.tablesManage, branchId) || canTenant(PERM.storeManage)}
-        deliveryNotInPlan={notInPlan}
-        dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
-      />
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -309,29 +302,38 @@ function BranchDeliverySettings({
         </p>
       ) : null}
 
-      <div className="mt-3 max-w-sm">
-        <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" example="150" helper="Charged on every delivery order. Write 0 for free delivery.">
-          <Input
-            id="deliveryFee"
-            type="text"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
-            disabled={busy || effectiveReadOnly}
-          />
-        </Field>
-      </div>
-
-      {!effectiveReadOnly ? (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <Button className="w-full sm:w-auto" size="lg" disabled={busy || !dirty} onClick={() => void save()}>
-            {busy ? "Saving…" : "Save delivery on/off & fee"}
-          </Button>
-          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Delivery settings" model="live-now" />
+      {/* Branch pin + fee one row (prototype): pin truth, one flat
+          fee, save — wraps cleanly on phone. */}
+      <div className="mt-2 flex flex-wrap items-end gap-x-4 gap-y-2">
+        <p className="flex min-h-touch items-center gap-1.5 text-sm text-muted lg:min-h-button">
+          <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+          {saved.branchLatitude != null && saved.branchLongitude != null
+            ? <span><strong className="text-ink">{branchName ?? "Branch"} pin</strong> is set — circles measure from it.</span>
+            : <span><strong className="text-ink">No branch pin yet</strong> — put the pin on your branch in its Address part.</span>}
+        </p>
+        <div className="w-52 max-w-full">
+          <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" example="150" helper="Charged on every delivery order. Write 0 for free delivery.">
+            <Input
+              id="deliveryFee"
+              type="text"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              disabled={busy || effectiveReadOnly}
+            />
+          </Field>
         </div>
-      ) : null}
+        {!effectiveReadOnly ? (
+          <div className="flex flex-wrap items-center gap-3 pb-1">
+            <Button className="w-full sm:w-auto" size="lg" disabled={busy || !dirty} onClick={() => void save()}>
+              {busy ? "Saving…" : "Save delivery on/off & fee"}
+            </Button>
+            <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Delivery settings" model="live-now" />
+          </div>
+        ) : null}
+      </div>
 
       {enabled && !hasActiveZone ? (
         <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -370,8 +372,10 @@ function BranchDeliverySettings({
       {mode !== "settings" ? (
       <DeliveryZones
         branchId={branchId}
+        branchName={branchName}
         branchLatitude={saved.branchLatitude}
         branchLongitude={saved.branchLongitude}
+        savedFeeAmount={saved.deliveryFeeAmount}
         readOnly={effectiveReadOnly}
       />
       ) : null}

@@ -190,3 +190,28 @@ describe("deliveryCheckReason (canonical quote reasonCode)", () => {
     expect(deliveryCheckReason({ reasonCode: "something_new", message: "" })).toMatch(/cannot be saved as delivery/);
   });
 });
+
+import { pointInPolygon, testAddressVerdict, zoneColour } from "./model";
+
+describe("test address verdict (overlap = any ON area, one fee)", () => {
+  const pin = { lat: 31.52, lng: 74.36 };
+  const circle = { name: "Near", shapeType: "circle" as const, polygon: null, radiusKm: 3, isActive: true };
+  const drawn = {
+    name: "DHA", shapeType: "polygon" as const, radiusKm: null, isActive: true,
+    polygon: [[31.5, 74.34], [31.5, 74.38], [31.54, 74.38], [31.54, 74.34]] as [number, number][],
+  };
+  it("inside two ON areas lists both; edge counts inside", () => {
+    const v = testAddressVerdict([circle, drawn], pin, pin);
+    expect(v.kind).toBe("inside");
+    if (v.kind === "inside") expect(v.areas).toEqual(["Near", "DHA"]);
+    expect(pointInPolygon({ lat: 31.5, lng: 74.36 }, drawn.polygon)).toBe(true);
+  });
+  it("OFF-only is amber verdict; outside is refusal", () => {
+    expect(testAddressVerdict([{ ...circle, isActive: false }], pin, pin).kind).toBe("off-only");
+    expect(testAddressVerdict([circle], { lat: 32.5, lng: 74.36 }, pin).kind).toBe("outside");
+  });
+  it("colours are stable per area index", () => {
+    expect(zoneColour(0)).not.toBe(zoneColour(1));
+    expect(zoneColour(8)).toBe(zoneColour(0));
+  });
+});

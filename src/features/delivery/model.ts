@@ -211,3 +211,67 @@ export function deliverySettingsBody(
     deliveryPolygon: form.areaType === "polygon" ? serializePolygon(form.polygon) : null,
   };
 }
+
+/* ---- Test-address geometry (display verdict; server quote wins) ---- */
+
+export interface LatLng { lat: number; lng: number }
+
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/** Point in ring, edge/corner counts as inside (backend rule). */
+export function pointInPolygon(point: LatLng, ring: readonly (readonly number[])[]): boolean {
+  if (ring.length < 3) return false;
+  const x = point.lng, y = point.lat;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]![1]!, yi = ring[i]![0]!;
+    const xj = ring[j]![1]!, yj = ring[j]![0]!;
+    // On the edge segment = inside.
+    const cross = (x - xi) * (yj - yi) - (y - yi) * (xj - xi);
+    if (Math.abs(cross) < 1e-12 && x >= Math.min(xi, xj) && x <= Math.max(xi, xj) && y >= Math.min(yi, yj) && y <= Math.max(yi, yj))
+      return true;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export interface ZoneLike {
+  name: string;
+  shapeType: "circle" | "polygon";
+  polygon: [number, number][] | null;
+  radiusKm: number | null;
+  isActive: boolean;
+}
+
+export function zoneCoversPoint(zone: ZoneLike, point: LatLng, branchPin: LatLng | null): boolean {
+  if (zone.shapeType === "polygon") return zone.polygon ? pointInPolygon(point, zone.polygon) : false;
+  if (!branchPin || zone.radiusKm == null) return false;
+  return haversineKm(branchPin, point) <= zone.radiusKm;
+}
+
+export type TestAddressVerdict =
+  | { kind: "inside"; areas: string[]; distanceKm: number | null }
+  | { kind: "off-only"; areas: string[]; distanceKm: number | null }
+  | { kind: "outside"; distanceKm: number | null };
+
+/** Overlap needs no priority: inside ANY on area = delivery, one fee. */
+export function testAddressVerdict(zones: ZoneLike[], point: LatLng, branchPin: LatLng | null): TestAddressVerdict {
+  const distanceKm = branchPin ? haversineKm(branchPin, point) : null;
+  const on = zones.filter((z) => z.isActive && zoneCoversPoint(z, point, branchPin)).map((z) => z.name);
+  if (on.length > 0) return { kind: "inside", areas: on, distanceKm };
+  const off = zones.filter((z) => !z.isActive && zoneCoversPoint(z, point, branchPin)).map((z) => z.name);
+  if (off.length > 0) return { kind: "off-only", areas: off, distanceKm };
+  return { kind: "outside", distanceKm };
+}
+
+/** One colour per area (list dot, icon box and map shape agree). */
+export const ZONE_COLOURS = ["#145A46", "#B45309", "#1D4ED8", "#9333EA", "#BE123C", "#0F766E", "#A16207", "#334155"] as const;
+export function zoneColour(index: number): string {
+  return ZONE_COLOURS[index % ZONE_COLOURS.length]!;
+}

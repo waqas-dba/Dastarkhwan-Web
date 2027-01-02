@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
@@ -191,6 +191,15 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
   });
 });
 
+describe("removed Building area deep link", () => {
+  it("?tab=boundary lands on Tables & QR, never crashes", async () => {
+    const router = renderWorkspace("/app/store?tab=boundary&branchId=b1");
+    await waitFor(() => expect(router.state.location.search).toContain("tab=tables-qr"));
+    expect(router.state.location.search).toContain("branchId=b1");
+    expect(screen.queryByRole("tab", { name: /building area/i })).toBeNull();
+  });
+});
+
 describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
   it("one Shop sections strip in final frequent-first sequence, no Overview", async () => {
     renderWorkspace("/app/store?tab=branches");
@@ -199,7 +208,7 @@ describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
     const names = [...strip.querySelectorAll('[role="tab"]')].map(
       (t) => t.getAttribute("aria-label") ?? t.textContent ?? "",
     );
-    const order = ["Branches", "Delivery settings", "Tables & QR codes", "Shop profile", "Shop link", "Look", "Customer policies", "Tax", "Building area", "Own web address", "Business"];
+    const order = ["Branches", "Delivery settings", "Tables & QR codes", "Shop profile", "Shop link", "Look", "Customer policies", "Tax", "Own web address", "Business"];
     // Contextual absence: not-in-plan tabs are absent in this mock;
     // the tabs that show must follow the final sequence.
     const positions = order
@@ -208,6 +217,7 @@ describe("compact Shop folder/app tabs (owner 2026-12-31)", () => {
     expect(positions.length).toBeGreaterThanOrEqual(5);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(names.join(" ")).not.toMatch(/overview/i);
+    expect(names.join(" ")).not.toMatch(/building area/i);
     // Setup strip sits on the Branches landing.
     expect(screen.getByText("Setup strip stub")).toBeTruthy();
   });

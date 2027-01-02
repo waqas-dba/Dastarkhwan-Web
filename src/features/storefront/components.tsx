@@ -44,7 +44,7 @@ export function MenuGroupHeader({ name, count, headingLevel = 3 }: { name: strin
   return (
     <div className="mb-[11px] flex items-center gap-2.5 sm:mb-3">
       <span aria-hidden className="h-[17px] w-1 shrink-0 rounded-control bg-accent" />
-      <Heading className="sf-section-title min-w-0 break-words text-[19px] font-semibold leading-tight text-brand-deep lg:text-[20px]">
+      <Heading className="sf-section-title min-w-0 break-words text-[19px] font-semibold leading-tight text-ink lg:text-[20px]">
         {name}
       </Heading>
       <span className="shrink-0 text-xs text-muted">

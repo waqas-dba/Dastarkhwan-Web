@@ -699,7 +699,7 @@ export default function ProductsPage() {
           Owner/whole-business only: branch manager and staff see no
           add/import tools (prototype role rules). */}
       {canManage ? (
-        <div data-add-tools role="group" aria-label="Add to your menu" className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 [&>*]:max-sm:flex-1 [&>*]:max-sm:justify-center">
+        <div data-add-tools role="group" aria-label="Add to your menu" className="mb-2 flex min-w-0 flex-wrap items-center justify-end gap-1.5 max-sm:flex-nowrap [&>*]:max-sm:min-w-0 [&>*]:max-sm:flex-1 [&>*]:max-sm:basis-0 [&>*]:max-sm:justify-center">
           <Button variant="outline" size="tool" aria-label="Add group" onClick={() => { setGroupErr(null); setAddGroupOpen(true); }} className="px-2 text-[13.5px] lg:min-h-[36px]">
             <Plus className="h-4 w-4 shrink-0" aria-hidden />
             <span className="max-sm:hidden" aria-hidden>Add group</span>
@@ -1150,9 +1150,10 @@ export default function ProductsPage() {
                 onClick={() => setCollapsedGroups((g) => ({ ...g, [key]: !g[key] }))}
                 className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-start max-lg:min-h-[44px] max-md:min-w-[9rem]"
               >
+                <span aria-hidden className="h-[17px] w-1 shrink-0 rounded-control bg-accent" />
                 <ChevronDown className={`h-[17px] w-[17px] shrink-0 text-brand transition-transform ${closed ? "-rotate-90" : ""}`} aria-hidden />
-                <span className="text-[16px] font-extrabold leading-snug text-brand-deep break-words">{name}</span>
-                <span className="shrink-0 whitespace-nowrap rounded-control border border-brand/25 bg-brand-soft px-2 py-0.5 text-[12.5px] font-bold text-brand-deep">
+                <span className="text-[16px] font-extrabold leading-snug text-ink break-words">{name}</span>
+                <span className="shrink-0 whitespace-nowrap text-[12.5px] font-semibold text-muted">
                   {count} {count === 1 ? "food" : "foods"}
                 </span>
               </button>
@@ -1335,6 +1336,7 @@ export default function ProductsPage() {
       />
       {zeroPriceDialog}
       <Dialog
+        mobileSheet
         open={addGroupOpen}
         onClose={() => setAddGroupOpen(false)}
         title="Add group"
@@ -1354,17 +1356,23 @@ export default function ProductsPage() {
             customers see this group only on those days. Leave dates empty to show always.
           </p>
           <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
-            <Field label="First show day (optional)" htmlFor="newGroupFrom">
-              <Input id="newGroupFrom" type="date" value={groupFrom} onChange={(e) => setGroupFrom(e.target.value)} />
+            <Field label="Show from (optional)" htmlFor="newGroupFrom">
+              <Input id="newGroupFrom" type="date" className="w-full min-w-0" value={groupFrom} onChange={(e) => setGroupFrom(e.target.value)} />
             </Field>
-            <Field label="Last show day (optional)" htmlFor="newGroupTo">
-              <Input id="newGroupTo" type="date" value={groupTo} onChange={(e) => setGroupTo(e.target.value)} />
+            <Field label="Show until (optional)" htmlFor="newGroupTo">
+              <Input id="newGroupTo" type="date" className="w-full min-w-0" value={groupTo} onChange={(e) => setGroupTo(e.target.value)} />
             </Field>
           </div>
+          {groupFrom || groupTo ? (
+            <Button variant="ghost" size="tool" className="px-2" onClick={() => { setGroupFrom(""); setGroupTo(""); }}>
+              Clear dates — show always
+            </Button>
+          ) : null}
           {groupErr ? <p role="alert" className="text-sm font-medium text-danger">{groupErr}</p> : null}
         </div>
       </Dialog>
       <Dialog
+        mobileSheet
         open={seasonTarget != null}
         onClose={() => setSeasonTarget(null)}
         title={seasonTarget ? `${seasonTarget.name} — show dates` : "Show dates"}
@@ -1388,13 +1396,18 @@ export default function ProductsPage() {
             layout="label-track-word"
           />
           <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
-            <Field label="First show day (optional)" htmlFor="seasonFrom">
-              <Input id="seasonFrom" type="date" value={seasonFrom} onChange={(e) => setSeasonFrom(e.target.value)} />
+            <Field label="Show from (optional)" htmlFor="seasonFrom">
+              <Input id="seasonFrom" type="date" className="w-full min-w-0" value={seasonFrom} onChange={(e) => setSeasonFrom(e.target.value)} />
             </Field>
-            <Field label="Last show day (optional)" htmlFor="seasonTo">
-              <Input id="seasonTo" type="date" value={seasonTo} onChange={(e) => setSeasonTo(e.target.value)} />
+            <Field label="Show until (optional)" htmlFor="seasonTo">
+              <Input id="seasonTo" type="date" className="w-full min-w-0" value={seasonTo} onChange={(e) => setSeasonTo(e.target.value)} />
             </Field>
           </div>
+          {seasonFrom || seasonTo ? (
+            <Button variant="ghost" size="tool" className="px-2" onClick={() => { setSeasonFrom(""); setSeasonTo(""); }}>
+              Clear dates — show always
+            </Button>
+          ) : null}
           {seasonErr ? <p role="alert" className="text-sm font-medium text-danger">{seasonErr}</p> : null}
         </div>
       </Dialog>

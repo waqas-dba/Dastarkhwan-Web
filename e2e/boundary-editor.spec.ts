@@ -1,246 +1,65 @@
-import { expect, test, type Page } from "@playwright/test";
-import * as fs from "fs";
-import { mockApi, signIn } from "./mockApi";
+import { expect, test } from "@playwright/test";
+import { b11World, mockApi, signIn } from "./mockApi";
 
 /**
- * Owner live bug 2026-12-16: "Shop boundary could not be loaded.
- * Something went wrong." hid the whole editor, so the building could
- * not be drawn. This journey reproduces the load failure (500, as an
- * unapplied shop-boundary database update answers) and proves the
- * editor still draws a polygon and a circle in draft mode, with a
- * plain actionable banner. Mock API only — no real backend.
- * Screenshots only when BOUNDARY_SHOTS=1, into ../shots.
+ * Building area removed from normal UI (owner prototype 2027-01-02):
+ * it never controlled ordering. Backend data stays dormant; the old
+ * ?tab=boundary deep link lands on Tables & QR and never crashes,
+ * and no Building area entry exists in Shop tabs/More or branch
+ * Address. Mock API only — not live evidence.
  */
-
-async function shot(page: Page, name: string) {
-  if (process.env.BOUNDARY_SHOTS !== "1") return;
-  fs.mkdirSync("../shots", { recursive: true });
-  await page.waitForTimeout(400);
-  await page.screenshot({
-    path: `../shots/${name}-${test.info().project.name}.png`,
-    fullPage: false,
-  });
-}
-
-const json = (body: unknown, status = 200) => ({
-  status,
-  contentType: "application/json",
-  body: JSON.stringify(body),
-});
-
 const PERMS = [
   "orders.view", "orders.create", "catalog.view", "catalog.manage", "store.view",
   "store.manage", "billing.view", "tenants.members.read", "access.roles.read",
   "access.assignments.read", "payments.confirm", "tables.view", "tables.manage",
-  "subscription.view", "kitchen.view",
+  "subscription.view", "kitchen.view", "branches.manage",
 ];
 
-test("boundary load failure: editor still draws polygon + circle in draft mode", async ({
-  page,
-}) => {
-  test.setTimeout(180_000);
-  await mockApi(page, { permissions: PERMS, placedOrders: [] });
-  // No tile network in the sandbox: the map panes still take taps.
-  await page.route("**tile.openstreetmap.org/**", (route) => route.abort());
-
-  const branch = {
-    id: "b1",
-    name: "Main",
-    code: "main",
-    isMain: true,
-    phone: null,
-    whatsAppNumber: null,
-    address: {
-      country: "PK",
-      province: "AJK",
-      district: "Mirpur",
-      city: "Mirpur",
-      locality: "Cantt",
-      street: "Main Road",
-      building: null,
-      landmark: null,
-      postalCode: null,
-    },
-    latitude: 33.7,
-    longitude: 73.0,
-    timezone: "Asia/Karachi",
-    dineInEnabled: true,
-    takeawayEnabled: true,
-    whatsAppOrderingEnabled: true,
-    status: "Active",
-    cashAtCounterEnabled: true,
-    cashOnDeliveryEnabled: true,
-    manualTransferEnabled: false,
-    tableSessionLifetimeHours: 12,
-  };
-  await page.route("**/store", (route) =>
-    route.request().resourceType() === "document"
-      ? route.continue()
-      : route.fulfill(
-          json({
-            id: "st1",
-            name: "Shop",
-            slug: "shop",
-            isPublic: true,
-            status: "Active",
-            taxRatePercent: 0,
-            serviceChargeRatePercent: 0,
-            // Shop pin = boundary reference centre (admin IA home).
-            latitude: 33.7,
-            longitude: 73.0,
-          }),
-        ),
-  );
-  await page.route("**/store/branches/b1", (route) => route.fulfill(json(branch)));
-  await page.route("**/store/branches/b1/hours", (route) =>
-    route.fulfill(json({ timezone: "Asia/Karachi", weekly: [], specialDates: [] })),
-  );
-  await page.route("**/delivery/branches/b1/settings", (route) =>
-    route.fulfill(json({ branchId: "b1", enabled: true })),
-  );
-  // The owner's failure: boundary load (and save) answer a bare 500.
-  const boundaryProblem = {
-    type: "https://dastarkhwan.example/problems/http.500",
-    title: "http.500",
-    status: 500,
-    detail: "Something went wrong. Please try again.",
-  };
-  await page.route("**/store/boundary", (route) =>
-    route.fulfill(json(boundaryProblem, 500)),
-  );
-
-  await page.goto("/login?returnTo=%2Fapp%2Fstore%2Fbranches%2Fb1%2Faddress");
+test("building area gone: deep link falls back to Tables & QR, no entry anywhere", async ({ page }) => {
+  await mockApi(page, { permissions: PERMS, placedOrders: [], b11: b11World(), isOwner: true });
+  await page.goto("/login?returnTo=%2Fapp%2Fstore%3Ftab%3Dboundary");
   await signIn(page);
+  await expect(page).toHaveURL(/tab=tables-qr/);
+  await expect(page.getByRole("heading", { name: "Tables & QR codes", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Building area/ })).toHaveCount(0);
+  await expect(page.getByText(/where table ordering is allowed/i)).toHaveCount(0);
 
-  // Entry point is obvious at the top of Address & place.
-  const entry = page.getByRole("link", { name: "Open building area" });
-  await expect(entry).toBeVisible();
-  await entry.click();
-  await expect(
-    page.getByRole("heading", { name: "Draw your building area" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText(/server is running|check your connection/),
-  ).toBeVisible();
-  await expect(page.getByText(/All branches share this area/)).toBeVisible();
-  await page
-    .getByRole("heading", { name: "Draw your building area" })
-    .scrollIntoViewIfNeeded();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  expect(overflow).toBe(false);
-  await page.evaluate(() => window.scrollBy(0, 420));
-  await page.waitForTimeout(300);
-  await shot(page, "boundary-load-error");
+  await page.goto("/app/store/branches/b1/address");
+  await expect(page.getByRole("link", { name: /Open building area/i })).toHaveCount(0);
+  await expect(page.getByText("Building area (whole shop)")).toHaveCount(0);
+});
 
-  // Draw the building as a polygon on the real map editor.
-  await page.getByRole("radio", { name: /Draw the building area/ }).click();
-  await page
-    .getByRole("button", { name: "Draw your building area on map" })
-    .click();
-  const map = page.getByLabel("Map", { exact: true });
-  await expect(map).toBeVisible();
-  await page.waitForTimeout(800); // Leaflet init on a slow phone viewport
-  if ((page.viewportSize()?.width ?? 1280) <= 480) {
-    // Phone: prove the draw tools are reachable in draft mode and
-    // capture the map dialog. Corner taps do not register in the
-    // headless touch harness (mouse/touch/CDP tried); the draft
-    // polygon+circle draw is covered by BoundaryEditor unit tests
-    // and the desktop run below draws on the real map.
-    await expect(page.getByRole("button", { name: "Draw corners" })).toBeVisible();
-    await shot(page, "boundary-polygon-map");
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("radio", { name: /Circle around the building/ }).click();
-    await page.getByRole("button", { name: "Select circle on map" }).click();
-    await expect(page.getByLabel("Map", { exact: true })).toBeVisible();
-    await page.waitForTimeout(800);
-    await shot(page, "boundary-circle-map");
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await page
-      .getByRole("heading", { name: "Draw your building area" })
-      .scrollIntoViewIfNeeded();
-    await shot(page, "boundary-polygon");
-    await page.getByLabel(/Circle width/).fill("0.2");
-    const save = page.getByRole("button", { name: "Save building area" });
-    await save.scrollIntoViewIfNeeded();
-    await save.click();
-    await expect(
-      page.getByText(/Building area was not saved\. We could not reach the server properly/),
-    ).toBeVisible();
-    return;
-  }
-  const box = await map.boundingBox();
-  if (!box) throw new Error("map has no box");
-  // Phone map overlays (search, drawn-area panel) cover the top and
-  // right — tap the open lower-left area there.
-  const points =
-    (page.viewportSize()?.width ?? 1280) <= 480
-      ? [
-          [0.22, 0.4],
-          [0.4, 0.4],
-          [0.4, 0.62],
-          [0.22, 0.62],
-        ]
-      : [
-          [0.35, 0.35],
-          [0.65, 0.35],
-          [0.65, 0.65],
-          [0.35, 0.65],
-        ];
-  for (const [index, [fx, fy]] of points.entries()) {
-    // Phone project is touch: mouse clicks do not place map points.
-    // A tap can be eaten by map animation/double-tap zoom on a slow
-    // phone viewport, so confirm each corner landed and retry it.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const fresh = (await map.boundingBox()) ?? box;
-      const x = fresh.x + fresh.width * fx + attempt * 10;
-      const y = fresh.y + fresh.height * fy + attempt * 10;
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(700);
-      const status = await page
-        .getByText(/corners? · still drawing|shape finished/)
-        .first()
-        .textContent()
-        .catch(() => "");
-      if (status?.startsWith(`${index + 1} corner`)) break;
+test("shop tabs More: ellipsis plain tab, aligned, searchable sheet clean open/close", async ({ page }) => {
+  test.setTimeout(180_000);
+  await mockApi(page, { permissions: PERMS, placedOrders: [], b11: b11World(), isOwner: true });
+  await page.goto("/login?returnTo=%2Fapp%2Fstore");
+  await signIn(page);
+  for (const width of [1280, 834, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 600 ? 900 : 740 });
+    await page.goto("/app/store?tab=delivery");
+    const more = page.getByRole("button", { name: /More — All shop sections/ });
+    await expect(more).toBeVisible();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    const tab = page.getByRole("tab").first();
+    const [mb, tb] = [await more.boundingBox(), await tab.boundingBox()];
+    expect(mb && tb).toBeTruthy();
+    expect(Math.abs(mb!.height - tb!.height), `height ${width}`).toBeLessThanOrEqual(2);
+    expect(Math.abs(mb!.y - tb!.y), `top ${width}`).toBeLessThanOrEqual(2);
+    if (process.env.V7_SHOTS) {
+      const fs = await import("fs");
+      fs.mkdirSync("../screenshots-storefront-v7-audit", { recursive: true });
+      await page.screenshot({ path: `../screenshots-storefront-v7-audit/shop-tabs-more-${width}.png` });
     }
+    await more.click();
+    const sheet = page.getByRole("dialog", { name: "All shop sections" });
+    await expect(sheet).toBeVisible();
+    // Background is inert while the modal sheet is open, so read the
+    // attribute from the DOM directly.
+    expect(await page.evaluate(() =>
+      document.querySelector('button[aria-label^="More — All shop sections"]')?.getAttribute("aria-expanded"),
+    )).toBe("true");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(more).toBeFocused();
   }
-  await page.getByRole("button", { name: /Finish Drawing/ }).click();
-  await shot(page, "boundary-polygon-map");
-  await page.getByRole("button", { name: "Use this area" }).click();
-  await expect(page.getByText(/Building area has 4 corners/).first()).toBeVisible();
-  await page
-    .getByRole("heading", { name: "Draw your building area" })
-    .scrollIntoViewIfNeeded();
-  await shot(page, "boundary-polygon");
-
-  // Circle mode also works in draft mode.
-  await page.getByRole("radio", { name: /Circle around the building/ }).click();
-  await page.getByRole("button", { name: "Select circle on map" }).click();
-  const map2 = page.getByLabel("Map", { exact: true });
-  await expect(map2).toBeVisible();
-  await page.waitForTimeout(800);
-  const box2 = await map2.boundingBox();
-  if (!box2) throw new Error("map has no box");
-  if ((page.viewportSize()?.width ?? 1280) <= 480)
-    await page.mouse.click(box2.x + box2.width * 0.3, box2.y + box2.height * 0.5);
-  else await page.mouse.click(box2.x + box2.width * 0.5, box2.y + box2.height * 0.5);
-  await page.waitForTimeout(400);
-  await shot(page, "boundary-circle-map");
-  await page.getByRole("button", { name: "Use this circle" }).click();
-  await expect(page.getByText(/Circle of .* km around your building/)).toBeVisible();
-  await page
-    .getByRole("heading", { name: "Draw your building area" })
-    .scrollIntoViewIfNeeded();
-  await shot(page, "boundary-circle");
-
-  // Saving still fails plainly, draft preserved.
-  const save = page.getByRole("button", { name: "Save building area" });
-  await save.scrollIntoViewIfNeeded();
-  await save.click();
-  await expect(
-    page.getByText(/Building area was not saved\. We could not reach the server properly/),
-  ).toBeVisible();
-  await expect(page.getByText(/Circle of .* km around your building/)).toBeVisible();
 });

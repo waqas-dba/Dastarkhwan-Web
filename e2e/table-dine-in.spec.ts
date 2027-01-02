@@ -91,7 +91,7 @@ const PERMS = [
   "subscription.view", "kitchen.view",
 ];
 
-test("config: dine-in location check on Tables & QR, three places kept apart", async ({
+test("config: Tables & QR cards print-same + pause, ordering toggle, no building area/shop QR", async ({
   page,
 }) => {
   await mockApi(page, { permissions: PERMS, placedOrders: [] });
@@ -151,6 +151,8 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
           notes: null,
           isActive: true,
           hasActiveQr: true,
+          orderingPaused: false,
+          qrVersion: 1,
           failedQrAttemptCount: 0,
         },
       ]),
@@ -191,27 +193,21 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
     "aria-selected",
     "true",
   );
-  // Building area is its own Shop home. Desktop shows all folder
-  // tabs; phone shows frequent four + More (no tab scroll, owner
-  // 2026-12-31), so there it is reached through the More sheet.
-  const buildingTab = page.getByRole("tab", { name: "Building area" });
-  if ((await buildingTab.count()) > 0) {
-    await expect(buildingTab).toBeVisible();
-  } else {
-    await page.getByRole("button", { name: "More — All shop sections" }).click();
-    const sheet = page.getByRole("dialog", { name: "All shop sections" });
-    await expect(sheet.getByRole("option", { name: /Building area/ })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
-  }
-  const section = page.getByRole("heading", { name: "Table ordering checks" });
+  // Building area removed from normal UI; shop/branch QR not on this screen.
+  await expect(page.getByRole("tab", { name: "Building area" })).toHaveCount(0);
+  await expect(page.getByText(/Building area/)).toHaveCount(0);
+  await expect(page.getByText(/Shop QR code|Branch QR code/)).toHaveCount(0);
+  // Table card: Print same QR + Pause only.
+  await expect(page.getByRole("button", { name: /Print same QR/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Pause$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /New QR|Clear failed/ })).toHaveCount(0);
+  await expect(page.getByText("Guest sees")).toBeVisible();
+  await expect(page.getByText("Print card")).toBeVisible();
+  // Ordering toggle + advanced location check (off is normal).
+  const section = page.getByRole("heading", { name: "Table ordering" });
   await section.scrollIntoViewIfNeeded();
-  // Three places kept apart, each pointing at its own home.
-  await expect(page.getByText(/The pin that shows where this branch is/)).toBeVisible();
-  await expect(page.getByText("Building area (whole shop)")).toBeVisible();
-  await expect(page.getByText("Delivery areas", { exact: true })).toBeVisible();
-  await expect(page.getByLabel(/When a guest sends/)).toHaveAttribute("value", "check");
-  await expect(page.getByLabel("Check area")).toHaveAttribute("value", "radius");
+  await expect(page.getByText("Guests order themselves")).toBeVisible();
+  await expect(page.getByText(/Advanced — check guest phone location/)).toBeVisible();
   await expectNoOverflow(page);
   await shot(page, "config");
 });
@@ -325,4 +321,16 @@ test("table consent: republish before send answers 409, guest re-agrees, cart ke
   expect(state.tableOrders).toHaveLength(1);
   expect(state.tableOrders?.[0]?.acceptOrderingTerms).toBe(true);
   expect(state.tableOrders?.[0]?.acceptedTermsContentSha256).toBe("terms-sha-3");
+});
+
+test("guest paused table: menu + Ordering paused, ask waiter, cart kept", async ({ page }) => {
+  await mockApi(page, { permissions: [], placedOrders: [], tableOrderingPaused: true });
+  await page.goto("/t/test-token");
+  await expect(page.getByText("Ordering paused, ask waiter").first()).toBeVisible();
+  await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
+  await page.getByRole("button", { name: /Cart 1 item/ }).click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer.getByText(/Ordering paused, ask waiter/)).toBeVisible();
+  await expect(drawer.getByText("Zinger Burger")).toBeVisible();
+  await expectNoOverflow(page);
 });

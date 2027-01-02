@@ -3,19 +3,13 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Clock,
-  Ellipsis,
-  MapPin,
-  MessageCircle,
-  PackageSearch,
   Plus,
   Phone,
   Search,
-  ShoppingBag,
   UtensilsCrossed,
   X,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/sheet";
-import { hoursConfigured } from "./shopLook";
 import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +47,7 @@ import {
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
+import { ShopBottomNav } from "./BottomNav";
 import { areaOf, telHref } from "./shopInfo";
 import { ShopAnnouncement, ShopFooter, ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
 import {
@@ -164,10 +159,7 @@ function StorefrontInner({
   const [searchParams] = useSearchParams();
   const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
   // v7 mobile-app UI (phone): bottom nav sheets.
-  const [searchSheetOpen, setSearchSheetOpen] = useState(false);
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const [trackSheetOpen, setTrackSheetOpen] = useState(false);
-  const [trackOrderNumber, setTrackOrderNumber] = useState("");
+  const [searchSheetOpen, setSearchSheetOpen] = useState(() => searchParams.get("search") === "1");
   // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
   const [addedCode, setAddedCode] = useState<string | null>(null);
   // v6: after-add "View cart" toast (transient — never a sticky cart
@@ -1077,77 +1069,18 @@ function StorefrontInner({
           </button>
         </div>
       ) : null}
-      {/* v7 mobile-app bottom navigation (phone only, iPhone +
-          Android): Menu / Search / Cart / Track / More — icon+word,
-          56px targets, safe-area padded. Desktop/tablet keep the
-          top nav and header cart. */}
-      <nav
-        aria-label="Shop navigation"
-        className="sf-bottom-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface sm:hidden"
-      >
-        {[
-          {
-            label: "Menu",
-            Icon: UtensilsCrossed,
-            active: true,
-            onClick: () => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }),
-          },
-          {
-            label: "Search",
-            Icon: Search,
-            active: false,
-            onClick: () => setSearchSheetOpen(true),
-          },
-          {
-            label: "Cart",
-            Icon: ShoppingBag,
-            active: false,
-            badge: cart.count,
-            onClick: () => setDrawerOpen(true),
-          },
-          {
-            label: "Track",
-            Icon: PackageSearch,
-            active: false,
-            onClick: () => setTrackSheetOpen(true),
-          },
-          {
-            label: "More",
-            Icon: Ellipsis,
-            active: false,
-            onClick: () => setMoreSheetOpen(true),
-          },
-        ].map(({ label, Icon, active, badge, onClick }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={onClick}
-            aria-current={active ? "page" : undefined}
-            // Label-in-name (WCAG 2.5.3, axe label-content-name-
-            // mismatch): no aria-label — the accessible name IS the
-            // visible text (badge count + "Cart", or "Cart" alone
-            // when empty), like the header cart ticket.
-            className={cn(
-              "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition active:scale-95",
-              active ? "text-brand-deep" : "text-muted",
-            )}
-          >
-            {active ? (
-              <span aria-hidden className="absolute inset-x-4 top-0 h-[3px] rounded-full bg-accent" />
-            ) : null}
-            <span className="relative">
-              <Icon className="h-5 w-5" aria-hidden />
-              {badge ? (
-                <span className="absolute -end-2.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[11px] font-semibold leading-none text-white">
-                  {badge}
-                </span>
-              ) : null}
-            </span>
-            {label}
-          </button>
-        ))}
-      </nav>
-
+      <ShopBottomNav
+        slug={slug}
+        profile={profile}
+        active="menu"
+        cartCount={cart.count}
+        branchCode={branch?.code}
+        onMenu={() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" })}
+        onSearch={() => setSearchSheetOpen(true)}
+        onCart={() => setDrawerOpen(true)}
+        onChangeLocation={() => setSheetOpen(true)}
+        locationLabel={locationConfirmed && branch ? `${locationMethodLabel(savedLocation.method)} · ${branch.name}` : null}
+      />
       <Sheet
         open={searchSheetOpen}
         onClose={() => setSearchSheetOpen(false)}
@@ -1202,88 +1135,6 @@ function StorefrontInner({
         ) : (
           <p className="py-3 text-center text-sm text-muted">Type a food name, like biryani or burger.</p>
         )}
-      </Sheet>
-
-      <Sheet
-        open={trackSheetOpen}
-        onClose={() => setTrackSheetOpen(false)}
-        title="Track your order"
-        initialFocusContainer
-      >
-        <p className="mb-3 text-sm text-muted">
-          Write your order number from your order confirmation. We will ask for your
-          mobile number on the next screen.
-        </p>
-        <label htmlFor="track-order-number" className="mb-1 block text-sm font-bold text-ink">
-          Order number
-        </label>
-        <Input
-          id="track-order-number"
-          value={trackOrderNumber}
-          onChange={(e) => setTrackOrderNumber(e.target.value)}
-          autoComplete="off"
-          enterKeyHint="go"
-          placeholder="For example: 1042"
-          className="min-h-[52px] rounded-control border-line bg-surface text-base"
-        />
-        <Button
-          size="lg"
-          className="mt-3 min-h-[52px] w-full rounded-control text-base font-extrabold"
-          disabled={!trackOrderNumber.trim()}
-          onClick={() => {
-            setTrackSheetOpen(false);
-            navigate(`/s/${slug}/order/${encodeURIComponent(trackOrderNumber.trim())}`);
-          }}
-        >
-          Track order
-        </Button>
-      </Sheet>
-
-      <Sheet
-        open={moreSheetOpen}
-        onClose={() => setMoreSheetOpen(false)}
-        title={profile.name}
-        initialFocusContainer
-      >
-        <nav aria-label="More shop pages" className="flex flex-col gap-1">
-          {hoursConfigured(profile) ? (
-            <Link to={`/s/${slug}/hours`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
-              <Clock className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Open time
-            </Link>
-          ) : null}
-          <Link to={`/s/${slug}/branches`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
-            <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Find us
-          </Link>
-          <Link to={`/s/${slug}/contact`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
-            <MessageCircle className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Contact us
-          </Link>
-          {profile.hasPublishedOrderingTerms ? (
-            <Link to={`/s/${slug}/ordering-terms`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
-              <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Ordering terms
-            </Link>
-          ) : null}
-          {profile.hasPublishedPrivacyPolicy ? (
-            <Link to={`/s/${slug}/privacy`} className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-base font-bold text-ink hover:bg-brand-soft">
-              <PackageSearch className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden /> Privacy policy
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              setMoreSheetOpen(false);
-              setSheetOpen(true);
-            }}
-            className="flex min-h-[56px] items-center gap-3 rounded-control px-3 text-start text-base font-bold text-ink hover:bg-brand-soft"
-          >
-            <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-            Change branch
-            {locationConfirmed && branch ? (
-              <span className="ms-auto truncate text-sm font-semibold text-muted">
-                {locationMethodLabel(savedLocation.method)} · {branch.name}
-              </span>
-            ) : null}
-          </button>
-        </nav>
       </Sheet>
 
       <LocationSheet

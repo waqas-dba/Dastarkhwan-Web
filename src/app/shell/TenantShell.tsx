@@ -7,7 +7,7 @@ import { PERM } from "@/lib/permissions";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, Ellipsis, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -210,6 +210,7 @@ export function HomeSubNav({
 }) {
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const [cap, setCap] = useState(() =>
     typeof window === "undefined" ? 8 : tabCapForWidth(window.innerWidth, items.length),
   );
@@ -298,16 +299,16 @@ export function HomeSubNav({
             {overflow ? (
               <li className="shrink-0 max-lg:min-w-0">
                 <button
+                  ref={moreRef}
                   type="button"
                   aria-haspopup="dialog"
                   aria-expanded={moreOpen}
                   aria-label={`More — ${homeLabel} sections, ${overflowItems.length} more`}
                   onClick={() => setMoreOpen(true)}
-                  className="relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:h-[40px] lg:min-h-[40px] lg:whitespace-nowrap lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:font-semibold lg:hover:bg-brand-soft"
+                  className="relative flex min-h-touch w-full items-center justify-center gap-1.5 px-3 text-sm font-medium text-muted hover:text-ink max-lg:min-h-[52px] max-lg:flex-col max-lg:gap-0.5 max-lg:border-t-[3px] max-lg:border-t-transparent max-lg:px-1 max-lg:text-center max-lg:text-xs max-lg:leading-tight lg:h-[40px] lg:min-h-[40px] lg:-mb-px lg:whitespace-nowrap lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:font-semibold lg:hover:bg-brand-soft"
                 >
                   <Ellipsis className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden />
                   <span aria-hidden>More</span>
-                  <ChevronDown className="hidden h-4 w-4 shrink-0 text-muted lg:block" aria-hidden />
                 </button>
               </li>
             ) : null}
@@ -316,7 +317,7 @@ export function HomeSubNav({
         {overflow ? (
           <MoreTabsSheet
             open={moreOpen}
-            onClose={() => setMoreOpen(false)}
+            onClose={() => { setMoreOpen(false); moreRef.current?.focus(); }}
             title={`${homeLabel} sections`}
             rows={overflowItems.map((i) => ({
               value: i.to,

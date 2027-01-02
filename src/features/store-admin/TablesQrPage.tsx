@@ -19,24 +19,27 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
-import { BranchTablesTab, QrTab } from "./BranchDetailPage";
+import { BranchTablesTab } from "./BranchDetailPage";
 import { DineInVerificationSection } from "./DineInVerificationSection";
 import type { StoreTabPageProps } from "./storeTabs";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
+import { useBranch } from "@/lib/branch/BranchContext";
 
 /**
- * Tables & QR codes: sections, tables, table QR codes, QR codes and
- * table-session lifetime. One editor, two entry points (UX-SM-01
- * SM-05): Shop tab (branch picker + whole-shop QR card) and the
- * branch tab (branch fixed, branch QR only). Floor operations stay
- * on Tables. Table setup is tables.manage in the branch being
- * edited OR whole-business store.manage — tables.manage held only
- * in another branch leaves this branch read-only. Lifetime + QR
- * issue/revoke stay whole-business store.manage.
+ * Tables & QR codes (owner prototype 2027-01-02): tables, print-same
+ * QR cards, pause/resume, ordering toggle + advanced location check,
+ * table-session lifetime. Shop/branch QR codes are NOT here — table
+ * cards only, so nobody confuses the codes. One editor, two entry
+ * points: Shop tab (searchable branch dropdown; a manager sees
+ * assigned branches only) and the branch tab (branch fixed). Floor
+ * operations stay on Tables. Table setup is tables.manage in the
+ * branch being edited OR whole-business store.manage; Change QR /
+ * Stop QR are owner-only (store.manage) under Advanced.
  */
 export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { can, canTenant, canInBranch } = usePermissions();
+  const branchCtx = useBranch();
   const canManageStore = canTenant(PERM.storeManage) && !readOnly;
   const { busy, guard } = useBusyGuard();
     const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
@@ -53,10 +56,20 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
 
   const branchItems = branches.data?.items ?? [];
   const summaryItems = summaries.data ?? [];
-  const options =
+  const allOptions =
     branchItems.length > 0
       ? branchItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }))
       : summaryItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }));
+  // A branch manager sees assigned branches only (their tables.manage
+  // branches); the owner sees every branch. A fixed branch (branch
+  // workspace tab) always resolves its own name.
+  const options = fixedBranchId || canTenant(PERM.storeManage)
+    ? allOptions
+    : allOptions.filter(
+        (b) =>
+          canInBranch(PERM.tablesManage, b.id) &&
+          branchCtx.branches.some((x) => x.branchId === b.id),
+      );
   // Mirror of the branch forms' dirty state for the switch guard
   // (lifetime/verification dirty is derived from the picked branch,
   // so it feeds back into the picker one render later).
@@ -165,7 +178,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
       ) : (
         <>
           {!fixedBranchId && options.length > 1 ? (
-            <Field label="Editing branch" htmlFor="tablesBranch">
+            <Field label="Branch" htmlFor="tablesBranch">
               <Select id="tablesBranch" value={branchId} onChange={(e) => picker.pickBranch(e.target.value)}>
                 {options.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -193,8 +206,10 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           ) : null}
           <BranchTablesTab
             branchId={branchId}
+            branchName={options.find((b) => b.id === branchId)?.name}
             storeName={store.data?.name ?? "Our shop"}
             readOnly={!canManageTables}
+            isOwner={canTenant(PERM.storeManage) && !readOnly}
           />
           {canManageTables || readOnly ? (
             <DineInVerificationSection
@@ -248,9 +263,6 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               </div>
               ) : null}
             </SectionCard>
-          ) : null}
-          {branch && canTenant(PERM.storeManage) ? (
-            <QrTab b={branch} canManage={canManageStore} run={run} scope={fixedBranchId ? "branch" : "both"} />
           ) : null}
           {unsavedLifetimeDialog}
           {picker.switchDialog}

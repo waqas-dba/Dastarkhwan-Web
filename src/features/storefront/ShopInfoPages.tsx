@@ -38,6 +38,7 @@ import {
 import { AboutSection, aboutConfigured, hoursConfigured, ShopAnnouncement, ShopFooter, shopLookOf, shopLookRootProps, socialLinksOf, WeeklyHours } from "./shopLook";
 import { weeklyHoursOf } from "./orderType";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
+import { ShopBottomNav } from "./BottomNav";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, saveLocation } from "./location";
@@ -140,6 +141,7 @@ function ShopInfoShell({
       }
       method={saved?.method ?? null}
       onChangeLocation={() => setLocationOpen(true)}
+      mobileApp
     />
   ) : (
     <div className="min-h-[64px] bg-surface" aria-hidden />
@@ -171,7 +173,7 @@ function ShopInfoShell({
   }
 
   const page = (
-    <main id="main-content" tabIndex={-1} className="sf-root w-full outline-none" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-has-bottom-nav w-full outline-none" {...shopLookRootProps(profile)}>
       {header}
       <ShopAnnouncement profile={profile} />
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
@@ -191,6 +193,15 @@ function ShopInfoShell({
           pick — on gated pages a pick normally exists; on policy
           pages the footer is branch-less until one does). */}
       <ShopFooter profile={profile} branch={savedBranch} branchLabelKind="your" />
+      <ShopBottomNav
+        slug={slug}
+        profile={profile}
+        active="more"
+        cartCount={storedCartCount(slug, saved?.branchCode)}
+        branchCode={saved?.branchCode}
+        onChangeLocation={() => setLocationOpen(true)}
+        locationLabel={saved && savedBranch ? `${saved.method === "delivery" ? "Delivery" : saved.method === "pickup" ? "Pickup" : "Dine-in"} · ${savedBranch.name}` : null}
+      />
       <LocationSheet
         open={locationOpen}
         shopName={profile.name}

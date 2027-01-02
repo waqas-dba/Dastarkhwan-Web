@@ -114,41 +114,33 @@ beforeEach(() => {
   fx.puts = [];
 });
 
+async function turnOnLocationCheck() {
+  fireEvent.click(await screen.findByRole("switch", { name: /Check guest phone location/ }));
+}
+
 describe("dine-in verification config", () => {
-  it("four map places kept apart, QR-only default, nothing to save yet", async () => {
+  it("one ordering toggle, location check advanced OFF, no building area, nothing to save yet", async () => {
     renderSection();
-    expect(await screen.findByText("Branch pin")).toBeTruthy();
-    expect(screen.getByText("Building area (whole shop)")).toBeTruthy();
-    expect(screen.getByText("Delivery areas")).toBeTruthy();
-    expect(screen.getByText("Dine-in check (table guests)")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open branch pin" }).getAttribute("href")).toBe(
-      "/app/store/branches/b1/details#part-address",
-    );
-    expect(screen.getByRole("link", { name: "Open building area" }).getAttribute("href")).toBe(
-      "/app/store?tab=boundary",
-    );
-    expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe(
-      "/app/store?tab=delivery&branchId=b1",
-    );
-    expect(
-      (screen.getByLabelText(/When a guest sends/) as HTMLSelectElement).value,
-    ).toBe("qr_only");
-    expect((screen.getByLabelText("Check area") as HTMLSelectElement).value).toBe(
-      "disabled",
-    );
+    expect(await screen.findByText("Guests order themselves")).toBeTruthy();
+    expect(screen.getByText(/Scan → menu → order/)).toBeTruthy();
+    expect(screen.queryByText(/Building area/)).toBeNull();
+    expect(screen.queryByText(/Branch pin/)).toBeNull();
+    // Location check is advanced and off: its fields are not shown.
+    expect(screen.getByText(/Advanced — check guest phone location/)).toBeTruthy();
+    expect(screen.getByText(/Off is normal\. QR is enough/)).toBeTruthy();
+    expect(screen.queryByLabelText(/When a guest sends/)).toBeNull();
     expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
-  it("table ordering starts scan-and-order by default; waiter mode saves", async () => {
+  it("guests order themselves by default; waiter-first toggle saves", async () => {
     renderSection();
-    const mode = await screen.findByLabelText(/How table ordering starts/);
-    expect((mode as HTMLSelectElement).value).toBe("scan_and_order");
-    expect(screen.getByText(/can order straight away/)).toBeTruthy();
-    fireEvent.change(mode, { target: { value: "waiter_activation" } });
-    expect(await screen.findByText(/waiter must open the table first/i)).toBeTruthy();
+    const toggle = await screen.findByRole("switch", { name: /Guests order themselves/ });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    expect(await screen.findByText(/Waiter opens the table first/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts).toEqual([
       expect.objectContaining({ activationMode: "waiter_activation" }),
     ]);
@@ -156,7 +148,9 @@ describe("dine-in verification config", () => {
 
   it("strict warning shows; strict with no area is refused in plain words", async () => {
     renderSection();
-    fireEvent.change(await screen.findByLabelText(/When a guest sends/), {
+    await turnOnLocationCheck();
+    fireEvent.change(screen.getByLabelText("Check area"), { target: { value: "disabled" } });
+    fireEvent.change(screen.getByLabelText(/When a guest sends/), {
       target: { value: "strict" },
     });
     expect(await screen.findByText(/some real guests will not be able to order/)).toBeTruthy();
@@ -169,19 +163,16 @@ describe("dine-in verification config", () => {
 
   it("radius: centre seeded from branch pin, movable on map, saves exact body", async () => {
     renderSection();
-    fireEvent.change(await screen.findByLabelText(/When a guest sends/), {
-      target: { value: "check" },
-    });
-    fireEvent.change(screen.getByLabelText("Check area"), {
-      target: { value: "radius" },
-    });
+    await turnOnLocationCheck();
+    // Turning the check on seeds a circle on the branch pin.
+    expect((screen.getByLabelText(/When a guest sends/) as HTMLSelectElement).value).toBe("check");
     // Seeded circle: branch pin centre, 150 m starting width.
     expect((screen.getByLabelText(/Circle width/) as HTMLInputElement).value).toBe("150");
     fireEvent.click(screen.getByRole("button", { name: "Select circle on map" }));
     fireEvent.click(await screen.findByRole("button", { name: "Fake circle result" }));
     expect((screen.getByLabelText(/Circle width/) as HTMLInputElement).value).toBe("200");
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts).toEqual([
       {
         branchId: "b1",
@@ -200,7 +191,8 @@ describe("dine-in verification config", () => {
 
   it("polygon: must draw first, then saves points as latitude/longitude", async () => {
     renderSection();
-    fireEvent.change(await screen.findByLabelText("Check area"), {
+    await turnOnLocationCheck();
+    fireEvent.change(screen.getByLabelText("Check area"), {
       target: { value: "polygon" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
@@ -210,10 +202,10 @@ describe("dine-in verification config", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Fake polygon result" }));
     expect(await screen.findByText(/Check area has 3 corners/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
-    expect(await screen.findByText("Table ordering checks saved.")).toBeTruthy();
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts[0]).toMatchObject({
       areaMode: "polygon",
-      policy: "qr_only",
+      policy: "check",
       centerLatitude: null,
       radiusMeters: null,
       polygon: [
@@ -226,15 +218,16 @@ describe("dine-in verification config", () => {
 
   it("max accuracy and radius are validated; cancel resets the form", async () => {
     renderSection();
-    const accuracy = await screen.findByLabelText(/Location must be exact within/);
+    await turnOnLocationCheck();
+    const accuracy = screen.getByLabelText(/Location must be exact within/);
     fireEvent.change(accuracy, { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(await screen.findByText(/whole metres from 10 to 1000/)).toBeTruthy();
     expect(fx.puts).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(
-      (screen.getByLabelText(/Location must be exact within/) as HTMLInputElement).value,
-    ).toBe("100");
+    // Cancel restores QR-only: check off, its fields gone.
+    expect(screen.getByRole("switch", { name: /Check guest phone location/ })).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByLabelText(/Location must be exact within/)).toBeNull();
     expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
   });
 
@@ -242,8 +235,8 @@ describe("dine-in verification config", () => {
     renderSection(false);
     expect(await screen.findByText(/changing it needs table or shop managing/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save table ordering" })).toBeNull();
-    expect(screen.getByLabelText(/When a guest sends/)).toBeDisabled();
-    expect(screen.getByLabelText(/How table ordering starts/)).toBeDisabled();
+    expect(screen.getByRole("switch", { name: /Guests order themselves/ })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: /Check guest phone location/ })).toBeDisabled();
   });
 
   it("pure validation mirrors the form rules", () => {

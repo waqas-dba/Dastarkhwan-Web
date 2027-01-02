@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Clock, MapPin, MessageCircle, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, Clock, MapPin, MessageCircle, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
@@ -210,6 +210,7 @@ export function ShopNavbar({
           {locationLabel ?? "Select location"}
         </span>
       </span>
+      <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
     </button>
   );
   return (
@@ -300,9 +301,10 @@ export function ShopNavbar({
           className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 text-start transition active:scale-[0.99]"
         >
           <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+          <span className="min-w-0 truncate text-sm font-semibold text-ink">
             {locationLabel ?? "Select delivery or pickup"}
           </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         </button>
       </div>
     </header>

@@ -39,7 +39,7 @@ describe("permission-true task navigation", () => {
     // inner Shop/Settings/Advanced destinations (13) has exactly one
     // home, and every home child is reachable in-home or by search.
     const children = childNav(() => true);
-    expect(children).toHaveLength(35);
+    expect(children).toHaveLength(34);
     const byHome = (home: string) => children.filter((i) => i.home === home).map((i) => i.label);
     expect(byHome("today")).toEqual(["Today"]);
     expect(byHome("orders")).toEqual(["Orders", "New order", "Kitchen", "Delivery", "Tables", "Alerts"]);
@@ -48,7 +48,7 @@ describe("permission-true task navigation", () => {
     expect(byHome("shop")).toEqual([
       "Branches", "Delivery settings", "Tables & QR codes", "Shop profile",
       "Shop link & sharing", "Look & colours", "Customer policies", "Tax & charges",
-      "Building area", "Own web address", "Business account",
+      "Own web address", "Business account",
     ]);
     expect(byHome("reports")).toEqual(["Reports", "Advanced reports", "Customers"]);
     expect(byHome("team")).toEqual(["Team"]);
@@ -156,7 +156,8 @@ describe("permission-true task navigation", () => {
     // Phase 0 vocabulary: owner words on screen, old words still find it.
     expect(searchNav(owner, "extra choices").map((item) => item.label)).toContain("Extra choices");
     expect(searchNav(owner, "add-ons").map((item) => item.label)).toContain("Extra choices");
-    expect(searchNav(owner, "building area").map((item) => item.label)).toContain("Building area");
+    // Building area removed from normal UI (2027-01-02): no destination, no search hit.
+    expect(searchNav(owner, "building area").map((item) => item.label)).not.toContain("Building area");
     expect(searchNav(searchableNav(canFor(WAITER)), "tax")).toEqual([]);
     // English-only interface (owner ruling 2026-12-29): label and
     // group words find the screen; no second-language synonyms.
@@ -190,7 +191,7 @@ describe("navigation state and active location", () => {
     });
     const owner = visibleNav(() => true);
     const byLabel = (label: string) => owner.find((item) => item.label === label)!;
-    for (const tab of ["details", "look", "domain", "online", "policies", "delivery", "tables-qr", "boundary", "tax", "business", "branches"])
+    for (const tab of ["details", "look", "domain", "online", "policies", "delivery", "tables-qr", "tax", "business", "branches"])
       expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", `?tab=${tab}`), tab).toBe(true);
     expect(isNavItemActive(owner, byLabel("Shop"), "/app/store/branches/x/hours")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/kitchen")).toBe(true);

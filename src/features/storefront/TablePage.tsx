@@ -20,6 +20,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { SHOP_CARD_CLASS } from "./shopCard";
 import { GroupTabs } from "./GroupTabs";
+import { TableBottomNav } from "./BottomNav";
 import { ApiProblem } from "@/lib/api/problem";
 import { useServerDown } from "@/lib/api/useServerDown";
 import { CountBadge, SkeletonPage } from "@/components/ui/misc";
@@ -989,11 +990,17 @@ export default function TablePage() {
       ? `Closed now · Opens ${closedOpens}`
       : "Closed now"
     : null;
+  const orderingPaused = ctx?.orderingPaused === true && !branchClosed;
   const orderingOffReason = branchClosed
     ? `${closedWords}. You cannot send an order yet — please ask our staff, or come back when we open.`
     : dineInOff
       ? "Table ordering is not available right now. Please ask our staff — they can take your order."
       : null;
+  // Paused table: menu + cart stay usable, only sending waits. The
+  // banner/checkout words are the prototype's exact plain state.
+  const pausedReason = orderingPaused
+    ? "Ordering paused, ask waiter. You can look at the menu and keep your food list — it is saved. Our staff can take your order, or resume ordering here."
+    : null;
   // Q-07 (L3-08): respect areaMode — a disabled area means no
   // location ask whatever the policy word says (the backend treats
   // it as not-required). An unknown policy word fails closed as
@@ -1617,7 +1624,7 @@ export default function TablePage() {
 
   const schedule = useTimers();
   const startSend = () => {
-    if (lines.length === 0 || billAsked || orderMutation.isPending || sendingRef.current) return;
+    if (lines.length === 0 || billAsked || pausedReason || orderMutation.isPending || sendingRef.current) return;
     if (sendBlockedReason) {
       setSendError(sendBlockedReason);
       return;
@@ -1755,7 +1762,7 @@ export default function TablePage() {
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full pb-8 outline-none" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey sf-has-bottom-nav w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Restaurant + table identity, in the shop's own colours: the guest
           always knows whose menu this is and which table the food goes to. */}
@@ -1788,7 +1795,7 @@ export default function TablePage() {
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label={`Cart ${count} ${count === 1 ? "item" : "items"}`}
-              className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
+              className="hidden min-h-touch shrink-0 items-center gap-2 rounded-control bg-white px-4 text-base font-extrabold text-brand-deep shadow-card sm:inline-flex"
             >
               Cart{" "}
               <CountBadge count={count} tone="brand" label="items in cart" />
@@ -1840,14 +1847,14 @@ export default function TablePage() {
             ) : null}
           </div>
         ) : null}
-        {orderingOffReason && !billAsked ? (
+        {(orderingOffReason || pausedReason) && !billAsked ? (
           <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
-              {branchClosed ? `${closedWords}.` : "Table ordering is not available right now."}
+              {branchClosed ? `${closedWords}.` : orderingPaused ? "Ordering paused, ask waiter" : "Table ordering is not available right now."}
             </p>
             <p className="mt-1.5 text-base text-muted">
-              You can look at the menu now. {orderingOffReason} Your food list is saved.
+              You can look at the menu now. {orderingOffReason ?? pausedReason} Your food list is saved.
             </p>
             <Button
               variant="outline"
@@ -1859,7 +1866,7 @@ export default function TablePage() {
             </Button>
           </div>
         ) : null}
-        {sessionOpen && !billAsked && !orderingOffReason ? (
+        {sessionOpen && !billAsked && !orderingOffReason && !pausedReason ? (
           <p
             role="status"
             className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
@@ -1868,7 +1875,7 @@ export default function TablePage() {
             Your table is open — send your order and it goes on your table&apos;s bill.
           </p>
         ) : null}
-        {deferredOpen && !billAsked && !orderingOffReason ? (
+        {deferredOpen && !billAsked && !orderingOffReason && !pausedReason ? (
           <p
             role="status"
             className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
@@ -1877,7 +1884,7 @@ export default function TablePage() {
             Pick your food and send your order — we will check you are here when you send.
           </p>
         ) : null}
-        {!sessionOpen && !billAsked && !deferredOpen && !orderingOffReason ? (
+        {!sessionOpen && !billAsked && !deferredOpen && !orderingOffReason && !pausedReason ? (
           <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
@@ -2106,7 +2113,7 @@ export default function TablePage() {
             Finished food stays on the published dine-in menu greyed
             (isAvailable=false) and cannot be added; saved lines are
             revalidated above so a finished dish is never sent. */}
-        <div className="flex items-end gap-2">
+        <div id="table-menu" className="flex scroll-mt-4 items-end gap-2">
           <div className="flex-1">
             <Field label="Search food" htmlFor="table-search" optional>
               <div className="relative">
@@ -2363,6 +2370,8 @@ export default function TablePage() {
             ? "Your bill has been asked for. Please tell our staff if you want to order more."
             : orderingOffReason
               ? orderingOffReason
+              : pausedReason
+                ? pausedReason
               : !sessionOpen && !deferredOpen
               ? closedAfterLive
                 ? "This table is closed. Please ask our staff, or scan the QR code on your table again."
@@ -2525,6 +2534,24 @@ export default function TablePage() {
         )}
       </Dialog>
       <ShopJourneyFooter profile={profile} branch={profileBranch} hideDeliveryFee />
+      <TableBottomNav
+        tableName={ctx.tableName}
+        cartCount={count}
+        onMenu={() => document.getElementById("table-menu")?.scrollIntoView({ behavior: "smooth" })}
+        onSearch={() => {
+          const el = document.getElementById("table-search");
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+          el?.focus({ preventScroll: true });
+        }}
+        onCart={() => setDrawerOpen(true)}
+        onBill={() => {
+          setBillOpen(true);
+          requestAnimationFrame(() =>
+            document.getElementById("table-bill")?.scrollIntoView({ behavior: "smooth" }),
+          );
+        }}
+        shopHref={slug ? `/s/${slug}` : null}
+      />
     </main>
   );
 }

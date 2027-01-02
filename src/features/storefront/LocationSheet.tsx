@@ -550,6 +550,7 @@ export function LocationSheet({
                   onClick={() => void locate()}
                   disabled={locating || loading}
                   aria-busy={locating}
+                  aria-label={locating ? "Finding your location…" : "Near me — Use My Current Location"}
                   className="flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-[15px] font-bold text-brand transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-control"
                 >
                   {locating ? (
@@ -557,7 +558,7 @@ export function LocationSheet({
                   ) : (
                     <LocateFixed className="h-5 w-5" aria-hidden />
                   )}
-                  {locating ? "Finding your location…" : "Use My Current Location"}
+                  {locating ? "Finding your location…" : "Near me"}
                 </button>
                 {/* Reserved one-line status: locating / found / failed
                     swap text in place, the popup never jumps. */}
@@ -569,6 +570,11 @@ export function LocationSheet({
                 </p>
               </div>
             ) : null}
+            {!cityMandatory ? (
+              <p className="text-sm font-semibold text-muted">
+                Choose your branch to continue.
+              </p>
+            ) : (
             <SearchableSelect
               id="location-city"
               icon={MapPin}
@@ -577,8 +583,7 @@ export function LocationSheet({
               value={city}
               onChange={pickCity}
               loading={loading}
-              disabled={!cityMandatory}
-              placeholder={cityMandatory ? "Search your city" : "City not set"}
+              placeholder="Search your city"
               emptyText="No city found."
               options={cities.map((c) => {
                 const n = eligible.filter(
@@ -587,6 +592,7 @@ export function LocationSheet({
                 return { value: c, label: c, sub: `${n} ${n === 1 ? "branch" : "branches"}` };
               })}
             />
+            )}
             <SearchableSelect
               id="location-branch"
               icon={Store}
@@ -629,7 +635,7 @@ export function LocationSheet({
               <p role="status" className="flex items-center gap-2 rounded-control bg-brand-soft px-3 py-2.5 text-sm font-bold text-brand-deep">
                 <Check className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0 truncate">
-                  {locationMethodLabel(method)} · {selected.name}
+                  {eligible.length === 1 ? "One branch: " : ""}{locationMethodLabel(method)} · {selected.name}
                   {areaOf(selected) ? `, ${areaOf(selected)}` : ""}
                   {selected.availability
                     ? isBranchClosed(selected)

@@ -1,36 +1,30 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, useBlocker, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { PERM } from "@/lib/permissions";
 import { navItemInOrdinaryNav, requirementMet, type NavItem } from "@/app/nav";
 import { useNavVisibility } from "@/features/subscription/navVisibility";
 import { NotInPlanExplain } from "@/features/subscription/NotInPlan";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { resolveBranchIdParam } from "@/lib/branch/branchScope";
-import { qk } from "@/lib/api/queryKeys";
 import { SkeletonPage } from "@/components/ui/misc";
 import {
   AccessDeniedState,
   ConfirmDialog,
-  ErrorState,
   PageHeader,
-  SectionCard,
-  problemMessage,
 } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
-import { Bike, Building2, Globe, Link2, MapPin, Palette, PencilLine, Percent, QrCode, ShieldCheck, SquareDashed } from "lucide-react";
+import { Bike, Building2, Globe, Link2, MapPin, Palette, PencilLine, Percent, QrCode, ShieldCheck } from "lucide-react";
 
 const STORE_TAB_ICONS: Record<StoreTabKey, typeof Globe> = {
   branches: MapPin, delivery: Bike, "tables-qr": QrCode, details: PencilLine,
   online: Globe, look: Palette, policies: ShieldCheck, tax: Percent,
-  boundary: SquareDashed, domain: Link2, business: Building2,
+  domain: Link2, business: Building2,
 };
 /** Short phone word (icon over word, one row with More). */
 const STORE_TAB_SHORT: Record<StoreTabKey, string> = {
   branches: "Branch", delivery: "Delivery", "tables-qr": "Tables",
   details: "Details", online: "Online", look: "Look", policies: "Policy",
-  tax: "Tax", boundary: "Area", domain: "Domain", business: "Business",
+  tax: "Tax", domain: "Domain", business: "Business",
 };
 /** One plain fact per section for the More sheet cards — what the
  *  section is for, never invented state. */
@@ -43,12 +37,9 @@ const STORE_TAB_FACT: Record<StoreTabKey, string> = {
   look: "Logo, cover, colour",
   policies: "Customer policies",
   tax: "Tax and service charge",
-  boundary: "Where table ordering is allowed",
   domain: "Your own web address",
   business: "Account, downloads, activity",
 };
-import { storeApi } from "./api";
-import { BoundaryEditor } from "./BoundaryEditor";
 import { BusinessSettings } from "./BusinessSettings";
 import {
   STORE_TABS,
@@ -85,7 +76,7 @@ const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
  * Store setup workspace: one compact Shop tab strip (owner
  * 2026-12-31 final order, frequent first, NO Overview tab) —
  * Branches · Delivery · Tables & QR · Details · Online · Look ·
- * Policies · Tax · Area · Domain · Business. Fit-or-More tabs
+ * Policies · Tax · Domain · Business. Fit-or-More tabs
  * (owner 2027-01-01): desktop 8 folder tabs + More, tablet 6 +
  * More, phone 4 + More, active promoted, searchable More sheet. Shop opens on Branches (first
  * tab this person may ordinarily open). No Back inside Shop —
@@ -115,7 +106,6 @@ export default function StoreWorkspacePage() {
     domain: { entitlement: "store.custom_domain", grandfatheredBy: "domains" },
     delivery: { entitlement: "ordering.delivery" },
     "tables-qr": { entitlement: "ordering.dine_in" },
-    boundary: { entitlement: "ordering.dine_in" },
   };
   const ordinaryTabs = visibleTabs.filter((t) =>
     navItemInOrdinaryNav({ to: "", label: t.label, icon: undefined as never, home: "shop", ...tabEntitlement[t.key] }, navVisibility),
@@ -186,6 +176,13 @@ export default function StoreWorkspacePage() {
 
   if (params.get("tab") === "orders-payments")
     return <Navigate to={TAX_SETTINGS_URL} replace />;
+  // Building area was removed from normal UI (2027-01-02; backend data
+  // stays dormant). Old deep links land on Tables & QR, never crash.
+  if (params.get("tab") === "boundary") {
+    const next = new URLSearchParams(params);
+    next.set("tab", "tables-qr");
+    return <Navigate to={`/app/store?${next.toString()}`} replace />;
+  }
   if (visibleTabs.length === 0) return <AccessDeniedState />;
   // Bare /app/store, unknown ?tab=, and the retired ?tab=overview
   // deep link all land on the landing tab (Branches for owners),
@@ -223,8 +220,6 @@ export default function StoreWorkspacePage() {
         return <DomainsPage {...props} />;
       case "policies":
         return <CustomerPoliciesPage {...props} />;
-      case "boundary":
-        return <BoundaryTab {...props} />;
       case "branches":
         return <BranchesPage embedded />;
       case "delivery":
@@ -281,10 +276,8 @@ export default function StoreWorkspacePage() {
                   : active === "business"
                     ? "Business name, downloads and activity — whole business."
                     : active === "tables-qr"
-                      ? "Tables, QR codes and table checks — per branch, plus the whole-shop QR code."
-                      : active === "boundary"
-                        ? "One building area for every branch, where table ordering is allowed."
-                        : active === "branches"
+                      ? "Tables and QR codes — print once, reprint the same code any time."
+                      : active === "branches"
                           ? "Open a branch to edit its details and team."
                           : "Branches, delivery, tables and shop setup.";
 
@@ -332,14 +325,14 @@ export default function StoreWorkspacePage() {
           <ShopSetupStrip />
         </Suspense>
       ) : null}
-      {activeVisible && active && (active === "online" || active === "tables-qr" || active === "boundary") &&
+      {activeVisible && active && (active === "online" || active === "tables-qr") &&
       !ordinaryTabs.some((t) => t.key === active) ? (
         <NotInPlanExplain
           title={`${activeTab?.label ?? "This"} is not in your plan`}
           body={
             active === "online"
               ? "Your plan does not include the online menu, so customers cannot browse or order from your shop link. Anything already set up here stays saved."
-              : "Your plan does not include dine-in ordering at tables, so table setup, QR codes and the building area are paused. Anything already set up here stays saved."
+              : "Your plan does not include dine-in ordering at tables, so table setup and QR codes are paused. Anything already set up here stays saved."
           }
         />
       ) : null}
@@ -385,34 +378,6 @@ export default function StoreWorkspacePage() {
         />
       ) : null}
     </div>
-  );
-}
-
-/** Building boundary's home (UX-025): the store-owned boundary, edited
- *  here in Shop — the branch Address tab now only points here. The shop
- *  pin is the reference centre; branch pins do not move here. */
-function BoundaryTab({ onDirtyChange }: StoreTabPageProps) {
-  const { canTenant } = usePermissions();
-  const canManage = canTenant(PERM.storeManage);
-  const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
-  if (store.isLoading) return <SkeletonPage />;
-  if (store.isError || !store.data)
-    return (
-      <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
-    );
-  return (
-    <SectionCard
-        title="Building area"
-        help="The building area is one area for the whole shop, where table ordering is allowed. Delivery areas are different — each branch sets where it delivers to customers."
-        helpWord
-      >
-      <BoundaryEditor
-        canManage={canManage}
-        branchLatitude={store.data.latitude ?? null}
-        branchLongitude={store.data.longitude ?? null}
-        onDirtyChange={onDirtyChange}
-      />
-    </SectionCard>
   );
 }
 

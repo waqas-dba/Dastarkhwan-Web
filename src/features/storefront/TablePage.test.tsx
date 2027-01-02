@@ -32,6 +32,7 @@ const fx = vi.hoisted(() => ({
   isOpen: true as boolean | null,
   nextOpeningUtc: null as string | null,
   dineInAvailable: true as boolean | null,
+  orderingPaused: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -65,6 +66,7 @@ vi.mock("@/lib/api/client", () => ({
         nextOpeningUtc: fx.nextOpeningUtc,
         timezone: "Asia/Karachi",
         dineInAvailable: fx.dineInAvailable,
+        orderingPaused: fx.orderingPaused,
         hasPublishedOrderingTerms: fx.termsPublished,
         orderingTermsVersion: fx.termsPublished ? fx.termsVersion : null,
         orderingTermsContentSha256: fx.termsPublished ? fx.termsSha : null,
@@ -242,6 +244,7 @@ beforeEach(() => {
   fx.isOpen = true;
   fx.nextOpeningUtc = null;
   fx.dineInAvailable = true;
+  fx.orderingPaused = false;
   localStorage.clear();
   // No geolocation unless a test installs it.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -268,6 +271,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("table QR dine-in", () => {
+  it("ordering paused: menu shows, exact paused words, cart kept, send blocked", async () => {
+    fx.orderingPaused = true;
+    renderTable();
+    expect(await screen.findByText("Ordering paused, ask waiter")).toBeTruthy();
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    await addBurgerAndOpenDrawer();
+    const drawer = screen.getByRole("dialog");
+    expect(within(drawer).getByText(/Burger/)).toBeTruthy();
+    expect(within(drawer).getByText(/Ordering paused, ask waiter/)).toBeTruthy();
+    expect(fx.orderAttempts).toBe(0);
+  });
+
   it("mandatory location gate does NOT block table QR: menu + ordering with no saved location", async () => {
     localStorage.clear();
     renderTable();

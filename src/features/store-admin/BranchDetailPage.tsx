@@ -24,7 +24,6 @@ import {
   type BranchSectionKey,
   type BranchTabKey,
 } from "./branchTabs";
-import { GeoConcepts } from "./GeoConcepts";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { qk } from "@/lib/api/queryKeys";
@@ -637,23 +636,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             )}
               </div>
             ))}
-            {sectionKey === "ordering" && canManageShop && !dineInNotInPlan ? (
-              <div id="part-building" className="scroll-mt-24">
-                <h2 className="mb-2 text-section text-ink">Building area</h2>
-                <SectionCard ariaLabel="Building area (whole shop)">
-                  <p className="text-sm text-muted">
-                    Whole shop: one area around your shop building on the map — the same
-                    for every branch, not set per branch. Table ordering is allowed inside it.
-                  </p>
-                  <Link
-                    className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-button"
-                    to="/app/store?tab=boundary"
-                  >
-                    Open building area
-                  </Link>
-                </SectionCard>
-              </div>
-            ) : null}
           </div>
         );
       })}
@@ -979,8 +961,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
   );
 }
 
-function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirtyChange }: { b: BranchDto; canManage: boolean; canManageShop: boolean; canManageTables: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
-  const plan = usePlanEntitlements();
+function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: BranchDto; canManage: boolean; canManageShop: boolean; canManageTables?: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const a = b.address ?? {};
   const [form, setForm] = useState({
     country: a.country ?? "PK",
@@ -1060,18 +1041,6 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
   return (
     <SectionCard variant="stat" className="mb-0">
       <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
-      <div id="building-boundary" className="scroll-mt-28 sm:scroll-mt-4">
-        <GeoConcepts
-          branchId={b.id}
-          current="pin"
-          canOpenPin
-          canOpenBoundary={canManageShop}
-          canOpenDelivery={canManage || canManageShop}
-          canOpenDineIn={canManageTables || canManageShop}
-          deliveryNotInPlan={plan.known && !plan.has("ordering.delivery")}
-          dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
-        />
-      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan." error={fieldErr.country}><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
         <Field label="Province / Region" htmlFor="province" error={fieldErr.province}><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
@@ -1954,12 +1923,16 @@ export function PaymentTab({
  */
 export function BranchTablesTab({
   branchId,
+  branchName,
   storeName,
   readOnly,
+  isOwner = false,
 }: {
   branchId: string;
+  branchName?: string;
   storeName: string;
   readOnly: boolean;
+  isOwner?: boolean;
 }) {
   const queryClient = useQueryClient();
   const sections = useQuery({
@@ -1984,7 +1957,9 @@ export function BranchTablesTab({
   return (
     <TableSetup
       branchId={branchId}
+      branchName={branchName}
       storeName={storeName}
+      isOwner={isOwner}
       sections={sections.data ?? []}
       tables={tables.data ?? []}
       readOnly={readOnly}

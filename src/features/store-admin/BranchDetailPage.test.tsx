@@ -220,14 +220,14 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
       "/app/store/branches/b1/ordering#part-delivery",
     );
     // Parts stack in the section: delivery editor embedded branch
-    // fixed, payment/tables/building parts present.
+    // fixed, payment/tables parts present; no building area.
     expect(await screen.findByLabelText(/Delivery fee/i, {}, { timeout: 8000 })).toBeInTheDocument();
     // One heading per part: the part heading, no inner duplicate.
     expect(screen.getAllByRole("heading", { name: /^Delivery areas/ })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: /Delivery settings —/ })).toBeNull();
     expect(screen.getAllByRole("heading", { name: /^Payment ways/ })).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: /^Tables & QR codes/ })).toHaveLength(1);
-    expect(screen.getAllByRole("heading", { name: /^Building area/ })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: /^Building area/ })).toBeNull();
     expect(screen.queryByLabelText(/^Editing branch$/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /Managed in Shop/i })).toBeNull();
   });

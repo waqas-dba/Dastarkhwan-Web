@@ -3,9 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Map as MapIcon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { Switch } from "@/components/ui/misc";
 import { ErrorState, Field, SaveStatus, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
-import { GeoConcepts } from "./GeoConcepts";
-import { usePlanEntitlements } from "./planEntitlements";
 import {
   isValidPolygon,
   polygonProblem,
@@ -31,10 +30,10 @@ const MapEditorDialog = lazy(() =>
  * Table ordering for ONE branch, set from Tables & QR (the branch is
  * already chosen there and table setup lives there): how ordering
  * starts (E-01 — guests order straight away by default, or a waiter
- * opens the table first) plus the optional dine-in location check.
- * Four different map places are kept apart in plain words (GeoConcepts):
- * branch pin, building boundary, delivery areas, this check.
- * QR-only is the location default and never asks a guest for location.
+ * opens the table first) plus the optional dine-in location check
+ * under Advanced, OFF by default. QR-only is the normal setting and
+ * never asks a guest for location. No building area, no explainer
+ * cards — one ordering toggle, one advanced check.
  */
 
 export interface DineInVerificationForm {
@@ -118,12 +117,6 @@ export function dineInVerificationBody(
   };
 }
 
-const ACTIVATION_WORDS: Record<DineInActivationMode, string> = {
-  scan_and_order:
-    "A guest scans the table QR code and can order straight away. No staff action is needed to start. This is the normal setting.",
-  waiter_activation:
-    "A waiter must open the table first (Tables screen). Until then, guests can see the menu but cannot send an order.",
-};
 
 const POLICY_WORDS: Record<DineInVerificationPolicy, string> = {
   qr_only:
@@ -140,8 +133,8 @@ export function DineInVerificationSection({
   branchLatitude,
   branchLongitude,
   canManage,
-  canManageShop = false,
-  canOpenPin = false,
+  canManageShop: _canManageShop = false,
+  canOpenPin: _canOpenPin = false,
   onDirtyChange,
 }: {
   branchId: string;
@@ -159,7 +152,6 @@ export function DineInVerificationSection({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const plan = usePlanEntitlements();
   const query = useQuery({
     queryKey: qk.dineInVerification(branchId),
     queryFn: () => storeApi.getDineInVerification(branchId),
@@ -191,7 +183,7 @@ export function DineInVerificationSection({
   if (query.isLoading || (query.isSuccess && !form))
     return (
       <SectionCard
-        title="Table ordering checks"
+        title="Table ordering"
         help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
         helpWord
       >
@@ -201,7 +193,7 @@ export function DineInVerificationSection({
   if (query.isError || !form || !baseline)
     return (
       <SectionCard
-        title="Table ordering checks"
+        title="Table ordering"
         help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
         helpWord
       >
@@ -252,7 +244,7 @@ export function DineInVerificationSection({
       const loaded = formFromDto(saved);
       setForm(loaded);
       setBaseline(loaded);
-      setMsg("Table ordering checks saved.");
+      setMsg("Table ordering saved.");
       await queryClient.invalidateQueries({ queryKey: qk.dineInVerification(branchId) });
     } catch (e) {
       setErr(problemMessage(e));
@@ -277,44 +269,32 @@ export function DineInVerificationSection({
 
   return (
     <SectionCard
-        title="Table ordering checks"
+        title="Table ordering"
         help="Table guests scan the QR code to order. QR-only is the usual way. The optional location check also asks the guest phone to be inside your area — a QR code alone does not prove the guest is at the table."
         helpWord
       >
-      <p className="mb-3 text-sm text-muted">
-        Only for {branchName}. Choose how table ordering starts, and whether a
-        guest who scans a table QR code is asked to share location once, when
-        they send their order. Changing this never changes your printed QR
+      <p className="mb-2 text-sm text-muted">
+        Only for {branchName}. Changing this never changes your printed QR
         codes or tables that are already open.
       </p>
-
-      <Field
-        label="How table ordering starts"
-        htmlFor="dineInActivationMode"
-        helper={ACTIVATION_WORDS[form.activationMode]}
-      >
-        <Select
-          id="dineInActivationMode"
-          value={form.activationMode}
-          disabled={!canManage || busy}
-          onChange={(e) => set({ activationMode: e.target.value as DineInActivationMode })}
-        >
-          <option value="scan_and_order">Guests order straight away</option>
-          <option value="waiter_activation">Waiter opens the table first</option>
-        </Select>
-      </Field>
-
-      {/* Four different map places, kept apart so nobody edits the wrong one. */}
-      <GeoConcepts
-        branchId={branchId}
-        current="dine-in"
-        canOpenPin={canOpenPin}
-        canOpenBoundary={canManageShop}
-        canOpenDelivery={canManageShop}
-        canOpenDineIn={canManage}
-        deliveryNotInPlan={plan.known && !plan.has("ordering.delivery")}
-        dineInNotInPlan={plan.known && !plan.has("ordering.dine_in")}
+      <Switch
+        checked={form.activationMode === "scan_and_order"}
+        disabled={!canManage || busy}
+        onChange={(on) => set({ activationMode: on ? "scan_and_order" : "waiter_activation" })}
+        label={
+          <span>
+            <span className="block font-semibold text-ink">Guests order themselves</span>
+            <span className="block text-sm text-muted">
+              {form.activationMode === "scan_and_order"
+                ? "Scan → menu → order. No staff step."
+                : "Waiter opens the table first. Guests see the menu, but cannot send until staff open it."}
+            </span>
+          </span>
+        }
+        layout="label-track-word"
+        wordAfter={form.activationMode === "scan_and_order" ? "On" : "Off"}
       />
+
 
       {msg ? (
         <div className="mb-3">
@@ -333,6 +313,28 @@ export function DineInVerificationSection({
         </p>
       ) : null}
 
+      <details className="mt-2 rounded-card border border-line bg-surface p-3" open={form.policy !== "qr_only" || undefined}>
+        <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold text-ink lg:min-h-button">
+          Advanced — check guest phone location
+        </summary>
+        <Switch
+          checked={form.policy !== "qr_only"}
+          disabled={!canManage || busy}
+          onChange={(on) => {
+            if (!on) set({ policy: "qr_only", areaMode: "disabled" });
+            else { set({ policy: "check" }); if (form.areaMode === "disabled") changeAreaMode("radius"); }
+          }}
+          label={
+            <span>
+              <span className="block font-semibold text-ink">Check guest phone location</span>
+              <span className="block text-sm text-muted">Off is normal. QR is enough. Staff can always take the order.</span>
+            </span>
+          }
+          layout="label-track-word"
+          wordAfter={form.policy !== "qr_only" ? "On" : "Off"}
+        />
+        {form.policy !== "qr_only" ? (
+        <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
           label="When a guest sends a table order"
@@ -475,6 +477,9 @@ export function DineInVerificationSection({
         />
       </Field>
 
+        </>
+        ) : null}
+      </details>
       {canManage ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button disabled={busy || !dirty} onClick={() => void save()}>
@@ -483,7 +488,7 @@ export function DineInVerificationSection({
           <Button variant="outline" disabled={busy || !dirty} onClick={cancel}>
             Cancel
           </Button>
-          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "pristine"} what="Table ordering checks" />
+          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "pristine"} what="Table ordering" />
         </div>
       ) : null}
 

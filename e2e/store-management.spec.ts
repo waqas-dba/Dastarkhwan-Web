@@ -72,7 +72,7 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   await expect(shopTabs.getByRole("tab", { name: /Overview/ })).toHaveCount(0);
   await page.getByRole("button", { name: /More — All shop sections/ }).click();
   const shopMore = page.getByRole("dialog", { name: "All shop sections" });
-  await expect(shopMore.getByRole("option", { name: /Building area/ })).toBeVisible();
+  await expect(shopMore.getByRole("option", { name: /Building area/ })).toHaveCount(0);
   await expect(shopMore.getByRole("option", { name: /Own web address|Domain/ })).toBeVisible();
   await expect(shopMore.getByRole("option", { name: /Business/ })).toBeVisible();
   await page.keyboard.press("Escape");

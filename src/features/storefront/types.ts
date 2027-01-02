@@ -417,6 +417,10 @@ export interface TableContext {
   timezone?: string | null;
   /** Composed dine-in verdict (legs collapsed server-side). */
   dineInAvailable?: boolean | null;
+  /** This table's ordering is paused by staff: menu still shows,
+   *  "Ordering paused, ask waiter", cart preserved, sending blocked
+   *  until Resume (same QR). Absent on older backends = not paused. */
+  orderingPaused?: boolean;
   /** Table/QR terms consent: the shop's published Ordering Terms
    *  state at validate time. Absent on older backends = nothing
    *  published (no consent block, order sends false/null). The

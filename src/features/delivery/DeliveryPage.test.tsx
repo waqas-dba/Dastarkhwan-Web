@@ -208,6 +208,17 @@ function renderPage(entry = "/app/delivery") {
   return { ...view, qc };
 }
 
+function renderSettingsAll() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <DeliverySettings embedded mode="all" initialBranchId="b1" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   state.permissions = ["orders.view", "orders.update", "store.view", "store.manage"];
   state.board = [];
@@ -476,6 +487,19 @@ describe("delivery settings", () => {
     expect(
       await screen.findByText("Delivery settings saved — customers see it now."),
     ).toBeInTheDocument();
+  });
+
+  it("unsaved fee is never stated as the charged fee in the areas panel", async () => {
+    state.permissions = ["store.manage", "store.view", "subscription.view"];
+    const { container } = renderSettingsAll();
+    const fee = await screen.findByLabelText(/Delivery fee/);
+    // Areas panel loaded with the saved fee (Rs 150)…
+    expect(await screen.findByText(/Areas can overlap/)).toBeInTheDocument();
+    expect(container.textContent).toMatch(/saved fee, Rs\s150/);
+    // …and typing a new fee without saving changes nothing it states.
+    fireEvent.change(fee, { target: { value: "999" } });
+    expect(container.textContent).toMatch(/saved fee, Rs\s150/);
+    expect(container.textContent).not.toMatch(/Rs\s999/);
   });
 
   it("branch-only manager reaches own-branch settings without the whole-shop branch list", async () => {

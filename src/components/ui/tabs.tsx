@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { cn } from "@/lib/utils";
 import { Select } from "./input";
 import { Sheet } from "./sheet";
-import { Check, ChevronDown, Ellipsis, Search, X, type LucideIcon } from "lucide-react";
+import { Check, Ellipsis, Search, X, type LucideIcon } from "lucide-react";
 
 /** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
  *  roving tabindex (only the selected tab is in the Tab order),
@@ -413,7 +413,7 @@ export function Tabs<T extends string>({
         </Select>
       </div>
     ) : null}
-    <div className={cn(app && (actions || overflow) ? "flex flex-wrap items-end gap-x-3 gap-y-1" : undefined, overflow && "max-lg:flex-nowrap max-lg:gap-x-0 max-lg:overflow-hidden max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface lg:flex-nowrap")}>
+    <div className={cn(app && (actions || overflow) ? "flex flex-wrap items-start gap-x-3 gap-y-1" : undefined, overflow && "max-lg:flex-nowrap max-lg:gap-x-0 max-lg:overflow-hidden max-lg:rounded-control max-lg:border max-lg:border-line max-lg:bg-surface lg:flex-nowrap")}>
     {/* Keyboard handler lives on the tablist; focus itself is on the
         tabs (roving tabindex) — the APG pattern, so the tablist is
         deliberately not focusable. */}
@@ -567,11 +567,10 @@ export function Tabs<T extends string>({
         aria-label={`More — ${sheetTitle}, ${items.length - visibleItems.length} more`}
         onClick={() => setMoreOpen(true)}
         style={{ flexBasis: `${100 / (renderCount + 1)}%` }}
-        className="flex min-h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-xs font-medium text-muted hover:text-ink lg:h-[40px] lg:min-h-[40px] lg:flex-none lg:flex-row lg:gap-1.5 lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:text-sm lg:font-semibold lg:hover:bg-brand-soft"
+        className="flex min-h-[52px] shrink-0 flex-col items-center justify-center gap-0.5 border-t-[3px] border-t-transparent px-1 text-center text-xs font-medium leading-tight text-muted hover:text-ink lg:-mb-px lg:h-[40px] lg:min-h-[40px] lg:flex-none lg:flex-row lg:gap-1.5 lg:whitespace-nowrap lg:rounded-t-control lg:border lg:border-b-0 lg:border-transparent lg:bg-brand-soft/50 lg:px-3 lg:text-sm lg:font-semibold lg:hover:bg-brand-soft"
       >
         <Ellipsis className="h-5 w-5 shrink-0 lg:h-[18px] lg:w-[18px]" aria-hidden />
         <span aria-hidden>More</span>
-        <ChevronDown className="hidden h-4 w-4 shrink-0 text-muted lg:block" aria-hidden />
       </button>
     ) : null}
     {app && actions ? (

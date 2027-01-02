@@ -46,7 +46,7 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     if (url.pathname.endsWith("/catalog/menus/menu1")) {
       return json({
         menu: menuDto,
-        sections: [{ id: "sec1", menuId: "menu1", name: "Burgers", displayOrder: 0, isActive: true }],
+        sections: [{ id: "sec1", menuId: "menu1", name: "Ramadan foods", displayOrder: 0, isActive: true, showFrom: "2027-02-18", showTo: "2027-03-20" }],
         items: [{
           id: "item1", menuId: "menu1", sectionId: "sec1", productId: "p1",
           productName: "Zinger Burger", productIsActive: true, displayOrder: 0,
@@ -65,7 +65,7 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
   await signIn(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
 
-  for (const width of [1440, 834, 390, 320]) {
+  for (const width of [1280, 834, 390, 320]) {
     await page.setViewportSize({ width, height: width < 768 ? 740 : 900 });
     await page.goto("/app/menu/builder");
     const heading = page.getByRole("heading", { level: 1, name: "Your menu" });
@@ -117,6 +117,23 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
     expect(tabsBox && toolsBox && filtersBox).toBeTruthy();
     expect(toolsBox!.y).toBeGreaterThanOrEqual(tabsBox!.y + tabsBox!.height - 2);
     expect(filtersBox!.y).toBeGreaterThanOrEqual(toolsBox!.y + toolsBox!.height - 2);
+    // Add tools right-aligned in their row under the tabs; phone
+    // +Group/+Food/+Deal/Import one equal row, no wrap mess.
+    const toolBoxes = await page.locator("[data-add-tools] > *").evaluateAll((els) =>
+      els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right }; }));
+    expect(toolBoxes.length).toBe(4);
+    if (width >= 640) {
+      expect(Math.abs(toolBoxes[3]!.right - (filtersBox!.x + filtersBox!.width))).toBeLessThanOrEqual(2);
+    } else {
+      const widths = toolBoxes.map((b) => b.width);
+      expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
+      expect(new Set(toolBoxes.map((b) => Math.round(b.y))).size).toBe(1);
+    }
+    // Group tabs normal size: 40px desktop folder, 52px app below.
+    const tabHeights = await page.getByLabel("Menu sections").getByRole("link").evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().height));
+    const normalTabHeight = width >= 1024 ? 40 : 44;
+    for (const h of tabHeights) expect(Math.abs(h - normalTabHeight), `tab height ${width}: ${tabHeights}`).toBeLessThanOrEqual(2);
     await expect(page.getByLabel("Menu sections").getByRole("link", { name: "Deals" })).toBeVisible();
     const addFood = page.getByRole("link", { name: "Add food", exact: true });
     await expect(addFood).toBeVisible();
@@ -150,6 +167,16 @@ test("compact header: menu, orders, shop back (mock)", async ({ page }) => {
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     ).toBeLessThanOrEqual(0);
     await shot(page, "foods");
+    // Seasonal group show dates: compact dialog/sheet, plain words.
+    if (width === 1280 || width === 390) {
+      await page.getByRole("button", { name: "Show dates for Ramadan foods group" }).click();
+      await expect(page.getByLabel(/Show from/)).toHaveValue("2027-02-18");
+      await expect(page.getByLabel(/Show until/)).toHaveValue("2027-03-20");
+      await expect(page.getByRole("button", { name: /Clear dates/ })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await shot(page, "seasonal-dates");
+      await page.keyboard.press("Escape");
+    }
 
     await page.goto("/app/orders");
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();

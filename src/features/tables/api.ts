@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiDownload, apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 
 /**
@@ -79,16 +79,27 @@ export interface BranchTableDto {
   notes?: string | null;
   isActive: boolean;
   hasActiveQr?: boolean;
+  /** Ordering paused for this table only: QR scans to the menu with
+   *  "Ordering paused, ask waiter"; sitting/orders/bill continue and
+   *  Resume uses the same QR. Absent on older backends = not paused. */
+  orderingPaused?: boolean;
+  /** Stable QR version. null with hasActiveQr = a legacy card printed
+   *  before reprintable codes: it keeps working, but the same code
+   *  cannot be reprinted until the owner uses Change QR once. */
+  qrVersion?: number | null;
   failedQrAttemptCount?: number;
   /** MVP-04: when the most recent failed QR try happened. */
   lastFailedQrAttemptAtUtc?: string | null;
 }
 
 export interface TableQrIssued {
-  /** Raw token — shown by the backend exactly once, at issue/rotate. */
+  /** Raw token for the current QR version. Print-same returns the SAME
+   *  token every time; only owner Change QR makes a new one. */
   token: string;
   /** Guest link for the token, built from this app's own origin. */
   url: string;
+  /** QR version this token belongs to (null/absent = legacy card). */
+  qrVersion?: number | null;
 }
 
 const base = "/orders/table-sessions";
@@ -102,7 +113,9 @@ function qrFromResponse(raw: Record<string, unknown>): TableQrIssued {
   const url = token
     ? `${window.location.origin}/t/${token}`
     : payload;
-  return { token, url };
+  const qr = (raw.qr ?? {}) as Record<string, unknown>;
+  const version = raw.qrVersion ?? qr.qrVersion;
+  return { token, url, qrVersion: typeof version === "number" ? version : null };
 }
 
 export const tablesApi = {
@@ -203,22 +216,65 @@ export const tablesApi = {
       `${storeBase}/branches/${branchId}/tables/${tableId}/${active ? "activate" : "deactivate"}`,
       { method: "POST", body: {} },
     ),
-  issueTableQr: async (branchId: string, tableId: string): Promise<TableQrIssued> =>
+  /** Issue-or-print-same: first call makes the QR, every later call
+   *  returns the SAME code for reprinting — it never rotates, so the
+   *  card already on the table keeps working. Legacy cards answer
+   *  409 store.qr_legacy_reprint_unavailable (old card works; owner
+   *  Change QR once makes it reprintable). */
+  printSameTableQr: async (branchId: string, tableId: string): Promise<TableQrIssued> =>
     qrFromResponse(
       await apiRequest<Record<string, unknown>>(
         `${storeBase}/branches/${branchId}/tables/${tableId}/qr`,
         { method: "POST", body: {} },
       ),
     ),
-  /** MVP-04: clear the failed-QR signal after a staff check. */
+  /** Same-QR PNG picture. Never rotates. */
+  downloadSameTableQrPng: async (branchId: string, table: { id: string; name: string }) => {
+    const blob = await apiDownload(
+      `${storeBase}/branches/${branchId}/tables/${table.id}/qr/image`,
+      "tenant",
+      { method: "POST" },
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dastarkhwan-table-qr-${table.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  /** Owner-only (store.manage): Change QR — a NEW code; the old
+   *  printed card stops working at once. Rare: misuse/lost trust. */
+  replaceTableQr: async (branchId: string, tableId: string): Promise<TableQrIssued> =>
+    qrFromResponse(
+      await apiRequest<Record<string, unknown>>(
+        `${storeBase}/branches/${branchId}/tables/${tableId}/qr/replace`,
+        { method: "POST", body: {} },
+      ),
+    ),
+  /** Quiet staff signal only — no normal-list Clear button; the
+   *  endpoint stays for advanced/support use. */
   resetFailedQrAttempts: (branchId: string, tableId: string) =>
     apiRequest<BranchTableDto>(
       `${storeBase}/branches/${branchId}/tables/${tableId}/qr/reset-failed-attempts`,
       { method: "POST", body: {} },
     ),
+  /** Owner-only (store.manage): Stop QR — no new orders from the
+   *  printed card; existing orders/bill and manual ordering stay. */
   revokeTableQr: (branchId: string, tableId: string) =>
     apiRequest(`${storeBase}/branches/${branchId}/tables/${tableId}/qr/revoke`, {
       method: "POST",
       body: { reason: null },
     }),
+  /** Pause ordering at this table (tables.manage|store.manage). The
+   *  QR, sitting, orders and bill are untouched. */
+  pauseTableOrdering: (branchId: string, tableId: string) =>
+    apiRequest<BranchTableDto>(
+      `${storeBase}/branches/${branchId}/tables/${tableId}/pause-ordering`,
+      { method: "POST", body: {} },
+    ),
+  resumeTableOrdering: (branchId: string, tableId: string) =>
+    apiRequest<BranchTableDto>(
+      `${storeBase}/branches/${branchId}/tables/${tableId}/resume-ordering`,
+      { method: "POST", body: {} },
+    ),
 };

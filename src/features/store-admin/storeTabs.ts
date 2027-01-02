@@ -27,7 +27,6 @@ export type StoreTabKey =
   | "look"
   | "policies"
   | "tax"
-  | "boundary"
   | "domain"
   | "business";
 
@@ -82,7 +81,6 @@ export const STORE_TABS: StoreTab[] = [
   { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
   { key: "policies", label: "Customer policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
   { key: "tax", label: "Tax & charges", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop — applies to new orders only" },
-  { key: "boundary", label: "Building area", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop — one building area for every branch" },
   { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole shop" },
   { key: "business", label: "Business account", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, scope: "Whole business" },
 ];

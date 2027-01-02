@@ -383,9 +383,16 @@ describe("ProductsPage compact menu bar (owner 2026-12-31 + 2027-01-01)", () => 
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
     fireEvent.click(screen.getByRole("button", { name: "Add group" }));
     fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Ramadan foods" } });
-    fireEvent.change(screen.getByLabelText(/First show day/), { target: { value: "2027-02-18" } });
-    fireEvent.change(screen.getByLabelText(/Last show day/), { target: { value: "2027-03-20" } });
+    fireEvent.change(screen.getByLabelText(/Show from/), { target: { value: "2027-02-18" } });
+    fireEvent.change(screen.getByLabelText(/Show until/), { target: { value: "2027-03-20" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Add group" }).at(-1)!);
     await waitFor(() => expect(state.createSection).toHaveBeenCalledWith("m1", expect.objectContaining({ name: "Ramadan foods", showFrom: "2027-02-18", showTo: "2027-03-20" })));
+    // Show dates edit: plain Show from/until + Clear dates.
+    fireEvent.click(screen.getByRole("button", { name: "Show dates for Ramadan foods group" }));
+    expect(screen.getByLabelText(/Show from/)).toHaveValue("2027-02-18");
+    expect(screen.getByLabelText(/Show until/)).toHaveValue("2027-03-20");
+    fireEvent.click(screen.getByRole("button", { name: /Clear dates/ }));
+    expect(screen.getByLabelText(/Show from/)).toHaveValue("");
+    expect(screen.getByLabelText(/Show until/)).toHaveValue("");
   });
 });
