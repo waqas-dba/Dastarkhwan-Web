@@ -1123,7 +1123,13 @@ function StorefrontInner({
             type="button"
             onClick={onClick}
             aria-current={active ? "page" : undefined}
-            aria-label={label === "Cart" && badge ? `Cart, ${badge} items` : label}
+            aria-label={
+              label === "Cart"
+                ? badge
+                  ? `Cart, ${badge} ${badge === 1 ? "item" : "items"}`
+                  : "Cart Empty"
+                : label
+            }
             className={cn(
               "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition active:scale-95",
               active ? "text-brand-deep" : "text-muted",

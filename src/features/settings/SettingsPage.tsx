@@ -222,8 +222,15 @@ export default function SettingsPage() {
     if (branches.some((b) => b.accessLevel === "tenant")) return "All branches";
     return `${branches.map((b) => b.name).join(" + ")} only`;
   })();
-  const phoneAlertsInPlan = !!push && (push.entitled || push.thisDeviceRegistered);
-  const showAlertsCard = phoneAlertsInPlan || receivesOrderAlerts;
+  // Entitled alone is not available: while the provider/flag is off
+  // (born-dark) phone alerts stay absent from ordinary Settings —
+  // only an already-registered device keeps its controls so it can
+  // be turned off. The attempt deep link explains instead.
+  const phoneAlertsAvailable =
+    !!push &&
+    ((push.configured && !!push.firebase && push.flagEnabled && push.entitled) ||
+      push.thisDeviceRegistered);
+  const showAlertsCard = phoneAlertsAvailable || receivesOrderAlerts;
   const planLine = (() => {
     if (!canSeePlan) return currentTenant?.tenantName ? "The business you are working in now" : null;
     if (currentSub.isPending) return "Checking your plan…";
@@ -601,12 +608,12 @@ export default function SettingsPage() {
 
         {showAlertsCard ? (
           <AccountCard
-            title="Alerts on this phone"
-            hint="New-order alerts for this business."
+            title={phoneAlertsAvailable ? "Alerts on this phone" : "Order alerts in this browser"}
+            hint={phoneAlertsAvailable ? "New-order alerts for this business." : "Sound while Dastarkhwan is open in this browser."}
             icon={<Bell className="h-5 w-5" />}
             tone="saffron"
           >
-            {phoneAlertsInPlan ? (
+            {phoneAlertsAvailable ? (
               <AccountRow
                 icon={<Bell className="h-5 w-5" />}
                 tone="saffron"

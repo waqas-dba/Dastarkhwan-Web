@@ -62,6 +62,14 @@ test("focused menu, no About in menu, Hours page, compact footer", async ({ page
   await expect(page.locator('[data-shop-section="contact"]')).toHaveCount(0);
   await page.screenshot({ path: `${SHOT_DIR}/storefront-menu-${page.viewportSize()?.width}.png`, fullPage: true });
   // Hours is a separate page (footer/nav link), not a hero popup.
+  // Phone (<640px) uses the mobile-app bottom nav: top links live
+  // in the More sheet, so Open time is reached through More there.
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    await page
+      .getByRole("navigation", { name: "Shop navigation" })
+      .getByRole("button", { name: "More", exact: true })
+      .click();
+  }
   await page.getByRole("link", { name: "Open time", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Hours", exact: true })).toBeVisible();
   await expect(page.getByText(/Today \(/)).toBeVisible();
@@ -96,12 +104,28 @@ test("menu and top nav adapt from small mobile through wide desktop", async ({ p
     await page.setViewportSize({ width, height: 900 });
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth, `page overflow at ${width}px`).toBeLessThanOrEqual(width);
-    // Approved top nav (2026-12-31): Food menu/Find us/Contact us
-    // visible every width, plain branch (no Change word), Cart no box.
-    await expect(page.getByRole("button", { name: "Cart Empty" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Food menu" }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Find us" }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Contact us" }).first()).toBeVisible();
+    // Approved top nav (2026-12-31) at >=640px: Food menu/Find us/
+    // Contact us visible, plain branch (no Change word), Cart no
+    // box. Phone (<640px, v7 mobile-app UI) hides the top link row
+    // and header cart; the bottom nav owns Menu/Search/Cart/Track/
+    // More, with the same "Cart Empty" accessible name, and the
+    // top links live in the More sheet. Exactly one cart control
+    // is visible at every width — never both, never none.
+    await expect(
+      page.getByRole("button", { name: "Cart Empty" }).filter({ visible: true }),
+    ).toHaveCount(1);
+    if (width < 640) {
+      const bottomNav = page.getByRole("navigation", { name: "Shop navigation" });
+      await expect(bottomNav).toBeVisible();
+      for (const label of ["Menu", "Search", "Track", "More"]) {
+        await expect(bottomNav.getByRole("button", { name: label, exact: true })).toBeVisible();
+      }
+      await expect(page.getByRole("link", { name: "Food menu" }).first()).toBeHidden();
+    } else {
+      await expect(page.getByRole("link", { name: "Food menu" }).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "Find us" }).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "Contact us" }).first()).toBeVisible();
+    }
     await expect(page.getByText("Change", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Opening hours" })).toHaveCount(0);
     if ([320, 768, 1440].includes(width)) {

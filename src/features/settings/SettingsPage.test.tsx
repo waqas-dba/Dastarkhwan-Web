@@ -217,6 +217,23 @@ describe("P2 Settings discoverable contextual tabs", () => {
     expect(await screen.findByRole("heading", { name: /New order sound/ })).toBeInTheDocument();
   });
 
+  it("entitled but provider/flag off: no Alerts on this phone heading, sound card only", async () => {
+    state.permissions = ["orders.view"];
+    pushState.status = {
+      configured: false, flagEnabled: false, entitled: true,
+      thisDeviceRegistered: false, deviceCount: 0,
+      preferences: [], eligibleCategories: ["orders"], firebase: null,
+    };
+    renderSettings();
+    // Born-dark: phone alerts absent from ordinary My account even
+    // though the plan includes them; browser sound still shows.
+    expect(
+      await screen.findByRole("heading", { name: /Order alerts in this browser/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Alerts on this phone/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Phone alerts" })).not.toBeInTheDocument();
+  });
+
   it("attempt deep link explains phone alerts instead of absent", async () => {
     state.permissions = ["orders.view"];
     renderSettings("/app/settings?section=phone-alerts");
