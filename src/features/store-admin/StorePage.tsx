@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Eye, Globe, Image as ImageIcon, MessageSquareText, Phone, Store as StoreIcon, TriangleAlert } from "lucide-react";
+import { ChevronDown, Copy, Eye, Globe, Image as ImageIcon, Link2, Lock, Mail, MessageCircle, MessageSquareText, PencilLine, Phone, Store as StoreIcon, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -11,7 +11,6 @@ import {
   ErrorSummary,
   Field,
   PageHeader,
-  SaveStatus,
   SuccessNote,
   problemMessage,
 } from "@/components/shared";
@@ -19,14 +18,16 @@ import { StickyActionBar, stickyActionBarContentClass } from "@/components/share
 import { qk } from "@/lib/api/queryKeys";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { SeeAsCustomerLink, useBusyGuard } from "@/features/catalog/catalogUi";
+import { usePlanGate } from "@/features/subscription/gate";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi } from "./api";
 import { CoverVisibility } from "./CoverVisibility";
 import type { StoreTabPageProps } from "./storeTabs";
-import { ShopOwnerOnlyLock, ShopPrototypeCard, ShopWholeShopRow } from "./shopPrototypeCard";
+import { ShopOwnerOnlyLock, ShopPrototypeCard } from "./shopPrototypeCard";
+import { shopPath, shopUrl } from "./shopAddress";
 import {
   SOCIAL_FIELDS,
   announcementEndDate,
@@ -62,10 +63,33 @@ type Form = Record<string, string>;
  * are their own destinations — one home per setting. Profile and
  * pictures are separate backend saves and are labelled as such.
  */
+
+/** Compact prototype "more" row: optional section collapsed behind a
+ *  one-line value summary; expanding is UI state only. */
+function MoreRow({ icon, title, summary, open, onToggle, children }: {
+  icon: React.ReactNode; title: string; summary: string;
+  open: boolean; onToggle: () => void; children: React.ReactNode;
+}) {
+  return (
+    <div className="border-t border-line">
+      <button type="button" aria-expanded={open} onClick={onToggle}
+        className="flex min-h-[48px] w-full items-center gap-2.5 px-3.5 py-2.5 text-start">
+        <span className="shrink-0 text-brand [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>
+        <span className="shrink-0 text-sm font-bold text-ink">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">{summary}</span>
+        <ChevronDown aria-hidden className={`h-5 w-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open ? <div className="space-y-3 px-3.5 pb-3.5 pt-0.5">{children}</div> : null}
+    </div>
+  );
+}
+
 export default function StorePage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
-  const { canTenant } = usePermissions();
+  const { canTenant, access, isLoading: accessLoading } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
+  const isOwner = access?.isOwner === true;
+  const gate = usePlanGate();
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const [form, setForm] = useState<Form>({});
@@ -82,6 +106,10 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
   const [baselineForm, setBaselineForm] = useState<{ form: Form; isPublic: boolean; businessType: string; announcementEnabled: boolean } | null>(null);
   const [picturesSaved, setPicturesSaved] = useState(false);
   const [showCover, setShowCover] = useState(true);
+  const [sameNumber, setSameNumber] = useState(false);
+  const [openSections, setOpenSections] = useState({ about: false, links: false, message: false });
+  const [openPics, setOpenPics] = useState({ logo: false, cover: false });
+  const [copyMsg, setCopyMsg] = useState<string | null>(null);
   // Branding saves are SERIALIZED through one queue with the latest
   // logo+cover+showCover state: logo and cover uploads finishing
   // together (or the cover switch during a picture save) previously
@@ -182,6 +210,8 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
       showCover: s.showCover !== false,
     };
     brandingSaved.current = { ...brandingLatest.current };
+    setSameNumber(!!(next.phone ?? "").trim() && next.whatsAppNumber === next.phone
+      && !whatsAppError("WhatsApp number", next.whatsAppNumber ?? ""));
     setAnnouncementEnabled(!!s.announcementEnabled);
     setIsPublic(!!s.isPublic);
     setBusinessType(type);
@@ -198,7 +228,10 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
 
   const s = store.data;
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setForm((f) => ({
+      ...f, [k]: e.target.value,
+      ...(k === "phone" && sameNumber ? { whatsAppNumber: e.target.value } : {}),
+    }));
   const touch = (k: string) => () => setTouched((prev) => ({ ...prev, [k]: true }));
 
   // H1: each section clears only its own baseline — saving pictures must
@@ -317,7 +350,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     const phone = phoneError("phone number", form.phone ?? "");
     if (phone) errors.phone = `${phone} Or clear it — empty is fine.`;
     const wa = whatsAppError("WhatsApp number", form.whatsAppNumber ?? "");
-    if (wa) errors.whatsAppNumber = `${wa} Or clear it — empty is fine.`;
+    if (wa) errors.whatsAppNumber = sameNumber
+      ? `${wa} WhatsApp needs a Pakistani mobile — untick "WhatsApp is the same number" and write a mobile number, or clear WhatsApp. Empty is fine.`
+      : `${wa} Or clear it — empty is fine.`;
     const email = emailError(form.email ?? "");
     if (email) errors.email = `${email} Or clear it — empty is fine.`;
     const web = websiteError(form.websiteUrl ?? "");
@@ -349,41 +384,64 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     const errors = computeProfileErrors();
     setSubmitted(true);
     setFieldErr(errors);
+    // An error inside a collapsed optional section opens that section,
+    // so the marked field is always on screen after a refused save.
+    setOpenSections((o) => ({
+      about: o.about || !!errors.descriptionFull,
+      links: o.links || !!errors.email || !!errors.websiteUrl
+        || SOCIAL_FIELDS.some((f) => !!errors[f.key]),
+      message: o.message || !!errors.announcementText || !!errors.announcementDate,
+    }));
     return Object.keys(errors).length === 0;
   };
   const counter = (value: string, max: number) => {
     const n = value.trim().length;
+    if (n <= max * 0.9) return null;
     return (
-      <span className={`text-xs font-semibold ${n > max ? "text-danger" : n > max * 0.9 ? "text-warning" : "text-muted"}`}>
+      <span className={`text-xs font-semibold ${n > max ? "text-danger" : "text-warning"}`}>
         {n} / {max.toLocaleString()}
       </span>
     );
   };
-  const seeTag = (
-    <span className="rounded-full bg-[#DCEBF7] px-2 py-0.5 text-[11px] font-bold text-[#1D5C8A]">customers see</span>
-  );
-  const fieldLabel = (label: string, opts: { optional?: boolean; needed?: boolean; see?: boolean; count?: React.ReactNode }) => (
+  const fieldLabel = (label: string, opts: { optional?: boolean; count?: React.ReactNode } = {}) => (
     <span className="flex flex-wrap items-center gap-2">
       <span>{label}</span>
-      {opts.needed ? <span className="text-xs font-bold text-danger">needed</span> : null}
       {opts.optional ? <span className="text-xs font-normal text-muted">(optional)</span> : null}
-      {opts.see ? seeTag : null}
       {opts.count ? <span className="ms-auto">{opts.count}</span> : null}
     </span>
   );
 
-  if (!canManage)
+  if (accessLoading && !access) return <SkeletonPage />;
+  const planLocked = gate.state === "no-plan" || gate.state === "pending-payment"
+    || gate.state === "suspended" || gate.state === "ended";
+  if (planLocked)
+    return (
+      <div className="mx-auto max-w-xl rounded-card border border-line bg-surface p-5">
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#E8E4DA] text-[#5A5348]">
+          <Lock className="h-6 w-6" aria-hidden />
+        </span>
+        <h2 className="mt-3 text-lg font-extrabold text-ink">Details are locked — no active plan</h2>
+        <p className="mt-1 text-sm text-muted">Your details are saved, nothing is deleted.</p>
+        {isOwner ? (
+          <Link to="/app/subscription"
+            className="mt-4 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-bold text-white">
+            Pay bill
+          </Link>
+        ) : (
+          <p className="mt-3 text-sm font-semibold text-ink">Ask the owner to pay the bill.</p>
+        )}
+      </div>
+    );
+  if (!isOwner || !canManage)
     return (
       <ShopOwnerOnlyLock
-        title="Details is owner-only"
-        body="Shop name, contacts and pictures are changed by the shop owner. Your orders and branch work are not affected."
+        title="Shop details are owner-only"
+        body="The whole shop name, contact and pictures are changed by the owner. Your branch work is in Branches, Delivery and Tables & QR."
       />
     );
 
   const shopActive = s.status === 1 || s.status === "Active";
   const nameOk = !!form.name?.trim() && !profileErrors.name;
-  const contactOk = !profileErrors.phone && !profileErrors.whatsAppNumber && !profileErrors.email && !profileErrors.websiteUrl
-    && SOCIAL_FIELDS.every((f) => !profileErrors[f.key]);
   const messageShowing = announcementEnabled && !!(form.announcementText ?? "").trim() && !profileErrors.announcementText
     && !(announcementEndsAtUtc(form.announcementDate ?? "") && Date.parse(announcementEndsAtUtc(form.announcementDate ?? "")!) <= Date.now());
   const previewSocial = SOCIAL_FIELDS.filter((f) => (form[f.key] ?? "").trim() && !profileErrors[f.key]);
@@ -393,6 +451,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     setIsPublic(baselineForm.isPublic);
     setBusinessType(baselineForm.businessType);
     setAnnouncementEnabled(baselineForm.announcementEnabled);
+    setSameNumber(!!(baselineForm.form.phone ?? "").trim()
+      && baselineForm.form.whatsAppNumber === baselineForm.form.phone
+      && !whatsAppError("WhatsApp number", baselineForm.form.whatsAppNumber ?? ""));
     setTouched({}); setSubmitted(false); setFieldErr({}); setErr(null); setMsg(null);
   };
   const saveDetails = () => {
@@ -425,208 +486,103 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
     );
   };
 
+  const planName = gate.subscription?.planName?.trim();
+  const shopAddress = shopUrl(window.location.origin, s.slug);
+  const aboutSummary = [
+    businessType ? BUSINESS_LABELS[businessType] : null,
+    (form.descriptionFull ?? "").trim() || null,
+  ].filter(Boolean).join(" · ") || "Not set — empty is fine";
+  const linksSummary = [
+    (form.email ?? "").trim() || null,
+    (form.websiteUrl ?? "").trim() ? "Website" : null,
+    ...SOCIAL_FIELDS.filter((f) => (form[f.key] ?? "").trim())
+      .map((f) => f.label.replace(/^Your /, "").replace(/ (page )?link$/, "")),
+  ].filter(Boolean).join(" · ") || "Not set — empty is fine";
+  const messageText = (form.announcementText ?? "").trim();
+  const messageSummary = messageText
+    ? (announcementEnabled ? messageText : `Off · ${messageText}`)
+    : (announcementEnabled ? "On — write the message" : "Off — empty hides it");
+  const picRow = (
+    which: "logo" | "cover", title: string, sub: string, thumb: React.ReactNode,
+  ) => (
+    <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-control border border-line bg-[#FBF9F3] p-2 dark:bg-surface">
+      {thumb}
+      <span className="min-w-0 flex-1">
+        <b className="block text-sm text-ink">{title}</b>
+        <span className="block truncate text-xs text-muted">{sub}</span>
+      </span>
+      <Button type="button" variant="outline" size="sm" aria-label={`Change ${title.toLowerCase()}`}
+        aria-expanded={openPics[which] || pictureLinkPending}
+        onClick={() => setOpenPics((o) => ({ ...o, [which]: !o[which] }))}>
+        Change
+      </Button>
+    </div>
+  );
+
   return (
-    <div className={stickyActionBarContentClass}>
+    <div className={profileDirty || busy ? stickyActionBarContentClass : undefined}>
       {embedded ? null : (
         <PageHeader title="Details" scope="Whole shop" subtitle="Shop name, contacts and pictures — whole shop." />
       )}
       <div className="space-y-3">
-        <ShopWholeShopRow note="Only shop name is needed. Empty optional fields are hidden from customers and show no error." />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">Whole shop</span>
+          {planName ? (
+            <span className="rounded-full bg-[#E8E4DA] px-2.5 py-1 text-xs font-bold text-[#5A5348]">{planName} plan</span>
+          ) : null}
+          <span className="ms-auto shrink-0"><SeeAsCustomerLink /></span>
+        </div>
         {msg ? <SuccessNote>{msg}</SuccessNote> : null}
         {err ? <ErrorState message={err} /> : null}
         <ErrorSummary errors={submitted ? Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message })) : []} />
-        <div
-          role="status"
-          className={`flex items-start gap-2.5 rounded-card border px-3.5 py-3 text-sm ${nameOk ? "border-brand/30 bg-brand-soft" : "border-warning/40 bg-warning/10"}`}
-        >
-          {nameOk ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
-          ) : (
-            <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
-          )}
-          <span>
-            <b className="text-ink">{nameOk ? "Ready for customers" : "Shop name is needed"}</b>
-            <span className="block text-muted">
-              {nameOk
-                ? "Only the shop name is needed. Everything else is optional — empty fields are hidden and show no error."
-                : "Write your shop name below. Everything else is optional — empty fields are hidden and show no error."}
-              {shopActive ? " Because your shop is open, keep a phone or WhatsApp number customers can reach." : ""}
-            </span>
-          </span>
-        </div>
+        {!nameOk ? (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-card border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm">
+            <TriangleAlert className="h-[18px] w-[18px] shrink-0 text-warning" aria-hidden />
+            <span><b className="text-ink">Shop name is needed.</b>{" "}
+              <span className="text-muted">Write it below — everything else is optional.</span></span>
+          </div>
+        ) : shopActive && !(form.phone ?? "").trim() && !(form.whatsAppNumber ?? "").trim() ? (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-card border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm">
+            <TriangleAlert className="h-[18px] w-[18px] shrink-0 text-warning" aria-hidden />
+            <span><b className="text-ink">1 setup left:</b>{" "}
+              <span className="text-muted">your shop is open, so add a phone or WhatsApp number customers can reach.</span></span>
+          </div>
+        ) : null}
 
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)]">
-          <aside className="order-first min-w-0 lg:order-none lg:sticky lg:top-3">
-            <ShopPrototypeCard
-              title="Customer sees"
-              subtitle={profileDirty ? "Preview of your unsaved typing" : "Saved version customers see"}
-              icon={<Eye aria-hidden />}
-              chip={profileDirty ? "Unsaved preview" : "Saved version"}
-              chipTone={profileDirty ? "blue" : "green"}
-              bodyClassName="p-0"
-            >
-              <div className="relative h-24 bg-brand-soft">
-                {form.coverUrl && showCover ? (
-                  <img src={form.coverUrl} alt="" className="h-full w-full object-cover" />
-                ) : null}
-              </div>
-              <div className="space-y-2 p-3.5">
-                <div className="flex items-center gap-2.5">
-                  {form.logoUrl ? (
-                    <img src={form.logoUrl} alt="" className="-mt-8 h-14 w-14 shrink-0 rounded-card border border-line bg-surface object-cover" />
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,1fr)]">
+          <ShopPrototypeCard
+            title="Shop info"
+            subtitle="Only shop name is needed — the rest is optional"
+            icon={<StoreIcon aria-hidden />}
+            bodyClassName="p-0"
+          >
+            <div className="space-y-3 p-3.5">
+              <div className="flex flex-wrap gap-2.5">
+                {picRow("logo", "Logo", "Shown on your shop page",
+                  form.logoUrl ? (
+                    <img src={form.logoUrl} alt="" className="h-[42px] w-[42px] shrink-0 rounded-control object-cover" />
                   ) : (
-                    <span className="-mt-8 flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand text-xl font-extrabold text-white">
+                    <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-control bg-brand text-base font-extrabold text-white">
                       {(form.name?.trim() || "?").slice(0, 1).toUpperCase()}
                     </span>
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate text-base font-extrabold text-ink">{form.name?.trim() || "Your shop name"}</span>
-                    <span className="block text-xs text-muted">
-                      {[businessType ? BUSINESS_LABELS[businessType] : null, isPublic ? "Online" : "Not online"].filter(Boolean).join(" · ")}
+                  ))}
+                {picRow("cover", "Cover photo", "Top of your shop page",
+                  form.coverUrl ? (
+                    <img src={form.coverUrl} alt="" className="h-[42px] w-[66px] shrink-0 rounded-control object-cover" />
+                  ) : (
+                    <span className="flex h-[42px] w-[66px] shrink-0 items-center justify-center rounded-control bg-brand text-white">
+                      <ImageIcon className="h-5 w-5" aria-hidden />
                     </span>
-                  </span>
-                </div>
-                {(form.descriptionShort ?? "").trim() && !profileErrors.descriptionShort ? (
-                  <p className="text-sm text-ink">{form.descriptionShort?.trim()}</p>
-                ) : null}
-                {messageShowing ? (
-                  <p className="rounded-control bg-[#F7E8C8] px-3 py-2 text-sm font-semibold text-ink">{form.announcementText?.trim()}</p>
-                ) : null}
-                <dl className="space-y-1 text-sm">
-                  {(form.phone ?? "").trim() && !profileErrors.phone ? (
-                    <div className="flex gap-2"><dt className="w-20 shrink-0 font-semibold text-muted">Phone</dt><dd className="min-w-0 break-words text-ink">{form.phone?.trim()}</dd></div>
-                  ) : null}
-                  {(form.whatsAppNumber ?? "").trim() && !profileErrors.whatsAppNumber ? (
-                    <div className="flex gap-2"><dt className="w-20 shrink-0 font-semibold text-muted">WhatsApp</dt><dd className="min-w-0 break-words text-ink">{form.whatsAppNumber?.trim()}</dd></div>
-                  ) : null}
-                  {(form.email ?? "").trim() && !profileErrors.email ? (
-                    <div className="flex gap-2"><dt className="w-20 shrink-0 font-semibold text-muted">Email</dt><dd className="min-w-0 break-words text-ink">{form.email?.trim()}</dd></div>
-                  ) : null}
-                  {(form.websiteUrl ?? "").trim() && !profileErrors.websiteUrl ? (
-                    <div className="flex gap-2"><dt className="w-20 shrink-0 font-semibold text-muted">Website</dt><dd className="min-w-0 break-all text-ink">{form.websiteUrl?.trim()}</dd></div>
-                  ) : null}
-                </dl>
-                {previewSocial.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {previewSocial.map((f) => (
-                      <span key={f.key} className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">
-                        {f.label.replace(/^Your /, "").replace(/ (page )?link$/, "")}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {(form.descriptionFull ?? "").trim() && !profileErrors.descriptionFull ? (
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-muted">About</p>
-                    <p className="whitespace-pre-wrap break-words text-sm text-ink">{form.descriptionFull?.trim()}</p>
-                  </div>
-                ) : null}
-                <p className="border-t border-line pt-2 text-xs text-muted">
-                  {profileDirty
-                    ? "This preview shows your unsaved typing. Customers still see the saved version until you tap Save details."
-                    : "This is the saved version customers see."}
-                  {!isPublic ? " Your shop is set offline, so customers cannot open this page." : ""}
-                  {announcementEnabled && (form.announcementText ?? "").trim() && !messageShowing
-                    ? " The message is not showing now (empty, too long, or its stop date has passed)."
-                    : ""}
-                  {" "}Empty or wrong optional fields are hidden here.
-                </p>
+                  ))}
               </div>
-            </ShopPrototypeCard>
-          </aside>
-
-          <div className="min-w-0 space-y-3">
-            <ShopPrototypeCard
-              title="Name & about"
-              subtitle="First thing customers see"
-              icon={<StoreIcon aria-hidden />}
-              chip={nameOk && !profileErrors.descriptionShort && !profileErrors.descriptionFull ? "Done" : "Check"}
-              chipTone={nameOk && !profileErrors.descriptionShort && !profileErrors.descriptionFull ? "green" : "amber"}
-            >
-              <div className="space-y-4">
-                <Field label={fieldLabel("Shop name", { needed: true, see: true, count: counter(form.name ?? "", 160) })} htmlFor="name" error={visibleErrors.name} helper="Customers see this name on your shop page.">
-                  <Input id="name" value={form.name ?? ""} onChange={set("name")} onBlur={touch("name")} />
-                </Field>
-                <Field label={fieldLabel("Kind of business", { optional: true })} htmlFor="businessType" helper="You can leave this blank — blank does not stop your shop working." error={visibleErrors.businessType}>
-                  <Select id="businessType" value={businessType} onChange={(e) => setBusinessType(e.target.value)} onBlur={touch("businessType")}>
-                    <option value="">Choose…</option>
-                    {BUSINESS_TYPES.map((b) => (
-                      <option key={b} value={b}>{BUSINESS_LABELS[b]}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={fieldLabel("Short description", { optional: true, see: true, count: counter(form.descriptionShort ?? "", 300) })} htmlFor="descriptionShort" helper="One line customers see first. Empty is fine — it is hidden." error={visibleErrors.descriptionShort}>
-                  <Input id="descriptionShort" value={form.descriptionShort ?? ""} onChange={set("descriptionShort")} onBlur={touch("descriptionShort")} placeholder="e.g. Biryani and BBQ" />
-                </Field>
-                <Field label={fieldLabel("About your shop", { optional: true, see: true, count: counter(form.descriptionFull ?? "", 2000) })} htmlFor="descriptionFull" helper="More about your shop, shown on your shop page. Empty is fine — it is hidden." error={visibleErrors.descriptionFull}>
-                  <Textarea id="descriptionFull" value={form.descriptionFull ?? ""} onChange={set("descriptionFull")} onBlur={touch("descriptionFull")} />
-                </Field>
-              </div>
-            </ShopPrototypeCard>
-
-            <ShopPrototypeCard
-              title="Contact customers use"
-              subtitle="Public — not your login details"
-              icon={<Phone aria-hidden />}
-              chip={contactOk ? "Done" : "Check"}
-              chipTone={contactOk ? "green" : "amber"}
-            >
-              <div className="space-y-4">
-                <p className="text-sm text-muted">
-                  Set shop contacts here. Branch phones and hours are under Branches.
-                  {shopActive ? " Your shop is open, so keep a phone or WhatsApp number — one of the two is enough." : " Empty fields are hidden from customers."}
-                </p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label={fieldLabel("Phone number customers call", { optional: true, see: true })} htmlFor="phone" helper="Landline is OK. Empty hides it." error={visibleErrors.phone}>
-                    <Input id="phone" type="tel" inputMode="tel" placeholder="e.g. 0300 1234567" value={form.phone ?? ""} onChange={set("phone")} onBlur={touch("phone")} />
-                  </Field>
-                  <div>
-                    <Field label={fieldLabel("WhatsApp number", { optional: true, see: true })} htmlFor="whatsAppNumber" helper="Pakistani mobile only, like 0300 1234567. Empty hides it." error={visibleErrors.whatsAppNumber}>
-                      <Input id="whatsAppNumber" type="tel" inputMode="tel" placeholder="e.g. 0300 1234567" value={form.whatsAppNumber ?? ""} onChange={set("whatsAppNumber")} onBlur={touch("whatsAppNumber")} />
-                    </Field>
-                    {(form.phone ?? "").trim() && (form.whatsAppNumber ?? "").trim() !== (form.phone ?? "").trim() ? (
-                      <Button type="button" variant="outline" size="sm" className="mt-1.5" onClick={() => setForm((f) => ({ ...f, whatsAppNumber: f.phone ?? "" }))}>
-                        Use same number as phone
-                      </Button>
-                    ) : null}
-                  </div>
-                  <Field label={fieldLabel("Email customers can use", { optional: true, see: true })} htmlFor="email" helper="Not your login email. Empty hides it." error={visibleErrors.email}>
-                    <Input id="email" type="email" inputMode="email" placeholder="e.g. hello@yourshop.pk" value={form.email ?? ""} onChange={set("email")} onBlur={touch("email")} />
-                  </Field>
-                  <Field label={fieldLabel("Website", { optional: true, see: true })} htmlFor="websiteUrl" helper="Full secure link starting with https:// Empty hides it." error={visibleErrors.websiteUrl}>
-                    <Input id="websiteUrl" type="url" inputMode="url" placeholder="https://www.yourshop.pk" value={form.websiteUrl ?? ""} onChange={set("websiteUrl")} onBlur={touch("websiteUrl")} />
-                  </Field>
-                </div>
-                <div className="border-t border-line pt-3">
-                  <h3 className="text-sm font-bold text-ink">Social links</h3>
-                  <p className="mb-3 text-sm text-muted">Paste the full link. Empty hides it and is fine.</p>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {SOCIAL_FIELDS.map((field) => (
-                      <Field key={field.key} label={fieldLabel(field.label, { optional: true, see: true })} htmlFor={field.key} helper="Paste the full link, starting with https://" error={visibleErrors[field.key]}>
-                        <Input id={field.key} type="url" inputMode="url" value={form[field.key] ?? ""} onChange={set(field.key)} onBlur={touch(field.key)} />
-                      </Field>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </ShopPrototypeCard>
-
-            <ShopPrototypeCard
-              title="Pictures"
-              subtitle="Save by themselves — no Save button"
-              icon={<ImageIcon aria-hidden />}
-              chip={brandingBusy ? "Saving…" : pictureDirty ? "Check" : "Saved"}
-              chipTone={pictureDirty && !brandingBusy ? "amber" : "green"}
-            >
-              {brandingBusy ? (
-                <div className="mb-3"><SaveStatus state="saving" what="Pictures" /></div>
-              ) : picturesSaved && !pictureDirty ? (
-                <div className="mb-3"><SaveStatus state="saved" what="Pictures" /></div>
-              ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
+              <p className="text-xs text-muted">
+                <span>Save by themselves — no Save button.</span>
+                {brandingBusy ? <span> Saving pictures…</span> : picturesSaved && !pictureDirty ? <span> Pictures saved.</span> : null}
+              </p>
+              {openPics.logo || logoLinkPending ? (
+                <div role="group" aria-label="Logo picture" className="rounded-control border border-line p-3">
                   <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">
-                    Logo <span className="font-normal text-muted">(optional)</span> {seeTag}
+                    Logo <span className="font-normal text-muted">(optional)</span>
                   </p>
                   <div role="group" aria-labelledby="logoLabel">
                     <ImageUpload
@@ -640,13 +596,16 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                       }}
                       onPendingLinkChange={handlePictureLinkPending("logo")}
                       descriptiveName={`${form.name?.trim() || s.name || "Shop"} logo`}
+                      showPhotoSpace={false}
                       previewClassName="h-20 w-20 rounded-card object-cover"
                     />
                   </div>
                 </div>
-                <div>
+              ) : null}
+              {openPics.cover || coverLinkPending ? (
+                <div role="group" aria-label="Cover picture" className="rounded-control border border-line p-3">
                   <p className="mb-1 text-sm font-medium text-ink" id="coverLabel">
-                    Cover picture <span className="font-normal text-muted">(optional)</span> {seeTag}
+                    Cover picture <span className="font-normal text-muted">(optional)</span>
                   </p>
                   <div role="group" aria-labelledby="coverLabel">
                     <ImageUpload
@@ -664,26 +623,24 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                       previewClassName="aspect-[3/1] w-full rounded-card object-cover"
                     />
                   </div>
+                  <CoverVisibility
+                    canManage={canManage}
+                    showCover={showCover}
+                    hasCover={!!form.coverUrl}
+                    onToggle={async (next) => {
+                      setShowCover(next);
+                      try {
+                        await enqueueBranding({ showCover: next });
+                      } catch (e) {
+                        setShowCover(brandingLatest.current.showCover);
+                        throw e;
+                      }
+                    }}
+                  />
                 </div>
-              </div>
-              <div className="mt-3">
-                <CoverVisibility
-                  canManage={canManage}
-                  showCover={showCover}
-                  hasCover={!!form.coverUrl}
-                  onToggle={async (next) => {
-                    setShowCover(next);
-                    try {
-                      await enqueueBranding({ showCover: next });
-                    } catch (e) {
-                      setShowCover(brandingLatest.current.showCover);
-                      throw e;
-                    }
-                  }}
-                />
-              </div>
+              ) : null}
               {pictureLinkPending ? (
-                <p className="mt-3 text-sm font-medium text-warning" role="alert">
+                <p className="text-sm font-medium text-warning" role="alert">
                   You pasted a picture link but have not used it yet. Tap “Use this image” so we copy
                   the picture into your shop, then it saves by itself — or clear the link to keep the
                   current picture. Save details is paused until then, so your detail changes
@@ -694,7 +651,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                 </p>
               ) : null}
               {pictureDirty && !busy && !brandingBusy && !pictureLinkPending ? (
-                <div className="mt-4">
+                <div>
                   <p className="mb-2 text-sm font-medium text-warning" role="alert">
                     The last picture change did not finish saving.
                   </p>
@@ -713,99 +670,244 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                   </Button>
                 </div>
               ) : null}
-            </ShopPrototypeCard>
 
-            <ShopPrototypeCard
-              title="Message to customers"
-              subtitle="Short note on your shop page"
-              icon={<MessageSquareText aria-hidden />}
-              chip={messageShowing ? "Showing" : announcementEnabled ? "Check" : "Off"}
-              chipTone={messageShowing ? "green" : announcementEnabled ? "amber" : "grey"}
-            >
-              <div className="space-y-3">
-                <Field
-                  label={fieldLabel("Message", { optional: true, see: true, count: counter(form.announcementText ?? "", 80) })}
-                  htmlFor="announcementText"
-                  helper="Examples: Closed on Friday · Ramadan timings: open till 2am · Free delivery today. This does not change your opening status."
-                  error={visibleErrors.announcementText}
-                >
-                  <Input id="announcementText" value={form.announcementText ?? ""} onChange={set("announcementText")} onBlur={touch("announcementText")} placeholder="e.g. Closed on Friday" />
+              <Field label={fieldLabel("Shop name", { count: counter(form.name ?? "", 160) })} htmlFor="name" error={visibleErrors.name}>
+                <Input id="name" value={form.name ?? ""} onChange={set("name")} onBlur={touch("name")} autoComplete="organization" />
+              </Field>
+              <Field label={fieldLabel("Short line", { optional: true, count: counter(form.descriptionShort ?? "", 300) })} htmlFor="descriptionShort" helper="One line under your shop name. Empty hides it." error={visibleErrors.descriptionShort}>
+                <Input id="descriptionShort" value={form.descriptionShort ?? ""} onChange={set("descriptionShort")} onBlur={touch("descriptionShort")} placeholder="e.g. Fresh karahi and BBQ, made to order" />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={fieldLabel("Phone customers call", { optional: true })} htmlFor="phone" error={visibleErrors.phone}>
+                  <Input id="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="e.g. 0300 1234567" value={form.phone ?? ""} onChange={set("phone")} onBlur={touch("phone")} />
                 </Field>
+                <Field label={fieldLabel("WhatsApp", { optional: true })} htmlFor="whatsAppNumber" error={visibleErrors.whatsAppNumber}>
+                  <Input id="whatsAppNumber" type="tel" inputMode="tel" placeholder="e.g. 0300 1234567" value={form.whatsAppNumber ?? ""} disabled={sameNumber} onChange={set("whatsAppNumber")} onBlur={touch("whatsAppNumber")} />
+                </Field>
+              </div>
+              <label className="flex min-h-touch cursor-pointer items-center gap-2.5 text-sm text-ink lg:min-h-0">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-[#145A46]"
+                  checked={sameNumber}
+                  onChange={(e) => {
+                    setSameNumber(e.target.checked);
+                    if (e.target.checked)
+                      setForm((f) => ({ ...f, whatsAppNumber: f.phone ?? "" }));
+                  }}
+                />
+                WhatsApp is the same number
+              </label>
+            </div>
+
+            <MoreRow icon={<PencilLine aria-hidden />} title="About your shop" summary={aboutSummary}
+              open={openSections.about}
+              onToggle={() => setOpenSections((o) => ({ ...o, about: !o.about }))}>
+              <Field label={fieldLabel("Kind of business", { optional: true })} htmlFor="businessType" error={visibleErrors.businessType}>
+                <Select id="businessType" value={businessType} onChange={(e) => setBusinessType(e.target.value)} onBlur={touch("businessType")}>
+                  <option value="">Not set</option>
+                  {BUSINESS_TYPES.map((b) => (
+                    <option key={b} value={b}>{BUSINESS_LABELS[b]}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={fieldLabel("About", { optional: true, count: counter(form.descriptionFull ?? "", 2000) })} htmlFor="descriptionFull" helper="Shown on your shop page. Empty hides it." error={visibleErrors.descriptionFull}>
+                <Textarea id="descriptionFull" value={form.descriptionFull ?? ""} onChange={set("descriptionFull")} onBlur={touch("descriptionFull")} />
+              </Field>
+            </MoreRow>
+
+            <MoreRow icon={<Link2 aria-hidden />} title="Email, website & social" summary={linksSummary}
+              open={openSections.links}
+              onToggle={() => setOpenSections((o) => ({ ...o, links: !o.links }))}>
+              <Field label={fieldLabel("Email", { optional: true })} htmlFor="email" helper="Customers can use this — not your login email. Empty is fine." error={visibleErrors.email}>
+                <Input id="email" type="email" inputMode="email" spellCheck={false} placeholder="e.g. hello@yourshop.pk" value={form.email ?? ""} onChange={set("email")} onBlur={touch("email")} />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={fieldLabel("Website", { optional: true })} htmlFor="websiteUrl" helper="Full https link. Empty hides it." error={visibleErrors.websiteUrl}>
+                  <Input id="websiteUrl" type="url" inputMode="url" spellCheck={false} placeholder="https://www.yourshop.pk" value={form.websiteUrl ?? ""} onChange={set("websiteUrl")} onBlur={touch("websiteUrl")} />
+                </Field>
+                {SOCIAL_FIELDS.map((field) => (
+                  <Field key={field.key} label={fieldLabel(field.label, { optional: true })} htmlFor={field.key} helper="Paste the full https link. Empty hides it." error={visibleErrors[field.key]}>
+                    <Input id={field.key} type="url" inputMode="url" spellCheck={false} value={form[field.key] ?? ""} onChange={set(field.key)} onBlur={touch(field.key)} />
+                  </Field>
+                ))}
+              </div>
+            </MoreRow>
+
+            <MoreRow icon={<MessageSquareText aria-hidden />} title="Message to customers" summary={messageSummary}
+              open={openSections.message}
+              onToggle={() => setOpenSections((o) => ({ ...o, message: !o.message }))}>
+              <Field
+                label={fieldLabel("Message", { optional: true, count: counter(form.announcementText ?? "", 80) })}
+                htmlFor="announcementText"
+                helper="Examples: Closed on Friday · Ramadan timings: open till 2am. This does not change your opening status."
+                error={visibleErrors.announcementText}
+              >
+                <Input id="announcementText" value={form.announcementText ?? ""} onChange={set("announcementText")} onBlur={touch("announcementText")} placeholder="e.g. Closed on Friday" />
+              </Field>
+              <div className="grid items-end gap-3 min-[480px]:grid-cols-2">
                 <Switch checked={announcementEnabled} onChange={setAnnouncementEnabled} label="Show this message" layout="label-track-word" wordAfter={announcementEnabled ? "On" : "Off"} />
-                <p className="text-sm text-muted">
-                  {announcementEnabled
-                    ? "On: customers see the message after you save. If the message is empty, write one or turn this off — an empty message cannot save while this is on."
-                    : "Off: no message shows. An empty message is fine while this is off."}
-                </p>
-                {announcementEnabled &&
-                announcementEndsAtUtc(form.announcementDate ?? "") !== null &&
-                Date.parse(announcementEndsAtUtc(form.announcementDate ?? "")!) <= Date.now() &&
-                !visibleErrors.announcementDate ? (
-                  <p className="text-sm font-medium text-warning" role="status">
-                    This message has stopped showing — its stop date has passed, so customers do not
-                    see it now. Choose a future stop date below to show it again, clear the date to
-                    keep showing it, or turn “Show this message” off.
-                  </p>
-                ) : null}
                 <Field
                   label={fieldLabel("Stop showing on", { optional: true })}
                   htmlFor="announcementDate"
-                  helper="Leave empty to keep showing it until you turn it off."
                   error={visibleErrors.announcementDate}
                 >
                   <Input id="announcementDate" type="date" value={form.announcementDate ?? ""} onChange={set("announcementDate")} onBlur={touch("announcementDate")} />
                 </Field>
               </div>
+              <p className="text-sm text-muted">
+                {announcementEnabled
+                  ? "On: customers see the message after you save. Leave the stop date empty to keep showing it. An empty message cannot save while this is on."
+                  : "Off: no message shows. An empty message is fine while this is off."}
+              </p>
+              {announcementEnabled &&
+              announcementEndsAtUtc(form.announcementDate ?? "") !== null &&
+              Date.parse(announcementEndsAtUtc(form.announcementDate ?? "")!) <= Date.now() &&
+              !visibleErrors.announcementDate ? (
+                <p className="text-sm font-medium text-warning" role="status">
+                  This message has stopped showing — its stop date has passed, so customers do not
+                  see it now. Choose a future stop date to show it again, clear the date to
+                  keep showing it, or turn “Show this message” off.
+                </p>
+              ) : null}
+            </MoreRow>
+          </ShopPrototypeCard>
+
+          <div className="min-w-0 space-y-3">
+            <ShopPrototypeCard
+              title="Customer sees"
+              subtitle={profileDirty ? "Unsaved preview — customers still see the saved version" : "Saved version"}
+              icon={<Eye aria-hidden />}
+              bodyClassName="p-3.5"
+            >
+              <div className="overflow-hidden rounded-card border border-line">
+                {form.coverUrl && showCover ? (
+                  <img src={form.coverUrl} alt="" className="h-16 w-full object-cover" />
+                ) : null}
+                <div className="flex items-center gap-2.5 bg-[#0E4636] px-3.5 py-3 text-white">
+                  {form.logoUrl ? (
+                    <img src={form.logoUrl} alt="" className="h-[38px] w-[38px] shrink-0 rounded-control bg-white object-cover" />
+                  ) : (
+                    <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-control bg-white text-base font-extrabold text-brand">
+                      {(form.name?.trim() || "?").slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0">
+                    <b className="block truncate text-[15px]">{form.name?.trim() || "Your shop name"}</b>
+                    <span className="block truncate text-xs opacity-85">
+                      {[businessType ? BUSINESS_LABELS[businessType] : null,
+                        isPublic ? "Shop page visible" : "Shop page hidden"].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </div>
+                <div className="space-y-1.5 bg-surface px-3.5 py-3 text-sm">
+                  {(form.descriptionShort ?? "").trim() && !profileErrors.descriptionShort ? (
+                    <p className="text-ink">{form.descriptionShort?.trim()}</p>
+                  ) : null}
+                  {messageShowing ? (
+                    <p className="rounded-control bg-[#F7E8C8] px-2.5 py-1.5 font-semibold text-[#7A5410]">{form.announcementText?.trim()}</p>
+                  ) : null}
+                  {(form.phone ?? "").trim() && !profileErrors.phone ? (
+                    <p className="flex items-center gap-2 text-ink"><Phone className="h-4 w-4 shrink-0 text-brand" aria-hidden />{form.phone?.trim()}</p>
+                  ) : null}
+                  {(form.whatsAppNumber ?? "").trim() && !profileErrors.whatsAppNumber ? (
+                    <p className="flex items-center gap-2 text-ink"><MessageCircle className="h-4 w-4 shrink-0 text-brand" aria-hidden />WhatsApp {form.whatsAppNumber?.trim()}</p>
+                  ) : null}
+                  {(form.email ?? "").trim() && !profileErrors.email ? (
+                    <p className="flex items-center gap-2 break-all text-ink"><Mail className="h-4 w-4 shrink-0 text-brand" aria-hidden />{form.email?.trim()}</p>
+                  ) : null}
+                  {(form.websiteUrl ?? "").trim() && !profileErrors.websiteUrl ? (
+                    <p className="flex items-center gap-2 break-all text-ink"><Globe className="h-4 w-4 shrink-0 text-brand" aria-hidden />{form.websiteUrl?.trim()}</p>
+                  ) : null}
+                  {previewSocial.length > 0 ? (
+                    <p className="flex items-center gap-2 text-ink">
+                      <Link2 className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+                      {previewSocial.map((f) => f.label.replace(/^Your /, "").replace(/ (page )?link$/, "")).join(" · ")}
+                    </p>
+                  ) : null}
+                  {(form.descriptionFull ?? "").trim() && !profileErrors.descriptionFull ? (
+                    <p className="whitespace-pre-wrap break-words border-t border-line pt-2 text-ink">{form.descriptionFull?.trim()}</p>
+                  ) : null}
+                  {!isPublic ? (
+                    <p className="text-xs text-muted">Your shop page is hidden, so customers cannot open it. Placed orders stay safe.</p>
+                  ) : null}
+                  {announcementEnabled && (form.announcementText ?? "").trim() && !messageShowing ? (
+                    <p className="text-xs text-muted">The message is not showing now (empty, too long, or its stop date has passed).</p>
+                  ) : null}
+                </div>
+              </div>
             </ShopPrototypeCard>
 
             <ShopPrototypeCard
               title="Shop online"
-              subtitle="Can customers open your shop page?"
+              subtitle="Your one shop address"
               icon={<Globe aria-hidden />}
-              chip={isPublic ? "Online" : "Offline"}
-              chipTone={isPublic ? "green" : "grey"}
             >
-              <Switch checked={isPublic} onChange={setIsPublic} label="Customers can see my shop online" layout="label-track-word" wordAfter={isPublic ? "On" : "Off"} />
-              <p className="mt-1 text-sm text-muted" role="status">
-                {isPublic
-                  ? "On: customers can see your shop online when it is open (after you save)."
-                  : "Off: customers cannot see or order from your shop online, even when it is open (after you save). Orders already placed stay safe."}
-              </p>
-              <p className="mb-1 mt-2 text-sm text-muted">
-                Money is in {s.defaultCurrency ?? "your shop currency"} · Language: English
-                {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
-                <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
-                <Link className="font-semibold text-brand" to="/app/store?tab=online">
-                  Shop link &amp; sharing
-                </Link>
-                .
-              </p>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-[#FBF9F3] px-3 py-2.5 dark:bg-surface">
+                  <span className="min-w-0 flex-1">
+                    <bdi className="block break-all text-sm font-bold text-ink">{shopAddress.replace(/^https?:\/\//, "")}</bdi>
+                    <span className="block text-xs text-muted">Branch is chosen inside — no branch links</span>
+                  </span>
+                  <Button type="button" variant="outline" size="sm"
+                    onClick={() => {
+                      if (!navigator.clipboard) { setCopyMsg(shopAddress); return; }
+                      void navigator.clipboard.writeText(shopAddress)
+                        .then(() => setCopyMsg(`Shop address copied: ${shopAddress.replace(/^https?:\/\//, "")}`))
+                        .catch(() => setCopyMsg(shopAddress));
+                    }}>
+                    <Copy className="h-4 w-4" aria-hidden /> Copy
+                  </Button>
+                  <a href={shopPath(s.slug)} target="_blank" rel="noreferrer"
+                    className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand lg:min-h-9">
+                    Open
+                  </a>
+                </div>
+                {copyMsg ? <p role="status" className="text-xs font-semibold text-brand">{copyMsg}</p> : null}
+                <div className="rounded-control border border-line bg-[#FBF9F3] px-3 py-1 dark:bg-surface">
+                  <Switch
+                    checked={isPublic}
+                    onChange={setIsPublic}
+                    ariaLabel="Shop page visible"
+                    label={(
+                      <span className="flex items-center gap-2.5">
+                        <Eye className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+                        <span>
+                          <b className="block text-sm text-ink">{isPublic ? "Shop page is visible" : "Shop page is hidden"}</b>
+                          <span className="block text-xs font-normal text-muted">Placed orders stay safe if you hide it</span>
+                        </span>
+                      </span>
+                    )}
+                  />
+                </div>
+              </div>
             </ShopPrototypeCard>
           </div>
         </div>
 
-        <StickyActionBar
-          label="Save details"
-          inset="form"
-          status={
-            <span className="text-sm font-semibold text-ink" role="status">
-              {busy
-                ? "Saving…"
-                : submitted && Object.keys(fieldErr).length > 0
-                  ? `${Object.keys(fieldErr).length} thing${Object.keys(fieldErr).length === 1 ? "" : "s"} to fix or clear — empty optional fields are fine`
-                  : profileDirty
-                    ? "Unsaved changes"
-                    : "All saved"}
-            </span>
-          }
-        >
-          <Button type="button" variant="outline" disabled={busy || !profileDirty} onClick={discard}>
-            Discard
-          </Button>
-          <Button type="button" disabled={busy || !profileDirty || pictureLinkPending} onClick={saveDetails}>
-            {busy ? "Saving…" : "Save details"}
-          </Button>
-        </StickyActionBar>
+        {profileDirty || busy ? (
+          <StickyActionBar
+            label="Save details"
+            inset="form"
+            status={
+              <span className="text-sm" role="status">
+                <b className="font-bold text-[#7A5410]">
+                  {busy ? "Saving…" : submitted && Object.keys(fieldErr).length > 0
+                    ? `${Object.keys(fieldErr).length} thing${Object.keys(fieldErr).length === 1 ? "" : "s"} to fix or clear — empty optional fields are fine`
+                    : "Unsaved changes"}
+                </b>{" "}
+                {!busy ? <span className="text-muted">Customers still see the saved version</span> : null}
+              </span>
+            }
+          >
+            <Button type="button" variant="outline" disabled={busy || !profileDirty} onClick={discard}>
+              Discard
+            </Button>
+            <Button type="button" disabled={busy || !profileDirty || pictureLinkPending} onClick={saveDetails}>
+              {busy ? "Saving…" : "Save details"}
+            </Button>
+          </StickyActionBar>
+        ) : null}
       </div>
       {unsavedDialog}
     </div>

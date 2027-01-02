@@ -66,6 +66,7 @@ function world(entitled: boolean) {
 function state(entitled = true): MockState {
   return {
     permissions: OWNER_PERMS,
+    isOwner: true,
     placedOrders: [],
     b11: world(entitled),
     customization: {
@@ -115,12 +116,14 @@ test("social links + message save from profile; public page shows them", async (
   const s = state(true);
   await mockApi(page, s);
   await loginTo(page, "/app/store?tab=details");
+  await page.getByRole("button", { name: /Email, website & social/ }).click();
   await page.getByLabel(/Your Instagram link/).fill("https://instagram.com.evil.example/khan");
   await page.getByRole("button", { name: "Save details" }).click();
   // SM-08: summary item + inline field error, identical words.
   await expect(page.getByText(/not an Instagram link/)).toHaveCount(2);
   await expect(page.getByText(/not an Instagram link/).first()).toBeVisible();
   await page.getByLabel(/Your Instagram link/).fill("https://www.instagram.com/khanfoods");
+  await page.getByRole("button", { name: /Message to customers/ }).click();
   await page.getByLabel(/^Message/).fill("Eid hours: open after Maghrib");
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByText("Details saved.")).toBeVisible();

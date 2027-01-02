@@ -41,6 +41,8 @@ export interface AuditEntryDto {
   id: string;
   action: string;
   actorUserId?: string | null;
+  /** B9: plain actor name when the host can resolve it (access audit). */
+  actorName?: string | null;
   details?: string | null;
   occurredAt: string;
 }
@@ -92,8 +94,8 @@ export const teamApi = {
       method: "PUT",
       body: { isOwner },
     }),
-  tenantAudit: (tenantId: string, page = 1): Promise<Page<AuditEntryDto>> =>
-    apiRequest(`/tenants/${tenantId}/audit?page=${page}&pageSize=50`).then(toPage<AuditEntryDto>),
+  tenantAudit: (tenantId: string, page = 1, pageSize = 50): Promise<Page<AuditEntryDto>> =>
+    apiRequest(`/tenants/${tenantId}/audit?page=${page}&pageSize=${pageSize}`).then(toPage<AuditEntryDto>),
 
   roles: () => apiRequest<RoleDto[]>("/access/roles"),
   role: (id: string) => apiRequest<RoleDto>(`/access/roles/${id}`),
@@ -136,8 +138,8 @@ export const teamApi = {
       method: "PUT",
       body: setUserRolesPayload(roleIds),
     }),
-  accessAudit: (page = 1): Promise<Page<AuditEntryDto>> =>
-    apiRequest(`/access/audit?page=${page}&pageSize=50`).then(toPage<AuditEntryDto>),
+  accessAudit: (page = 1, pageSize = 50, action?: string): Promise<Page<AuditEntryDto>> =>
+    apiRequest(`/access/audit?page=${page}&pageSize=${pageSize}${action ? `&action=${encodeURIComponent(action)}` : ""}`).then(toPage<AuditEntryDto>),
 };
 
 // ---------------------------------------------------------------------------

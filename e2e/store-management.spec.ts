@@ -99,9 +99,11 @@ test("desktop: flat Shop home, landing hub, branch section embeds (mock)", async
   await expect(page.getByRole("heading", { name: /^Tables & QR codes/ }).first()).toBeVisible();
   await shot(page, "wave1-branch-tables-mock-1280");
 
-  // Payment ways part (store.manage) with On/Off switches.
+  // Payment ways part (store.manage): "How do they pay?" card with
+  // cash rows for the ways that are on (branch expert prototype).
   await page.goto("/app/store/branches/b1/orders-payments");
-  await expect(page.getByText(/Cash at the counter and cash on delivery, per branch/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /How do they pay/ })).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Cash at the counter/ })).toBeVisible();
   await shot(page, "wave1-payment-ways-mock-1280");
 
   // Tax & charges: ErrorSummary with identical inline wording.

@@ -144,7 +144,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await expect(page.getByLabel("Shop setup")).toHaveCount(0);
   await shot(page, "shop");
   await page.goto("/app/team?tab=jobs");
-  await expect(page.getByRole("heading", { name: /Roles & access/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Jobs in this business/ })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Roles & access" })).toBeVisible();
   await shot(page, "team");
 

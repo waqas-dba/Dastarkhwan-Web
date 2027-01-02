@@ -89,7 +89,7 @@ test("shop prototypes owner journey (mock)", async ({ page }) => {
     { name: "branches", url: "/app/store?tab=branches", text: /Thori branch/ },
     { name: "delivery", url: "/app/store?tab=delivery", text: /Delivery/ },
     { name: "tables", url: "/app/tables", text: /Tables|table/ },
-    { name: "details", url: "/app/store?tab=details", text: /Ready for customers/ },
+    { name: "details", url: "/app/store?tab=details", text: /Shop info/ },
     { name: "policies", url: "/app/store?tab=policies", text: /Before you publish/ },
     { name: "business", url: "/app/store?tab=business", text: /Name for bills/ },
     { name: "domain", url: "/app/store?tab=domain", text: /One address for the whole business/ },
@@ -108,6 +108,7 @@ test("shop prototypes owner journey (mock)", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto("/app/store?tab=details", { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Customer sees").first()).toBeVisible();
+  await page.getByRole("button", { name: /Email, website & social/ }).click();
   await page.getByLabel(/Your Instagram link/).fill("https://instagram.com.evil.example/khan");
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByText(/not an Instagram link/).first()).toBeVisible();

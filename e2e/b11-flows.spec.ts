@@ -228,7 +228,7 @@ test("employee create: branch, details, job, check, set-password link", async ({
   });
   await loginTo(page, "/app/team");
   await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Add employee" }).first().click();
+  await page.getByRole("button", { name: "Add person" }).first().click();
 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("navigation", { name: "Add employee steps" })).toBeVisible();
@@ -268,7 +268,7 @@ test("employee sheet: browser Back closes the sheet and stays on Team (D2)", asy
   });
   await loginTo(page, "/app/team");
   await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Add employee" }).first().click();
+  await page.getByRole("button", { name: "Add person" }).first().click();
   await expect(page.getByRole("dialog", { name: "Add employee" })).toBeVisible();
 
   await page.goBack();

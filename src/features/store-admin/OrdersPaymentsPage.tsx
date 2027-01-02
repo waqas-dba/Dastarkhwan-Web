@@ -247,8 +247,10 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             canManage={canManage}
             run={guardedRun}
             embedded={embedded}
+            bare={mode === "branch-payments"}
             onDirtyChange={setPaymentDirty}
           />
+          {mode === "branch-payments" ? null : (
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery on/off, fee and areas for this branch are in{" "}
@@ -257,6 +259,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             </Link>
             .
           </p>
+          )}
         </>
       ) : (
         <p className="text-sm text-muted">Add a branch first — payment ways are set per branch.</p>

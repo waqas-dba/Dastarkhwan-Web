@@ -20,7 +20,13 @@ import {
   employeeUsageState,
   employeeUsageSummary,
   filterAssignableMembers,
+  activityDayLabel,
+  activityKind,
+  employeeJobCounts,
   filterEmployees,
+  initials,
+  pageNumbers,
+  paginate,
   isAssignmentManagingRole,
   knownOwnerCount,
   mobileWithheld,
@@ -134,9 +140,9 @@ describe("employee list shape adaptation (D-154)", () => {
     expect(normalizeEmployeesResponse({})).toEqual([]);
   });
   it("words statuses in plain language", () => {
-    expect(employeeStatusLabel("pending")).toBe("Waiting to set password");
-    expect(employeeStatusLabel("active")).toBe("Active");
-    expect(employeeStatusLabel("suspended")).toBe("Login stopped");
+    expect(employeeStatusLabel("pending")).toBe("Waiting to activate");
+    expect(employeeStatusLabel("active")).toBe("Working");
+    expect(employeeStatusLabel("suspended")).toBe("Turned off");
   });
   it("searches by name, email or mobile", () => {
     const list = [
@@ -777,5 +783,39 @@ describe("add existing member to own branch (UX-034, D-153 R-02)", () => {
     expect(candidates.map((m) => m.userId)).toEqual(["away", "none"]);
     expect(filterAssignableMembers(candidates, "elsewhere").map((m) => m.userId)).toEqual(["away"]);
     expect(filterAssignableMembers(candidates, "")).toHaveLength(2);
+  });
+});
+
+describe("team prototype helpers", () => {
+  const emp = (id: string, job: string, status: "active" | "pending" | "suspended") => ({
+    userId: id, displayName: `Person ${id}`, email: null, mobile: "0300 1",
+    status, isOwner: false,
+    branches: [{ branchId: "b1", branchName: "Main", roles: [{ id: job, name: job }] }],
+  });
+  it("job counts, status/job/search filters are exact over the full list", () => {
+    const list = [emp("1", "Cashier", "active"), emp("2", "Cashier", "pending"), emp("3", "Waiter", "active")];
+    expect(employeeJobCounts(list)).toEqual([{ job: "Cashier", count: 2 }, { job: "Waiter", count: 1 }]);
+    expect(filterEmployees(list, "", { status: "pending" })).toHaveLength(1);
+    expect(filterEmployees(list, "waiter", { job: "Waiter" })).toHaveLength(1);
+    expect(filterEmployees(list, "cashier", { job: "Waiter" })).toHaveLength(0);
+  });
+  it("pager clamps and ellipsizes like the prototype", () => {
+    const items = Array.from({ length: 86 }, (_, i) => i + 1);
+    expect(paginate(items, 1, 10)).toMatchObject({ from: 1, to: 10, total: 86, pages: 9 });
+    expect(paginate(items, 99, 10)).toMatchObject({ page: 9, from: 81, to: 86 });
+    expect(paginate([], 3, 10)).toMatchObject({ from: 0, to: 0, total: 0 });
+    expect(pageNumbers(1, 9)).toEqual([1, 2, "…", 9]);
+    expect(pageNumbers(5, 9)).toEqual([1, "…", 4, 5, 6, "…", 9]);
+  });
+  it("initials, activity kinds and day labels", () => {
+    expect(initials("Ahmed Khan")).toBe("AK");
+    expect(initials("Fatima")).toBe("F");
+    expect(activityKind("access.roles_assigned")).toEqual({ kind: "job", label: "Job changed" });
+    expect(activityKind("tenant.member_added").label).toBe("Person added");
+    expect(activityKind("access.role_permissions_changed").label).toBe("Access changed");
+    expect(activityKind("tenant.member_removed").label).toBe("Access off");
+    const now = new Date(2027, 0, 2, 12);
+    expect(activityDayLabel(new Date(2027, 0, 2, 9).toISOString(), now)).toBe("Today");
+    expect(activityDayLabel(new Date(2027, 0, 1, 9).toISOString(), now)).toBe("Yesterday");
   });
 });

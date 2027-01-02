@@ -2,11 +2,11 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, LocateFixed, Map as MapIcon, MapPin, QrCode, ReceiptText, Users } from "lucide-react";
+import { ArrowLeft, Banknote, Bell, Bike, ChefHat, ChevronDown, ChevronRight, Clock, Download, Eye, LayoutGrid, LocateFixed, Lock, Map as MapIcon, MapPin, MessageCircle, Pause, Phone, QrCode, ReceiptText, ShoppingBag, Store, TriangleAlert, Users, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { AccessDeniedState, Field, PageHeader, ErrorState, ErrorSummary, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
+import { AccessDeniedState, Field, ErrorState, ErrorSummary, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { StickyActionBar, stickyActionBarContentClass } from "@/components/shared/guidance";
 import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -19,7 +19,6 @@ import {
   isSameBranchWorkspaceUrl,
   resolveBranchSection,
   sectionOfPart,
-  visibleBranchSections,
   visibleBranchTabs,
   type BranchSectionKey,
   type BranchTabKey,
@@ -180,7 +179,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   const hasActiveTable = tables.isSuccess
     ? tables.data.some((t) => t.isActive)
     : null;
-  const { busy, guard } = useBusyGuard();
+  const { guard } = useBusyGuard();
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -372,273 +371,213 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     withinHours: hours.data?.status ? hours.data.status.withinHours : null,
     subject: "branch",
   });
-  // Section strip: ordinary parts, plus any section holding a
-  // visited/dirty/deep-linked part — that section must stay reachable
-  // after leaving it, or the kept-mounted part could never be
-  // returned to (and its edits never saved).
-  const stripSections = visibleBranchSections(
-    [
-      ...ordinaryParts.map((t) => t.key),
-      ...visitedParts,
-      ...(Object.keys(dirtyTabs) as BranchTabKey[]).filter((part) => dirtyTabs[part]),
-      ...(deepLinkPart ? [deepLinkPart] : []),
-    ].filter((part) => sections.some((t) => t.key === part)),
-  );
+  // Prototype header chip: ONE status chip. Pause (all/delivery) and
+  // no-plan win over the lifecycle words; open-now carries the real
+  // closing time from the backend verdict, never a device guess.
+  const planPaused = hours.data?.status?.planPaused === true;
+  const allPaused =
+    b.isPaused ??
+    (!!b.pausedAtUtc && (!b.pausedUntilUtc || new Date(b.pausedUntilUtc).getTime() > Date.now()));
+  const headerChip =
+    planPaused && status === "Active"
+      ? { label: "No active plan", tone: "danger" as const }
+      : allPaused && status === "Active"
+        ? { label: "Orders paused", tone: "warning" as const }
+        : b.deliveryPaused && status === "Active"
+          ? { label: "Delivery paused", tone: "warning" as const }
+          : statusWords.key === "open-now" && hours.data?.status?.nextClosingUtc
+            ? {
+                label: `Open now · till ${formatClock(hours.data.status.nextClosingUtc, hours.data.timezone)}`,
+                tone: statusWords.tone,
+              }
+            : { label: statusWords.label, tone: statusWords.tone };
+  const scopeChip = canManageShop ? "Owner" : canManage ? "Your assigned branch" : "This branch";
+  // Staff with no ordering/team part beyond reading Ways to order get
+  // the prototype lock in those tabs (Details stays view-only);
+  // anyone holding a real part (tables, people, printers) keeps it.
+  const staffOrderingLock =
+    !canManage && !sections.some((t) => ["delivery", "orders-payments", "tables-qr"].includes(t.key));
+  const staffTeamLock = !sections.some((t) => ["people", "printers"].includes(t.key));
+  // No-plan lock (prototype) for a live branch; a Draft branch still
+  // being set up keeps its editors, and unsaved work is never
+  // unmounted by a plan verdict landing mid-edit.
+  const noPlanLock = planPaused && status === "Active" && !anyDirty;
+  const channelsOn = [
+    delivery.data?.enabled ? "Delivery" : null,
+    b.takeawayEnabled ? "Pickup" : null,
+    b.dineInEnabled ? "Dine-in" : null,
+    b.whatsAppOrderingEnabled ? "WhatsApp" : null,
+  ].filter(Boolean) as string[];
+  const todayKey = branchTodayKey(hours.data?.timezone);
+  const todayDay = new Date(`${todayKey}T12:00:00Z`).getUTCDay();
+  const todayIntervals = hours.data?.weekly.find((d) => Number(d.day) === todayDay)?.intervals ?? [];
+  const todayLine = hours.isError
+    ? "Opening hours could not be loaded"
+    : todayIntervals.length
+      ? `Today ${todayIntervals.map((iv) => `${String(iv.opensAt).slice(0, 5)}–${String(iv.closesAt).slice(0, 5)}`).join(", ")}`
+      : "Closed today";
+  const addressLine =
+    [b.address?.building, b.address?.street, b.address?.locality, b.address?.city]
+      .filter(Boolean)
+      .join(", ") || "No address yet";
 
   return (
     <div>
-      <PageHeader
-        back={{ to: "/app/store?tab=branches", label: "Back to Branches" }}
-        title={b.name}
-        fact={`Branch code: ${b.code}`}
-        scope={`Editing branch: ${b.name} only`}
-        subtitle="Other branches keep their own settings."
-        action={
-          <div className="flex items-center gap-2">
-            <Badge tone={statusWords.tone}>{statusWords.label}</Badge>
-            {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
-          </div>
-        }
-      />
+      {/* One header anatomy on every tab (branch expert prototype):
+          back icon, branch name, one status chip, one scope chip,
+          See as customer. No subtitle repeating the tabs. */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <Link
+          to="/app/store?tab=branches"
+          aria-label="Back to Branches"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-control border border-line bg-surface text-brand"
+        >
+          <ArrowLeft className="h-[18px] w-[18px]" aria-hidden />
+        </Link>
+        <h1 className="min-w-0 text-xl font-bold text-ink">{b.name}</h1>
+        <Badge tone={headerChip.tone} size="status">{headerChip.label}</Badge>
+        <Badge tone="neutral" size="status">{scopeChip}</Badge>
+        <div className="ms-auto shrink-0">
+          {store.data?.slug ? (
+            <Link
+              to={`/${store.data.slug}/b/${b.code}`}
+              aria-label="See as customer"
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand lg:min-h-[40px]"
+            >
+              <Eye className="h-4 w-4" aria-hidden />
+              <span className="hidden min-[400px]:inline">See as customer</span>
+            </Link>
+          ) : null}
+        </div>
+      </div>
       {creationNotice?.branchCreated ? (
         <p className="mb-3 rounded-control border border-success/30 bg-success/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           Branch added. It stays closed until required setup is complete. Use the checklist below to finish it.
           {creationNotice.copyFailed?.length ? ` We could not copy ${creationNotice.copyFailed.join(", ")}; set those up here.` : ""}
         </p>
       ) : null}
-      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
-      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {msg ? <div className="mb-3"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {frozen ? (
-        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           {status === "Closed"
             ? "This branch is closed — its settings can no longer be changed. It no longer counts against the branches in your plan."
             : "Your shop is closed — branch settings can no longer be changed."}
         </p>
-      ) : null}
-
-      {!frozen && statusWords.key !== "open-now" && statusWords.key !== "open-hours-unknown" ? (
-        <p className="mb-3 text-sm text-muted" role="note">{statusWords.helper}</p>
       ) : null}
       <EditedBranchNote editedId={id} editedName={b.name} />
       <Tabs
         idPrefix="branch"
         label="Branch settings"
         variant="app"
-        className="mb-4"
-        items={stripSections.map((sec) => ({
+        items={BRANCH_SECTIONS.map((sec) => ({
           value: sec.key,
-          icon: sec.key === "details" ? MapPin : sec.key === "ordering" ? ReceiptText : Users,
+          icon: sec.key === "details" ? Store : sec.key === "ordering" ? ShoppingBag : Users,
           shortLabel: sec.key === "team-equipment" ? "Team" : sec.label,
           dirty: sectionDirty(sec.key),
           textLabel: sec.label,
           ariaLabel: sectionDirty(sec.key) ? `${sec.label} (unsaved changes)` : sec.label,
-          label: (
-            <>
-              {sec.label}
-              {sectionDirty(sec.key) ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
-            </>
-          ),
+          label: sec.label,
         }))}
         value={activeSection}
         onChange={requestSection}
       />
-      <p className="mb-3 text-sm text-muted">
-        Each part saves separately. You are editing {b.name} only.
-      </p>
-      {status === "Active" && !frozen ? (() => {
-        const items = branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable);
-        const needed = items.find((i) => !i.done && !i.unknown);
-        const unknown = items.some((i) => i.unknown);
-        return (
-          <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="status">
-            {needed ? (
-              <>Needs setup — next: {needed.label}.{" "}
-                {needed.fixHref ? <Link className="font-semibold text-brand underline" to={needed.fixHref}>{needed.fixLabel ?? "Fix it"}</Link> : null}
-              </>
-            ) : unknown ? (
-              <>Could not check everything for this branch yet.{" "}
-                <button type="button" className="min-h-touch font-semibold text-brand underline lg:min-h-control" onClick={() => { void hours.refetch(); void delivery.refetch(); void tables.refetch(); }}>Retry</button>
-              </>
-            ) : (
-              <>Ready — everything needed for this branch is done.</>
-            )}
-          </p>
-        );
-      })() : null}
-      {busy ? (
-        <div className="mb-3"><SaveStatus state="saving" /></div>
-      ) : anyDirty ? (
-        <div className="mb-3"><SaveStatus state="unsaved" /></div>
-      ) : null}
-
-      {status === "Draft" || status === "Suspended" ? (
-        <BeforeYouOpen
-          items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)}
-          onRetry={() => { void branch.refetch(); void hours.refetch(); void delivery.refetch(); void tables.refetch(); }}
-        />
-      ) : null}
-
-      {/* Stacked-mount cost (known, accepted for now): every part of
-          a visited section mounts its editor and queries at once, and
-          visited sections stay mounted hidden. Unvisited sections
-          mount nothing. Lazily mounting parts on scroll/expand would
-          cut that cost but must preserve dirty state and deep-link
-          anchor targets — not done here; dirty/visited preservation
-          wins over mount cost. */}
-      {visited.map((sectionKey) => {
-        const sectionDef = BRANCH_SECTIONS.find((sec) => sec.key === sectionKey)!;
-        const parts = sectionDef.parts.filter(
-          (part) =>
-            sections.some((t) => t.key === part) &&
-            (ordinaryParts.some((t) => t.key === part) ||
-              part === deepLinkPart ||
-              visitedParts.includes(part) ||
-              dirtyTabs[part]),
-        );
-        return (
-          <div
-            key={sectionKey}
-            role="tabpanel"
-            id={`branch-panel-${sectionKey}`}
-            aria-labelledby={`branch-tab-${sectionKey}`}
-            hidden={sectionKey !== activeSection}
-            className="space-y-8"
-          >
-            {parts.map((key) => (
-              <div key={key} id={`part-${key}`} className="scroll-mt-24">
-                <h2 className="mb-2 text-section text-ink">
-                  {branchTab(key)?.label}
-                  {dirtyTabs[key] ? (
-                    <span className="ms-2 text-xs font-semibold text-warning">• unsaved</span>
-                  ) : null}
-                </h2>
-            {key === "people" ? (
-              // No card/title here: the part heading above and the
-              // Employees card inside already name this — a third
-              // "Team at …" heading only repeats them.
-              <Suspense fallback={<SkeletonPage />}>
-                <div className="space-y-3">
-                  {currentTenant?.tenantId ? (
-                    <EmployeesSection
-                      tenantId={currentTenant.tenantId}
-                      fixedBranchId={id}
-                      fixedBranchName={b.name}
-                    />
-                  ) : null}
-                  <p className="text-sm text-muted">
-                    Need whole-business jobs or team activity?{" "}
-                    <Link className="font-semibold text-brand underline" to={`/app/team?branchId=${id}`}>
-                      Open full Team page
-                    </Link>
-                    .
-                  </p>
-                </div>
-              </Suspense>
-            ) : key === "basics" ? (
-              <BasicsTab
-                b={b}
-                deliveryEnabled={delivery.data?.enabled === true}
-                complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable))}
-                canManage={canEdit}
-                run={run}
-                onDirtyChange={(d) => reportDirty("basics", d)}
-              />
-            ) : key === "address" ? (
-              <AddressTab
-                b={b}
-                canManage={canEdit}
-                canManageShop={canManageShop}
-                canManageTables={canInBranch(PERM.tablesManage, id)}
-                run={run}
-                onDirtyChange={(d) => reportDirty("address", d)}
-              />
-            ) : key === "hours" ? (
-              <HoursTab branchId={id} canManage={canEdit} run={run} onDirtyChange={(d) => reportDirty("hours", d)} />
-            ) : key === "ways-to-order" ? (
-              <ChannelsTab
-                b={b}
-                deliveryEnabled={delivery.data?.enabled === true}
-                canManage={canEdit}
-                canOpenTables={canInBranch(PERM.tablesManage, id) || canManageShop}
-                run={run}
-                onDirtyChange={(d) => reportDirty("ways-to-order", d)}
-              />
-            ) : key === "delivery" ? (
-              // Part heading above ("Delivery areas") is the one
-              // heading; the editor's intro names this branch.
-              <Suspense fallback={<SkeletonPage />}>
-                  <DeliverySettings
-                    embedded
-                    mode="all"
-                    fixedBranchId={id}
-                    readOnly={frozen}
-                    onDirtyChange={(d) => reportDirty("delivery", d)}
-                  />
-              </Suspense>
-            ) : key === "printers" ? (
-              <div>
-                <p className="mb-3 text-sm text-muted">
-                  Branch printers are the printers at {b.name}. Paper size and a test print for
-                  the device in your hand are under{" "}
-                  <Link className="font-semibold text-brand underline" to="/app/settings?section=printing">
-                    Printing on this device
-                  </Link>
-                  .
-                </p>
-              <PrinterSettings
-                branchId={id}
-                branchName={b.name}
-                storeName={store.data?.name}
-                logoUrl={store.data?.logoUrl}
-                branchPhone={b.phone}
-                branchAddress={
-                  [b.address?.building, b.address?.street, b.address?.locality, b.address?.city]
-                    .filter(Boolean)
-                    .join(", ") || null
-                }
-                canEdit={canManage}
-                frozen={frozen}
-                onDirtyChange={(d) => reportDirty("printers", d)}
-              />
-              </div>
-            ) : key === "orders-payments" ? (
-              <Suspense fallback={<SkeletonPage />}>
-                <OrdersPaymentsPage
-                  fixedBranchId={id}
-                  embedded
-                  mode="branch-payments"
-                  readOnly={frozen}
-                  onDirtyChange={(d) => reportDirty("orders-payments", d)}
+      <div className="rounded-b-card border border-line border-t-0 bg-surface p-3 sm:p-4">
+        {status === "Draft" || status === "Suspended" ? (
+          <BeforeYouOpen
+            items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)}
+            onRetry={() => { void branch.refetch(); void hours.refetch(); void delivery.refetch(); void tables.refetch(); }}
+          />
+        ) : null}
+        {noPlanLock ? (
+          <LockCard
+            title="No active plan"
+            body={`Branch settings are saved — nothing is deleted. ${canManageShop ? "Pay the bill to start again." : "Ask the owner to pay the bill."}`}
+            action={canManageShop ? { label: "Pay bill", to: "/app/subscription" } : undefined}
+          />
+        ) : visited.map((sectionKey) => {
+          const sectionDef = BRANCH_SECTIONS.find((sec) => sec.key === sectionKey)!;
+          const parts = sectionDef.parts.filter(
+            (part) =>
+              sections.some((t) => t.key === part) &&
+              (ordinaryParts.some((t) => t.key === part) ||
+                part === deepLinkPart ||
+                visitedParts.includes(part) ||
+                dirtyTabs[part]),
+          );
+          return (
+            <div
+              key={sectionKey}
+              role="tabpanel"
+              id={`branch-panel-${sectionKey}`}
+              aria-labelledby={`branch-tab-${sectionKey}`}
+              hidden={sectionKey !== activeSection}
+            >
+              {sectionKey === "details" ? (
+                <DetailsSection
+                  b={b}
+                  storeName={store.data?.name}
+                  statusLabel={headerChip.label}
+                  addressLine={addressLine}
+                  todayLine={todayLine}
+                  channelsLine={channelsOn.length ? channelsOn.join(" · ") : "No way to order is on"}
+                  orderingFact={channelsOn.length ? `${channelsOn.join(", ")} on` : "No way to order is on yet"}
+                  deliveryEnabled={delivery.data?.enabled === true}
+                  complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable))}
+                  canManage={canEdit}
+                  canClose={canManageShop && !frozen}
+                  sectionIsDirty={sectionDirty("details")}
+                  hoursDefaultOpen={deepLinkPart === "hours"}
+                  onGoto={requestSection}
+                  run={run}
+                  reportDirty={reportDirty}
                 />
-              </Suspense>
-            ) : dineInNotInPlan && !b.dineInEnabled ? (
-              <NotInPlanExplain
-                title="Tables & QR codes is not in your plan"
-                body="Your plan does not include dine-in ordering at tables, so tables and QR codes for this branch are not shown. Anything already set up stays saved."
-              />
-            ) : (
-              <div>
-                {dineInNotInPlan ? (
-                  <NotInPlanExplain
-                    title="Tables & QR codes is not in your plan"
-                    body="Dine-in is on at this branch but not in your plan, so this setup is shown read-only. Turn dine-in off in Ways to order, or see plans to change it."
+              ) : sectionKey === "ordering" ? (
+                staffOrderingLock ? (
+                  <LockCard
+                    title="Owner and manager only"
+                    body="Ordering and team settings are changed by the owner or the branch manager. Your work is in Orders and Dashboard."
+                    action={{ label: "Go to Orders", to: "/app/orders" }}
                   />
-                ) : null}
-                <Suspense fallback={<SkeletonPage />}>
-                  <TablesQrPage
-                    embedded
-                    fixedBranchId={id}
-                    readOnly={frozen || dineInNotInPlan}
-                    onDirtyChange={(d) => reportDirty("tables-qr", d)}
+                ) : (
+                  <OrderingSection
+                    b={b}
+                    parts={parts}
+                    delivery={delivery.data ?? null}
+                    deliveryEnabled={delivery.data?.enabled === true}
+                    tablesCount={tables.isSuccess ? tables.data.filter((t) => t.isActive).length : null}
+                    hasActiveTable={hasActiveTable}
+                    canManage={canEdit}
+                    canOpenTables={canInBranch(PERM.tablesManage, id) || canManageShop}
+                    dineInNotInPlan={dineInNotInPlan}
+                    frozen={frozen}
+                    run={run}
+                    reportDirty={reportDirty}
                   />
-                </Suspense>
-              </div>
-            )}
-              </div>
-            ))}
-          </div>
-        );
-      })}
+                )
+              ) : staffTeamLock ? (
+                <LockCard
+                  title="Owner and manager only"
+                  body="Ordering and team settings are changed by the owner or the branch manager. Your work is in Orders and Dashboard."
+                  action={{ label: "Go to Orders", to: "/app/orders" }}
+                />
+              ) : (
+                <TeamSection
+                  b={b}
+                  parts={parts}
+                  storeName={store.data?.name}
+                  storeLogoUrl={store.data?.logoUrl}
+                  tenantId={currentTenant?.tenantId}
+                  canManage={canManage}
+                  frozen={frozen}
+                  kitchenState={navVisibility.kitchenBoardState}
+                  reportDirty={reportDirty}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       <ConfirmDialog
         open={pendingSection !== null}
@@ -696,43 +635,294 @@ function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void
   );
 }
 
-function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
-  const [confirmClose, setConfirmClose] = useState(false);
-  const [confirmSuspend, setConfirmSuspend] = useState(false);
-  const [choosingPause, setChoosingPause] = useState(false);
-  // OB-14 manual pause state (server truth; isPaused may be absent on
-  // an older backend — derive from the instants then).
-  const paused =
+/** Numbered section card (branch expert prototype): the number is
+ *  the reading order on every device — desktop two columns keep
+ *  1 → 2 → 3 obvious, tablet/phone stack in the same order. Soft
+ *  green header band, no shadow. */
+function NumberedCard({
+  n,
+  title,
+  subtitle,
+  right,
+  amber = false,
+  icon,
+  children,
+  className = "",
+  bodyClassName = "p-3.5",
+  id,
+}: {
+  n?: number;
+  title: string;
+  subtitle: string;
+  right?: React.ReactNode;
+  amber?: boolean;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  bodyClassName?: string;
+  id?: string;
+}) {
+  return (
+    <section id={id} className={`min-w-0 scroll-mt-24 overflow-hidden rounded-card border border-line bg-surface ${className}`}>
+      <div className={`flex items-center gap-2.5 px-3.5 py-2.5 ${amber ? "bg-warning-soft" : "bg-brand-soft"}`}>
+        <span
+          aria-hidden
+          className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full text-sm font-bold text-white ${amber ? "bg-warning" : "bg-brand"}`}
+        >
+          {icon ?? n}
+        </span>
+        <span className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-bold leading-tight text-ink">{title}</h2>
+          <p className="text-[12.5px] leading-snug text-muted">{subtitle}</p>
+        </span>
+        {right}
+      </div>
+      <div className={bodyClassName}>{children}</div>
+    </section>
+  );
+}
+
+function RowIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <span aria-hidden className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[7px] bg-brand-soft text-brand [&>svg]:h-[19px] [&>svg]:w-[19px]">
+      {children}
+    </span>
+  );
+}
+
+/** Prototype lock: one plain card naming whose job it is and where
+ *  this person's work is — never a dead end. */
+function LockCard({ title, body, action }: { title: string; body: string; action?: { label: string; to: string } }) {
+  return (
+    <div className="mx-auto max-w-xl rounded-card border border-line bg-surface px-5 py-7 text-center">
+      <span className="mx-auto grid h-[52px] w-[52px] place-items-center rounded-full bg-brand-soft text-brand">
+        <Lock className="h-6 w-6" aria-hidden />
+      </span>
+      <h2 className="mt-3 text-[17px] font-bold text-ink">{title}</h2>
+      <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-muted">{body}</p>
+      {action ? (
+        <Link
+          to={action.to}
+          className="mt-4 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-bold text-on-brand lg:min-h-[40px]"
+        >
+          {action.label}
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+const PAUSE_DURATIONS = ["30 min", "1 hour", "Rest of today"] as const;
+
+/** Immediate pause (prototype second save model): labelled "no Save
+ *  needed", auto-resume for all-orders, Resume now while paused.
+ *  Delivery-only pause is until resumed — the backend carries no
+ *  duration for it, so no duration is promised there. */
+function PauseBox({
+  b,
+  canManage,
+  run,
+  scope,
+  deliveryOn,
+}: {
+  b: BranchDto;
+  canManage: boolean;
+  run: Run;
+  scope: "all" | "ordering";
+  deliveryOn: boolean;
+}) {
+  const status = enumName(b.status, BRANCH_STATUS);
+  const [pickedKind, setKind] = useState<"delivery" | "all" | null>(null);
+  const kind = pickedKind ?? (scope === "ordering" && deliveryOn ? "delivery" : "all");
+  const [duration, setDuration] = useState<(typeof PAUSE_DURATIONS)[number]>("30 min");
+  const allPaused =
     b.isPaused ??
     (!!b.pausedAtUtc && (!b.pausedUntilUtc || new Date(b.pausedUntilUtc).getTime() > Date.now()));
   const pauseUntilLabel = b.pausedUntilUtc
-    ? new Intl.DateTimeFormat("en-PK", {
-        weekday: "short", hour: "numeric", minute: "2-digit",
-      }).format(new Date(b.pausedUntilUtc))
+    ? new Intl.DateTimeFormat("en-PK", { weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(b.pausedUntilUtc))
     : null;
-  const pauseFor = (until: Date | null) => {
-    setChoosingPause(false);
-    void run(
-      () => storeApi.pauseBranch(b.id, until ? until.toISOString() : null),
-      until ? "Orders paused. They will start again by themselves." : "Orders paused until you turn them back on.",
+  if (status !== "Active") return null;
+  if (allPaused) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-ink" role="note">
+        <Pause className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <b>All orders paused</b>
+          {pauseUntilLabel ? <> — starts again by itself at {pauseUntilLabel}.</> : <> — until you resume.</>}{" "}
+          Placed orders and bills stay safe.
+        </span>
+        {canManage ? (
+          <Button size="sm" variant="outline" onClick={() => void run(() => storeApi.resumeBranch(b.id), "Orders are on again.")}>
+            Resume now
+          </Button>
+        ) : null}
+      </div>
     );
+  }
+  if (!canManage) {
+    return b.deliveryPaused ? (
+      <p className="mt-3 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-ink" role="note">
+        <b>Delivery paused</b> — pickup and dine-in keep working.
+      </p>
+    ) : null;
+  }
+  const untilFor = () => {
+    if (duration === "30 min") return new Date(Date.now() + 30 * 60 * 1000);
+    if (duration === "1 hour") return new Date(Date.now() + 60 * 60 * 1000);
+    const end = new Date();
+    end.setHours(23, 59, 0, 0);
+    return end;
   };
+  const deliveryKind = scope === "ordering" && deliveryOn && kind === "delivery";
+  return (
+    <div className="mt-3">
+      {scope === "all" ? <p className="text-sm font-bold text-ink">Too busy? Pause for a short time</p> : null}
+      <p className="mb-2.5 mt-0.5 text-[13px] text-muted">
+        {deliveryKind
+          ? "Delivery pauses until you resume it. This is immediate — no Save needed."
+          : "Starts again by itself. This is immediate — no Save needed."}
+      </p>
+      {scope === "ordering" && deliveryOn ? (
+        <div className="mb-2.5 flex overflow-hidden rounded-control border border-line" role="group" aria-label="Pause what">
+          {(
+            [
+              ["delivery", "Delivery only"],
+              ["all", "All orders"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={kind === value}
+              onClick={() => setKind(value)}
+              className={`min-h-touch flex-1 px-2 text-sm font-semibold lg:min-h-[44px] ${kind === value ? "bg-warning text-white" : "bg-surface text-ink"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {b.deliveryPaused && deliveryKind ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-ink" role="note">
+          <Pause className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span className="min-w-0 flex-1"><b>Delivery paused</b> — pickup and dine-in keep working.</span>
+          <Button size="sm" variant="outline" onClick={() => void run(() => storeApi.resumeDelivery(b.id), "Delivery is on again.")}>
+            Resume delivery
+          </Button>
+        </div>
+      ) : (
+        <>
+          {!deliveryKind ? (
+            <div className="mb-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Pause for how long">
+              {PAUSE_DURATIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={duration === d}
+                  onClick={() => setDuration(d)}
+                  className={`min-h-touch rounded-full border px-3.5 text-sm font-semibold lg:min-h-[40px] ${duration === d ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"}`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <Button
+            variant="outline"
+            onClick={() =>
+              deliveryKind
+                ? void run(() => storeApi.pauseDelivery(b.id), "Delivery paused. Pickup and dine-in keep working.")
+                : void run(
+                    () => storeApi.pauseBranch(b.id, untilFor().toISOString()),
+                    "Orders paused. They will start again by themselves.",
+                  )
+            }
+          >
+            <Pause className="h-4 w-4" aria-hidden />
+            {deliveryKind ? "Pause delivery · until you resume" : `Pause orders · ${duration}`}
+          </Button>
+          {b.deliveryPaused && !deliveryKind ? (
+            <p className="mt-2 text-sm text-muted" role="note">
+              Delivery is already paused.{" "}
+              <button
+                type="button"
+                className="min-h-touch font-semibold text-brand underline lg:min-h-control"
+                onClick={() => void run(() => storeApi.resumeDelivery(b.id), "Delivery is on again.")}
+              >
+                Resume delivery
+              </button>
+            </p>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Details tab (branch expert prototype): 1 What customers see
+ * (name, phone, WhatsApp-same switch hiding the duplicate field,
+ * address, map pin) → 2 When this branch is open (hours one line +
+ * Change days, Accepting switch, immediate Pause) → right rail
+ * Customer-sees preview + at-a-glance + 3 More (optional contact
+ * and owner-only close, collapsed). Per-part save boundaries stay:
+ * branch details, address and hours each save separately.
+ */
+function DetailsSection({
+  b,
+  storeName,
+  statusLabel,
+  addressLine,
+  todayLine,
+  channelsLine,
+  orderingFact,
+  deliveryEnabled,
+  complete,
+  canManage,
+  canClose,
+  sectionIsDirty,
+  hoursDefaultOpen,
+  onGoto,
+  run,
+  reportDirty,
+}: {
+  b: BranchDto;
+  storeName?: string;
+  statusLabel: string;
+  addressLine: string;
+  todayLine: string;
+  channelsLine: string;
+  orderingFact: string;
+  deliveryEnabled: boolean;
+  complete: boolean;
+  canManage: boolean;
+  canClose: boolean;
+  sectionIsDirty: boolean;
+  hoursDefaultOpen: boolean;
+  onGoto: (key: BranchSectionKey) => void;
+  run: Run;
+  reportDirty: (tab: BranchTabKey, dirty: boolean) => void;
+}) {
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmSuspend, setConfirmSuspend] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const status = enumName(b.status, BRANCH_STATUS);
   const initial = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
   const [form, setForm] = useState(initial);
-  // Live-now saved words only after a save this visit (see SaveStatus).
+  const [waSame, setWaSame] = useState(() => !!b.phone && b.whatsAppNumber === b.phone);
   const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [baseline, setBaseline] = useState(JSON.stringify(initial));
   const dirty = JSON.stringify(form) !== baseline;
-  useReportDirty(dirty, onDirtyChange);
+  useReportDirty(dirty, (d) => reportDirty("basics", d));
   useEffect(() => {
     const next = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
-    // H2: after a save the server copy equals the form — clear dirty.
     if (JSON.stringify(form) === JSON.stringify(next)) { setBaseline(JSON.stringify(next)); return; }
     if (dirty) return; // refetch must not overwrite unsaved edits (A-02)
     setForm(next);
     setBaseline(JSON.stringify(next));
+    setWaSame(!!next.phone && next.whatsAppNumber === next.phone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
   const allBranches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches, enabled: canManage });
@@ -741,200 +931,304 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
   ).length;
   const mainLocked = b.isMain && (otherOpenBranches > 0 || !allBranches.isSuccess);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setForm((f) => {
+      const next = { ...f, [k]: e.target.value };
+      if (k === "phone" && waSame) next.whatsAppNumber = e.target.value;
+      return next;
+    });
+  const saveBasics = () => {
+    const errors: Record<string, string> = {};
+    if (!form.name.trim()) errors.bname = "Branch name is needed.";
+    else if (form.name.trim().length > 160) errors.bname = "The branch name is too long — at most 160 letters.";
+    if (!form.phone.trim()) errors.bphone = "Phone is needed — customers call this number.";
+    else {
+      const phone = phoneError("branch phone number", form.phone);
+      if (phone) errors.bphone = phone;
+    }
+    const wa = whatsAppError("branch WhatsApp number", form.whatsAppNumber);
+    if (wa) errors.bwa = wa;
+    if (emailError(form.email))
+      errors.bemail = "This email looks wrong — fix it, or clear it. Empty is fine.";
+    setFieldErr(errors);
+    if (Object.keys(errors).length > 0) {
+      if (errors.bemail) setMoreOpen(true);
+      return;
+    }
+    void run(
+      async () => {
+        await storeApi.updateBranch(b.id, {
+          name: form.name,
+          phone: form.phone || null,
+          whatsAppNumber: form.whatsAppNumber || null,
+          email: form.email || null,
+          timezone: form.timezone,
+          expectedConcurrencyStamp: b.concurrencyStamp ?? null,
+        });
+        setBaseline(JSON.stringify(form));
+        setSavedThisVisit(true);
+      },
+      "Branch saved.",
+    );
+  };
+  const accepting = status === "Active";
   return (
-    // Bottom padding while the sticky save bar can show, so the last
-    // rows scroll clear of it instead of ending underneath it.
-    <SectionCard variant="stat" className={canManage ? stickyActionBarContentClass : "mb-0"}>
-      <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
-      <Field label="Branch name" htmlFor="bname" error={fieldErr.bname}>
-        <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" example="0300 1234567" helper="Required before opening. Customers see this branch number." error={fieldErr.bphone}>
-          <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
-        </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional example="0300 1234567" helper="Customers send orders to this branch's WhatsApp number." error={fieldErr.bwa}>
-          <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
-        </Field>
-        <Field label="Email (this branch)" htmlFor="bemail" optional example="branch@example.com" helper="Customers can email this branch here." error={fieldErr.bemail}>
-          <Input id="bemail" type="email" inputMode="email" value={form.email} onChange={set("email")} disabled={!canManage} />
-        </Field>
-        <Field label="Time zone" htmlFor="btz" helper="The branch clock for opening times.">
-          <Select id="btz" value={form.timezone} onChange={set("timezone")} disabled={!canManage}>
-            <option value="Asia/Karachi">Pakistan (Asia/Karachi)</option>
-            {form.timezone !== "Asia/Karachi" ? (
-              <option value={form.timezone}>{form.timezone}</option>
-            ) : null}
-          </Select>
-        </Field>
-      </div>
-      <p className="mb-3 text-sm text-muted">
-        {b.phone || b.whatsAppNumber
-          ? <>Customers reach this branch at: {b.phone ?? "—"}{b.whatsAppNumber ? ` · WhatsApp: ${b.whatsAppNumber}` : ""}</>
-          : "This branch has no phone or WhatsApp number of its own yet — add one above. The shop's number does not cover a branch, and the branch cannot open without its own number."}
-      </p>
-      {/* Any ordering channel needs the number — dine-in table orders get
-          the WhatsApp handoff too. Branch-own only: the shop's number
-          is never used for a branch. */}
-      {(deliveryEnabled || b.takeawayEnabled || b.dineInEnabled) &&
-      !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || null) ? (
-        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
-          WhatsApp number above — orders still reach your portal without it.
-        </p>
-      ) : null}
-      {canManage ? (
-        <div className="space-y-4">
-          <StickyActionBar
-            label="Save branch details"
-            inset="card"
-            status={<SaveStatus state={dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Branch details" model="live-now" />}
-          >
-            <Button
-              className="flex-1 sm:flex-none"
-              disabled={!dirty}
-              onClick={() => {
-                const errors: Record<string, string> = {};
-                if (!form.name.trim()) errors.bname = "Please write the branch name.";
-                else if (form.name.trim().length > 160) errors.bname = "The branch name is too long — at most 160 letters.";
-                const phone = phoneError("branch phone number", form.phone);
-                if (phone) errors.bphone = phone;
-                const wa = whatsAppError("branch WhatsApp number", form.whatsAppNumber);
-                if (wa) errors.bwa = wa;
-                const email = emailError(form.email);
-                if (email) errors.bemail = email;
-                setFieldErr(errors);
-                if (Object.keys(errors).length > 0) return;
-                void run(
-                  async () => {
-                    await storeApi.updateBranch(b.id, {
-                      name: form.name,
-                      phone: form.phone || null,
-                      whatsAppNumber: form.whatsAppNumber || null,
-                      email: form.email || null,
-                      timezone: form.timezone,
-                      expectedConcurrencyStamp: b.concurrencyStamp ?? null,
-                    });
-                    // Server may normalize (e.g. WhatsApp 0300… -> +92…):
-                    // baseline is the saved form, then the not-dirty effect
-                    // syncs the normalized copy in without a dirty trap.
-                    setBaseline(JSON.stringify(form));
-                    setSavedThisVisit(true);
-                  },
-                  "Branch saved.",
-                );
+    <div className={`grid items-start gap-3.5 lg:grid-cols-12 ${canManage ? stickyActionBarContentClass : ""}`}>
+      <div className="flex min-w-0 flex-col gap-3.5 lg:col-span-7">
+        {!canManage ? (
+          <p className="flex items-start gap-2 rounded-control bg-warm px-3 py-2.5 text-sm text-muted" role="note">
+            <Eye className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span><b className="text-ink">View only.</b> The owner or branch manager changes these details.</span>
+          </p>
+        ) : null}
+        <NumberedCard
+          n={1}
+          title="What customers see"
+          subtitle="Name, phone and address on your shop page"
+          right={<span className="hidden shrink-0 text-[12.5px] font-semibold text-brand min-[400px]:inline">Customers see this</span>}
+          id="part-basics"
+        >
+          <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
+          <Field label="Branch name (needed)" htmlFor="bname" error={fieldErr.bname}>
+            <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
+          </Field>
+          <div className="grid gap-x-4 sm:grid-cols-2">
+            <Field label="Phone (needed)" htmlFor="bphone" example="0300 1234567" error={fieldErr.bphone}>
+              <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
+            </Field>
+            <Field label="WhatsApp" htmlFor="bwa" optional example="0300 1234567" error={fieldErr.bwa}>
+              {waSame ? (
+                <Input id="bwa" value="Same as phone" disabled aria-label="WhatsApp (optional) — same as phone" />
+              ) : (
+                <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
+              )}
+            </Field>
+          </div>
+          <div className="flex items-center gap-3 border-b border-line py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-ink">WhatsApp is the same number</p>
+              <p className="text-[13px] text-muted">Turn off only if WhatsApp is a different number.</p>
+            </div>
+            <Switch
+              checked={waSame}
+              disabled={!canManage}
+              onChange={(v) => {
+                setWaSame(v);
+                if (v) setForm((f) => ({ ...f, whatsAppNumber: f.phone }));
               }}
+              label=""
+              ariaLabel="WhatsApp is the same number"
+              layout="track-word"
+              wordAfter={waSame ? "On" : "Off"}
+            />
+          </div>
+          {(deliveryEnabled || b.takeawayEnabled || b.dineInEnabled) &&
+          !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || null) ? (
+            <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
+              WhatsApp number above — orders still reach your portal without it.
+            </p>
+          ) : null}
+          <div id="part-address" className="scroll-mt-24 pt-1">
+            <AddressTab
+              b={b}
+              canManage={canManage}
+              run={run}
+              onDirtyChange={(d) => reportDirty("address", d)}
+            />
+          </div>
+          {canManage ? (
+            <StickyActionBar
+              label="Save branch details"
+              inset="card"
+              status={<SaveStatus state={dirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Branch details" model="live-now" />}
             >
-              Save branch details
-            </Button>
-          </StickyActionBar>
+              <Button className="flex-1 sm:flex-none" disabled={!dirty} onClick={saveBasics}>
+                Save branch details
+              </Button>
+            </StickyActionBar>
+          ) : null}
+        </NumberedCard>
 
-          <div className="border-t border-line pt-3">
-            <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">Branch status &amp; orders</h3>
-            <div className="flex flex-wrap gap-2">
-              {!b.isMain && status !== "Closed" ? (
-                <Button variant="outline" onClick={() => void run(() => storeApi.setMain(b.id), "This is now your main branch.")}>
+        <NumberedCard n={2} title="When this branch is open" subtitle="Hours customers see, and pausing for a short time" id="part-hours">
+          <HoursTab
+            branchId={b.id}
+            canManage={canManage}
+            defaultOpen={hoursDefaultOpen}
+            run={run}
+            onDirtyChange={(d) => reportDirty("hours", d)}
+          />
+          <div className="mt-1 flex items-center gap-3 border-t border-line py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-ink">Accepting orders</p>
+              <p className="text-[13px] text-muted">
+                {accepting
+                  ? "Open — new orders can come in."
+                  : status === "Draft"
+                    ? complete
+                      ? "Not open yet — turn on to open this branch."
+                      : "Not open yet — finish the setup list above first."
+                    : "Off — customers see this branch as closed."}
+              </p>
+            </div>
+            <Switch
+              checked={accepting}
+              disabled={!canManage || status === "Closed" || (!accepting && !complete)}
+              onChange={(v) => {
+                if (v && status === "Draft") void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.");
+                else if (v && status === "Suspended") void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.");
+                else if (!v && accepting) setConfirmSuspend(true);
+              }}
+              label=""
+              ariaLabel="Accepting orders"
+              layout="track-word"
+              wordAfter={accepting ? "On" : "Off"}
+            />
+          </div>
+          <PauseBox b={b} canManage={canManage} run={run} scope="all" deliveryOn={deliveryEnabled} />
+        </NumberedCard>
+      </div>
+
+      <div className="grid min-w-0 items-start gap-3.5 md:grid-cols-2 lg:col-span-5 lg:grid-cols-1">
+        <NumberedCard
+          title="Customer sees"
+          subtitle={sectionIsDirty ? "Unsaved preview — saved version is live" : "Saved version"}
+          icon={<Eye className="h-[17px] w-[17px]" aria-hidden />}
+          bodyClassName="p-0"
+        >
+          <div className="flex items-center gap-2.5 bg-brand-deep px-3.5 py-3 text-white">
+            <span aria-hidden className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-control bg-brand-soft font-bold text-brand-deep">
+              {(form.name.trim() || b.name).charAt(0).toUpperCase()}
+            </span>
+            <span className="min-w-0">
+              <b className="block truncate text-base">{form.name.trim() || b.name}</b>
+              <span className="block truncate text-[12.5px] opacity-85">
+                {storeName ? `${storeName} · ` : ""}{statusLabel}
+              </span>
+            </span>
+          </div>
+          <div className="px-3.5 py-1.5 text-[13.5px] text-ink">
+            {[
+              [<MapPin key="i" className="h-[17px] w-[17px] shrink-0 text-muted" aria-hidden />, addressLine],
+              [<Phone key="i" className="h-[17px] w-[17px] shrink-0 text-muted" aria-hidden />, form.phone || b.phone || "No phone yet"],
+              [<Clock key="i" className="h-[17px] w-[17px] shrink-0 text-muted" aria-hidden />, todayLine],
+              [<Bike key="i" className="h-[17px] w-[17px] shrink-0 text-muted" aria-hidden />, channelsLine],
+            ].map(([icon, text], i) => (
+              <p key={i} className="flex items-center gap-2.5 border-b border-line py-2 last:border-b-0">
+                {icon}
+                <span className="min-w-0">{text}</span>
+              </p>
+            ))}
+          </div>
+        </NumberedCard>
+
+        <NumberedCard
+          title="This branch at a glance"
+          subtitle="Tap to open that tab"
+          icon={<LayoutGrid className="h-4 w-4" aria-hidden />}
+          bodyClassName="px-3.5 py-1.5"
+        >
+          {(
+            [
+              ["ordering", <ShoppingBag key="i" className="h-[17px] w-[17px]" aria-hidden />, "Ordering", orderingFact],
+              ["team-equipment", <Users key="i" className="h-[17px] w-[17px]" aria-hidden />, "Team & equipment", "People and printers at this branch"],
+            ] as const
+          ).map(([key, icon, label, fact]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onGoto(key)}
+              className="flex min-h-touch w-full items-center gap-2.5 border-b border-line py-2 text-left last:border-b-0 lg:min-h-[44px]"
+            >
+              <span className="shrink-0 text-brand">{icon}</span>
+              <span className="min-w-0 flex-1">
+                <b className="block text-sm text-ink">{label}</b>
+                <span className="block truncate text-[13px] text-muted">{fact}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+            </button>
+          ))}
+        </NumberedCard>
+
+        <NumberedCard n={3} title="More" subtitle="Optional contact and closing — rarely changed" className="md:col-span-2 lg:col-span-1" bodyClassName="px-3.5 py-1.5">
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+            className="flex min-h-touch w-full items-center gap-2.5 border-b border-line py-2 text-left lg:min-h-[44px]"
+          >
+            <MessageCircle className="h-[17px] w-[17px] shrink-0 text-brand" aria-hidden />
+            <span className="text-sm font-semibold text-ink">More contact</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] text-muted">
+              {form.email ? `Email ${form.email}` : "Email (optional)"}
+            </span>
+            <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+          {moreOpen ? (
+            <div className="py-2">
+              <Field label="Email — empty is fine, no error" htmlFor="bemail" optional example="branch@example.com" error={fieldErr.bemail}>
+                <Input id="bemail" type="email" inputMode="email" value={form.email} onChange={set("email")} disabled={!canManage} />
+              </Field>
+              <Field label="Time zone" htmlFor="btz" helper="The branch clock for opening times.">
+                <Select id="btz" value={form.timezone} onChange={set("timezone")} disabled={!canManage}>
+                  <option value="Asia/Karachi">Pakistan (Asia/Karachi)</option>
+                  {form.timezone !== "Asia/Karachi" ? <option value={form.timezone}>{form.timezone}</option> : null}
+                </Select>
+              </Field>
+              <p className="text-[13px] text-muted">
+                Branch code: {b.code}{b.isMain ? " · Main branch" : ""}
+              </p>
+              {canManage && !b.isMain && status !== "Closed" ? (
+                <Button variant="outline" size="sm" className="mt-2" onClick={() => void run(() => storeApi.setMain(b.id), "This is now your main branch.")}>
                   Make main branch
                 </Button>
               ) : null}
-              {status === "Draft" ? (
-                <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.")}>
-                  Open branch
-                </Button>
-              ) : null}
-              {status === "Suspended" ? (
-                <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.")}>
-                  Re-open branch
-                </Button>
-              ) : null}
-              {status === "Active" && !paused ? (
-                <Button variant="outline" onClick={() => setChoosingPause((v) => !v)}>
-                  Pause orders
-                </Button>
-              ) : null}
-              {status === "Active" && paused ? (
-                <Button
-                  variant="outline"
-                  onClick={() => void run(() => storeApi.resumeBranch(b.id), "Orders are on again.")}
-                >
-                  Resume orders now
-                </Button>
+              {canManage ? (
+                <p className="mt-2 text-[13px] text-muted">Email and time zone save with “Save branch details” in section 1.</p>
               ) : null}
             </div>
-          </div>
-
-          {status !== "Closed" && !mainLocked ? (
-            <div className="rounded-card border border-danger/40 bg-danger/5 p-3">
-              <h3 className="mb-1 text-sm font-bold text-danger">Danger zone</h3>
-              <p className="mb-2 text-xs text-muted">
-                Suspending lasts until you reopen. Closing forever cannot be undone.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {status === "Active" ? (
-                  <Button variant="outline" onClick={() => setConfirmSuspend(true)}>
-                    Suspend branch
-                  </Button>
-                ) : null}
-                <Button variant="destructive" onClick={() => setConfirmClose(true)}>
-                  Close branch forever
-                </Button>
-              </div>
-            </div>
           ) : null}
-
-          {mainLocked && status !== "Closed" ? (
-            <p className="w-full text-sm text-muted" role="note">
-              Make another branch the main branch before suspending or closing this one. You can still pause orders.
-            </p>
+          {canClose && status !== "Closed" ? (
+            <>
+              <button
+                type="button"
+                aria-expanded={closeOpen}
+                onClick={() => setCloseOpen((v) => !v)}
+                className="flex min-h-touch w-full items-center gap-2.5 py-2 text-left lg:min-h-[44px]"
+              >
+                <TriangleAlert className="h-[17px] w-[17px] shrink-0 text-warning" aria-hidden />
+                <span className="text-sm font-semibold text-ink">Close this branch</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-muted">Owner only · history is kept</span>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${closeOpen ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+              {closeOpen ? (
+                <div className="pb-2.5">
+                  {mainLocked ? (
+                    <p className="text-sm text-muted" role="note">
+                      Make another branch the main branch before closing this one. You can still pause orders.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="mb-2.5 flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-ink" role="note">
+                        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                        <span>Closing stops new orders here. Past orders, bills and team history stay saved.</span>
+                      </p>
+                      <Button variant="destructive" onClick={() => setConfirmClose(true)}>
+                        Close branch
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+            </>
           ) : null}
-        </div>
-      ) : null}
-      {status === "Active" && paused ? (
-        <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Orders are paused at this branch
-          {pauseUntilLabel ? <> — they start again by themselves at {pauseUntilLabel}</> : <> until you turn them back on</>}.
-          Customers see the branch as paused. Your hours and settings are unchanged.
-        </p>
-      ) : null}
-      {status === "Active" && !paused && choosingPause && canManage ? (
-        <div className="mt-3 rounded-control border border-line bg-surface p-3">
-          <p className="mb-2 text-sm font-medium text-ink">
-            Pause orders at this branch for how long? Customers will see the branch as paused.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(new Date(Date.now() + 60 * 60 * 1000))}>
-              1 hour
-            </Button>
-            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(new Date(Date.now() + 3 * 60 * 60 * 1000))}>
-              3 hours
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-touch"
-              onClick={() => {
-                const tomorrow = new Date();
-                tomorrow.setDate(tomorrow.getDate() + 1);
-                tomorrow.setHours(9, 0, 0, 0);
-                pauseFor(tomorrow);
-              }}
-            >
-              Until tomorrow morning
-            </Button>
-            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(null)}>
-              Until I turn it back on
-            </Button>
-            <Button variant="outline" className="min-h-touch" onClick={() => setChoosingPause(false)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : null}
+        </NumberedCard>
+      </div>
+
       <ConfirmDialog
         open={confirmSuspend}
-        title="Suspend this branch?"
-        body="Customers will not be able to order from this branch until you open it again. Your other branches keep working. For a short break, use Pause orders instead."
-        confirmLabel="Suspend branch"
+        title="Stop accepting orders?"
+        body="Customers will not be able to order from this branch until you turn Accepting orders back on. Your other branches keep working. For a short break, use Pause instead."
+        confirmLabel="Stop accepting orders"
         onClose={() => setConfirmSuspend(false)}
         onConfirm={() => {
           setConfirmSuspend(false);
@@ -957,11 +1251,11 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
           void run(() => storeApi.branchLifecycle(b.id, "close"), "Branch closed.");
         }}
       />
-    </SectionCard>
+    </div>
   );
 }
 
-function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: BranchDto; canManage: boolean; canManageShop: boolean; canManageTables?: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+function AddressTab({ b, canManage, run, onDirtyChange }: { b: BranchDto; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const a = b.address ?? {};
   const [form, setForm] = useState({
     country: a.country ?? "PK",
@@ -1039,17 +1333,17 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
     return errors;
   };
   return (
-    <SectionCard variant="stat" className="mb-0">
+    <div>
       <ErrorSummary errors={Object.entries(fieldErr).map(([fieldId, message]) => ({ fieldId, message }))} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan." error={fieldErr.country}><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
+      <div className="grid gap-x-4 sm:grid-cols-2">
+        <Field label="Address" htmlFor="street" error={fieldErr.street}><Input id="street" placeholder="e.g. Main Boulevard, Gulberg" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
+        <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch." error={fieldErr.city}><Input id="city" list="known-cities" placeholder="e.g. Lahore" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
+        <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" placeholder="e.g. DHA Phase 2" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
         <Field label="Province / Region" htmlFor="province" error={fieldErr.province}><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
         <Field label="District" htmlFor="district" error={fieldErr.district}><Input id="district" placeholder="e.g. Lahore" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
-        <Field label="City" htmlFor="city" helper="Customers pick their city first, then your branch." error={fieldErr.city}><Input id="city" list="known-cities" placeholder="e.g. Lahore" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
-        <Field label="Street" htmlFor="street" error={fieldErr.street}><Input id="street" placeholder="e.g. Main Boulevard, Gulberg" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
-        <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" placeholder="e.g. DHA Phase 2" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
         <Field label="Building" htmlFor="building" optional><Input id="building" placeholder="e.g. Plaza 12, Ground floor" value={form.building} onChange={set("building")} disabled={!canManage} /></Field>
         <Field label="Landmark" htmlFor="landmark" optional helper="Something people know nearby — helps riders find you."><Input id="landmark" value={form.landmark} onChange={set("landmark")} disabled={!canManage} /></Field>
+        <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan." error={fieldErr.country}><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
         <Field label="Postal code" htmlFor="postal" optional><Input id="postal" inputMode="numeric" placeholder="e.g. 54000" value={form.postalCode} onChange={set("postalCode")} disabled={!canManage} /></Field>
       </div>
       {canManage ? (
@@ -1107,15 +1401,17 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
         </div>
       ) : null}
 
-      <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
-      <p className="mb-2 text-sm text-muted">
-        Put the pin on your branch — it is needed before the branch can open, and delivery
-        distance is measured from it in a straight line on the map, not by road. If you move
-        this pin, circle delivery areas move with it; drawn areas stay where you drew them —
-        check your delivery area after moving the pin. Delivery on/off, fee and areas are on{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManage || canManageShop} />
-        .
-      </p>
+      <div className="mt-1 flex items-center gap-3 border-t border-line py-2.5">
+        <MapPin className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-ink">{pin.latitude != null ? "Map pin is set" : "No map pin yet"}</p>
+          <p className="text-[13px] text-muted">Delivery distance is checked from this pin. Moving it moves circle delivery areas with it.</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setMapOpen(true)}>
+          <MapIcon className="h-4 w-4" aria-hidden />
+          {canManage ? (pin.latitude != null ? "Move pin" : "Select on Map") : "View on map"}
+        </Button>
+      </div>
       {pin.latitude == null ? (
         <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           No pin yet — press “Select on Map”, put the pin on your branch, then press “Save address and map place”.
@@ -1162,17 +1458,6 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
           {locNote}
         </p>
       ) : null}
-      <SectionCard variant="stat" className="mb-0">
-        <p className="text-sm text-muted">
-          {canManage
-            ? "Open the map, search or tap where your branch is. The pin alone does not save — press “Save address and map place” above to keep it."
-            : "Open the map to see where this branch is."}
-        </p>
-        <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}>
-          <MapIcon className="h-4 w-4" aria-hidden />
-          {canManage ? "Select on Map" : "View on map"}
-        </Button>
-      </SectionCard>
       {mapOpen ? (
         <Suspense fallback={null}>
           <MapEditorDialog
@@ -1216,7 +1501,9 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
         </p>
       ) : null}
       {canManage ? (
-        <div className="mt-3 grid max-w-md gap-4 sm:grid-cols-2">
+        <details className="mt-2">
+          <summary className="min-h-touch cursor-pointer text-sm font-semibold text-brand lg:min-h-control">Map numbers (only if you know them)</summary>
+        <div className="mt-2 grid max-w-md gap-4 sm:grid-cols-2">
           <Field label="Latitude (map number)" htmlFor="pinLat" optional helper="Only if you know it — tapping the map is easier." error={fieldErr.pinLat}>
             <Input id="pinLat" inputMode="decimal" value={pin.latitude ?? ""} onChange={(e) => setPin((p) => ({ ...p, latitude: e.target.value === "" ? null : Number(e.target.value) }))} />
           </Field>
@@ -1224,6 +1511,7 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
             <Input id="pinLng" inputMode="decimal" value={pin.longitude ?? ""} onChange={(e) => setPin((p) => ({ ...p, longitude: e.target.value === "" ? null : Number(e.target.value) }))} />
           </Field>
         </div>
+        </details>
       ) : null}
       {canManage && (b.latitude != null || pin.latitude != null) ? (
         <div className="mt-3">
@@ -1252,11 +1540,12 @@ function AddressTab({ b, canManage, canManageShop, run, onDirtyChange }: { b: Br
           }, "Map place removed.");
         }}
       />
-    </SectionCard>
+    </div>
   );
 }
 
-function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: string; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+function HoursTab({ branchId, canManage, defaultOpen = false, run, onDirtyChange }: { branchId: string; canManage: boolean; defaultOpen?: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+  const [daysOpen, setDaysOpen] = useState(defaultOpen);
   const hours = useQuery({ queryKey: ["store", "hours", branchId], queryFn: () => storeApi.getHours(branchId) });
   const allBranches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
   const [copyTarget, setCopyTarget] = useState("");
@@ -1295,12 +1584,12 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   // so editing from blank would wipe the branch's real hours.
   if (hours.isError)
     return (
-      <SectionCard variant="stat" className="mb-0">
+      <div>
         <ErrorState
           message={`Your opening hours could not be loaded, so they are not shown for editing. ${problemMessage(hours.error)}`}
           onRetry={() => void hours.refetch()}
         />
-      </SectionCard>
+      </div>
     );
   const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) => {
     setLocalError(null); // edited: the old problem may be fixed
@@ -1341,10 +1630,38 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
       ) : null}
     </li>
   );
+  const openDays = [1, 2, 3, 4, 5, 6, 0].map((di) => days[di]).filter((d) => d && d.intervals.length > 0);
+  const sameEveryDay =
+    days.length === 7 &&
+    days.every((d) => d.intervals.length > 0) &&
+    days.every((d) => JSON.stringify(d.intervals) === JSON.stringify(days[0]!.intervals));
+  const hoursSummary = sameEveryDay
+    ? `Every day ${days[0]!.intervals.map((iv) => `${iv.opensAt}–${iv.closesAt}`).join(", ")}`
+    : openDays.length === 0
+      ? "Closed every day"
+      : `Open ${openDays.map((d) => DAY_NAMES[d!.day]).join(", ")}`;
+  const nextSpecial = upcomingSpecials[0];
   return (
-    <SectionCard variant="stat" className="mb-0">
+    <div>
+      <div className="flex items-center gap-3 py-1">
+        <Clock className="h-[18px] w-[18px] shrink-0 text-brand" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-ink">{hoursSummary}</p>
+          <p className="text-[13px] text-muted">
+            {nextSpecial
+              ? `Special: ${nextSpecial.date} ${nextSpecial.isClosed ? "closed" : "different hours"}${nextSpecial.reason ? ` (${nextSpecial.reason})` : ""} · `
+              : ""}
+            Hours use {hours.data?.timezone ?? "Asia/Karachi"} time.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" aria-expanded={daysOpen} onClick={() => setDaysOpen((v) => !v)}>
+          {daysOpen ? "Hide days" : "Change days"}
+        </Button>
+      </div>
+      {daysOpen ? (
+      <>
       {localError ? <ErrorSummary errors={[localError]} /> : null}
-      <p className="mb-4 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. A day with no times is closed that day. Closing after midnight is fine — write the closing time and it counts as the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
+      <p className="mb-4 mt-2 text-sm text-muted">Hours use {hours.data?.timezone ?? "Asia/Karachi"} time. A day with no times is closed that day. Closing after midnight is fine — write the closing time and it counts as the next day. For 24 hours, use 00:00–23:59. Special hours override these times.</p>
       {hours.data?.status ? (
         <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
           Customers see:{" "}
@@ -1682,6 +1999,8 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
           {special.endDate && special.endDate !== special.date ? "Save special days" : "Save special day"}
         </Button>
       ) : null}
+      </>
+      ) : null}
       <ConfirmDialog
         open={confirmRemoveSpecial !== null}
         title="Remove this special day?"
@@ -1699,11 +2018,261 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
             }, "Special day removed. Normal hours apply on that day.");
         }}
       />
-    </SectionCard>
+    </div>
   );
 }
 
-function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; canOpenTables: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
+/**
+ * Ordering tab (branch expert prototype): 1 How can customers
+ * order? (each way carries only its own setup) → 2 How do they
+ * pay? (cash rows only for ways that are on) → 3 Too busy right
+ * now? (amber pause). The full Delivery areas / Tables & QR
+ * editors stay below as the setup each row opens.
+ */
+function OrderingSection({
+  b,
+  parts,
+  delivery,
+  deliveryEnabled,
+  tablesCount,
+  hasActiveTable,
+  canManage,
+  canOpenTables,
+  dineInNotInPlan,
+  frozen,
+  run,
+  reportDirty,
+}: {
+  b: BranchDto;
+  parts: BranchTabKey[];
+  delivery: { deliveryFeeAmount: number; deliveryRadiusKm: number | null; zones?: { isActive: boolean }[] | null } | null;
+  deliveryEnabled: boolean;
+  tablesCount: number | null;
+  hasActiveTable: boolean | null;
+  canManage: boolean;
+  canOpenTables: boolean;
+  dineInNotInPlan: boolean;
+  frozen: boolean;
+  run: Run;
+  reportDirty: (tab: BranchTabKey, dirty: boolean) => void;
+}) {
+  const zonesOn = delivery?.zones ? delivery.zones.filter((z) => z.isActive).length : null;
+  const showPayment = parts.includes("orders-payments");
+  return (
+    <div>
+      <div className="grid items-start gap-3.5 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7" id="part-ways-to-order">
+          <NumberedCard n={1} title="How can customers order?" subtitle="Turn on only what this branch really does" bodyClassName="px-3.5 py-1.5">
+            <ChannelsTab
+              b={b}
+              deliveryEnabled={deliveryEnabled}
+              deliveryFee={delivery?.deliveryFeeAmount ?? null}
+              zonesOn={zonesOn}
+              hasDeliveryArea={zonesOn != null ? zonesOn > 0 : delivery?.deliveryRadiusKm != null}
+              tablesCount={tablesCount}
+              hasActiveTable={hasActiveTable}
+              canManage={canManage}
+              canOpenTables={canOpenTables}
+              canOpenDelivery={parts.includes("delivery")}
+              run={run}
+              onDirtyChange={(d) => reportDirty("ways-to-order", d)}
+            />
+          </NumberedCard>
+        </div>
+        <div className="flex min-w-0 flex-col gap-3.5 lg:col-span-5">
+          {showPayment ? (
+            <div id="part-orders-payments" className="scroll-mt-24">
+              <NumberedCard n={2} title="How do they pay?" subtitle="Cash only — no online payment, nothing to set up" bodyClassName="px-3.5 py-1.5">
+                <Suspense fallback={<SkeletonPage />}>
+                  <OrdersPaymentsPage
+                    fixedBranchId={b.id}
+                    embedded
+                    mode="branch-payments"
+                    readOnly={frozen}
+                    onDirtyChange={(d) => reportDirty("orders-payments", d)}
+                  />
+                </Suspense>
+              </NumberedCard>
+            </div>
+          ) : null}
+          <NumberedCard
+            n={showPayment ? 3 : 2}
+            title="Too busy right now?"
+            subtitle="Pause for a short time — different from turning a way off"
+            amber
+          >
+            <PauseBox b={b} canManage={canManage} run={run} scope="ordering" deliveryOn={deliveryEnabled} />
+            {enumName(b.status, BRANCH_STATUS) !== "Active" ? (
+              <p className="text-sm text-muted">Pausing is available once this branch is open and accepting orders.</p>
+            ) : null}
+          </NumberedCard>
+        </div>
+      </div>
+
+      {parts.includes("delivery") ? (
+        <div id="part-delivery" className="mt-6 scroll-mt-24">
+          <h2 className="mb-2 text-section text-ink">
+            Delivery areas
+          </h2>
+          <Suspense fallback={<SkeletonPage />}>
+            <DeliverySettings
+              embedded
+              mode="all"
+              fixedBranchId={b.id}
+              readOnly={frozen}
+              onDirtyChange={(d) => reportDirty("delivery", d)}
+            />
+          </Suspense>
+        </div>
+      ) : null}
+      {parts.includes("tables-qr") ? (
+        <div id="part-tables-qr" className="mt-6 scroll-mt-24">
+          <h2 className="mb-2 text-section text-ink">Tables &amp; QR codes</h2>
+          {dineInNotInPlan && !b.dineInEnabled ? (
+            <NotInPlanExplain
+              title="Tables & QR codes is not in your plan"
+              body="Your plan does not include dine-in ordering at tables, so tables and QR codes for this branch are not shown. Anything already set up stays saved."
+            />
+          ) : (
+            <div>
+              {dineInNotInPlan ? (
+                <NotInPlanExplain
+                  title="Tables & QR codes is not in your plan"
+                  body="Dine-in is on at this branch but not in your plan, so this setup is shown read-only. Turn dine-in off in Ways to order, or see plans to change it."
+                />
+              ) : null}
+              <Suspense fallback={<SkeletonPage />}>
+                <TablesQrPage
+                  embedded
+                  fixedBranchId={b.id}
+                  readOnly={frozen || dineInNotInPlan}
+                  onDirtyChange={(d) => reportDirty("tables-qr", d)}
+                />
+              </Suspense>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Team & equipment tab (branch expert prototype): 1 Who works
+ * here? (search, role chips with counts, pagination, Add person —
+ * the shared Employees editor) → 2 Equipment here (printers +
+ * test print, kitchen screen when the plan includes it, alerts
+ * one-line pointer inside, not its own card).
+ */
+function TeamSection({
+  b,
+  parts,
+  storeName,
+  storeLogoUrl,
+  tenantId,
+  canManage,
+  frozen,
+  kitchenState,
+  reportDirty,
+}: {
+  b: BranchDto;
+  parts: BranchTabKey[];
+  storeName?: string;
+  storeLogoUrl?: string | null;
+  tenantId?: string;
+  canManage: boolean;
+  frozen: boolean;
+  kitchenState?: string;
+  reportDirty: (tab: BranchTabKey, dirty: boolean) => void;
+}) {
+  const showPeople = parts.includes("people");
+  const showPrinters = parts.includes("printers");
+  const kitchenOn = kitchenState === "included" || kitchenState === "legacy_included";
+  return (
+    <div className="grid items-start gap-3.5 lg:grid-cols-12">
+      {showPeople ? (
+        <div className="min-w-0 lg:col-span-7" id="part-people">
+          <NumberedCard n={1} title="Who works here?" subtitle={`Only these people can work at ${b.name}`} bodyClassName="p-3.5 [&>div>section]:mb-0">
+            <Suspense fallback={<SkeletonPage />}>
+              <div className="space-y-3">
+                {tenantId ? (
+                  <EmployeesSection tenantId={tenantId} fixedBranchId={b.id} fixedBranchName={b.name} />
+                ) : null}
+                <p className="text-sm text-muted">
+                  Need whole-business jobs or team activity?{" "}
+                  <Link className="font-semibold text-brand underline" to={`/app/team?branchId=${b.id}`}>
+                    Open full Team page
+                  </Link>
+                  .
+                </p>
+              </div>
+            </Suspense>
+          </NumberedCard>
+        </div>
+      ) : null}
+      <div className={`min-w-0 ${showPeople ? "lg:col-span-5" : "lg:col-span-12"}`} id="part-printers">
+        <NumberedCard n={showPeople ? 2 : 1} title="Equipment here" subtitle="What prints where, and the kitchen screen" bodyClassName="px-3.5 py-1.5">
+          {showPrinters ? (
+            <div className="[&>section]:mb-0 [&>section]:border-0 [&>section]:p-0 [&>section]:shadow-none">
+              <p className="py-2 text-[13px] text-muted">
+                Branch printers are the printers at {b.name}. Paper size and a test print for the
+                device in your hand are under{" "}
+                <Link className="font-semibold text-brand underline" to="/app/settings?section=printing">
+                  Printing on this device
+                </Link>
+                .
+              </p>
+              <PrinterSettings
+                branchId={b.id}
+                branchName={b.name}
+                storeName={storeName}
+                logoUrl={storeLogoUrl}
+                branchPhone={b.phone}
+                branchAddress={
+                  [b.address?.building, b.address?.street, b.address?.locality, b.address?.city]
+                    .filter(Boolean)
+                    .join(", ") || null
+                }
+                canEdit={canManage}
+                frozen={frozen}
+                onDirtyChange={(d) => reportDirty("printers", d)}
+              />
+            </div>
+          ) : null}
+          {kitchenOn ? (
+            <div className="flex items-start gap-3 border-t border-line py-3">
+              <RowIcon><ChefHat aria-hidden /></RowIcon>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[14.5px] font-semibold text-ink">Kitchen screen</h3>
+                <p className="mt-0.5 text-[13px] leading-snug text-muted">
+                  Cooking queue — kitchen sees accepted orders and marks them ready.
+                </p>
+                <div className="mt-2">
+                  <Link
+                    to="/app/kitchen"
+                    className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand lg:min-h-[36px]"
+                  >
+                    <Eye className="h-4 w-4" aria-hidden /> Open kitchen board
+                  </Link>
+                </div>
+              </div>
+              <Badge tone="success">On</Badge>
+            </div>
+          ) : null}
+          <p className="mb-2 mt-2 flex items-start gap-2 rounded-control bg-warm px-3 py-2.5 text-[13px] text-muted" role="note">
+            <Bell className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              Order sound and phone alerts belong to each person&apos;s phone — change yours in{" "}
+              <Link className="font-semibold text-brand underline" to="/app/settings?section=account">My account</Link>.
+            </span>
+          </p>
+        </NumberedCard>
+      </div>
+    </div>
+  );
+}
+
+function ChannelsTab({ b, deliveryEnabled, deliveryFee, zonesOn, hasDeliveryArea, tablesCount, hasActiveTable, canManage, canOpenTables, canOpenDelivery, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; deliveryFee: number | null; zonesOn: number | null; hasDeliveryArea: boolean; tablesCount: number | null; hasActiveTable: boolean | null; canManage: boolean; canOpenTables: boolean; canOpenDelivery: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [ch, setCh] = useState({
     dineIn: b.dineInEnabled,
@@ -1724,80 +2293,189 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, run, onDirt
   // can be turned off (turning off is always allowed; it cannot be
   // turned on again without the plan). Visibility follows the SAVED
   // state, so turning it off in the draft never makes the row vanish
-  // before Save. Unknown plan keeps every switch.
+  // before Save. Unknown plan keeps every switch. Basic collapses
+  // dine-in + WhatsApp (both off, neither in plan) behind one
+  // "More ways to order" attempt row (prototype).
   const savedOn = {
     takeaway: b.takeawayEnabled,
     dineIn: b.dineInEnabled,
     whatsApp: b.whatsAppOrderingEnabled,
   };
+  const notInPlan = (featureKey: string) => plan.known && !plan.has(featureKey);
+  const scrollToPart = (partId: string) =>
+    document.getElementById(partId)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  const setupNote = (text: React.ReactNode, action: React.ReactNode) => (
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-control border border-dashed border-warning/60 bg-warning-soft/50 px-3 py-2 text-[13px] text-ink" role="note">
+      <TriangleAlert className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+      <span className="min-w-0 flex-1"><b className="text-warning">One thing left:</b> {text}</span>
+      {action}
+    </div>
+  );
   const channelRow = (
     key: "takeaway" | "dineIn" | "whatsApp",
     featureKey: string,
-    label: string,
+    icon: React.ReactNode,
+    title: string,
+    desc: React.ReactNode,
+    setup: React.ReactNode,
   ) => {
-    const notInPlan = plan.known && !plan.has(featureKey);
-    if (notInPlan && !savedOn[key] && !ch[key]) return null;
+    const excluded = notInPlan(featureKey);
+    if (excluded && !savedOn[key] && !ch[key]) return null;
     return (
-      <div key={key}>
+      <div key={key} className={`flex items-start gap-3 border-b border-line py-3 last:border-b-0 ${ch[key] ? "" : "opacity-70"}`}>
+        <RowIcon>{icon}</RowIcon>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[14.5px] font-semibold text-ink">{title}</h3>
+          <p className="mt-0.5 text-[13px] leading-snug text-muted">{desc}</p>
+          {ch[key] ? setup : null}
+          {excluded ? (
+            <p className="mt-1 text-[13px] text-muted">
+              Not in your plan. It is on now — you can turn it off, but you cannot turn it on
+              again with your plan.{" "}
+              <Link className="font-semibold text-brand" to="/app/subscription">
+                See plans
+              </Link>
+            </p>
+          ) : null}
+        </div>
         <Switch
           checked={ch[key]}
-          disabled={!canManage || (notInPlan && !ch[key])}
+          disabled={!canManage || (excluded && !ch[key])}
           onChange={(v) => setCh((c) => ({ ...c, [key]: v }))}
-          label={label}
-          layout="label-track-word"
+          label=""
+          ariaLabel={`${title} — ${key === "takeaway" ? "customers order and collect" : key === "dineIn" ? "customers order at the table" : "customers send their placed order on WhatsApp"}`}
+          layout="track-word"
           wordAfter={ch[key] ? "On" : "Off"}
         />
-        {notInPlan ? (
-          <p className="-mt-1 mb-2 text-sm text-muted">
-            Not in your plan. It is on now — you can turn it off, but you cannot turn it on
-            again with your plan.{" "}
-            <Link className="font-semibold text-brand" to="/app/subscription">
-              See plans
-            </Link>
-          </p>
-        ) : null}
       </div>
     );
   };
-  const deliveryNotInPlan = plan.known && !plan.has("ordering.delivery");
+  const deliveryNotInPlan = notInPlan("ordering.delivery");
+  const basicMoreWays =
+    notInPlan("ordering.dine_in") && notInPlan("ordering.whatsapp") &&
+    !savedOn.dineIn && !savedOn.whatsApp && !ch.dineIn && !ch.whatsApp;
+  const waNumber = b.whatsAppNumber?.trim() ? b.whatsAppNumber : null;
   return (
-    <SectionCard variant="stat" className="mb-0">
-      <p className="mb-3 text-sm text-muted">
-        Choose how customers can order. See available options under{" "}
-        <Link className="font-semibold text-brand" to="/app/subscription">
-          Plan &amp; bills
-        </Link>
-        .
-      </p>
-      {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
+    <div>
       {!deliveryNotInPlan || deliveryEnabled ? (
-      <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-        Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it, the fee and the
-        areas on <DeliveryAreaLink branchId={b.id} canManage={canManage} />.
-      </p>
+        <div className={`flex items-start gap-3 border-b border-line py-3 ${deliveryEnabled ? "" : "opacity-70"}`}>
+          <RowIcon><Bike aria-hidden /></RowIcon>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[14.5px] font-semibold text-ink">Delivery</h3>
+            <p className="mt-0.5 text-[13px] leading-snug text-muted">
+              We take the order to the customer.
+              {deliveryFee != null ? <> Fee Rs. {deliveryFee} · one fee for every area.</> : null}
+            </p>
+            {deliveryEnabled && !hasDeliveryArea
+              ? setupNote(
+                  "no delivery area is on, so customers cannot order delivery yet.",
+                  canOpenDelivery ? (
+                    <Button size="sm" onClick={() => scrollToPart("part-delivery")}>Set delivery area</Button>
+                  ) : null,
+                )
+              : canOpenDelivery ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => scrollToPart("part-delivery")}>
+                      <MapPin className="h-4 w-4" aria-hidden />
+                      Delivery areas{zonesOn != null ? ` (${zonesOn} on)` : ""}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-[13px] text-muted">
+                    Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it, the fee and the
+                    areas on <DeliveryAreaLink branchId={b.id} canManage={canManage} />.
+                  </p>
+                )}
+          </div>
+          <span className="shrink-0 text-center">
+            <Badge tone={deliveryEnabled ? "success" : "neutral"}>{deliveryEnabled ? "On" : "Off"}</Badge>
+          </span>
+        </div>
       ) : null}
-      {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
-      {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers send their placed order on WhatsApp")}
-      {ch.dineIn ? (
-        <p className="mb-2 text-sm text-muted">
-          Dine-in needs tables with QR codes — set them up on this branch&apos;s{" "}
-          {canOpenTables ? (
-            <Link className="font-semibold text-brand" to={branchTabUrl(b.id, "tables-qr")}>
-              Tables &amp; QR codes part
-            </Link>
-          ) : (
-            <>Tables &amp; QR codes part</>
+      {channelRow(
+        "takeaway",
+        "ordering.takeaway",
+        <ShoppingBag aria-hidden />,
+        "Pickup",
+        "Customer orders, then collects from the counter. No fee, no setup.",
+        null,
+      )}
+      {basicMoreWays ? (
+        <div className="flex items-start gap-3 py-3 opacity-70">
+          <RowIcon><UtensilsCrossed aria-hidden /></RowIcon>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[14.5px] font-semibold text-ink">More ways to order</h3>
+            <p className="mt-0.5 text-[13px] leading-snug text-muted">
+              Dine-in QR and WhatsApp ordering are in Premium. Delivery and pickup keep working.
+            </p>
+            <div className="mt-2">
+              <Link
+                to="/app/subscription"
+                className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand lg:min-h-[36px]"
+              >
+                See plans
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {channelRow(
+            "dineIn",
+            "ordering.dine_in",
+            <UtensilsCrossed aria-hidden />,
+            "Dine-in",
+            <>Customers order at the table by QR code.{tablesCount != null ? <> {tablesCount} active {tablesCount === 1 ? "table" : "tables"} · guests order themselves.</> : null}</>,
+            hasActiveTable === false
+              ? setupNote(
+                  "add at least one table for QR ordering.",
+                  canOpenTables ? (
+                    <Button size="sm" onClick={() => scrollToPart("part-tables-qr")}>Add tables</Button>
+                  ) : null,
+                )
+              : canOpenTables ? (
+                  <div className="mt-2">
+                    <Button size="sm" variant="outline" onClick={() => scrollToPart("part-tables-qr")}>
+                      Tables &amp; QR{tablesCount != null ? ` (${tablesCount})` : ""}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-[13px] text-muted">Dine-in needs tables with QR codes — set them up on this branch&apos;s Tables &amp; QR codes part.</p>
+                ),
           )}
-          .
-        </p>
-      ) : null}
-      {/* Dine-in counts too (table orders get the handoff).
-          Branch-own only: the shop's number never covers a branch. */}
-      {(deliveryEnabled || ch.takeaway || ch.dineIn) &&
-      !hasUsableWhatsAppNumber(b.whatsAppNumber?.trim() ? b.whatsAppNumber : null) ? (
+          {channelRow(
+            "whatsApp",
+            "ordering.whatsapp",
+            <MessageCircle aria-hidden />,
+            "WhatsApp orders",
+            waNumber ? <>Placed order is sent to this branch on WhatsApp: <b className="text-ink">{waNumber}</b></> : "Placed order is sent to this branch on WhatsApp.",
+            !hasUsableWhatsAppNumber(waNumber)
+              ? setupNote(
+                  "add the WhatsApp number orders are sent to.",
+                  <Link
+                    to={branchTabUrl(b.id, "basics")}
+                    className="inline-flex min-h-touch items-center rounded-control bg-brand px-3 text-sm font-bold text-on-brand lg:min-h-[36px]"
+                  >
+                    Add number
+                  </Link>,
+                )
+              : (
+                  <div className="mt-2">
+                    <Link
+                      to={branchTabUrl(b.id, "basics")}
+                      className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand lg:min-h-[36px]"
+                    >
+                      Change number
+                    </Link>
+                  </div>
+                ),
+          )}
+        </>
+      )}
+      {(deliveryEnabled || ch.takeaway || ch.dineIn) && !hasUsableWhatsAppNumber(waNumber) ? (
         <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
-          WhatsApp number (under Basics) — orders still reach your portal without it. This does
+          WhatsApp number (under Details) — orders still reach your portal without it. This does
           not stop you saving.
         </p>
       ) : null}
@@ -1821,7 +2499,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, run, onDirt
           <SaveStatus state={chDirty ? "unsaved" : savedThisVisit ? "saved" : "pristine"} what="Ways to order" model="live-now" />
         </div>
       ) : null}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -1830,6 +2508,7 @@ export function PaymentTab({
   canManage,
   run,
   embedded = false,
+  bare = false,
   onDirtyChange,
 }: {
   b: BranchDto;
@@ -1840,6 +2519,9 @@ export function PaymentTab({
    *  blocker (it would false-block a mere tab switch) and must report
    *  its dirty state up instead. */
   embedded?: boolean;
+  /** Inside the branch Ordering "How do they pay?" card: no own card
+   *  or heading, cash rows only for ways that are on (prototype). */
+  bare?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [methods, setMethods] = useState({
@@ -1866,53 +2548,98 @@ export function PaymentTab({
     setMethods({ cashAtCounter: b.cashAtCounterEnabled, cashOnDelivery: b.cashOnDeliveryEnabled, manualTransfer: b.manualTransferEnabled });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
-  return (
-    <SectionCard variant="stat" className="mb-0">
-      <p className="mb-3 text-sm text-muted">
-        Delivery on/off, fee and areas are on{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManage} />
-        .
-      </p>
-      {/* Embedded in the branch Payment ways part, the part heading
-          already names this; standalone it needs its own heading. */}
-      {embedded ? null : (
-        <h3 className="mb-1 text-base font-semibold">Payment ways — {b.name}</h3>
+  // Cash rows only for ways that are on (prototype). Delivery on/off
+  // lives in the Delivery module; unknown keeps the row.
+  const delivery = useQuery({
+    queryKey: qk.deliverySettings(b.id),
+    queryFn: () => deliveryApi.getSettings(b.id),
+    enabled: bare,
+    retry: false,
+  });
+  const showArrival = !bare || delivery.isError || delivery.data?.enabled === true || delivery.isLoading;
+  const showCounter = !bare || b.takeawayEnabled || b.dineInEnabled;
+  const allCashOff =
+    (showArrival || showCounter) &&
+    (!showArrival || !methods.cashOnDelivery) &&
+    (!showCounter || !methods.cashAtCounter);
+  const payRow = (
+    key: "cashOnDelivery" | "cashAtCounter",
+    icon: React.ReactNode,
+    title: string,
+    desc: string,
+    ariaLabel: string,
+  ) => (
+    <div className={`flex items-start gap-3 border-b border-line py-3 last:border-b-0 ${methods[key] ? "" : "opacity-70"}`}>
+      <RowIcon>{icon}</RowIcon>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-[14.5px] font-semibold text-ink">{title}</h3>
+        <p className="mt-0.5 text-[13px] leading-snug text-muted">{desc}</p>
+      </div>
+      <Switch
+        checked={methods[key]}
+        disabled={!canManage}
+        onChange={(v) => setMethods((m) => ({ ...m, [key]: v }))}
+        label=""
+        ariaLabel={ariaLabel}
+        layout="track-word"
+        wordAfter={methods[key] ? "On" : "Off"}
+      />
+    </div>
+  );
+  const body = (
+    <>
+      {bare ? null : (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            Delivery on/off, fee and areas are on{" "}
+            <DeliveryAreaLink branchId={b.id} canManage={canManage} />
+            .
+          </p>
+          <h3 className="mb-1 text-base font-semibold">Payment ways — {b.name}</h3>
+          <p className="mb-2 text-sm text-muted">Cash at the counter and cash on delivery, per branch.</p>
+        </>
       )}
-      <p className="mb-2 text-sm text-muted">Cash at the counter and cash on delivery, per branch.</p>
       {unsavedPayDialog}
-      <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" layout="label-track-word" wordAfter={methods.cashAtCounter ? "On" : "Off"} />
-      <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives (cash on delivery)" layout="label-track-word" wordAfter={methods.cashOnDelivery ? "On" : "Off"} />
-      <p className="mt-2 text-sm text-muted">Delivery accepts cash on delivery only.</p>
-      {!methods.cashAtCounter && !methods.cashOnDelivery ? (
-        <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          Turn on at least one payment method so customers can pay.
+      {showArrival
+        ? payRow("cashOnDelivery", <Banknote aria-hidden />, "Cash when order arrives", "Delivery orders finish only after cash is collected.", "Cash when the order arrives (cash on delivery)")
+        : null}
+      {showCounter
+        ? payRow("cashAtCounter", <ReceiptText aria-hidden />, "Cash at the counter", "Pickup and dine-in orders, paid at this branch.", "Cash at the counter")
+        : null}
+      {!showArrival && !showCounter ? (
+        <p className="py-3 text-sm text-muted">Turn on a way to order first.</p>
+      ) : null}
+      {allCashOff ? (
+        <p className="mt-2 flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-ink" role="note">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span><b>No cash way is on.</b> Customers will have no way to pay — turn one on.</span>
         </p>
       ) : null}
       {canManage ? (
         <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button
-          variant="outline"
-          disabled={!payDirty || (!methods.cashAtCounter && !methods.cashOnDelivery)}
-          onClick={() =>
-            void run(
-              () =>
-                storeApi.updatePaymentMethods(b.id, {
-                  cashAtCounterEnabled: methods.cashAtCounter,
-                  cashOnDeliveryEnabled: methods.cashOnDelivery,
-                  manualTransferEnabled: methods.manualTransfer,
-                }),
-              "Payment ways saved.",
-            )
-          }
-        >
-          Save payment ways
-        </Button>
-        <SaveStatus state={payDirty ? "unsaved" : "pristine"} what="Payment ways" />
+          <Button
+            variant="outline"
+            disabled={!payDirty || (!methods.cashAtCounter && !methods.cashOnDelivery)}
+            onClick={() =>
+              void run(
+                () =>
+                  storeApi.updatePaymentMethods(b.id, {
+                    cashAtCounterEnabled: methods.cashAtCounter,
+                    cashOnDeliveryEnabled: methods.cashOnDelivery,
+                    manualTransferEnabled: methods.manualTransfer,
+                  }),
+                "Payment ways saved.",
+              )
+            }
+          >
+            Save payment ways
+          </Button>
+          <SaveStatus state={payDirty ? "unsaved" : "pristine"} what="Payment ways" />
         </div>
       ) : null}
-
-    </SectionCard>
+    </>
   );
+  return bare ? <div>{body}</div> : <SectionCard variant="stat" className="mb-0">{body}</SectionCard>;
 }
 
 /**

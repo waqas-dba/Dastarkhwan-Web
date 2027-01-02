@@ -218,19 +218,37 @@ describe("branch-manager staffing of existing members (UX-034)", () => {
     expect(fx.calls.some((c) => c.path.includes("assignable-members"))).toBe(false);
   });
 
-  it("owner unchanged: no add-existing button, Add employee stays", async () => {
+  it("owner unchanged: no add-existing button, Add person stays", async () => {
     fx.isOwner = true;
     fx.tenantPerms = ["tenants.members.read", "tenants.members.manage", MANAGE, READ];
     renderSection();
-    expect(await screen.findByRole("button", { name: /^Add employee$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Add person/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add existing employee/ })).toBeNull();
   });
 
   it("store manager unchanged: no add-existing button", async () => {
     fx.tenantPerms = ["tenants.members.read", "tenants.members.manage", MANAGE, READ];
     renderSection();
-    expect(await screen.findByRole("button", { name: /^Add employee$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Add person/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add existing employee/ })).toBeNull();
+  });
+
+  it("prototype employees panel: summary, seats meter, chips, row actions, pager", async () => {
+    fx.isOwner = true;
+    fx.tenantPerms = ["tenants.members.read", "tenants.members.manage", MANAGE, READ];
+    renderSection();
+    expect(await screen.findByText("People")).toBeInTheDocument();
+    expect(screen.getByText("Jobs")).toBeInTheDocument();
+    expect(screen.getByText("Seats per branch")).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 5 seats/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search name, mobile or job…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /All jobs/ })).toBeInTheDocument();
+    expect(screen.getByText("Working")).toBeInTheDocument();
+    expect(screen.getByText(/Cashier · Main branch/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change job" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn off" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–1 of 1")).toBeInTheDocument();
+    expect(screen.getByLabelText("Any status")).toBeInTheDocument();
   });
 
   it("limit reached: plain wording up front and no disabled add tease", async () => {

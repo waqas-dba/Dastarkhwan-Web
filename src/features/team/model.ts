@@ -209,9 +209,9 @@ export function normalizeEmployeesResponse<T>(
 }
 
 export function employeeStatusLabel(status: EmployeeStatus): string {
-  if (status === "pending") return "Waiting to set password";
-  if (status === "suspended") return "Login stopped";
-  return "Active";
+  if (status === "pending") return "Waiting to activate";
+  if (status === "suspended") return "Turned off";
+  return "Working";
 }
 
 export function employeeStatusTone(status: EmployeeStatus): "success" | "warning" | "danger" {
@@ -220,17 +220,105 @@ export function employeeStatusTone(status: EmployeeStatus): "success" | "warning
   return "success";
 }
 
-/** Client-side search over the composed list (the branch filter itself is
- *  server-side via ?branchId=). Matches name, email or mobile. */
-export function filterEmployees<T extends EmployeeLike>(employees: T[], search: string): T[] {
+/** Search/filter over the composed list. The branch filter itself is
+ *  server-side via ?branchId= and the endpoint returns the COMPLETE
+ *  scoped list (no page bound), so counts/pagination over it are exact,
+ *  never a sum of a bounded page. Matches name, email, mobile or job. */
+export function filterEmployees<T extends EmployeeLike>(
+  employees: T[],
+  search: string,
+  opts: { status?: EmployeeStatus | "all"; job?: string } = {},
+): T[] {
   const q = search.trim().toLowerCase();
-  if (!q) return employees;
-  return employees.filter(
-    (e) =>
+  return employees.filter((e) => {
+    if (opts.status && opts.status !== "all" && e.status !== opts.status) return false;
+    if (opts.job && opts.job !== "all" &&
+      !e.branches.some((b) => b.roles.some((r) => r.name === opts.job))) return false;
+    if (!q) return true;
+    return (
       memberLabel(e).toLowerCase().includes(q) ||
       (e.email ?? "").toLowerCase().includes(q) ||
-      (e.mobile ?? "").toLowerCase().includes(q),
-  );
+      (e.mobile ?? "").toLowerCase().includes(q) ||
+      e.branches.some((b) =>
+        b.branchName.toLowerCase().includes(q) ||
+        b.roles.some((r) => r.name.toLowerCase().includes(q)))
+    );
+  });
+}
+
+/** Job filter chips with exact counts from the complete scoped list. */
+export function employeeJobCounts<T extends EmployeeLike>(
+  employees: T[],
+): { job: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const e of employees) {
+    const jobs = new Set(e.branches.flatMap((b) => b.roles.map((r) => r.name)));
+    for (const j of jobs) counts.set(j, (counts.get(j) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([job, count]) => ({ job, count }))
+    .sort((a, b) => b.count - a.count || a.job.localeCompare(b.job));
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0]![0]! + (parts.length > 1 ? parts[parts.length - 1]![0]! : "")).toUpperCase();
+}
+
+/** Prototype pager: clamp page, slice, and the Showing x-y of N facts. */
+export function paginate<T>(items: readonly T[], page: number, perPage: number) {
+  const total = items.length;
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  const safePage = Math.min(Math.max(1, page), pages);
+  const from = total === 0 ? 0 : (safePage - 1) * perPage + 1;
+  const to = Math.min(total, safePage * perPage);
+  return { rows: items.slice(from === 0 ? 0 : from - 1, to), total, pages, page: safePage, from, to };
+}
+
+/** Page numbers with ellipsis, prototype style (1, 2, ..., 9). */
+export function pageNumbers(page: number, pages: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  for (let p = 1; p <= pages; p++) {
+    if (p === 1 || p === pages || Math.abs(p - page) <= 1) out.push(p);
+    else if (out[out.length - 1] !== "…") out.push("…");
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Activity (prototype): kind chip + day grouping from real audit actions.
+// ---------------------------------------------------------------------------
+export type ActivityKind = "add" | "job" | "role" | "off" | "on" | "link" | "branch" | "other";
+export function activityKind(action: string): { kind: ActivityKind; label: string } {
+  const a = action.toLowerCase();
+  if (a.includes("member_added") || a.includes("member.added") || a.includes("member_reactivated") || a.includes("member.reactivated"))
+    return { kind: "add", label: "Person added" };
+  if (a.includes("roles_assigned") || a.includes("roles_revoked") || a.includes("user_removed"))
+    return { kind: "job", label: "Job changed" };
+  if (a.includes("role_created") || a.includes("role_updated") || a.includes("role_deleted") || a.includes("role_permissions"))
+    return { kind: "role", label: "Access changed" };
+  if (a.includes("member_removed") || a.includes("member.removed") || a.includes("member_revoked") || a.includes("scope_removed"))
+    return { kind: "off", label: "Access off" };
+  if (a.includes("owner_changed") || a.includes("ownership_changed"))
+    return { kind: "role", label: "Access changed" };
+  return { kind: "other", label: auditActionLabel(action) };
+}
+export const ACTIVITY_KIND_FILTERS: { kind: ActivityKind | "all"; label: string }[] = [
+  { kind: "all", label: "All changes" },
+  { kind: "add", label: "Person added" },
+  { kind: "job", label: "Job changed" },
+  { kind: "role", label: "Access changed" },
+  { kind: "off", label: "Access off" },
+];
+export function activityDayLabel(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Earlier";
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(now) - start(d)) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString("en-PK", { day: "numeric", month: "long", year: "numeric" });
 }
 
 export interface EmployeeUsageLike {

@@ -86,9 +86,10 @@ export function sectionOfPart(part: BranchTabKey): BranchSection {
   return BRANCH_SECTIONS.find((s) => s.parts.includes(part))!;
 }
 
-/** Sections with at least one part this person may open. Details and
- *  Ordering always qualify (store.view read parts); Team & equipment
- *  disappears entirely when neither part is permitted. */
+/** Sections with at least one part this person may open. The tab
+ *  strip itself always shows all three sections (staff see the
+ *  lock inside a section they cannot open); this helper remains
+ *  for callers that need the openable set. */
 export function visibleBranchSections(visibleParts: BranchTabKey[]): BranchSection[] {
   return BRANCH_SECTIONS.filter((s) => s.parts.some((p) => visibleParts.includes(p)));
 }
@@ -134,10 +135,10 @@ const SECTION_ALIASES: Record<string, BranchTabKey> = {
 /**
  * Resolve a :section route param. Returns the section to show, or a
  * redirect target when the param is an old tab/alias (land on its
- * section, anchored to the part), unknown, or a section/part this
- * person may not open (land on Details, the first section everyone
- * with branch read can open — never a dead end, never the hidden
- * part).
+ * section, anchored to the part), unknown, or a part this person
+ * may not open (land on Details — never a dead end, never the
+ * hidden part). A named section always resolves: staff without a
+ * part in it see the prototype lock inside that tab.
  */
 export function resolveBranchSection(
   branchId: string,
@@ -147,9 +148,11 @@ export function resolveBranchSection(
   if (section === undefined) return { section: "details" };
   const asSection = branchSection(section);
   if (asSection) {
-    return asSection.parts.some((p) => visible.includes(p))
-      ? { section: asSection.key }
-      : { redirect: branchSectionUrl(branchId, "details") };
+    // All three tabs always show (branch expert prototype): a
+    // section with no part this person may open renders its plain
+    // lock inside the tab instead of redirecting away. A hidden
+    // PART (old tab URL) still lands on Details below.
+    return { section: asSection.key };
   }
   const part = SECTION_ALIASES[section] ?? branchTab(section)?.key;
   if (part && visible.includes(part))

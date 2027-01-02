@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Plus, Search, Users } from "lucide-react";
+import { AlertTriangle, KeyRound, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,7 +12,7 @@ import {
   ErrorState,
   Field,
   SuccessNote,
-  problemMessage, SectionCard, FilterBar, FilterField } from "@/components/shared";
+  problemMessage, SectionCard } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
 import { roleLabel } from "@/lib/rolePresentation";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -20,6 +20,7 @@ import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { employeeApi, teamApi, type EmployeeDto, type EmployeeUsageDto } from "./api";
 import { AddEmployeeDialog, ActivationShareStep, type AddableBranch } from "./AddEmployeeFlow";
 import { AddExistingMemberDialog } from "./AddExistingMemberDialog";
+import { FilterChip, TeamPager } from "./TeamPager";
 import { ChangeBranchRolesDialog } from "./BranchStaff";
 import {
   canAddEmployee,
@@ -37,8 +38,10 @@ import {
   employeeStatusTone,
   employeeLimitNotSetUpMessage,
   employeeUsageState,
-  employeeUsageSummary,
+  employeeJobCounts,
   filterEmployees,
+  initials,
+  paginate,
   knownOwnerCount,
   memberLabel,
   mobileWithheld,
@@ -72,6 +75,7 @@ export function EmployeesSection({
   fixedBranchName,
   canAssignWholeBusiness = false,
   onAssignWholeBusiness,
+  jobsSummary,
 }: {
   tenantId: string;
   fixedBranchId?: string;
@@ -79,6 +83,8 @@ export function EmployeesSection({
   /** Whole-business jobs are the owner's alone (levels of access). */
   canAssignWholeBusiness?: boolean;
   onAssignWholeBusiness?: (userId: string, name: string) => void;
+  /** Real job list for the Jobs summary card (from Roles, when readable). */
+  jobsSummary?: { count: number; names: string[] } | null;
 }) {
   const branchCtx = useBranch();
   const { access, canTenant, canInBranch } = usePermissions();
@@ -106,6 +112,10 @@ export function EmployeesSection({
     fixedBranchId ?? branchCtx.selectedBranchId ?? "",
   );
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "pending" | "suspended">("all");
+  const [jobFilter, setJobFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -193,7 +203,16 @@ export function EmployeesSection({
   };
 
   const allEmployees = employees.data ?? [];
-  const visible = filterEmployees(allEmployees, search);
+  const visible = filterEmployees(allEmployees, search, { status: statusFilter, job: jobFilter });
+  const paged = paginate(visible, page, perPage);
+  const waiting = allEmployees.filter((e) => e.status === "pending").length;
+  const working = allEmployees.filter((e) => e.status === "active").length;
+  const turnedOff = allEmployees.filter((e) => e.status === "suspended").length;
+  const jobCounts = employeeJobCounts(allEmployees);
+  const derivedJobs = jobsSummary ?? (jobCounts.length
+    ? { count: jobCounts.length, names: jobCounts.map((j) => j.job) } : null);
+  const clearFilters = () => { setSearch(""); setStatusFilter("all"); setJobFilter("all"); setPage(1); };
+  const filtersOn = !!search || statusFilter !== "all" || jobFilter !== "all";
   const ownerCount = effectiveBranchId
     ? knownOwnerCount(unfilteredEmployees.data)
     : knownOwnerCount(employees.data);
@@ -211,147 +230,158 @@ export function EmployeesSection({
 
   return (
     <SectionCard ariaLabel="Employees" className="mb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
-          <Users className="h-5 w-5 text-brand" aria-hidden /> Employees
-          {fixedBranchName ? ` at ${fixedBranchName}` : ""}
-        </h2>
-        <span className="flex flex-wrap gap-2">
-          {canAddExisting && !addBlocked ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setAddExistingOpen(true)}
-            >
-              <Plus className="h-4 w-4" aria-hidden /> Add existing employee
-            </Button>
-          ) : null}
-          {canAdd && !addBlocked ? (
-            <Button
-              size="sm"
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="h-4 w-4" aria-hidden /> Add employee
-            </Button>
-          ) : null}
-        </span>
+      <h2 className={fixedBranchName ? "mb-3 flex items-center gap-2 text-base font-semibold" : "sr-only"}>
+        {fixedBranchName ? <Users className="h-5 w-5 text-brand" aria-hidden /> : null}
+        Employees{fixedBranchName ? ` at ${fixedBranchName}` : ""}
+      </h2>
+      {msg ? <div className="mb-3"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
+      {waiting > 0 && employees.isSuccess ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-card border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm" role="note">
+          <span className="min-w-0 flex-1">
+            <b>{waiting} {waiting === 1 ? "person is" : "people are"} waiting to activate.</b>{" "}
+            Send the link again if it expired — the old link stops working.
+          </span>
+          <Button size="sm" variant="outline" className="max-sm:w-full"
+            onClick={() => { setStatusFilter("pending"); setPage(1); }}>Show them</Button>
+        </div>
+      ) : null}
+
+      {/* Summary: People / Jobs / Seats per branch (prototype). Counts are
+          from the complete scoped list + backend usage, never a page sum. */}
+      <div className="mb-3 grid grid-cols-2 gap-2.5 lg:grid-cols-[1.2fr_1fr_1.6fr]">
+        <div className="rounded-card border border-line p-3.5">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+            <Users className="h-4 w-4" aria-hidden /> People{!canReadTenant ? " · your branches" : ""}
+          </p>
+          <p className="mt-1 text-3xl font-extrabold leading-none text-brand-deep">
+            {employees.isSuccess ? working + waiting : "—"}
+          </p>
+          <p className="mt-1.5 text-[13px] leading-snug text-muted">
+            {employees.isSuccess
+              ? `${working} working now · ${waiting} waiting to activate · ${turnedOff} turned off (seat freed)`
+              : "Loading people…"}
+          </p>
+        </div>
+        <div className="rounded-card border border-line p-3.5">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+            <KeyRound className="h-4 w-4" aria-hidden /> Jobs
+          </p>
+          <p className="mt-1 text-3xl font-extrabold leading-none text-brand-deep">{derivedJobs?.count ?? "—"}</p>
+          <p className="mt-1.5 text-[13px] leading-snug text-muted">
+            {derivedJobs ? `${derivedJobs.names.join(", ")}. Change what a job may do in Roles & access.` : "Jobs show here once people are added."}
+          </p>
+        </div>
+        <div className="col-span-2 rounded-card border border-line p-3.5 lg:col-span-1">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+            <Users className="h-4 w-4" aria-hidden /> Seats per branch
+          </p>
+          <div className="mt-2 space-y-2.5">
+            {usageBranches.map((b, i) => (
+              <SeatMeter key={b.branchId} branchName={b.name} usage={usageQueries[i]?.data}
+                isLoading={usageQueries[i]?.isLoading ?? false} isError={usageQueries[i]?.isError ?? false}
+                canSeePlan={canSeePlan} />
+            ))}
+            {usageBranches.length === 0 ? <p className="text-[13px] text-muted">No branch seats to show.</p> : null}
+            {!effectiveBranchId && readableBranches.length > usageBranches.length ? (
+              <p className="text-[13px] text-muted">+{readableBranches.length - usageBranches.length} more branches — pick a branch below to see its seats.</p>
+            ) : null}
+          </div>
+          <p className="mt-2 text-[13px] text-muted">Turning a person off frees their seat at once. Nothing is deleted.</p>
+        </div>
       </div>
       {addBlocked ? (
         <p className="mb-3 text-sm font-medium text-warning" role="note">
           {addBlockedTitle}.{" "}
           {canSeePlan ? (
-            <Link className="font-semibold text-brand underline" to="/app/subscription">
-              See Plan &amp; bills
-            </Link>
-          ) : (
-            "Ask the owner about the plan."
-          )}
+            <Link className="font-semibold text-brand underline" to="/app/subscription">See Plan &amp; bills</Link>
+          ) : "Ask the owner about the plan."}
         </p>
       ) : null}
-      {msg ? (
-        <div className="mb-3">
-          <SuccessNote>{msg}</SuccessNote>
-        </div>
-      ) : null}
-      {err ? (
-        <div className="mb-3">
-          <ErrorState message={err} />
-        </div>
-      ) : null}
 
-      {!fixedBranchId && branches.length > 1 ? (
-        <FilterBar label="Find employees">
-          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-0 flex-1 basis-52">
-            <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
-            <Input
-              id="employeesSearch"
-              placeholder="Find by name, email or mobile…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="ps-10"
-            />
-          </FilterField>
-          <FilterField label="Show employees at" htmlFor="employeesBranch">
-          <Select
-            id="employeesBranch"
-            value={effectiveBranchId}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            className="max-w-56"
-          >
+      {/* Tools: search / branch / status / Add person (prototype order;
+          phone: search full, two selects side by side, Add full width). */}
+      <div className="mb-2.5 grid grid-cols-2 gap-2 lg:flex lg:flex-wrap lg:items-center">
+        <div className="relative col-span-2 min-w-0 lg:min-w-52 lg:flex-1">
+          <Search className="absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden />
+          <Input id="employeesSearch" aria-label="Search name, mobile or job"
+            placeholder="Search name, mobile or job…" value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="min-h-touch ps-10 lg:min-h-10" />
+        </div>
+        {!fixedBranchId && branches.length > 1 ? (
+          <Select id="employeesBranch" aria-label="Show employees at" value={effectiveBranchId}
+            onChange={(e) => { setBranchFilter(e.target.value); setPage(1); }}
+            className="min-h-touch w-full min-w-0 lg:min-h-10 lg:w-auto">
             {canReadTenant ? <option value="">All branches</option> : null}
-            {readableBranches.map((b) => (
-              <option key={b.branchId} value={b.branchId}>
-                {b.name}
-              </option>
-            ))}
+            {readableBranches.map((b) => <option key={b.branchId} value={b.branchId}>{b.name}</option>)}
           </Select>
-          </FilterField>
-        </FilterBar>
-      ) : (
-        <FilterBar label="Find employees">
-          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-0 flex-1 basis-52">
-          <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
-          <Input
-            id="employeesSearch"
-            placeholder="Find by name, email or mobile…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="ps-10"
-          />
-          </FilterField>
-        </FilterBar>
-      )}
-
-      <div className="mb-4 space-y-3">
-        {usageBranches.map((b, i) => (
-          <EmployeeUsageCard
-            key={b.branchId}
-            branchName={b.name}
-            usage={usageQueries[i]?.data}
-            isLoading={usageQueries[i]?.isLoading ?? false}
-            isError={usageQueries[i]?.isError ?? false}
-            canSeePlan={canSeePlan}
-          />
+        ) : null}
+        <Select id="employeesStatus" aria-label="Any status" value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value as typeof statusFilter); setPage(1); }}
+          className="min-h-touch w-full min-w-0 lg:min-h-10 lg:w-auto">
+          <option value="all">Any status</option>
+          <option value="active">Working</option>
+          <option value="pending">Waiting to activate</option>
+          <option value="suspended">Turned off</option>
+        </Select>
+        {canAddExisting && !addBlocked ? (
+          <Button variant="outline" className="col-span-2 lg:col-span-1" onClick={() => setAddExistingOpen(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> Add existing employee
+          </Button>
+        ) : null}
+        {canAdd && !addBlocked ? (
+          <Button className="col-span-2 lg:col-span-1" onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> Add person
+          </Button>
+        ) : null}
+      </div>
+      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by job">
+        <FilterChip active={jobFilter === "all"} count={allEmployees.length}
+          onClick={() => { setJobFilter("all"); setPage(1); }}>All jobs</FilterChip>
+        {jobCounts.map(({ job, count }) => (
+          <FilterChip key={job} active={jobFilter === job} count={count}
+            onClick={() => { setJobFilter(job); setPage(1); }}>{roleLabel(job)}</FilterChip>
         ))}
       </div>
 
       {employees.isLoading || branchCtx.isLoading ? <SkeletonPage /> : null}
       {employees.isError ? (
-        <ErrorState
-          message={problemMessage(employees.error)}
-          onRetry={() => void employees.refetch()}
-        />
+        <ErrorState message={problemMessage(employees.error)} onRetry={() => void employees.refetch()} />
       ) : null}
       {employees.isSuccess && allEmployees.length === 0 ? (
-        <EmptyState
-          kind="first-run" title="No employees yet"
-          body={
-            canAddExisting
-              ? "Add a new employee, or add someone who already works in this business to this branch."
-              : canAdd
-                ? "Add your first employee. You will get a link to share so they can set their password."
-                : "When employees are added, they will show here."
-          }
-        />
+        <EmptyState kind="first-run" title="No employees yet"
+          body={canAddExisting
+            ? "Add a new employee, or add someone who already works in this business to this branch."
+            : canAdd
+              ? "Add your first employee. You will get a link to share so they can set their password."
+              : "When employees are added, they will show here."} />
       ) : null}
       {employees.isSuccess && allEmployees.length > 0 && visible.length === 0 ? (
-        <EmptyState kind="filtered" title="No employee matches" body="Clear the search to see every employee." action={<Button variant="outline" onClick={() => setSearch("")}>Clear search</Button>} />
+        <EmptyState kind="filtered" title="No one matches"
+          body="Try a different search or clear the filters."
+          action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>} />
       ) : null}
 
-      <ul className="space-y-3">
-        {visible.map((employee) => (
-          <EmployeeCard
-            key={employee.userId}
-            employee={employee}
-            isMe={!!me && me.id === employee.userId}
-            tenantId={tenantId}
-            actor={actor}
-            filteredBranchId={effectiveBranchId}
-            onView={() => setDetailFor(employee)}
-            run={run}
-          />
-        ))}
-      </ul>
+      {visible.length > 0 ? (
+        <>
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line">
+            {paged.rows.map((employee) => (
+              <EmployeeCard key={employee.userId} employee={employee}
+                isMe={!!me && me.id === employee.userId} tenantId={tenantId} actor={actor}
+                filteredBranchId={effectiveBranchId} onView={() => setDetailFor(employee)} run={run} />
+            ))}
+          </ul>
+          <TeamPager label="Employees pages" total={paged.total} page={paged.page} perPage={perPage}
+            from={paged.from} to={paged.to} onPage={setPage}
+            onPerPage={(n) => { setPerPage(n); setPage(1); }} />
+          {filtersOn ? (
+            <button type="button" onClick={clearFilters}
+              className="mt-1 inline-flex min-h-touch items-center text-sm font-semibold text-brand lg:min-h-9">
+              Clear filters
+            </button>
+          ) : null}
+        </>
+      ) : null}
 
       {addExistingOpen && fixedBranchId ? (
         <AddExistingMemberDialog
@@ -427,103 +457,50 @@ function EmployeeCard({
 }) {
   const name = memberLabel(employee);
   const access = employeeActionAccess(actor, employee, isMe);
-  const [confirm, setConfirm] = useState<"deactivate" | "remove" | "remove-branch" | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
+  const [confirm, setConfirm] = useState<"deactivate" | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [activateOpen, setActivateOpen] = useState(false);
-  const filteredBranch = employee.branches.find((b) => b.branchId === filteredBranchId);
-  const canRemoveFromFilteredBranch =
-    !!filteredBranch && canRemoveFromBranch(actor, employee, filteredBranch.branchId);
+  void filteredBranchId;
 
+  const subline = employee.branches.length > 0
+    ? employee.branches.map((b) =>
+        `${b.roles.length ? b.roles.map((r) => roleLabel(r.name)).join(", ") : "No job yet"} · ${b.branchName} branch`,
+      ).join("; ") + (employee.mobile || employee.email ? ` · ${employee.mobile ?? employee.email}` : "")
+    : employee.status === "suspended"
+      ? "Turned off — they cannot sign in to this business."
+      : "No branch yet — give them a branch and job so they can work.";
   return (
-    <li className="rounded-card border border-line p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <span className="min-w-0">
-          <span className="break-words font-semibold">{name}</span>{" "}
-          {isMe ? <Badge tone="info">You</Badge> : null}{" "}
-          {employee.isOwner ? <Badge tone="brand">Owner</Badge> : null}{" "}
-          <Badge tone={employeeStatusTone(employee.status)}>
-            {employeeStatusLabel(employee.status)}
-          </Badge>
-          {employee.email || employee.mobile ? (
-            <span className="block text-sm text-muted">
-              <span className="break-all">{[employee.email, employee.mobile].filter(Boolean).join(" · ")}</span>
-            </span>
-          ) : null}
-        </span>
-        <Button size="sm" variant="outline" onClick={onView}>
-          View
-        </Button>
-      </div>
-      {employee.branches.length > 0 ? (
-        employee.branches.map((b) => (
-          <span key={b.branchId} className="mt-1 flex flex-wrap items-center gap-1">
-            <span className="min-w-0 break-words text-sm text-muted">{b.branchName}:</span>
-            {b.roles.length > 0 ? (
-              b.roles.map((r) => <Badge key={r.id}>{roleLabel(r.name)}</Badge>)
-            ) : (
-              <span className="text-sm text-warning">no job at this branch yet</span>
-            )}
-          </span>
-        ))
-      ) : (
-        <span className="mt-1 block text-sm text-warning">
-          {employee.status === "suspended"
-            ? "Login stopped — they cannot sign in to this business."
-            : "No branch yet — give them a branch and job so they can work."}
-        </span>
-      )}
-      {access.showMultiBranchNote ? (
-        <p className="mt-2 text-sm text-muted" role="note">
-          {MULTI_BRANCH_NOTE}
-        </p>
-      ) : null}
-      {access.showPeerManagerNote ? (
-        <p className="mt-2 text-sm text-muted" role="note">
-          {peerManagerNote(employee)}
-        </p>
-      ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {access.canEdit ? (
-          <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
-            Edit
-          </Button>
-        ) : null}
+    <li className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5 ${employee.status === "suspended" ? "opacity-60" : ""}`}>
+      <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-badge bg-brand-soft text-sm font-extrabold text-brand-deep max-[360px]:h-9 max-[360px]:w-9">
+        {initials(name)}
+      </span>
+      <span className="min-w-0 flex-1 basis-40">
+        <button type="button" onClick={onView} aria-label={`View ${name}`}
+          className="inline-flex min-h-touch flex-wrap items-center gap-x-1.5 gap-y-0.5 text-start font-semibold lg:min-h-0">
+          <span className="break-words">{name}</span>
+          {isMe ? <Badge tone="info">You</Badge> : null}
+          {employee.isOwner ? <Badge tone="brand">Owner</Badge> : null}
+          <Badge tone={employeeStatusTone(employee.status)}>{employeeStatusLabel(employee.status)}</Badge>
+        </button>
+        <span className="block break-words text-[13px] leading-snug text-muted">{subline}</span>
+        {access.showMultiBranchNote ? <span className="block text-[13px] text-muted" role="note">{MULTI_BRANCH_NOTE}</span> : null}
+        {access.showPeerManagerNote ? <span className="block text-[13px] text-muted" role="note">{peerManagerNote(employee)}</span> : null}
+      </span>
+      <span className="flex flex-wrap gap-1.5 max-lg:basis-full max-lg:[&>button]:flex-1 lg:justify-end">
         {access.canReissueActivationLink ? (
-          <Button size="sm" variant="outline" onClick={() => setLinkOpen(true)}>
-            New set-password link
-          </Button>
+          <Button size="sm" variant="outline" onClick={() => setLinkOpen(true)}>Send link</Button>
         ) : null}
-        {canRemoveFromFilteredBranch ? (
-          <Button size="sm" variant="outline" onClick={() => setConfirm("remove-branch")}>
-            Remove from branch
-          </Button>
+        {employee.status !== "suspended" && !employee.isOwner ? (
+          <Button size="sm" variant="outline" onClick={onView}>Change job</Button>
         ) : null}
         {access.canReactivate ? (
-          <Button size="sm" onClick={() => setActivateOpen(true)}>
-            Turn login on
-          </Button>
+          <Button size="sm" variant="outline" onClick={() => setActivateOpen(true)}>Turn back on</Button>
         ) : null}
         {access.canDeactivate ? (
-          <Button size="sm" variant="ghost" onClick={() => setConfirm("deactivate")}>
-            Stop login
-          </Button>
+          <Button size="sm" variant="outlineDanger" onClick={() => setConfirm("deactivate")}>Turn off</Button>
         ) : null}
-        {access.canRemoveEmployee ? (
-          <Button size="sm" variant="ghost" onClick={() => setConfirm("remove")}>
-            Remove employee
-          </Button>
-        ) : null}
-      </div>
+      </span>
 
-      {editOpen ? (
-        <EditEmployeeDialog
-          tenantId={tenantId}
-          employee={employee}
-          run={run}
-          onClose={() => setEditOpen(false)}
-        />
-      ) : null}
       {linkOpen ? (
         <ReissueLinkDialog
           tenantId={tenantId}
@@ -554,139 +531,60 @@ function EmployeeCard({
           );
         }}
       />
-      <ConfirmDialog
-        open={confirm === "remove"}
-        title={`Remove ${name} from this business?`}
-        body="They will be removed from this business and all its branches. Their login account itself remains — they can still sign in to other businesses, and you can add them again later."
-        confirmLabel="Remove employee"
-        destructive
-        onClose={() => setConfirm(null)}
-        onConfirm={() => {
-          setConfirm(null);
-          void run(
-            () => employeeApi.removeEmployee(tenantId, employee.userId),
-            `${name} was removed from this business.`,
-          );
-        }}
-      />
-      <ConfirmDialog
-        open={confirm === "remove-branch"}
-        title={`Remove ${name} from ${filteredBranch?.branchName ?? "this branch"}?`}
-        body={
-          employee.branches.length > 1
-            ? `They will no longer work at ${filteredBranch?.branchName ?? "this branch"}. They stay in the business and keep working at their other branch.`
-            : `They will no longer work at ${filteredBranch?.branchName ?? "this branch"} and will have no branch job. They stay in the business until the owner or store manager stops their login or removes them.`
-        }
-        confirmLabel="Remove from branch"
-        destructive
-        onClose={() => setConfirm(null)}
-        onConfirm={() => {
-          setConfirm(null);
-          if (filteredBranch)
-            void run(
-              () => teamApi.setBranchUserRoles(filteredBranch.branchId, employee.userId, []),
-              `${name} was removed from ${filteredBranch.branchName}.`,
-            );
-        }}
-      />
     </li>
   );
 }
 
-/** Per-branch usage card: Active / Allowed / Available, mirroring the
- *  Branches page limit wording. Numbers come from the backend only. */
-export function EmployeeUsageCard({
-  branchName,
-  usage,
-  isLoading,
-  isError,
-  canSeePlan,
+/** Seats meter for one branch (prototype): "Main — 2 of 5 seats" + bar.
+ *  Numbers/limit come from the backend only (Basic = 5/branch arrives as
+ *  limit 5; unconfigured stays fail-closed wording, never unlimited). */
+function SeatMeter({
+  branchName, usage, isLoading, isError, canSeePlan,
 }: {
-  branchName: string;
-  usage?: EmployeeUsageDto;
-  isLoading: boolean;
-  isError: boolean;
-  canSeePlan: boolean;
+  branchName: string; usage?: EmployeeUsageDto; isLoading: boolean; isError: boolean; canSeePlan: boolean;
 }) {
-  const summary = employeeUsageSummary(usage);
   const state = employeeUsageState(usage);
   const planLink = canSeePlan ? (
-    <Link className="font-semibold text-brand underline" to="/app/subscription">
-      See Plan &amp; bills
-    </Link>
-  ) : (
-    <span>Ask the owner about the plan.</span>
+    <Link className="font-semibold text-brand underline" to="/app/subscription">See Plan &amp; bills</Link>
+  ) : <span>Ask the owner about the plan.</span>;
+  if (isLoading) return <p className="text-[13px] text-muted">{branchName} — loading seats…</p>;
+  if (isError || !usage) return (
+    <p className="text-[13px] text-muted">{branchName} — seats could not load. You can still try to add a person; if the limit is reached, we will tell you.</p>
   );
+  const label = state === "unlimited"
+    ? `${usage.used} people · no seat limit`
+    : state === "not-configured"
+      ? `${usage.used} people · seats not set up`
+      : `${usage.used} of ${usage.limit} seats${state === "over-limit" ? " — over limit, people keep working" : state === "limit-reached" ? " — full" : ""}`;
+  const pct = usage.limit ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
   return (
-    <div
-      className="rounded-card border border-line bg-warm p-4"
-      aria-label={`Employees at ${branchName}`}
-    >
-      <p className="mb-2 font-semibold">{branchName} — employees on your plan</p>
-      {isLoading ? <p className="text-sm text-muted">Loading employee limit…</p> : null}
-      {isError ? (
-        <p className="text-sm text-muted">
-          The employee limit could not load. You can still try to add an employee — if the limit is
-          reached, we will tell you.
+    <div aria-label={`Employees at ${branchName}`}>
+      <div className="mb-1 flex items-baseline justify-between gap-2 text-[13px]">
+        <span className="min-w-0 break-words">{branchName}</span>
+        <b className="shrink-0 text-end">{label}</b>
+      </div>
+      {state !== "unlimited" && state !== "not-configured" ? (
+        <div className="h-2 overflow-hidden rounded-badge bg-warm" role="progressbar"
+          aria-label={`${branchName} seats`} aria-valuenow={usage.used} aria-valuemin={0} aria-valuemax={usage.limit ?? undefined}>
+          <div className={`h-full rounded-badge ${state === "over-limit" || state === "limit-reached" ? "bg-danger" : usage.limit && usage.used >= usage.limit - 1 ? "bg-accent" : "bg-brand"}`}
+            style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+      {state === "not-configured" ? (
+        <p className="mt-1 flex items-start gap-1.5 text-[13px] font-medium text-warning" role="alert">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>{employeeLimitNotSetUpMessage("this branch")} {planLink}</span>
         </p>
       ) : null}
-      {usage ? (
-        <>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            {(
-              [
-                ["Active", summary.active],
-                ["Allowed", summary.allowed],
-                ["Available", summary.available],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label} className="rounded-control bg-surface px-2 py-3">
-                <p className="text-xl font-bold">{value}</p>
-                <p className="text-xs font-medium text-muted">{label}</p>
-              </div>
-            ))}
-          </div>
-          {state === "unlimited" ? (
-            <p className="mt-2 text-sm text-muted">
-              No employee limit on your plan for this branch.
-            </p>
-          ) : null}
-          {state === "not-configured" ? (
-            <p
-              className="mt-2 flex items-start gap-2 text-sm font-medium text-warning"
-              role="alert"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                {employeeLimitNotSetUpMessage("this branch")} {planLink}
-              </span>
-            </p>
-          ) : null}
-          {state === "limit-reached" ? (
-            <p
-              className="mt-2 flex items-start gap-2 text-sm font-medium text-warning"
-              role="alert"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                Your employee limit for this branch has been reached. Stop an employee’s login at this
-                branch, or see Plan & bills for a plan with more employees. {planLink}
-              </span>
-            </p>
-          ) : null}
-          {state === "over-limit" ? (
-            <p
-              className="mt-2 flex items-start gap-2 text-sm font-medium text-warning"
-              role="alert"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                Your plan now allows fewer employees than this branch has. Your employees keep
-                working — nobody was removed — but you cannot add more until you choose a bigger plan. {planLink}
-              </span>
-            </p>
-          ) : null}
-        </>
+      {state === "limit-reached" ? (
+        <p className="mt-1 text-[13px] font-medium text-warning" role="alert">
+          Your employee limit for this branch has been reached. Turn a person off at this branch, or see Plan &amp; bills for a plan with more employees. {planLink}
+        </p>
+      ) : null}
+      {state === "over-limit" ? (
+        <p className="mt-1 text-[13px] font-medium text-warning" role="alert">
+          Your plan now allows fewer employees than this branch has. Your employees keep working — nobody was removed — but you cannot add more until you choose a bigger plan. {planLink}
+        </p>
       ) : null}
     </div>
   );
@@ -1063,6 +961,8 @@ function EmployeeDetailDialog({
   );
   const [addBranchId, setAddBranchId] = useState("");
   const [ownerConfirm, setOwnerConfirm] = useState<boolean | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState(false);
   const otherBranches = allBranches.filter(
     (b) =>
       !employee.branches.some((x) => x.branchId === b.branchId) &&
@@ -1093,6 +993,22 @@ function EmployeeDetailDialog({
         </p>
       ) : null}
 
+      {access.canEdit || access.canRemoveEmployee ? (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {access.canEdit ? <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>Edit</Button> : null}
+          {access.canRemoveEmployee ? <Button size="sm" variant="outlineDanger" onClick={() => setRemoveConfirm(true)}>Remove employee</Button> : null}
+        </div>
+      ) : null}
+      {editOpen ? (
+        <EditEmployeeDialog tenantId={tenantId} employee={employee} run={run} onClose={() => setEditOpen(false)} />
+      ) : null}
+      <ConfirmDialog open={removeConfirm}
+        title={`Remove ${name} from this business?`}
+        body="They will be removed from this business and all its branches. Their login account itself remains — they can still sign in to other businesses, and you can add them again later."
+        confirmLabel="Remove employee" destructive
+        onClose={() => setRemoveConfirm(false)}
+        onConfirm={() => { setRemoveConfirm(false); onClose();
+          void run(() => employeeApi.removeEmployee(tenantId, employee.userId), `${name} was removed from this business.`); }} />
       <h3 className="mb-2 font-semibold">Branch and job</h3>
       {employee.branches.length === 0 ? (
         <p className="mb-3 text-sm text-muted">No branch yet.</p>

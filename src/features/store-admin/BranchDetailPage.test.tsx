@@ -14,11 +14,19 @@ const fx = vi.hoisted(() => ({
   printingFlag: true,
   branchGate: null as null | Promise<void>,
   whatsAppOrdering: true,
+  staff: false,
+  manager: false,
+  planPaused: false,
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
   useHasTenantScope: () => true,
-  usePermissions: () => ({ can: () => true, canTenant: () => true, canInBranch: () => true, canAny: () => true, canAll: () => true, access: null, isLoading: false }),
+  usePermissions: () => ({
+    can: () => !fx.staff,
+    canTenant: () => !fx.staff && !fx.manager,
+    canInBranch: () => !fx.staff,
+    canAny: () => true, canAll: () => true, access: null, isLoading: false,
+  }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
   useTenantSession: () => ({ user: { id: "u1" } }),
 }));
@@ -53,6 +61,9 @@ vi.mock("@/lib/api/client", () => ({
         taxRatePercent: 0,
         serviceChargeRatePercent: 0,
       };
+    }
+    if (path.startsWith("/store/branches?") || path === "/store/branches") {
+      return { items: [{ id: "b1", name: "Main", code: "main", isMain: true, phone: null, whatsAppNumber: fx.branchWhatsApp, email: null, address: {}, latitude: 33.7, longitude: 73.0, timezone: "Asia/Karachi", dineInEnabled: fx.dineIn, takeawayEnabled: fx.takeaway, whatsAppOrderingEnabled: fx.whatsAppOrdering, status: 1, cashAtCounterEnabled: true, cashOnDeliveryEnabled: true, manualTransferEnabled: false, tableSessionLifetimeHours: 12 }], totalCount: 1 };
     }
     if (path === "/store/branches/b1") {
       if (fx.branchGate) await fx.branchGate;
@@ -98,6 +109,7 @@ vi.mock("@/lib/api/client", () => ({
         timezone: "Asia/Karachi",
         weekly: [{ day: 1, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }],
         specialDates: [],
+        status: fx.planPaused ? { planPaused: true, withinHours: false } : undefined,
       };
     }
     if (path === "/printing/branches/b1/settings") {
@@ -151,6 +163,9 @@ beforeEach(() => {
   fx.printingFlag = true;
   fx.branchGate = null;
   fx.whatsAppOrdering = true;
+  fx.staff = false;
+  fx.manager = false;
+  fx.planPaused = false;
 });
 
 describe("branch WhatsApp warning (warning only, never a hard block)", () => {
@@ -172,14 +187,15 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
   it("shop number does not cover the branch — warning stays", async () => {
     fx.storeWhatsApp = "0300 1234567";
     renderPage();
-    await screen.findByText(/no phone or WhatsApp number of its own yet/i);
+    await screen.findByRole("heading", { name: /What customers see/i });
+    expect((screen.getByLabelText(/^WhatsApp/i, { selector: "input" }) as HTMLInputElement).value).toBe("");
     expect(screen.getByText(/will not get a WhatsApp message/i)).toBeInTheDocument();
   });
 
   it("no warning when the branch has its own WhatsApp number", async () => {
     fx.branchWhatsApp = "0300 1234567";
     renderPage();
-    await screen.findByText(/Customers reach this branch/i);
+    await screen.findByRole("heading", { name: /What customers see/i });
     expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
   });
 
@@ -200,32 +216,30 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     renderPage();
     await screen.findByText(/will not get a WhatsApp message/i);
     fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
-    await screen.findByText(/Choose how customers can order/i);
+    await screen.findByRole("heading", { name: /How can customers order/i });
     const warnings = screen.getAllByText(/will not get a WhatsApp message/i);
     expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
   });
 
   it("Ordering section embeds delivery editor branch-fixed (SM-04), no link-out", async () => {
     renderPage();
-    await screen.findByText(/no phone or WhatsApp number of its own yet/i);
+    await screen.findByRole("heading", { name: /What customers see/i });
     // Exactly three section tabs (P0b).
     expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual([
       "Details", "Ordering", "Team & equipment",
     ]);
     expect(screen.queryByRole("link", { name: /^Payment$/i })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
-    await screen.findByText(/Choose how customers can order/i);
-    // Ways to order points at this branch's Delivery areas part.
-    expect(screen.getByRole("link", { name: /Delivery areas part/i }).getAttribute("href")).toBe(
-      "/app/store/branches/b1/ordering#part-delivery",
-    );
+    await screen.findByRole("heading", { name: /How can customers order/i });
+    // Delivery row carries its own setup action into the editor below.
+    expect(screen.getByRole("button", { name: /Delivery areas/i })).toBeInTheDocument();
     // Parts stack in the section: delivery editor embedded branch
     // fixed, payment/tables parts present; no building area.
     expect(await screen.findByLabelText(/Delivery fee/i, {}, { timeout: 8000 })).toBeInTheDocument();
     // One heading per part: the part heading, no inner duplicate.
     expect(screen.getAllByRole("heading", { name: /^Delivery areas/ })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: /Delivery settings —/ })).toBeNull();
-    expect(screen.getAllByRole("heading", { name: /^Payment ways/ })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { name: /How do they pay/i })).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: /^Tables & QR codes/ })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: /^Building area/ })).toBeNull();
     expect(screen.queryByLabelText(/^Editing branch$/i)).toBeNull();
@@ -237,10 +251,11 @@ describe("sticky save bar compensation + City helper wiring (Phase 0+1 review)",
   it("Basics section carries phone/desktop bottom padding while the bar shows; City helper is describedby", async () => {
     renderPage();
     const bar = await screen.findByRole("group", { name: "Save branch details" });
-    const section = bar.closest("section")!;
-    // stickyActionBarContentClass: pb-52 phone, md:pb-36 desktop.
-    expect(section.className).toContain("pb-52");
-    expect(section.className).toContain("md:pb-36");
+    // stickyActionBarContentClass on the Details grid root:
+    // pb-52 phone, md:pb-36 desktop, so rows scroll clear of the bar.
+    const padded = bar.closest(".pb-52")!;
+    expect(padded).not.toBeNull();
+    expect(padded.className).toContain("md:pb-36");
     const city = await screen.findByLabelText("City");
     expect(city.getAttribute("aria-describedby")).toBe("city-help");
     expect(document.getElementById("known-cities")!.getAttribute("aria-describedby")).toBeNull();
@@ -265,14 +280,14 @@ describe("branch workspace contextual visibility", () => {
     // Ways to order); flag-off Branch printers stays absent, and the
     // building area (dine-in) is absent too.
     expect(screen.getAllByRole("heading", { name: /^Tables & QR codes/ }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("heading", { name: /^Branch printers/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Equipment here/i })).toBeNull();
     expect(screen.queryByRole("heading", { name: /^Building area$/ })).toBeNull();
-    await screen.findByText(/Choose how customers can order/i);
-    expect(screen.getByRole("switch", { name: /Takeaway/ })).toBeInTheDocument();
+    await screen.findByRole("heading", { name: /How can customers order/i });
+    expect(screen.getByRole("switch", { name: /Pickup/ })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: /Dine-in/ })).toBeInTheDocument();
     expect(screen.getAllByText(/It is on now — you can turn it off/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("switch", { name: /WhatsApp ordering/ })).toBeNull();
-    expect(screen.queryByText(/Delivery is turned off/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Delivery$/ })).toBeNull();
   });
 });
 
@@ -308,7 +323,7 @@ describe("P0 review fixes: cold deep-link scroll + visited/dirty parts", () => {
     const { qc } = renderPage("/app/store/branches/b1/team-equipment#part-printers");
     const footer = await screen.findByLabelText(/Words at the bottom of the receipt/i);
     fireEvent.change(footer, { target: { value: "Hello from Main" } });
-    expect(screen.getAllByRole("heading", { name: /^Branch printers/ })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { name: /Equipment here/i })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: /Printers at Main/ })).toBeNull();
     // Flag flips off mid-edit: printers leaves the ordinary section,
     // but the visited/dirty part must not unmount and lose the edit.
@@ -318,13 +333,13 @@ describe("P0 review fixes: cold deep-link scroll + visited/dirty parts", () => {
     expect(
       (screen.getByLabelText(/Words at the bottom of the receipt/i) as HTMLInputElement).value,
     ).toBe("Hello from Main");
-    expect(screen.getByRole("heading", { name: /Branch printers.*unsaved/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Team & equipment.*unsaved/i })).toBeInTheDocument();
   });
 
   it("deep-linked attempt part (flag off) stays reachable after leaving and returning without the hash", async () => {
     fx.printingFlag = false;
     renderPage("/app/store/branches/b1/team-equipment#part-printers");
-    expect(await screen.findByRole("heading", { name: /^Branch printers/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Equipment here/i })).toBeInTheDocument();
     expect(await screen.findByText(/Printing is turned off/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Details/ }));
     await screen.findByLabelText(/Branch name/i);
@@ -332,7 +347,98 @@ describe("P0 review fixes: cold deep-link scroll + visited/dirty parts", () => {
     // printers is not an ordinary part while the flag is off — the
     // visited attempt part is still there.
     fireEvent.click(screen.getByRole("tab", { name: /^Team & equipment/ }));
-    const heading = await screen.findByRole("heading", { name: /^Branch printers/ });
+    const heading = await screen.findByRole("heading", { name: /Equipment here/i });
     expect(heading.closest("[hidden]")).toBeNull();
+  });
+});
+
+describe("branch expert prototype anatomy (2027-01-02)", () => {
+  it("one header: status chip, scope chip, See as customer; numbered Details with preview rail", async () => {
+    fx.branchWhatsApp = "+923001234567";
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Main", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("Owner")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /See as customer/i }).getAttribute("href")).toBe("/shop/b/main");
+    expect(screen.getByRole("heading", { name: /What customers see/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /When this branch is open/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Customer sees/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /This branch at a glance/i })).toBeInTheDocument();
+    expect(screen.getByText("Saved version")).toBeInTheDocument();
+    // Hours collapsed to one line until Change days.
+    expect(screen.queryByLabelText(/Monday close time/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Change days/i }));
+    expect(await screen.findByLabelText(/Monday close time/i)).toBeInTheDocument();
+    // Unsaved preview wording follows edits.
+    fireEvent.change(screen.getByLabelText(/Branch name/i), { target: { value: "Main 2" } });
+    expect(screen.getByText(/Unsaved preview — saved version is live/i)).toBeInTheDocument();
+  });
+
+  it("WhatsApp same-number switch hides the duplicate field", async () => {
+    renderPage();
+    const phone = await screen.findByLabelText(/Phone \(needed\)/i);
+    fireEvent.change(phone, { target: { value: "0300 1234567" } });
+    fireEvent.click(screen.getByRole("switch", { name: /WhatsApp is the same number/i }));
+    const wa = screen.getByLabelText(/^WhatsApp/i, { selector: "input" }) as HTMLInputElement;
+    expect(wa.value).toBe("Same as phone");
+    expect(wa).toBeDisabled();
+  });
+
+  it("Ordering: numbered ways/pay/pause, segmented delivery-only pause, cash rows for ways on", async () => {
+    fx.branchWhatsApp = "+923001234567";
+    renderPage("/app/store/branches/b1/ordering");
+    expect(await screen.findByRole("heading", { name: /How can customers order/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /How do they pay/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Too busy right now/i })).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: /Cash when the order arrives/i })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /Cash at the counter/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delivery only/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pause delivery/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /All orders/i }));
+    expect(screen.getByRole("button", { name: "30 min" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pause orders · 30 min/i })).toBeInTheDocument();
+    expect(screen.getByText(/no Save needed/i)).toBeInTheDocument();
+  });
+
+  it("Basic: dine-in/WhatsApp behind one More ways to order row", async () => {
+    fx.entitlements = [
+      { featureKey: "ordering.takeaway", booleanValue: true },
+      { featureKey: "ordering.delivery", booleanValue: true },
+    ];
+    fx.dineIn = false;
+    fx.whatsAppOrdering = false;
+    renderPage("/app/store/branches/b1/ordering");
+    expect(await screen.findByRole("heading", { name: /More ways to order/i })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /Dine-in/i })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /WhatsApp orders/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /See plans/i })).toBeInTheDocument();
+  });
+
+  it("cashier: Details view-only, Ordering and Team lock with where their work is", async () => {
+    fx.staff = true;
+    renderPage();
+    expect(await screen.findByText(/View only/i)).toBeInTheDocument();
+    expect(screen.getByText("This branch")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
+    expect(await screen.findByRole("heading", { name: /Owner and manager only/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Go to Orders/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Team & equipment/ }));
+    expect(await screen.findByRole("heading", { name: /Owner and manager only/i })).toBeInTheDocument();
+  });
+
+  it("manager: assigned-branch scope, edits, but no close branch", async () => {
+    fx.manager = true;
+    renderPage();
+    expect(await screen.findByText("Your assigned branch")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Branch name/i)).not.toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Close this branch/i })).toBeNull();
+  });
+
+  it("no active plan: lock with Pay bill for owner, settings saved wording", async () => {
+    fx.planPaused = true;
+    renderPage();
+    expect(await screen.findByRole("heading", { name: /No active plan/i })).toBeInTheDocument();
+    expect(screen.getByText(/Branch settings are saved — nothing is deleted/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Pay bill/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Branch name/i)).toBeNull();
   });
 });

@@ -211,9 +211,10 @@ describe("redirect matrix", () => {
     expect(resolveBranchSection("b1", undefined, all)).toEqual({ section: "details" });
     expect(resolveBranchSection("b1", "nope", all)).toEqual({ redirect: "/app/store/branches/b1/details" });
     expect(resolveBranchSection("b1", "delivery", ["basics"])).toEqual({ redirect: "/app/store/branches/b1/details" });
-    // Team & equipment with neither part permitted is hidden entirely.
+    // All three tabs always show (prototype): a section with no
+    // permitted part resolves and renders its lock inside the tab.
     expect(resolveBranchSection("b1", "team-equipment", ["basics", "ways-to-order"]))
-      .toEqual({ redirect: "/app/store/branches/b1/details" });
+      .toEqual({ section: "team-equipment" });
   });
 
   it("old standalone routes still redirect to the Shop tab, branchId preserved (guard-safe)", () => {
@@ -268,7 +269,8 @@ describe("branch workspace component", () => {
   it("edited ≠ working: plain banner + switch action; editing branch always named", async () => {
     fx.working = { branchId: "b2", name: "Second" };
     renderBranch("/app/store/branches/b1/basics");
-    expect(await screen.findByText(/Editing branch: Main only/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Main", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("Owner")).toBeInTheDocument();
     expect(screen.getByText(/Working branch:/)).toBeInTheDocument();
     expect(screen.getByText(/orders and kitchen still show Second/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Work in Main instead/i }));
@@ -277,7 +279,7 @@ describe("branch workspace component", () => {
 
   it("edited = working: no divergence banner", async () => {
     renderBranch("/app/store/branches/b1/basics");
-    await screen.findByText(/Editing branch: Main only/);
+    await screen.findByRole("heading", { name: "Main", level: 1 });
     expect(screen.queryByRole("button", { name: /Work in Main instead/i })).toBeNull();
     expect(screen.queryByText(/orders and kitchen still show/)).toBeNull();
   });
@@ -292,7 +294,7 @@ describe("branch workspace component", () => {
     fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
     expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Switch section — keep my changes/i }));
-    expect(await screen.findByText(/Choose how customers can order/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /How can customers order/i })).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     // Back to Details: the unsaved edit survived.
     fireEvent.click(screen.getByRole("tab", { name: /Details/i }));
@@ -301,13 +303,13 @@ describe("branch workspace component", () => {
 
   it("alias deep link /payment lands in Ordering Payment ways part, branch fixed", async () => {
     renderBranch("/app/store/branches/b1/payment");
-    expect(await screen.findByText(/Cash at the counter and cash on delivery, per branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /How do they pay/i }, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     // Whole-shop tax is NOT here any more — it lives in Settings.
     expect(screen.queryByText(/This changes your whole shop/i)).toBeNull();
     expect(screen.queryByLabelText(/Tax percent/i)).toBeNull();
-    expect(screen.getByText(/Editing branch: Main only/i)).toBeInTheDocument();
+    expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 
   it("staff direct URL to a hidden part lands on Details; hidden parts/sections not rendered", async () => {
@@ -316,18 +318,20 @@ describe("branch workspace component", () => {
     renderBranch("/app/store/branches/b1/delivery");
     expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/details");
-    // Staff sections: Details + Ordering (Ways to order read) only.
-    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Details", "Ordering"]);
+    // All three tabs show (prototype); Ordering/Team carry the lock.
+    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent)).toEqual(["Details", "Ordering", "Team & equipment"]);
+    expect(screen.getByText(/View only/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Ordering/ }));
+    expect(await screen.findByRole("heading", { name: /Owner and manager only/i })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Delivery areas/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: /^Payment ways/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /How do they pay/i })).toBeNull();
     expect(screen.queryByRole("heading", { name: /^Tables & QR codes/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: /Team at this branch/ })).toBeNull();
   });
 
   it("address part has the branch pin only — no building-area explainer", async () => {
     renderBranch("/app/store/branches/b1/address");
-    expect(await screen.findByText(/Where is the branch on the map/)).toBeInTheDocument();
+    expect(await screen.findByText(/Map pin is set/)).toBeInTheDocument();
     expect(screen.queryByText("Building area (whole shop)")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open building area" })).toBeNull();
     expect(screen.queryByText("Dine-in check (table guests)")).toBeNull();
@@ -363,7 +367,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     expect(await screen.findByText(/You have unsaved changes here/i)).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Switch section — keep my changes/i }));
-    expect(await screen.findByText(/Choose how customers can order/i, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /How can customers order/i }, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByText(/Leave without saving/i)).toBeNull();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/ordering");
     // Leaving the branch while still dirty DOES block.
