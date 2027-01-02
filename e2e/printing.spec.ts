@@ -154,7 +154,7 @@ test("branch Printers tab: turning kitchen printing off hides the board action",
 
   // The toggle is proven at the consuming surface, not just saved.
   await page.goto("/app/kitchen");
-  await expect(page.getByText("DK-main-101")).toBeVisible();
+  await expect(page.getByText("DK-main-101", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Print kitchen ticket/ }),
   ).toHaveCount(0);

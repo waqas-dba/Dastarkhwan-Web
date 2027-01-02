@@ -28,7 +28,7 @@ test("english-only: no language selector, stale preference cleared", async ({ pa
   await signIn(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.getByRole("link", { name: "Today" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dashboard" }).first()).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.getByRole("group", { name: "Language" })).toHaveCount(0);

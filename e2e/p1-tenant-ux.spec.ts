@@ -62,10 +62,9 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
 
     await page.goto("/app/orders");
     if (mobile) {
-      const ordersNav = page.getByLabel("Orders sections");
-      await expect(ordersNav.getByRole("link")).toHaveCount(4);
-      await expect(ordersNav.getByRole("link", { name: "Kitchen" })).toBeVisible();
-      await expect(page.getByLabel("Orders section", { exact: true })).toHaveCount(0);
+      // Separate sidebar homes: Kitchen/Delivery/Tables are their own
+      // homes, not Orders sections — no in-page sections nav.
+      await expect(page.getByLabel("Orders sections")).toHaveCount(0);
       const status = page.getByRole("combobox", { name: "Work queue" });
       await expect(status).toBeVisible();
       await status.click();
@@ -77,8 +76,7 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
       await expect(page.getByRole("button", { name: /Filters/ })).toBeVisible();
       await expect(page.getByLabel("Search by order number, phone, customer name or table")).toBeVisible();
     } else {
-      const ordersNav = page.getByLabel("Orders sections");
-      await expect(ordersNav.getByRole("link")).toHaveCount(4);
+      await expect(page.getByLabel("Orders sections")).toHaveCount(0);
       await page.getByRole("tab", { name: "Preparing (2)" }).click();
       await expect(page.getByRole("combobox", { name: "Work queue" })).toBeHidden();
     }
@@ -120,11 +118,14 @@ test("P1 Menu/Orders/Today + deep-review visuals (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
   await expect(more.getByRole("link")).toHaveText([
-    /Shop.*Branches, delivery, tables and shop setup/,
-    /Reports & customers.*Sales reports and your customer book/,
-    /Team.*Employees, roles and who may do what/,
-    /Plan & bills.*Your plan, bills and payments/,
-    /Settings.*Your account, alerts and printing/,
+    /Kitchen.*Cook only/,
+    /Delivery.*Rider \+ cash/,
+    /Tables.*Floor \+ bills/,
+    /Shop.*Branches and setup/,
+    /Reports & customers.*Sales and customer book/,
+    /Team.*People and jobs/,
+    /Plan & bills.*Pay and receipts/,
+    /Settings.*My account and this app/,
   ]);
   await shot(page, "more");
   await page.keyboard.press("Escape");

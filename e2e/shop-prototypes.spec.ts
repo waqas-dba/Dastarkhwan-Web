@@ -113,7 +113,9 @@ test("shop prototypes owner journey (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByText(/not an Instagram link/).first()).toBeVisible();
   await page.getByLabel(/Your Instagram link/).fill("");
-  await page.getByRole("button", { name: "Discard" }).click();
+  // Back to the saved value = not dirty: the save bar (Discard
+  // included) leaves by itself.
+  await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 
   // Policies: checklist + blocked publish dialog.
   await page.goto("/app/store?tab=policies", { waitUntil: "domcontentloaded" });

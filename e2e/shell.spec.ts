@@ -3,9 +3,9 @@ import { b11World, mockApi, signIn } from "./mockApi";
 import * as fs from "fs";
 
 /**
- * Management shell smoke (mock API — not live evidence): flat
- * 8-home sidebar (P0), Ctrl+K synonym search, icon rail, tablet
- * rail+drawer, phone More with flat homes, overflow.
+ * Management shell smoke (mock API — not live evidence): separate
+ * 11-home sidebar (Run today / Run shop / Account), Ctrl+K synonym
+ * search, icon rail, tablet rail+drawer, phone More, overflow.
  * Screenshots land in SHOT_DIR when set.
  */
 const OUT = process.env.SHOT_DIR || "";
@@ -36,18 +36,21 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
   await signIn(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Flat sidebar: exactly the 8 homes, direct links, no groups.
+  // Separate sidebar homes: exactly 11 direct links, grouped
+  // Run today / Run shop / Account (headings, not expandable).
   const asideLinks = page.locator("aside nav a");
-  await expect(asideLinks).toHaveCount(8);
-  for (const home of ["Today", "Orders", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings"])
+  await expect(asideLinks).toHaveCount(11);
+  for (const home of ["Dashboard", "Orders", "Delivery", "Tables", "Menu", "Shop", "Reports & customers", "Team", "Plan & bills", "Settings"])
     await expect(page.locator("aside").getByRole("link", { name: home, exact: true })).toBeVisible();
+  // Kitchen carries its waiting badge in the accessible name.
+  await expect(page.locator("aside").getByRole("link", { name: /Kitchen/ })).toBeVisible();
   await expect(page.locator("aside nav button")).toHaveCount(0);
   // Menu children live in-home: Menu home opens builder, section
   // strip carries Import & export (Preview is search/deep-link only).
   await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
   await expect(page.getByRole("link", { name: "Import & export", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Preview", exact: true })).toHaveCount(0);
-  await page.locator("aside").getByRole("link", { name: "Today", exact: true }).click();
+  await page.locator("aside").getByRole("link", { name: "Dashboard", exact: true }).click();
   await shot(page, "dashboard");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
@@ -61,7 +64,7 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
 
   // Orders + menu representative screens; children in the section strip.
   await page.locator("aside").getByRole("link", { name: "Orders", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Kitchen", exact: true })).toBeVisible();
+  await expect(page.locator("aside").getByRole("link", { name: /Kitchen/ })).toBeVisible();
   await shot(page, "orders");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
   await page.locator("aside").getByRole("link", { name: "Menu", exact: true }).click();
@@ -72,8 +75,8 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
   await page.getByRole("button", { name: "Collapse menu" }).click();
   await expect(page.getByRole("button", { name: "Expand menu" })).toBeVisible();
   await shot(page, "rail-collapsed");
-  // Icon rail (P0): every home is a direct link, no flyout.
-  await expect(page.locator("aside nav a")).toHaveCount(8);
+  // Icon rail: every home is a direct link, no flyout.
+  await expect(page.locator("aside nav a")).toHaveCount(11);
   await expect(page.locator("[data-nav-flyout]")).toHaveCount(0);
   await page.locator("aside").getByRole("link", { name: "Orders", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/orders/);
@@ -86,17 +89,17 @@ test("management shell: flat homes, search, rail, tablet drawer, mobile More", a
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Open full menu" }).click();
   const drawer = page.getByRole("dialog", { name: "Main menu" });
-  // Flat homes with full labels in the drawer.
+  // Separate homes with full labels in the drawer.
   await expect(drawer.getByRole("link", { name: "Plan & bills" })).toBeVisible();
   await shot(page, "tablet-drawer");
   await drawer.getByRole("link", { name: "Orders", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/orders/);
   await expect(page.getByRole("dialog", { name: "Main menu" })).toHaveCount(0);
-  // Kitchen is an Orders-home section, one tap in-page.
-  await page.getByRole("link", { name: "Kitchen", exact: true }).click();
+  // Kitchen is its own sidebar home, one tap from the rail.
+  await page.getByRole("link", { name: /Kitchen/ }).first().click();
   await expect(page).toHaveURL(/\/app\/kitchen/);
 
-  // Phone 360: bottom bar 4 + More, flat homes incl. Plan & bills (2 taps).
+  // Phone 360: bottom bar 4 + More, homes incl. Plan & bills (2 taps).
   await page.setViewportSize({ width: 360, height: 740 });
   await shot(page, "orders-mobile");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);

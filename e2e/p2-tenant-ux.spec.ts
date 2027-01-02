@@ -168,7 +168,7 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /New order sound/ })).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Your name")).toHaveValue("Unsaved Owner Name");
-  await page.getByRole("link", { name: "Today" }).first().click();
+  await page.getByRole("link", { name: "Dashboard" }).first().click();
   await expect(page.getByRole("heading", { name: "Leave without saving?" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("Your name")).toHaveValue("Unsaved Owner Name");
@@ -189,11 +189,14 @@ test("P2 Settings tabs, Reports/Customers, Team (mock)", async ({ page }) => {
   await page.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More" });
   await expect(more.getByRole("link")).toHaveText([
-    /Shop.*Branches, delivery, tables and shop setup/,
-    /Reports & customers.*Sales reports and your customer book/,
-    /Team.*Employees, roles and who may do what/,
-    /Plan & bills.*Your plan, bills and payments/,
-    /Settings.*Your account, alerts and printing/,
+    /Kitchen.*Cook only/,
+    /Delivery.*Rider \+ cash/,
+    /Tables.*Floor \+ bills/,
+    /Shop.*Branches and setup/,
+    /Reports & customers.*Sales and customer book/,
+    /Team.*People and jobs/,
+    /Plan & bills.*Pay and receipts/,
+    /Settings.*My account and this app/,
   ]);
   await shot(page, "more");
   await page.keyboard.press("Escape");

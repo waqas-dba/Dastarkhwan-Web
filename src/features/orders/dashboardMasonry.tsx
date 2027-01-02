@@ -16,10 +16,12 @@ export function MasonryCards({ children }: { children: ReactNode }) {
     const m = ref.current;
     if (!m || typeof ResizeObserver === "undefined") return;
     let raf = 0;
+    let lastWidth = 0;
     const pack = () => {
       const cards = Array.from(m.children) as HTMLElement[];
       const w = m.clientWidth;
       if (w === 0 || cards.length === 0) return;
+      lastWidth = w;
       const cols = w >= 980 ? 3 : w >= 620 ? 2 : 1;
       const gap = 14;
       const colW = (w - gap * (cols - 1)) / cols;
@@ -49,6 +51,15 @@ export function MasonryCards({ children }: { children: ReactNode }) {
       m.style.height = `${Math.max(...heights) - gap}px`;
     };
     const schedule = () => {
+      // Width change (viewport resize, sidebar collapse): repack
+      // synchronously, before paint — a deferred rAF pack left cards
+      // at the old width for a frame, overflowing the narrower
+      // viewport (shop-prototypes 834px overflow, CI c00558b).
+      if (m.clientWidth !== lastWidth) {
+        cancelAnimationFrame(raf);
+        pack();
+        return;
+      }
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(pack);
     };

@@ -222,13 +222,13 @@ test("today dashboard: prototype cards, no overflow at 320/390/834/1280", async 
       await page.screenshot({ path: `${OUT}/today-${width}.png`, fullPage: true });
     }
 
-    // Menu full width below the money row; Shop & plan after Team.
+    // Masonry: Menu and Shop & plan pack into columns by height —
+    // equal column widths at desktop, no fixed row order.
     const shop = await page.getByLabel("Shop and plan").boundingBox();
     const menuCard = await page.getByRole("region", { name: "Menu", exact: true }).boundingBox();
     expect(shop && menuCard).toBeTruthy();
     if (width >= 1024) {
-      expect(menuCard!.width).toBeGreaterThan(shop!.width);
-      expect(shop!.y).toBeGreaterThan(menuCard!.y);
+      expect(menuCard!.width).toBeGreaterThanOrEqual(shop!.width - 1);
     }
     await expect(page.getByLabel("Shop setup")).toHaveCount(0);
     const overflow = await page.evaluate(

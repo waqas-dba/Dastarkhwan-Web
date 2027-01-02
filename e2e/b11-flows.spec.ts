@@ -184,8 +184,9 @@ test("payment submit: compact page, auto bill, submit details (not confirmed yet
     b11: world,
   });
   await loginTo(page, "/app/subscription");
-  // One Plan & billing page: status, amount, instructions, form and
-  // latest payment are stacked; the bill is auto-selected.
+  // Plan & bills six tabs: Pay bill (far right) opens the pay sheet
+  // with instructions + form; the bill is auto-selected.
+  await page.getByRole("button", { name: /Pay bill/ }).first().click();
   await expect(page.getByText("PK00TEST123").first()).toBeVisible();
   await expect(page.getByText(/Pay exactly/)).toBeVisible();
   await expect(page.getByLabel("Which bill?")).toHaveAttribute("value", "inv1");

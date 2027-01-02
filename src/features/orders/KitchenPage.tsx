@@ -490,7 +490,8 @@ export default function KitchenPage() {
                         />
                         {canActFor(activeBranch) && status === "Confirmed" ? (
                           <Button
-                            className="mt-2 min-h-touch w-full text-base"
+                            size="lg"
+                            className="mt-2 w-full"
                             disabled={busyId !== null}
                             aria-label={`Start cooking order ${o.orderNumber}`}
                             onClick={() => void act(o.id, o.orderNumber, 2)}
@@ -501,7 +502,8 @@ export default function KitchenPage() {
                         ) : canActFor(activeBranch) && status !== "Confirmed" && status !== "Ready" ? (
                           <Button
                             variant="accent"
-                            className="mt-2 min-h-touch w-full text-base"
+                            size="lg"
+                            className="mt-2 w-full"
                             disabled={busyId !== null}
                             aria-label={`Mark order ${o.orderNumber} ready`}
                             onClick={() => void act(o.id, o.orderNumber, 3)}
@@ -513,7 +515,7 @@ export default function KitchenPage() {
                           <Link
                             to="/app/orders?group=ready"
                             aria-label={`Give out order ${o.orderNumber} in Orders`}
-                            className="mt-2 inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-3 text-base font-semibold text-on-brand"
+                            className="mt-2 inline-flex min-h-touch w-full items-center justify-center rounded-control bg-brand px-3 text-base font-semibold text-on-brand lg:min-h-control"
                           >
                             Give out in Orders
                           </Link>
